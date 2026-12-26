@@ -7,8 +7,8 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 The bridge is the only door between the window and everything that does work. On one side it
 offers the window a fixed set of named calls. On the other it sends those calls, one JSON line at a
 time, to the Python helper, and it starts the voice listener. It also opens the window itself, sets
-its menu, and remembers where the window was, how wide its sidebars were and a question Fathom was
-closed on.
+its menu, and remembers where the window was, how wide its sidebars were, words not yet sent, and the
+question or the files Fathom was closed on.
 
 ## How it connects
 

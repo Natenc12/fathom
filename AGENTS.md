@@ -102,6 +102,8 @@ npm ci
 npm run check                       # tsc, eslint and the node tests in checks/ and desktop/
 ```
 
+- `desktop/real-helper.test.ts` runs the library helper itself, so `npm run check` needs the
+  `uv sync` above it first.
 - Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
   sets `GCT_REQUIRE_MODEL=1`, which makes those tests fail instead.
 - The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` drive

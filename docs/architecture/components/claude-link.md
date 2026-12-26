@@ -54,8 +54,8 @@ Claude answers for the eval.
   the request that recorded replies are matched on, because the answering request is the same either
   way. A test runs the real program against a pretend server on the same machine, so an update that
   brings either back fails there.
-- **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
-  overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
+- **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors,
+  overload and a Claude program that is too slow to start are transient and retried by the Grounder; a sign-in failure is an error at once, never a
   refusal, and the helper marks it with its own kind so the window can offer to sign in. The Claude
   program keeps trying by itself and reports each failed try. Four in a row with no reply from any
   server end the request with an error about the connection, which is not retried, so asking offline
