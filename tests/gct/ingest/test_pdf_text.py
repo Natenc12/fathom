@@ -143,8 +143,12 @@ def test_a_number_that_may_be_something_else_keeps_todays_text(tmp_path, pieces)
 
 @pytest.mark.parametrize(
     "sign",
-    [[(208, 703), (210, 699), (212, 711), (219, 711)], [(212, 710), (219, 710)]],
-    ids=["whole", "only the line over it"],
+    [
+        [(208, 703), (210, 699), (212, 711), (219, 711)],
+        [(203, 703), (208, 699), (211, 711), (219, 711)],
+        [(212, 710), (219, 710)],
+    ],
+    ids=["whole", "beginning under its number", "only the line over it"],
 )
 def test_the_number_of_a_drawn_root_keeps_todays_text(tmp_path, sign):
     page = Canvas(str(tmp_path / "a.pdf"), pagesize=(612, 792))

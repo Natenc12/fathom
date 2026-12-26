@@ -28,6 +28,7 @@ READ_PAGE_SECONDS = 60.0
 READ_STUCK_SECONDS = 240.0
 MARK_SECONDS = 5.0
 MARK_PAGE_SECONDS = 0.02
+MOST_MARK_SECONDS = 15.0
 MARK_STUCK_TIMES = 4
 MOST_MEMORY = 3 * 1024**3
 MOST_MARK_MEMORY = 512 * 1024**2
@@ -424,7 +425,7 @@ def _mark(replies: int, asked: _AskedToMark, data: bytes) -> None:
     _send(replies, {})
     size, *numbers = asked["mark"]
     pages = dict(zip(numbers, json.loads(data[:size]), strict=True))
-    seconds = MARK_SECONDS + MARK_PAGE_SECONDS * len(pages)
+    seconds = min(MARK_SECONDS + MARK_PAGE_SECONDS * len(pages), MOST_MARK_SECONDS)
     marked = threading.Event()
     limit = _memory_now() + MOST_MARK_MEMORY
     threading.Thread(target=_keep_marking_within, args=(limit, marked), daemon=True).start()

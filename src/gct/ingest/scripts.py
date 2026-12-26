@@ -18,6 +18,8 @@ _ORDINALS = ("st", "nd", "rd", "th")
 _AFTER_A_WORD = re.compile(r"([^\W\d_]{2}|[0-9]|\s|^)$")
 _AFTER_ONE_LETTER = re.compile(r"(?<![^\W_])[^\W\d_]$")
 
+LETTERS_BEFORE = 3
+
 
 def scripted(text: str, level: int, before: str = "") -> str:
     words = text.strip()

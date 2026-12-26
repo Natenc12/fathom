@@ -7,6 +7,7 @@ text search matches against is put into one form (NFKC).
 from __future__ import annotations
 
 import sqlite3
+import time
 import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,7 +17,7 @@ import pytest
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library, OutdatedLibraryError
 from gct.library.schema import APPLICATION_ID, STATEMENTS
-from gct.search import search
+from gct.search import keyword, search
 
 
 @pytest.fixture
@@ -128,3 +129,12 @@ def test_a_library_made_before_unicode_forms_is_refused_not_upgraded(library_pat
         Library(library_path)
 
     assert library_path.read_bytes() == before
+
+
+def test_a_large_class_is_folded_in_a_moment():
+    text = "groundwater flows through sand and gravel " * 250_000
+    began = time.process_time()
+
+    assert keyword._level(text) == text
+
+    assert time.process_time() - began < 1
