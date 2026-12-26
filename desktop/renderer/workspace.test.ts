@@ -9392,6 +9392,24 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 		assert.match(stopped.toast?.text ?? "", /^Deleted .*Stopped\. /);
 		saysOnce(run(stopped, again).workspace, "", `${again.kind} takes the words of the last stop away, and the delete beside them is not said again`);
 	}
+	const deletesFile: Message = { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-1", filename: "notes.pdf" } };
+	const twoExamples = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "asked", view: given.answered(given.solvedExample, 4) }, deletesFile).workspace;
+	const endsCheck = (reply: number): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply, view: { shown: "cancelled" } });
+	const endsAdd = (each: string): Message => ({ kind: "review", message: { kind: "added", passageId: each, view: { shown: "cancelled" } } });
+	const pairs: [Message[], Message, Message, string][] = [
+		[[0, 1].flatMap((reply): Message[] => [{ kind: "workOut", reply }, { kind: "check", reply, answer: "0.2 million" }, { kind: "stopTry", reply }]), endsCheck(0), endsCheck(1), "Stopped. Your answer was not checked."],
+		[["p-1", "p-2"].flatMap((each, reply): Message[] => [{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: each } }, { kind: "review", message: { kind: "stopAdd", passageId: each, reply } }]), endsAdd("p-1"), endsAdd("p-2"), "Stopped. Nothing was added to Review."],
+	];
+	for (const [starts, first, second, words] of pairs) {
+		const started = run(twoExamples, ...starts);
+		assert.equal(started.requests.filter((each) => each.call === "stopCheckAnswer" || each.call === "stopAddReview").length, 2);
+		const one = run(started.workspace, first).workspace;
+		const two = run(one, second).workspace;
+		assert.ok(two.toast?.undo !== undefined, "the Undo is still on offer");
+		assert.equal(one.announcement, words);
+		assert.notEqual(two.announcement, one.announcement, "the same words are a change, so they are said again");
+		assert.equal(two.announcement.trim(), words);
+	}
 	const both = refusedOn(run(checking, { kind: "tab", tab: "ask" }, { kind: "send", question: "What is base flow?" }, deletes).workspace, { kind: "stopAsk" });
 	const thenCheck = run(both, checkStopped).workspace;
 	assert.equal(thenCheck.announcement, "Stopped. Your answer in Hydrology was not checked.");
