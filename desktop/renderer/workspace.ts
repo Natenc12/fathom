@@ -51,6 +51,7 @@ import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
 import { busy, changeReviewFile, changeSessions, dayWords, noReview, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
+import { apart } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
 export type Tab = "ask" | "files" | "review" | "map";
@@ -802,7 +803,7 @@ function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "
 }
 
 function saidIfAway(now: Workspace, className: string, what: "question" | "practice problem", chatOpen = true): Step {
-	return chatOpen && now.chosen === className && now.tab === "ask" ? { workspace: now } : toasted(now, `Your ${what} in ${className} was not answered. Go back to it to try again.`);
+	return chatOpen && now.chosen === className && now.tab === "ask" ? { workspace: now } : toasted(now, `Your ${what} in ${apart(className)} was not answered. Go back to it to try again.`);
 }
 
 const nextStepUnchecked = "The next step could not be checked against your pages, so it is not shown. You can try this one again.";
@@ -824,10 +825,10 @@ function cancelledQuestion(now: Workspace, className: string, asked: Omit<Failed
 	const elsewhere = now.chosen !== undefined && now.chosen !== className;
 	if (elsewhereInClass !== undefined || (typed !== "" && typed !== question) || (elsewhere && mode !== now.mode)) {
 		const kept: KeptQuestion = { className, conversation: null, question, mode, files: namesOf(now, className, files), stopped: true };
-		return toasted(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true, leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } }, elsewhereInClass), `Stopped. Your question is kept in ${here ? "the chat" : elsewhereInClass !== undefined && now.chosen === className ? "its own chat" : className}.`);
+		return toasted(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true, leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } }, elsewhereInClass), `Stopped. Your question is kept in ${here ? "the chat" : elsewhereInClass !== undefined && now.chosen === className ? "its own chat" : apart(className)}.`);
 	}
 	const back: Workspace = { ...withDraft(now, className, question), aimed: { ...now.aimed, [className]: files }, mode: mode === "practice" ? now.mode : mode };
-	return toasted(back, `Stopped. Your question is back in the message box${here ? "" : ` in ${className}`}.`);
+	return toasted(back, `Stopped. Your question is back in the message box${here ? "" : ` in ${apart(className)}`}.`);
 }
 
 function cancelledGuide(now: Workspace, current: Guided): Step {
@@ -841,7 +842,7 @@ function cancelledGuide(now: Workspace, current: Guided): Step {
 	const words = pending?.fromBox === true ? pending.said : null;
 	const boxFree = here && draftOf(now, className).trim() === "";
 	const back = withGuide(ended, { ...current, pending: undefined, ...(words === null || boxFree ? {} : { how: "write", typed: words }) });
-	const which = now.chosen !== className ? ` in ${className}` : !here ? ` on \u201c${question}\u201d` : now.tab === "ask" ? "" : ` in ${className}`;
+	const which = now.chosen !== className ? ` in ${apart(className)}` : !here ? ` on \u201c${apart(question)}\u201d` : now.tab === "ask" ? "" : ` in ${apart(className)}`;
 	return toasted(words !== null && boxFree ? withDraft(back, className, words) : back, `Stopped. The guide${which} is where it was.`);
 }
 
@@ -962,7 +963,7 @@ function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean,
 			: `${kept.stopped === true ? "You stopped this question." : "Fathom closed before this was answered."} ${!inBox ? (hasFiles ? "Press Ask again to send it." : "Once this class has a file, press Ask again to send it.") : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
 		kept.mode === "guide" ? "Guide me starts again from the first step." : "",
 		kept.chatGone === true ? "The chat it was asked in could not be opened, so this is a new one." : "",
-		gone.length === 0 ? "" : `${gone.join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,
+		gone.length === 0 ? "" : `${gone.map(apart).join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,
 	]
 		.filter((part) => part !== "")
 		.join(" ");
@@ -989,7 +990,7 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
-	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, `Fathom closed before your question in ${className} was answered. Go back to it to try again.`);
+	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, `Fathom closed before your question in ${apart(className)} was answered. Go back to it to try again.`);
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
@@ -1052,7 +1053,7 @@ export function waitingLine(now: Workspace, className: string): string {
 		return "Stopping…";
 	}
 	if (asking.begun !== true && importing !== undefined && importing.result === undefined && importing.steps.length > 0) {
-		return `Waiting for the files being added to ${importing.className}…`;
+		return `Waiting for the files being added to ${apart(importing.className)}…`;
 	}
 	if (asking.late) {
 		return "Still working…";
@@ -1080,9 +1081,9 @@ export function askingElsewhere(now: Workspace, className: string): string | und
 		return undefined;
 	}
 	if (asking.stopping === undefined && asking.guide !== undefined) {
-		return `Still writing the next step of your guide in ${asking.className === className ? "another chat" : asking.className}.`;
+		return `Still writing the next step of your guide in ${asking.className === className ? "another chat" : apart(asking.className)}.`;
 	}
-	return asking.stopping !== undefined ? "Stopping…" : asking.mode === "practice" ? `Still writing your practice problem in ${asking.className}.` : `Still answering your question in ${asking.className}.`;
+	return asking.stopping !== undefined ? "Stopping…" : asking.mode === "practice" ? `Still writing your practice problem in ${apart(asking.className)}.` : `Still answering your question in ${apart(asking.className)}.`;
 }
 
 export function guideLoading(now: Workspace, className: string): boolean {
@@ -1091,7 +1092,7 @@ export function guideLoading(now: Workspace, className: string): boolean {
 
 export function stoppable(now: Workspace, from: string | undefined): string {
 	const { asking } = now;
-	const place = asking === undefined || (from !== undefined && askingHere(now, from)) ? "" : ` in ${asking.className === from ? "another chat" : asking.className}`;
+	const place = asking === undefined || (from !== undefined && askingHere(now, from)) ? "" : ` in ${asking.className === from ? "another chat" : apart(asking.className)}`;
 	return `${asking?.mode === "practice" || asking?.guide !== undefined ? "writing" : "answering"}${place}`;
 }
 
@@ -1622,10 +1623,10 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 		const open = guideHere(now, name);
 		return [...(name === here || open === undefined ? [] : [open]), ...guidesElsewhere(now, name)].filter((each) => each.ended === undefined);
 	});
-	const backToGuides = guides.map((each): Pick => ({ label: `Go back to Guide me: \u201c${each.question}\u201d`, hint: each.className, message: toGuide(each) }));
+	const backToGuides = guides.map((each): Pick => ({ label: `Go back to Guide me: \u201c${apart(each.question)}\u201d`, hint: each.className, message: toGuide(each) }));
 	const cited = here === undefined ? [] : citedHere(now, here);
 	const opens = (searching ? cited : cited.slice(0, shownOpens)).map(
-		({ reply, citation }): Pick => ({ label: `Open ${citation.file}, ${where(citation)}`, hint: "Source", message: { kind: "open", reply, citation } }),
+		({ reply, citation }): Pick => ({ label: `Open ${apart(citation.file)}, ${where(citation)}`, hint: "Source", message: { kind: "open", reply, citation } }),
 	);
 	const next: Look = now.shown === "dark" ? "light" : "dark";
 	const views: Pick[] = [
@@ -1666,7 +1667,7 @@ function askRows(now: Workspace, query: string): Pick[] {
 		.filter((name) => !cannotAsk(now, name))
 		.slice(0, shownAsks)
 		.map((name): Pick => ({
-			label: question === "" ? `Ask ${name}` : `Ask ${name}${guiding(now, name) ? " in a new chat" : ""}: \u201c${question}\u201d`,
+			label: question === "" ? `Ask ${apart(name)}` : `Ask ${apart(name)}${guiding(now, name) ? " in a new chat" : ""}: \u201c${apart(question)}\u201d`,
 			hint: "Question",
 			message: { kind: "askIn", className: name, question },
 		}));
@@ -1703,7 +1704,7 @@ export function whyNotAsked(now: Workspace): string | undefined {
 		return undefined;
 	}
 	if (now.chosen !== undefined && noFiles(now, now.chosen)) {
-		return `${now.chosen} has no files to ask about yet.`;
+		return `${apart(now.chosen)} has no files to ask about yet.`;
 	}
 	if (now.asking !== undefined) {
 		return "You can ask this once the current answer is in.";
@@ -1771,7 +1772,7 @@ function offeredLast(now: Workspace): Toast | undefined {
 }
 
 function saidBeside(toast: Toast, words: string): Toast {
-	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
+	const said = /[.?!…]\u2069?”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
 	return toast.text.includes(words) ? toast : { ...toast, name: toast.name ?? toast.text, text: `${said} ${words}` };
 }
 
@@ -1826,7 +1827,7 @@ function undone(now: Workspace, toast: Toast): Step {
 	if (target === undefined || inside === undefined) {
 		return { workspace: restored };
 	}
-	const label = target.kind === "file" ? target.filename : (toast.name ?? toast.text).replace("Deleted this", "This").replace("Deleted ", "");
+	const label = target.kind === "file" ? apart(target.filename) : (toast.name ?? toast.text).replace("Deleted this", "This").replace("Deleted ", "");
 	return heldLonger(withNotices(restored, noticesOf(restored).map((each) => (each.id === inside.id ? saidBeside(each, `${label} comes back with it.`) : each))), (each) => each.id === inside.id);
 }
 
@@ -1852,7 +1853,7 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 	if (checking === undefined) {
 		return { workspace: now };
 	}
-	const place = now.chosen === checking.className && now.tab === "review" ? "" : ` in ${checking.className}`;
+	const place = now.chosen === checking.className && now.tab === "review" ? "" : ` in ${apart(checking.className)}`;
 	const words = `Fathom could not stop checking your answer${place}. Press Stop checking to try again.`;
 	const review = changeSessions(now.review, (each) => (each === checking ? { ...each, stopping: undefined, stopRefused: words } : each));
 	return toasted({ ...now, review }, words);
@@ -1914,12 +1915,12 @@ function targetLabel(now: Workspace, target: Target): string {
 	switch (target.kind) {
 		case "chat": {
 			const chat = chatsOf(now, target.className).find((each) => each.number === target.conversation);
-			return chat === undefined ? "this chat" : `\u201c${chatName(chat)}\u201d`;
+			return chat === undefined ? "this chat" : `\u201c${apart(chatName(chat))}\u201d`;
 		}
 		case "class":
-			return target.name;
+			return apart(target.name);
 		case "file":
-			return target.filename;
+			return apart(target.filename);
 	}
 }
 
@@ -2355,7 +2356,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		step = { workspace: next, requests: step.requests ?? [] };
 	}
 	const chat: Target = { kind: "chat", className: from, conversation: number };
-	const text = `Moved ${targetLabel(now, chat)} ${undoing ? "back to" : "to"} ${to}`;
+	const text = `Moved ${targetLabel(now, chat)} ${undoing ? "back to" : "to"} ${apart(to)}`;
 	const undo: Undo | undefined = undoing ? undefined : { kind: "unmove", from, to, number, conversation: view.conversation, words: free ? (goes ? draft : "") : undefined };
 	const told = toasted(step.workspace, text, undo);
 	return progressChanged(joined(step, undo === undefined ? told : { ...told, workspace: movedAgain(told.workspace, chat) }));
@@ -2434,8 +2435,8 @@ function leftByQuit(now: Workspace, left: LeftImport | null): Step {
 		result: { shown: "done", className, files, stopped: true } as const,
 	};
 	const [only] = left.files;
-	const what = files.length === 1 && only !== undefined ? `\u201c${only}\u201d` : `${String(files.length)} files`;
-	return toasted({ ...now, importing }, `Fathom closed before it added ${what} to ${className}. See Files in that class.`, undefined, undoWindow);
+	const what = files.length === 1 && only !== undefined ? `\u201c${apart(only)}\u201d` : `${String(files.length)} files`;
+	return toasted({ ...now, importing }, `Fathom closed before it added ${what} to ${apart(className)}. See Files in that class.`, undefined, undoWindow);
 }
 
 function commandMessage(command: string): Message | undefined {
@@ -2579,7 +2580,7 @@ function heard(now: Workspace, what: Heard): Workspace {
 function withReview(now: Workspace, message: ReviewMessage): Step {
 	const { session } = now.review;
 	if (message.kind === "begin" && session?.phase === "checking" && session.className !== message.className) {
-		return toasted(now, `Wait for your answer in ${session.className} to be checked, then try again.`);
+		return toasted(now, `Wait for your answer in ${apart(session.className)} to be checked, then try again.`);
 	}
 	const wanted = message.kind === "begin" || message.kind === "add" ? message.className : message.kind === "answer" ? session?.className : undefined;
 	if (wanted !== undefined && changing(now, wanted)) {
@@ -2601,12 +2602,12 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 		}
 		const className = held?.className;
 		const here = className === undefined || (now.chosen === className && now.tab === "review");
-		return toasted({ ...now, review: step.review }, `Stopped. Your answer${here ? "" : ` in ${className}`} was not checked.`);
+		return toasted({ ...now, review: step.review }, `Stopped. Your answer${here ? "" : ` in ${apart(className)}`} was not checked.`);
 	}
 	const workspace = step.review === now.review ? now : { ...now, review: step.review };
 	if (message.kind === "graded" && message.view.shown === "result" && sessionWith(now.review, message.ticket) === undefined && classNamed(now).includes(message.view.className)) {
 		const { className, outcome, days } = message.view;
-		const told = toasted(workspace, `Your last answer in ${className} was already checked: ${outcome === "remembered" ? "remembered" : "not yet remembered"}, back ${dayWords(days)}.`);
+		const told = toasted(workspace, `Your last answer in ${apart(className)} was already checked: ${outcome === "remembered" ? "remembered" : "not yet remembered"}, back ${dayWords(days)}.`);
 		return { ...told, requests: [...step.requests, ...(told.requests ?? [])] };
 	}
 	return { workspace, requests: step.requests };
