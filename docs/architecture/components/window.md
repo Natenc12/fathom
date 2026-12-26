@@ -220,6 +220,12 @@ it needs and draws what comes back.
   at most one waits. A Guide me question starts again from the first step. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed.
+  at most one waits. A Guide me question starts again from the first step.
+- **A library that is busy at the start can be tried again.** Home says why it could not be opened and
+  offers Try again, and coming back to the window tries again too. So does New class, which
+  still opens, because it is how a library that is not there yet is started. What Fathom kept from
+  last time is asked for once, when the classes are first shown, and a class just made does not keep
+  it away. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure
