@@ -44,6 +44,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		ask: answer("ask"),
 		stopAsk: answer("stopAsk"),
 		keepQuestion: answer("keepQuestion"),
+		leftImport: answer("leftImport"),
 		keptQuestion: answer("keptQuestion"),
 		keepDrafts: answer("keepDrafts"),
 		keptDrafts: answer("keptDrafts"),
@@ -199,6 +200,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
 	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
+	leftImport: { call: "leftImport" },
 	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
@@ -256,6 +258,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readPage: "paged",
 		ask: "asked",
 		keptQuestion: "kept",
+		leftImport: "leftImport",
 		guide: "guided",
 		checkAnswer: "checked",
 		openSource: "source",
@@ -319,7 +322,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening"];
-	const neverAnswered = ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "look", "setLook", "setFrame", "stopListening"];
+	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "stopAsk", "look", "setLook", "setFrame", "stopListening"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
