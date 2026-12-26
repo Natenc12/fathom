@@ -37,7 +37,10 @@ Two front doors to the same library code.
   deleted while a chat is on its way out. Changes to other classes do not wait. From `quit` on,
   Python's threads also take turns far more often than usual, so work that keeps Python busy on the
   first worker does not hold up the changes on the second. Input that closes without that line is not
-  a quit: everything sent is still done, in order.
+  a quit: what was sent is still done, in order, except that adding files ends at the next thing it
+  has to say about them, because nobody is left to hear it. The app gives a quitting helper 3 seconds,
+  and up to a minute more while a delete or a pack is at work: clearing a class of a gigabyte takes
+  longer than 3 seconds, and a class that was deleted must not be back the next time Fathom opens.
 - The review overview takes its turn on the first worker instead, without holding up later lookups.
   Closing a review asks for it once, perhaps while Claude is still writing the next question. That
   question is due today, so the counts have to come after it.

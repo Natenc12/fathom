@@ -73,7 +73,7 @@ export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed 
 
 export const noLibraryYet = "There is no library yet. Fathom makes one when you make your first class.";
 
-const usualGraces = { forPacking: 60_000, beforeTerm: 3000, beforeKill: 2000 };
+const usualGraces = { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 3000, beforeKill: 2000 };
 
 interface Reply {
 	ok: boolean;
@@ -822,6 +822,7 @@ const pauseForOthers = (): Promise<void> => pauseFor(50);
 
 const waitBeforePacking = 5000;
 const answeredBesideTheRest = "status";
+const deletes = ["delete-class", "delete-file", "delete-conversation"];
 
 function heard(outcome: Outcome): void {
 	if ("reply" in outcome && !outcome.reply.ok) {
@@ -1181,8 +1182,9 @@ export class Helper {
 		void this.request({ op: "quit" });
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
-			await this.#packed();
+			await this.#finished(["pack"], 1, this.#graces.forPacking);
 			await Promise.race([this.#exited, pauseFor(this.#graces.beforeTerm)]);
+			await this.#finished(deletes, Infinity, this.#graces.forDeleting);
 		}
 		await this.#endHelperAndWhatItStarted();
 		await this.#exited;
@@ -1193,10 +1195,13 @@ export class Helper {
 		return this.#groupEnded;
 	}
 
-	async #packed(): Promise<void> {
-		const oldest = [...this.#pending.values()].find((each) => each.op !== answeredBesideTheRest);
-		if (oldest?.op === "pack") {
-			await Promise.race([oldest.outcome, pauseFor(this.#graces.forPacking)]);
+	async #finished(ops: readonly unknown[], most: number, grace: number): Promise<void> {
+		const late = pauseFor(grace).then(() => "late" as const);
+		for (let done = 0; done < most; done++) {
+			const oldest = [...this.#pending.values()].find((each) => each.op !== answeredBesideTheRest);
+			if (oldest === undefined || !ops.includes(oldest.op) || (await Promise.race([oldest.outcome, late])) === "late") {
+				return;
+			}
 		}
 	}
 

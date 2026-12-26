@@ -49,10 +49,10 @@ async function endsSoon(pid: number): Promise<boolean> {
 }
 
 for (const [when, scripts, graces] of [
-	["the helper is still busy", {}, { forPacking: 60_000, beforeTerm: 100, beforeKill: 60_000 }],
-	["the helper and the program it started ignore the signal to end", { helper: ignoresTheSignalToEnd, program: ignoresTheSignalToEnd }, { forPacking: 60_000, beforeTerm: 100, beforeKill: 500 }],
-	["the helper ends when told to but the program it started ignores that", { program: ignoresTheSignalToEnd }, { forPacking: 60_000, beforeTerm: 100, beforeKill: 500 }],
-	["the helper ends by itself but the program it started runs on and ignores the signal to end", { helper: endsWhenItsInputCloses, program: ignoresTheSignalToEnd }, { forPacking: 60_000, beforeTerm: 60_000, beforeKill: 500 }],
+	["the helper is still busy", {}, { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 100, beforeKill: 60_000 }],
+	["the helper and the program it started ignore the signal to end", { helper: ignoresTheSignalToEnd, program: ignoresTheSignalToEnd }, { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 100, beforeKill: 500 }],
+	["the helper ends when told to but the program it started ignores that", { program: ignoresTheSignalToEnd }, { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 100, beforeKill: 500 }],
+	["the helper ends by itself but the program it started runs on and ignores the signal to end", { helper: endsWhenItsInputCloses, program: ignoresTheSignalToEnd }, { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 60_000, beforeKill: 500 }],
 ] as const) {
 	test(`quitting leaves nothing running, and does not tell the window that the tutor stopped, when ${when}`, { timeout: 20_000 }, async () => {
 		const told: string[] = [];
@@ -126,11 +126,15 @@ const answersAtItsOwnPace = standIn(`
 `);
 
 for (const [what, requests, graces, answered] of [
-	["waits for a pack the helper is working on, and gives the delete behind it the usual time", [{ op: "pack", takes: 1500 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, beforeTerm: 1000 }, [true, true]],
-	["waits for a pack also while a sign-in check asked for before it is still open", [{ op: "status", takes: 60_000 }, { op: "pack", takes: 1500 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, beforeTerm: 1000 }, [false, true, true]],
-	["does not wait for a pack that never ends", [{ op: "pack", takes: 60_000 }, { op: "delete-class", takes: 0 }], { forPacking: 100, beforeTerm: 100 }, [false, false]],
-	["does not wait longer for a pack behind an answer still being written", [{ op: "ask", takes: 60_000 }, { op: "pack", takes: 0 }], { forPacking: 60_000, beforeTerm: 100 }, [false, false]],
-	["does not wait longer for an answer behind a pack", [{ op: "pack", takes: 100 }, { op: "ask", takes: 60_000 }], { forPacking: 60_000, beforeTerm: 100 }, [true, false]],
+	["waits for a pack the helper is working on, and gives the delete behind it the usual time", [{ op: "pack", takes: 1500 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 1000 }, [true, true]],
+	["waits for a pack also while a sign-in check asked for before it is still open", [{ op: "status", takes: 60_000 }, { op: "pack", takes: 1500 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 1000 }, [false, true, true]],
+	["does not wait for a pack that never ends", [{ op: "pack", takes: 60_000 }, { op: "delete-class", takes: 0 }], { forPacking: 100, forDeleting: 100, beforeTerm: 100 }, [false, false]],
+	["does not wait longer for a pack behind an answer still being written", [{ op: "ask", takes: 60_000 }, { op: "pack", takes: 0 }], { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 100 }, [false, false]],
+	["does not wait longer for an answer behind a pack", [{ op: "pack", takes: 100 }, { op: "ask", takes: 60_000 }], { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 100 }, [true, false]],
+	["waits longer for a delete the helper is working on, and for the one behind it", [{ op: "delete-class", takes: 700 }, { op: "delete-file", takes: 700 }], { forPacking: 100, forDeleting: 60_000, beforeTerm: 100 }, [true, true]],
+	["does not wait for a delete that never ends", [{ op: "delete-class", takes: 60_000 }], { forPacking: 60_000, forDeleting: 100, beforeTerm: 100 }, [false]],
+	["does not wait longer for a delete behind an answer still being written", [{ op: "ask", takes: 60_000 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 100 }, [false, false]],
+	["does not wait longer for an answer behind a delete", [{ op: "delete-class", takes: 300 }, { op: "ask", takes: 60_000 }], { forPacking: 60_000, forDeleting: 60_000, beforeTerm: 100 }, [true, false]],
 ] as const) {
 	test(`quitting ${what}`, { timeout: 20_000 }, async () => {
 		const helper = new Helper(answersAtItsOwnPace, () => undefined, { ...graces, beforeKill: 5000 });
