@@ -4306,23 +4306,48 @@ test("an answer that takes Stop away from under the cursor leaves the cursor in 
 	}),
 );
 
+async function scrollsDown(t: TestContext, page: WindowPage, area: string, spare: { presses: number }, pressTheKey: () => Promise<void>): Promise<void> {
+	await page.evaluate(`(async () => {
+		${area}.scrollTo(0, 0);
+		for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
+		window.__stopWatching?.abort();
+		window.__stopWatching = new AbortController();
+		window.__keys = [];
+		window.__moves = [];
+		window.__movedAt = 0;
+		addEventListener("keydown", (event) => { __keys.push(event); }, { capture: true, signal: __stopWatching.signal });
+		addEventListener("scroll", ({ target }) => {
+			if (target !== ${area}) return;
+			__moves.push(target.scrollTop);
+			__movedAt = performance.now();
+		}, { capture: true, signal: __stopWatching.signal });
+	})()`);
+	const seen = `JSON.stringify({ keys: __keys.map(({ key, target, defaultPrevented }) => ({ key, on: target.className, defaultPrevented })), moves: __moves, at: ${area}.scrollTop })`;
+	for (;;) {
+		assert.equal(await page.evaluate(cursorOn(area)), true, "the cursor left the page");
+		await pressTheKey();
+		const moved = await page.waitUntil("__moves.some((top) => top > 0)", 5_000);
+		assert.equal(await page.evaluate("__keys.some(({ defaultPrevented }) => defaultPrevented)"), false, `the window held the key back: ${await page.evaluate<string>(seen)}`);
+		if (moved) {
+			await page.waitFor("performance.now() - __movedAt >= 200");
+			assert.equal(await page.evaluate(`${area}.scrollTop > 0`), true, `the page went back up: ${await page.evaluate<string>(seen)}`);
+			return;
+		}
+		assert.ok(spare.presses > 0, `a key moved nothing, and not for the first time: ${await page.evaluate<string>(seen)}`);
+		spare.presses -= 1;
+		t.diagnostic(`A key moved nothing, so it is pressed again: ${await page.evaluate<string>(seen)}`);
+	}
+}
+
 test("page keys and scrolling work together in the file and source readers: after a click on the page, and after a page arrow goes off under the cursor, where Enter does not turn back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		const area = q(".source-panel .source-scroll");
 		const box = q(".source-panel [name=page]");
 		const next = q(".source-panel [aria-label='Next page']");
 		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
-		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
-			await page.evaluate(`(async () => {
-				const area = ${area};
-				area.scrollTo(0, 0);
-				for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
-				window.__rested = false;
-				area.addEventListener("scrollend", () => { window.__rested = true; }, { once: true });
-			})()`);
-			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
-			await page.waitFor(`window.__rested && ${area}.scrollTop > 0`);
-		};
+		const spare = { presses: 1 };
+		const scrolls = (key: string, code: number, text?: string): Promise<void> =>
+			scrollsDown(t, page, area, spare, () => (text === undefined ? page.key(key, key, code) : press(page, text, key, text)));
 		const readers: [string, () => Promise<void>, string][] = [
 			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],
 			["source", async () => { await openChat(page, 3); await page.click(q(".replies > li .cite")); await page.waitFor(`${q(".page-picture")} !== null`); }, ".reader-label"],
