@@ -10,7 +10,8 @@ import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 import { scratchFolder } from "../scratch.ts";
 
-export const chromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const onMac = process.platform === "darwin";
+export const chromePath = onMac ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome";
 export const browserMissing = !existsSync(chromePath);
 export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
 
@@ -159,6 +160,40 @@ const standsStill = (selector: string): string =>
 		look();
 	})`;
 
+const readyForAPress = (selector: string): string =>
+	`new Promise((ready, never) => {
+		const until = performance.now() + ${String(updateCeilingMs)};
+		const moves = (animation, target) => {
+			const moved = animation.effect?.target;
+			return animation.playState === "running" && animation.effect.getComputedTiming().endTime !== Infinity && moved instanceof Element && (moved.contains(target) || target.contains(moved));
+		};
+		const look = () => {
+			try {
+				lookOnce();
+			} catch (error) {
+				never(error);
+			}
+		};
+		const lookOnce = () => {
+			const target = ${selector};
+			target?.scrollIntoView({ block: "nearest" });
+			const { left, top, width, height } = target?.getBoundingClientRect() ?? {};
+			const onTop = target && document.elementFromPoint(left + width / 2, top + height / 2);
+			if (onTop && target.contains(onTop) && !document.getAnimations().some((each) => moves(each, target))) return ready();
+			if (performance.now() > until) return never(new Error(target ? "it is moving, or covered by " + (onTop?.outerHTML.slice(0, 120) ?? "nothing: it is off screen") : "it is not in the window"));
+			requestAnimationFrame(look);
+		};
+		look();
+	})`;
+
+const noteWhereThePressLands = (selector: string): string =>
+	`(() => {
+		window.__pressLandedElsewhere = "nothing in the window";
+		addEventListener("pointerdown", ({ target }) => {
+			window.__pressLandedElsewhere = (${selector})?.contains(target) ? null : target.outerHTML.slice(0, 120);
+		}, { capture: true, once: true });
+	})()`;
+
 function driveWith(send: Send): WindowPage {
 	const evaluate = async <T>(expression: string): Promise<T> => {
 		const result = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { exceptionDetails?: { text: string; exception?: { description?: string } }; result: { value: T } };
@@ -195,8 +230,12 @@ function driveWith(send: Send): WindowPage {
 			await wait(150);
 		},
 		async click(selector) {
+			await evaluate(readyForAPress(selector));
 			const { x, y } = await page.centreOf(selector);
+			await evaluate(noteWhereThePressLands(selector));
 			await page.pressAt(x, y);
+			const landedElsewhere = await evaluate<string | null>("window.__pressLandedElsewhere");
+			if (landedElsewhere !== null) throw new Error(`the press on ${selector} landed on ${landedElsewhere}`);
 		},
 		async type(text) {
 			await send("Input.insertText", { text });
@@ -220,10 +259,12 @@ function startChromeThatQuitsWithThisProcess(chromeArguments: string[], folder: 
 
 export type ScrollBars = "always" | "when-scrolling";
 
+export const hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved = `(() => { const style = document.createElement("style"); style.id = "no-scroll-bars"; style.textContent = "* { scrollbar-width: none; }"; (document.head ?? document.documentElement).append(style); })()`;
+
 const showScrollBars: Record<ScrollBars, string> = { always: "Always", "when-scrolling": "WhenScrolling" };
 
 function firstPageSettingScrollBars(profile: string, scrollBars: ScrollBars | undefined): string[] {
-	if (scrollBars === undefined) {
+	if (scrollBars === undefined || !onMac) {
 		return ["about:blank"];
 	}
 	const setting = showScrollBars[scrollBars];
@@ -320,6 +361,9 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		await send("Page.enable");
 		await send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
 		await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+		if (scrollBars === "when-scrolling" && !onMac) {
+			await send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("readystatechange", () => ${hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved}, { once: true })` });
+		}
 		await send("Page.navigate", { url: `${served.origin}/?${query}` });
 		const page = driveWith(send);
 		await page.waitFor("document.getElementById('app')?.children.length > 0", chromeCeilingMs);
