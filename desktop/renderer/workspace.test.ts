@@ -3891,6 +3891,21 @@ test("map (goal): Quiz me in the topic panel opens Review with questions on that
 	assert.deepEqual(moved.requests, [{ call: "reviewOverview" }, { call: "startReview", className: given.hydrology, ticket: 2, scope: { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 } }]);
 });
 
+test("Quiz me on the topic of a quiz that was put aside goes back to it with the answer being typed", () => {
+	const quizOn = (now: Workspace, title: string): ReturnType<typeof run> => {
+		const map = run(now, { kind: "tab", tab: "map" }).workspace;
+		const chosen = run(map, clicked(topicRowNamed(map, title))).workspace;
+		return run(chosen, clicked(button(topicActions(chosen), "Quiz me")));
+	};
+	const asked = (ticket: number, id: number): Message => ({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [{ ...infiltrationCard, id }], total: 1, trouble: null } } });
+	const typing = run(quizOn(onMap().workspace, "Infiltration").workspace, asked(1, 5), { kind: "review", message: { kind: "typed", answer: "soil" } }).workspace;
+	const other = run(quizOn(typing, "Runoff and hydrographs").workspace, asked(2, 6)).workspace;
+	assert.equal(other.review.session?.typed, "");
+	const back = quizOn(other, "Infiltration");
+	assert.deepEqual(back.requests, [{ call: "reviewOverview" }]);
+	assert.equal(back.workspace.review.session, typing.review.session);
+});
+
 test("map (goal): an answer offers Where this sits once the map is known, and it opens the map on the topic its first cited page belongs to", () => {
 	const answeredOnce = run(inHydrology, { kind: "asked", view: given.answered(given.grounded) });
 	assert.equal(nodes(view(answeredOnce.workspace), (each) => each.attrs["aria-label"] === "Where this sits").length, 0);
@@ -6906,6 +6921,22 @@ test("quit while Claude answered: an edited question that is moved with its chat
 	assert.ok(question);
 	const back = broughtBack(question, { ...loaded, drafts: undone.drafts }).workspace;
 	assert.deepEqual([inBox(back), back.failedAsks.length], ["What is base flow in winter?", 0], "also after an Undo pressed from Home");
+});
+
+test("quit while Claude answered: an edited question goes back with its words when the move of its chat is undone, from that class or from elsewhere", () => {
+	const edited = run(broughtBack({ ...leftByQuit, conversation: 1 }).workspace, { kind: "draft", question: "What is base flow in winter?" }).workspace;
+	const moved = run(edited, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }).workspace;
+	const elsewhere: [string, Message[]][] = [["there", []], ["Home", [{ kind: "home" }]], ["the class it came from", [{ kind: "pick", className: given.hydrology }]]];
+	for (const [from, going] of elsewhere) {
+		const leaving = run(moved, ...going).workspace;
+		const undone = run(leaving, { kind: "undo", id: moved.toast?.id ?? 0 }, { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 8 } }).workspace;
+		const question = unanswered(undone);
+		assert.ok(question);
+		assert.deepEqual([question.className, question.conversation], [given.hydrology, 8], from);
+		const back = broughtBack(question, { ...loaded, drafts: undone.drafts }).workspace;
+		assert.equal(inBox(back), "What is base flow in winter?", from);
+		assert.deepEqual(back.failedAsks, [], from);
+	}
 });
 
 test("unsent words that cannot be saved: the notice asks to send or copy them only while there are some, in any class", () => {
