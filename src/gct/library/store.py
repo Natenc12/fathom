@@ -14,7 +14,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache
@@ -521,9 +521,19 @@ def _save_copy(
     return copy, True
 
 
+_NAMES_THE_WINDOW_CANNOT_SHOW = frozenset(
+    "constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf "
+    "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__".split()
+)
+
+
 def _checked_name(name: object) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ClassNameError("Give the class a name with at least one visible character.")
+    if name.strip() in _NAMES_THE_WINDOW_CANNOT_SHOW:
+        raise ClassNameError(
+            f"Fathom cannot use {name.strip()!r} as a class name; add another word to it."
+        )
     try:
         name.encode("utf-8")
     except UnicodeEncodeError:
@@ -991,6 +1001,17 @@ class Library:
             raise UnknownDocumentError(FILE_GONE)
         return Document(*row)
 
+    def _free_filename(self, class_id: str, filename: str) -> str:
+        names = self._connection.execute(
+            "SELECT filename FROM documents WHERE class_id = ?", (class_id,)
+        )
+        taken = {as_read(name) for (name,) in names}
+        path, free, number = Path(filename), filename, 2
+        while as_read(free) in taken:
+            free = f"{path.stem} ({number}){path.suffix}"
+            number += 1
+        return free
+
     def save_document(
         self,
         class_id: str,
@@ -998,6 +1019,8 @@ class Library:
         original: bytes,
         page_count: int,
         units: Sequence[ParsedUnit],
+        *,
+        number_a_taken_name: bool = False,
     ) -> SavedDocument:
         if not isinstance(filename, str) or not filename.strip():
             raise DocumentContentError("A document needs a filename.")
@@ -1047,10 +1070,12 @@ class Library:
             ).fetchone()
             if existing is not None:
                 return SavedDocument(self._document(class_id, existing[0]), already_in_class=True)
+            if number_a_taken_name:
+                saved = replace(saved, filename=self._free_filename(class_id, filename))
             self._connection.execute(
                 "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (saved.id, class_id, filename, sha256, page_count, original),
+                (saved.id, class_id, saved.filename, sha256, page_count, original),
             )
             self._connection.execute(
                 "INSERT INTO document_added (document_id, added_at) VALUES (?, ?)",
