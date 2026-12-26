@@ -79,10 +79,12 @@ closed on.
   rest once.
   (`desktop/kept-import.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
-  with the words for each of its classes. The page hands them over as they change; Fathom writes them
+  with the words for each of its classes and the files picked for them. The page hands them over as they change; Fathom writes them
   once typing pauses for half a second, and at once when it closes. A save that failed is tried again
   when Fathom closes. The page asks for them before it
-  first draws. Words of a class the library no longer lists are dropped. (`desktop/kept-question.ts`)
+  first draws. Words of a class the library no longer lists are dropped. Files are kept by their id, so
+  a renamed one stays picked and a deleted one is left out. Words kept by an earlier version, without
+  files, still open. (`desktop/kept-question.ts`)
 - **Both files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question and typed words itself, whatever the page remembers, so a new class
   with an old name never gets them. (`desktop/main-page.ts`, `desktop/kept-question.ts`)
