@@ -107,8 +107,15 @@ it needs and draws what comes back.
 - **A Guide me step that cannot be checked does not end the guide.** The step is not shown. The card
   says so in one line, without the reasons, and stays on the step before it, where the student can
   try again, ask for a hint or, once they have tried, have it explained. A first step that cannot be
-  checked leaves no step to go back to, so only Stop guiding is left, as when the files do not cover
-  the question. (`desktop/renderer/workspace.ts`)
+  checked leaves no step to go back to, so the guide ends, and Ask again starts it again.
+  (`desktop/renderer/workspace.ts`)
+- **A guide the files do not cover offers the ways on of a refusal.** "Add files that cover it" shows
+  the import on the guide's card. Once a file was added after the last step was asked for, the card
+  names the files searched and has "Ask again", which starts the guide again on the files an ordinary
+  refusal's Ask again would search. "Answer now" is there only when a step was shown before the guide
+  ended, since the files hold something then, and not when the guide's answer is already above it. It
+  searches the files the guide was on. Stop guiding takes the card away.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
   until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
   class or Home puts it aside, also while its next step is being written. That step goes to its own
@@ -425,6 +432,9 @@ it needs and draws what comes back.
   a heading takes it, not the button inside, so a second Return does nothing there.
   Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
   in a review that is going on it goes to the answer box.
+  While a Guide me step is written, or files are added with "Add files that cover it", it is in the
+  message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
+  person has typed or moved it. A Return still held down sends nothing there.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu

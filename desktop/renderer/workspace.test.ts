@@ -3704,6 +3704,10 @@ test("Guide me (issue 846): a guide that ends after a step also offers Answer no
 	const gone = run(onPicked, { kind: "classes", view: { ...onPicked.classes, classes } }).workspace;
 	assert.ok(waysOn(gone).includes("Answer now, off"));
 
+	const midway = withNewFile(run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace);
+	const later = run(midway, clicked(choiceAt(midway, 0)), notCoveredGuide).workspace;
+	assert.equal(waysOn(later).includes("Ask again"), false, "a file added before the last step was searched for it");
+
 	const fromAnswer = ended(run(afterAnswers(given.grounded), { kind: "guideStart", question: given.grounded.question, fromAnswer: true }).workspace);
 	assert.deepEqual(waysOn(fromAnswer), ["Add files that cover it", "Stop guiding"]);
 });
