@@ -7502,6 +7502,26 @@ test("quit while files of several classes were still to be added: one notice cou
 	assert.equal(three.toast?.text, `Fathom closed before it added 4 files to ${given.cellBiology}, ${given.hydrology} and Medieval Trade. See Files in each class.`);
 });
 
+test("files left by the last quit stay listed in their class until files are added to that class, and are not counted with what is added now", () => {
+	const left = [{ className: given.hydrology, files: ["week-6.pdf"] }, { className: given.cellBiology, files: ["cells.pdf"] }, { className: "Medieval Trade", files: ["guilds.pdf"] }];
+	const notAdded = (now: Workspace, className: string): string => withClass(view(run(pick(now, className).workspace, { kind: "tab", tab: "files" }).workspace), "file-list").map(texts).join();
+	const back = run(loaded, { kind: "leftImport", left }).workspace;
+	const adding = run(pick(back, given.hydrology).workspace, { kind: "drop", paths: ["/a/week-6.pdf"] }).workspace;
+	assert.equal(notAdded(adding, given.hydrology), "");
+	assert.match(notAdded(adding, given.cellBiology), /cells\.pdf/);
+	assert.match(notAdded(adding, "Medieval Trade"), /guilds\.pdf/);
+	const both = run(pick(adding, given.cellBiology).workspace, { kind: "drop", paths: ["/b/cells.pdf"] }).workspace;
+	assert.equal(notAdded(both, given.cellBiology), "", "a file that is being added again is still called not added");
+	const stopped = run(pick(both, "Medieval Trade").workspace, { kind: "stop" }, { kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/week-6.pdf", imported: false, message: "" }], stopped: true } }).workspace;
+	assert.equal(stopped.toast?.text, "Stopped. No files were added.");
+	assert.match(notAdded(stopped, "Medieval Trade"), /guilds\.pdf/);
+	const partly = run(pick(adding, "Medieval Trade").workspace, { kind: "stop" }, { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/week-6.pdf", imported: true, message: "", length: "1 page" } }, { kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/week-6.pdf", imported: true, message: "" }, { file: "/a/week-7.pdf", imported: false, message: "" }], stopped: true } }).workspace;
+	assert.equal(partly.toast?.text, "Stopped. The file already added stays, and 1 was not added.");
+	assert.ok(partly.classes);
+	const listed = run(partly, { kind: "classes", ticket: partly.classTicket, view: partly.classes }).workspace;
+	assert.doesNotMatch(listed.announcement, /of \d files? added/, "what the notice says was said twice");
+});
+
 test("quit while Claude answered: a question from an old chat opens that chat, with the mode and the picked files it was asked with", () => {
 	const back = broughtBack({ ...leftByQuit, conversation: 1, mode: "example", files: ["watershed-notes.pdf"] });
 	assert.deepEqual(back.requests.filter((each) => each.call === "showConversation").map((each) => each.conversation), [1]);
