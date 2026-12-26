@@ -2455,6 +2455,12 @@ test("after a double click on Ask, a chat or New chat, what is typed lands in th
 	),
 );
 
+async function pressStamped(page: WindowPage, x: number, y: number, seconds: number, clickCount = 1): Promise<void> {
+	for (const type of ["mousePressed", "mouseReleased"]) {
+		await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount, timestamp: seconds });
+	}
+}
+
 test("a double click on Send sends once and stops nothing, also when the hand is unsteady or the answer is already in, and what is typed next lands in the message box", { skip }, async (t: TestContext) => {
 	const send = q(".composer .send");
 	const calls = (page: WindowPage): Promise<{ asks: number; stops: number }> =>
@@ -2468,8 +2474,10 @@ test("a double click on Send sends once and stops nothing, also when the hand is
 				await page.click(questionBox);
 				await page.type("What is base flow?");
 				const { x, y } = await page.centreOf(send);
-				await page.pressAt(x, y);
-				await page.pressAt(x + 2, y + 1, secondCounts);
+				const began = Date.now() / 1000;
+				await pressStamped(page, x, y, began);
+				await page.waitFor(askDelay === 0 ? `${send} !== null && document.querySelectorAll(".replies > li").length === ${inNewChat ? "1" : "3"}` : `${q(".composer .stop-answer")} !== null`);
+				await pressStamped(page, x + 2, y + 1, began + 0.2, secondCounts);
 				await page.type("How is it measured?");
 				assert.deepEqual(await calls(page), sentOnce, what);
 				assert.equal(await page.evaluate<string>(`${questionBox}.value`), "How is it measured?", what);
@@ -2489,32 +2497,39 @@ test("Stop counts a press right after Return, right after a click on another par
 		await page.type("What is base flow?");
 		const { x, y } = await page.centreOf(send);
 
+		const isAsking = `${stop} !== null`;
+		let at = Date.now() / 1000;
+		const pressAfter = async (seconds: number, left = x, clickCount = 1): Promise<void> => {
+			at += seconds;
+			await pressStamped(page, left, y, at, clickCount);
+		};
+
 		await page.key("Enter", "Enter", 13);
-		await page.pressAt(x, y);
+		await page.waitFor(isAsking);
+		await pressAfter(0);
 		await page.waitFor(isBack);
 		assert.equal(await stops(), 1, "after Return");
 
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.pressAt(x - 11, y);
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.15, x - 11);
 		await page.waitFor(isBack);
 		assert.equal(await stops(), 2, "a press elsewhere on the button is a press of its own");
 
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.pressAt(x, y);
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
 		await page.waitFor(isBack);
+		await pressAfter(0.15);
 		assert.deepEqual([await stops(), await asks()], [3, 3], "a second press on Stop does not send the question again");
+		assert.equal(await page.evaluate(isBack), true);
 
-		await page.evaluate("(() => { const ask = tutor.stopAsk; tutor.stopAsk = () => { setTimeout(ask, 800); return Promise.resolve(); }; })()");
-		await page.wait(800);
+		await page.evaluate("void (tutor.stopAsk = () => Promise.resolve())");
 		await page.key("Enter", "Enter", 13);
-		await page.waitFor(`${stop} !== null`);
-		await page.pressAt(x, y);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
 		assert.equal(await page.evaluate<boolean>(`${stop}.disabled`), true, "stopping takes a while");
-		await page.pressAt(x, y, 2);
+		await pressAfter(0.15, x, 2);
 		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true, "a double click on Stop leaves the cursor in the message box");
 	}),
 );
@@ -2526,14 +2541,12 @@ test("presses on Stop that follow each other fast stop the answer once 0.7 secon
 		await page.click(questionBox);
 		await page.type("What is base flow?");
 		const { x, y } = await page.centreOf(q(".composer .send"));
-		const mouse = (type: string, clickCount: number): Promise<unknown> => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
-		const began = Date.now();
+		const began = Date.now() / 1000;
 		const stops: number[] = [];
 		for (const [after, clickCount] of [[0, 1], [580, 1], [950, 2], [1320, 3], [1690, 4]] as const) {
-			await page.wait(Math.max(0, began + after - Date.now()));
-			await mouse("mousePressed", clickCount);
-			await mouse("mouseReleased", clickCount);
+			await pressStamped(page, x, y, began + after / 1000, clickCount);
 			stops.push(await calls("stopAsk"));
+			await page.waitFor(`${q(stops.at(-1) === 0 ? ".composer .stop-answer" : ".composer .send")} !== null`);
 		}
 		assert.deepEqual(stops, [0, 0, 1, 1, 1]);
 		assert.equal(await calls("ask"), 1);
