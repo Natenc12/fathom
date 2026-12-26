@@ -77,6 +77,16 @@ pictures of pages and slides for the window.
   form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
   `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added
   earlier keep the text they were read with until they are deleted and added again.
+- **An Arabic or Hebrew PDF page is read by where its letters stand.** A PDF holds such a page as
+  letters placed from left to right, often without its spaces. pypdf reads every page first. When
+  that text has at least three Arabic or Hebrew letters, the same process asks PDFium for the page's
+  letters with their places, puts them in lines, and writes each line in the order it is read:
+  numbers, words and formulas in Latin letters keep their own order inside it, and brackets, full
+  stops and minus signs go where the reader meets them. Every other page keeps pypdf's text, and so
+  does a page with over 50,000 letters, or one that PDFium cannot read or gives less than half of. A
+  cited passage is looked for on the page in this same order, so it is marked. A file that names
+  its own letters wrongly still reads wrongly. A formula of numbers alone in Hebrew text, such as
+  `8−14+8=2`, can come out from right to left, and a stacked fraction is split over lines.
 - **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
@@ -171,6 +181,7 @@ pictures of pages and slides for the window.
   slide's stored text at its notes heading.
 - `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
 - `src/gct/ingest/equations.py`: reads a PowerPoint equation as one line.
+- `src/gct/ingest/right_to_left.py`: puts the letters of an Arabic or Hebrew PDF page in reading order.
 - `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
@@ -179,7 +190,7 @@ pictures of pages and slides for the window.
   to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
-  `tests/gct/ingest/test_pdf_text.py`,
+  `tests/gct/ingest/test_pdf_text.py`, `tests/gct/ingest/test_right_to_left.py`,
   `tests/gct/ingest/test_equations.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,

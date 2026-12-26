@@ -9,14 +9,17 @@ import zlib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
+    import pypdfium2 as pdfium
     from pypdf import PageObject, PdfReader
     from pypdf.generic import DictionaryObject, PdfObject, StreamObject
 
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
+from gct.ingest.right_to_left import Reading, in_reading_order, reads_from_the_right
 from gct.ingest.scripts import Piece, joined, written
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
@@ -366,16 +369,22 @@ def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str, t
         parts.append(text)
 
     text = page.extract_text(visitor_text=seen) or ""
-    if (
-        "".join(parts) != text
-        or page.get("/Rotate", 0) != 0
-        or len(typed) > MOST_BOXES_PLACED
-        or len(words) > _MOST_WORDS_PLACED
-    ):
+    is_placed = "".join(parts) == text and page.get("/Rotate", 0) == 0
+    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
+    return _with_typed(text, parts, words if is_placed else None, typed, boxes)
+
+
+def _with_typed(
+    text: str,
+    parts: list[str],
+    words: list[Words] | None,
+    typed: list[_Typed],
+    boxes: list[Edges],
+) -> tuple[str, str, tuple[int, ...]]:
+    if words is None or len(typed) > MOST_BOXES_PLACED or len(words) > _MOST_WORDS_PLACED:
         first = text.count("\n") + 1
         added = tuple(range(first, first + len(typed)))
         return "\n".join([text, *(each.text for each in typed)]), text, added
-    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
     after: dict[int, list[str]] = {}
     for each, box in zip(typed, boxes, strict=True):
         place = place_after(box, boxes, words)
@@ -512,6 +521,64 @@ def _is_damaged(page: PageObject) -> bool:
         return True
 
 
+class _RightToLeft:
+    def __init__(self, path: _Source) -> None:
+        self._path = path
+        self._document: pdfium.PdfDocument | None = None
+        self._opens = True
+
+    def read(self, number: int) -> Reading | None:
+        if not self._opens:
+            return None
+        try:
+            return self._read(number)
+        except MemoryError:
+            raise
+        except Exception:
+            self._opens = self._document is not None
+            return None
+
+    def _read(self, number: int) -> Reading | None:
+        import pypdfium2 as pdfium
+
+        if self._document is None:
+            path = self._path
+            self._document = pdfium.PdfDocument(
+                path.data if isinstance(path, FileSnapshot) else path
+            )
+        page = self._document[number - 1]
+        try:
+            text_page = page.get_textpage()
+            try:
+                return in_reading_order(text_page)
+            finally:
+                text_page.close()
+        finally:
+            page.close()
+
+    def close(self) -> None:
+        if self._document is not None:
+            self._document.close()
+
+
+def _from_the_right(
+    reading: Reading, page: PageObject, typed: list[_Typed]
+) -> tuple[str, str, tuple[int, ...]]:
+    text = reading.text
+    if not typed:
+        return text, text, ()
+    starts = [0, *(run.end for run in reading.runs)]
+    parts = [text[start:end] for start, end in pairwise([*starts[:-1], len(text)])]
+    words = [Words(at, -run.right, -run.left, run.y) for at, run in enumerate(reading.runs)]
+    boxes = [(-each.right, each.bottom, -each.left, each.top) for each in typed]
+    is_upright = page.get("/Rotate", 0) == 0
+    return _with_typed(text, parts, words if is_upright else None, typed, boxes)
+
+
+def _length(text: str) -> int:
+    return len("".join(text.split()))
+
+
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     from pypdf import PdfReader, apply_configuration, get_configuration
     from pypdf.errors import DependencyError, LimitReachedError
@@ -540,6 +607,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
     failures: list[Exception] = []
+    right_to_left = _RightToLeft(path)
     for at, i in enumerate(numbers):
         try:
             page = reader.pages[at]
@@ -549,6 +617,10 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             else:
                 text = printed = page.extract_text() or ""
                 typed_lines = ()
+            if reads_from_the_right(printed):
+                reading = right_to_left.read(i)
+                if reading is not None and 2 * _length(reading.text) >= _length(printed):
+                    text, printed, typed_lines = _from_the_right(reading, page, typed)
             damaged = _is_damaged(page)
             if damaged and not text.strip():
                 raise ValueError(f"page {i} is damaged")
@@ -567,6 +639,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
                 if typed
                 else ParsedUnit(text=text, file=path.name, page_or_slide=i)
             )
+    right_to_left.close()
     if failures and len(failures) == len(numbers):
         raise ParseError(
             "unparseable", f"could not extract text from any page of {path.name}: {failures[0]}"
