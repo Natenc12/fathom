@@ -3,7 +3,10 @@ from __future__ import annotations
 import errno
 import math
 import os
+import stat
+import threading
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -31,6 +34,7 @@ MAX_FILE_BYTES = 250_000_000
 MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
 UNSEARCHABLE_SHARE = 1 / 4
+STOP_CHECK_SECONDS = 0.05
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
@@ -170,7 +174,7 @@ def _import(
         )
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
-    original = _read(path)
+    original = _read(path, stop)
     with _working_copy(name), _installed(name):
         count, units = _parse(FileSnapshot(name, original), kind, read)
     try:
@@ -240,15 +244,37 @@ def _unsearchable(original: bytes, name: str, count: int, units: list[ParsedUnit
     return found if found >= enough else 0
 
 
-def _read(path: Path) -> bytes:
+def _contents(path: Path) -> tuple[bytes, int]:
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(f"{path.name} is not an ordinary file")
+    with path.open("rb") as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > MAX_FILE_BYTES:
+            return b"", size
+        original = source.read(MAX_FILE_BYTES + 1)
+        return original, len(original)
+
+
+def unless_stopped[Found](find: Callable[[], Found], stop: Callable[[], None] | None) -> Found:
+    finding: Future[Found] = Future()
+
+    def run() -> None:
+        try:
+            finding.set_result(find())
+        except BaseException as exc:
+            finding.set_exception(exc)
+
+    threading.Thread(target=run, name="look at a chosen file", daemon=True).start()
+    while not wait([finding], timeout=STOP_CHECK_SECONDS).done:
+        if stop is not None:
+            stop()
+    return finding.result()
+
+
+def _read(path: Path, stop: Callable[[], None] | None) -> bytes:
     name = path.name
-    original = b""
     try:
-        with path.open("rb") as source:
-            size = os.fstat(source.fileno()).st_size
-            if size <= MAX_FILE_BYTES:
-                original = source.read(MAX_FILE_BYTES + 1)
-                size = len(original)
+        original, size = unless_stopped(lambda: _contents(path), stop)
     except FileNotFoundError as exc:
         raise _Refusal(
             RefusalReason.MISSING,
