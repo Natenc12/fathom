@@ -688,15 +688,13 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if isinstance(shape, Connector):
         _paint_connector(draw, shape, box, frame, turn)
         return
-    if frame.turning.pixels_left <= 0:
+    if turn != _UPRIGHT and (frame.turning.pixels_left <= 0 or isinstance(shape, GraphicFrame)):
+        box = _centred(turn.point(*_middle(box)), box[2] - box[0], box[3] - box[1])
         turn = _UPRIGHT
     if isinstance(shape, Picture):
         _paste_picture(image, shape, box, turn, frame.turning)
     elif turn == _UPRIGHT:
         _paint_upright(draw, shape, box, frame)
-    elif isinstance(shape, GraphicFrame):
-        moved = _centred(turn.point(*_middle(box)), box[2] - box[0], box[3] - box[1])
-        _paint_upright(draw, shape, moved, frame)
     else:
         _paint_turned(image, draw, shape, box, frame, turn)
 
@@ -711,7 +709,7 @@ def _paint_turned(
 ) -> None:
     if turn.mirrored:
         turn = turn.around(box, 0, mirror_x=True)
-    if _is_known(shape):
+    if _is_known(shape) and _look(shape, frame) is not None:
         edge = _line_width(shape, frame) + 1
         around = box[0] - edge, box[1] - edge, box[2] + edge, box[3] + edge
         _paint_layer(
@@ -740,8 +738,8 @@ def _paint_turned(
     elif pieces:
         extents = [draw.textbbox(each.at, each.text, font=each.font) for each in pieces]
         written = (
-            min(each[0] for each in extents) - 1,
-            min(each[1] for each in extents) - 1,
+            min(*(each[0] for each in extents), *(each.at[0] for each in pieces)) - 1,
+            min(*(each[1] for each in extents), *(each.at[1] for each in pieces)) - 1,
             max(each[2] for each in extents) + 1,
             max(each[3] for each in extents) + 1,
         )
@@ -833,14 +831,23 @@ def _geometry(shape) -> str | None:
         return "rectangle"
 
 
-def _paint_geometry(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Frame) -> None:
+type _Colour = tuple[int, int, int]
+
+
+def _look(shape, frame: _Frame) -> tuple[str, _Colour | None, _Colour | None] | None:
     kind = _geometry(shape)
     if kind is None or not hasattr(shape, "fill"):
-        return
+        return None
     fill = _fill_colour(shape.fill, frame.palette)
     outline = _line_colour(shape, frame)
-    if fill is None and outline is None:
+    return None if fill is None and outline is None else (kind, fill, outline)
+
+
+def _paint_geometry(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Frame) -> None:
+    look = _look(shape, frame)
+    if look is None:
         return
+    kind, fill, outline = look
     width = _line_width(shape, frame) if outline is not None else 0
     x0, y0, x1, y1 = box
     if kind == "ellipse":

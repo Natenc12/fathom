@@ -11,7 +11,8 @@ from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pptx.util import Inches
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.util import Inches, Pt
 
 from gct.ingest import pictures
 
@@ -414,3 +415,66 @@ def test_a_picture_turned_a_quarter_has_no_dark_edge(tmp_path: Path, rot: int):
         ),
     )
     assert image.convert("L").getextrema()[0] > 200
+
+
+@pytest.mark.parametrize("degrees", [90, 180, 270])
+def test_turned_text_keeps_all_its_ink_at_any_size_and_place(tmp_path: Path, degrees: int):
+    places = [(points, step) for points in range(8, 33, 3) for step in range(6)]
+
+    def letters(turn_by: int) -> list[Image.Image]:
+        deck = Presentation()
+        deck.slide_width, deck.slide_height = Inches(10), Inches(7.5)
+        for points, step in places:
+            shapes = deck.slides.add_slide(deck.slide_layouts[6]).shapes
+            across, down = Inches(3 + step * 0.0137), Inches(3 + step * 0.0173)
+            box = shapes.add_textbox(across, down, Inches(2.013), Inches(1.007 + step * 0.0031))
+            box.text = "270H l"
+            box.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+            box.text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
+            box.text_frame.paragraphs[0].runs[0].font.size = Pt(points)
+            turned(box, turn_by * 60_000)
+        deck.save(str(tmp_path / "deck.pptx"))
+        original = (tmp_path / "deck.pptx").read_bytes()
+        slides = pictures.draw_pages(original, ".pptx", range(1, len(places) + 1)).pictures
+        return [Image.open(io.BytesIO(each.image)).convert("L") for each in slides]
+
+    def weight(image: Image.Image) -> float:
+        return sum((255 - light) * count for light, count in enumerate(image.histogram()))
+
+    for place, upright, shown in zip(places, letters(0), letters(degrees), strict=True):
+        assert weight(shown) == pytest.approx(weight(upright), rel=0.04), place
+
+
+def test_shapes_that_are_not_drawn_leave_the_turning_to_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "MOST_PIXELS_TURNED", 100_000)
+
+    def draw(shapes):
+        for _ in range(3):
+            path = shapes.build_freeform(Inches(1), Inches(1))
+            path.add_line_segments([(Inches(8), Inches(1)), (Inches(8), Inches(6))])
+            turned(path.convert_to_shape(), 1_800_000)
+        turned(shapes.add_picture(photo(), Inches(3), Inches(2), Inches(4), Inches(2)), 10_800_000)
+
+    assert quarters(slide_drawn(tmp_path, draw), (500, 300), 400, 200) == (BLACK, BLUE, RED, GREEN)
+
+
+def test_past_the_limit_what_is_in_a_turned_group_still_stands_where_the_group_puts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "MOST_PIXELS_TURNED", 0)
+
+    def draw(shapes):
+        group = shapes.add_group_shape()
+        group.shapes.add_picture(photo(), Inches(2), Inches(3), Inches(2), Inches(1))
+        block = group.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, Inches(6), Inches(3), Inches(2), Inches(1)
+        )
+        block.fill.solid()
+        block.fill.fore_color.rgb = RGBColor(*RED)
+        turned(group, 10_800_000)
+
+    image = slide_drawn(tmp_path, draw)
+    assert quarters(image, (700, 350), 200, 100) == UPRIGHT
+    assert quarters(image, (300, 350), 200, 100) == (RED,) * 4
