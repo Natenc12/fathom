@@ -76,6 +76,7 @@ UNFINISHED = (
 READS = (
     "list",
     "conversations",
+    "questions",
     "show",
     "source",
     "map",
@@ -601,6 +602,7 @@ class Helper:
             "ask": self._ask,
             "guide": self._guide,
             "conversations": self._conversations,
+            "questions": self._questions,
             "show": self._show,
             "source": self._source,
             "check": self._check,
@@ -1112,6 +1114,23 @@ class Helper:
                     }
                     for each in found
                 ],
+            }
+        )
+
+    def _questions(self, request: _Request, notices: io.StringIO) -> _Reply:
+        with self._existing(notices) as library:
+            asked = library.asked_questions()
+        return _Reply(
+            result={
+                "questions": [
+                    {
+                        "class": each.class_name,
+                        "conversation": each.conversation,
+                        "reply": each.reply,
+                        "question": each.question,
+                    }
+                    for each in asked
+                ]
             }
         )
 

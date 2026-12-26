@@ -243,6 +243,20 @@ it needs and draws what comes back.
   heard, in the class they were spoken in, so leaving or quitting before a dictation ends keeps what
   the box showed. How they are saved is on the [bridge](bridge.md) page.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **A guide has a message box of its own.** While a guide is under way in the open chat, the box holds
+  that guide's try, and the class's own words wait out of sight. If there are any, the empty box says
+  they are kept, until the first step is answered. Any other chat shows the class's own words
+  again, and the try is back when its chat is opened. So a try is never sent as a question or to
+  another guide, nor a question as a try. When the guide ends, its unsent words, also those in the
+  card's own field, go into the class's box: under the words waiting there, on a new line. If it ends while its
+  chat is not open, they go there when that chat is opened. One exception: words typed ahead in a guide
+  started from an answer, whose first step is stopped from another chat, go straight into the box open
+  there. No words replace others, and sending one try leaves words typed in the other field. A try goes with
+  its chat when that is moved, and is deleted with it, unless Undo is pressed. A guide is gone after
+  Fathom is quit, but its unsent words, and a typed try whose step had not come, are saved and are in the class's
+  box at the next start. A dictation stops
+  when the box changes owner, and what was heard stays with the box it was spoken into.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
   its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
   same chat, limited to the picked files the class still has, also under a new name. Once it
@@ -316,8 +330,9 @@ it needs and draws what comes back.
   behind Search, and the tooltip of that button names the key. If words were typed since then in the
   field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
   on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
-  page, which can be in another field, and it goes back at most about 300 edits. Words that Fathom put in a box or took out of it stay so, as when
-  another class shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  page, which can be in another field. It stops only past 20 million characters kept for a field, about
+  6,300 typed one by one. Words that Fathom put in a box or took out of it stay so, as when another class
+  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.
   (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
@@ -410,6 +425,9 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  When Rename or Move from a menu has to wait, it goes back to the row, or to the chat's title in the top bar
+  if the menu was opened there and the class list is hidden. If another name is being typed, it goes back to that
+  name, with nothing selected anew.
   Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
   in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.
@@ -448,6 +466,29 @@ it needs and draws what comes back.
   that of a new class. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
+- **One hidden line tells a screen reader how things ended.** A line that arrives with its words
+  already in it is often not read out. So one status line, which nobody sees, is always in the page,
+  and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
+  shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
+  why any of these failed. It names the class when that is not the one on screen, and is
+  emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
+  are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
+  the line says only that it was not answered. A question that failed off screen, and anything that was
+  stopped, is said in the words of its notice. The words of every passing notice go in the line too,
+  with that Undo is there, until the notice goes, and no notice is a status itself. A step for a guide
+  that was put aside is said with the guide's question. A Review question is not put in the line: it
+  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
+  are taken away again, nothing else in that notice is said a second time. What Undo brings back is
+  said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
+  quote is said there too. Search has a hidden line of its own, which says once that it is
+  looking through the questions, and once that nothing matches.
+  When a guide starts over unsent words, the line says that they are kept.
+  How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **Questions are headings.** A screen reader can go from question to question in a chat, and to the
+  name of an open source or file and of each file on the Map. A practice problem shows no question,
+  so its own top line is its heading.
+  (`desktop/renderer/view.ts`)
 - **Every class has a shape and colour of its own.** They stand in front of its name in the class
   list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
   five colours make 25 pairs, so the first 25 classes all look different. A class keeps the pair saved
@@ -486,6 +527,9 @@ it needs and draws what comes back.
   Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
   that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **What has to wait for an answer says so.** While an answer is on its way, its chat can be opened from
+  Home's Resume and from Search. The class's other chats and a new one have to wait: their buttons are
+  greyed, and Search and ⌘N say why. (`waitsForAnswer` in `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
@@ -493,7 +537,7 @@ it needs and draws what comes back.
   Arabic "؟" are a question, so asking them is the row Enter takes. From Home they can go to any class
   with files, so with more than one Enter waits until a class is picked, and a line above the rows says
   so. However many classes there are, the best three other matches keep a place under them. The one row
-  above it is a chat of the open class (of any class, from Home) that has that very question. While
+  above it is a chat of the open class (of any class, from Home) in which that very question was asked. While
   they cannot be asked, no other row is selected, so Enter opens nothing until an arrow key picks a row,
   and a line above the rows says why. A row picked with the arrows stays picked when others come in above
   it, and if it goes, nothing is selected and Enter waits. A press of the mouse on a row that moves away
@@ -501,6 +545,14 @@ it needs and draws what comes back.
   Search stays open with the typed words. Among equal matches the open
   class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
+- **Search finds the questions asked in saved chats, and opens the chat at that question.** Such a row
+  shows the question, its chat and its class, and stands below every name that has the words. One chat
+  fills three rows at most, and a question in the same words as its chat's name has no row of its own.
+  Answers and the practice problems Fathom made up are not searched. The questions are read when Search
+  opens, not at launch, and let go when it closes. If they arrive after typing began, Enter still does
+  what it would have done, also when that is nothing, and the picked row scrolls back into sight unless
+  the mouse is held. The question opened goes to the top of the page, over the place left
+  in that chat, as soon as the chat is open and on screen. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, a class that its new name has moved, and the open chat when a question puts it first. A hidden list that comes back shows the
