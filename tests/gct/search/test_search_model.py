@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from tokenizers import Tokenizer
 
 from gct.search import model
 
@@ -137,7 +138,7 @@ def test_load_refuses_a_file_whose_fingerprint_does_not_match_and_never_loads_it
     (folder / "tokenizer.json").write_bytes(good[model.url(pins[1])])
     loaded: list[object] = []
     monkeypatch.setattr(model, "_start_session", lambda *a, **k: loaded.append(a))
-    monkeypatch.setattr(model.Tokenizer, "from_str", lambda *a, **k: loaded.append(a))
+    monkeypatch.setattr(Tokenizer, "from_str", lambda *a, **k: loaded.append(a))
 
     with pytest.raises(model.ModelCheckError, match="model.onnx"):
         model.load(tmp_path)
