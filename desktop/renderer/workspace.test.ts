@@ -1279,6 +1279,8 @@ test("failed ask: of two files with one name only the picked one is asked about 
 	const asking = run(ask(run(inHydrology, withFiles((files) => [...files, { ...notesNow, id: "d-twin" }]), { kind: "aim", className: given.hydrology, id: notesId }).workspace, "What is base flow?").workspace);
 	const failed = run(asking.workspace, askFailed).workspace;
 	assert.deepEqual(run(failed, clicked(only(askAgainButtons(failed)))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId]]);
+	const otherRenamed = run(asking.workspace, { kind: "renamed-file", className: given.hydrology, id: "d-twin", view: { shown: "renamed", name: "twin.pdf" } }).workspace;
+	assert.deepEqual(unanswered(otherRenamed)?.files, ["watershed-notes.pdf"], "the file that was not picked has the new name");
 
 	const gone = run(asking.workspace, withFiles((files) => files.filter((file) => file.id !== notesId)), askFailed).workspace;
 	assert.deepEqual(withClass(view(gone), "note").map(texts), ["The file you picked is no longer in this class. Ask again searches all its files."]);
