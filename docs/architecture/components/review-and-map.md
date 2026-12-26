@@ -19,6 +19,8 @@ Two study aids built from one class's files.
 - The review session picks passages, asks the write and check steps to make questions and verdicts
   through the Claude link, and saves the schedule in the library.
 - The course map is built by the helper's map operation from the library's passages and headings.
+  The helper keeps the topics and links of the last class asked for until that class's files
+  change; which pages are cited is counted anew each time.
 - The window shows the review screen and the map panel. It asks again what is due after every
   checked answer and every new question, so the class list is right when a review is left halfway.
   When the day changes while the window is open, it asks again too and closes a finished review. A

@@ -106,8 +106,9 @@ _KINDS = {
         max_units=MAX_SLIDES,
         split="Split it into smaller decks and import each one.",
         too_long="{name} is too big for the tutor once unpacked: the limits are 1 GB in all, "
-        "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
-        "Remove large videos or pictures, or split the deck, and import it again.",
+        "512 MB for any one picture or video, 32 MB for the text and charts of any one slide, "
+        "128 MB for those of all slides, and 10,000 slides, pictures and other pieces. "
+        "Remove large videos, pictures or charts, or split the deck, and import it again.",
     ),
 }
 
