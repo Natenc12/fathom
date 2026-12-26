@@ -583,17 +583,28 @@ def test_import_leaves_no_named_copy_to_survive_a_quit_while_reading(
     assert list(scratch.iterdir()) == []
 
 
-def test_the_working_copy_is_removed(library, biology, files, tmp_path, monkeypatch):
+def test_reading_a_file_and_drawing_its_pages_leaves_no_copy_of_it(
+    library, biology, files, seen_apart, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    write_pptx(files / "Tissues.pptx", ["Osmosis"])
     write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
+    write_part_scanned_pdf(files / "Reader.pdf", ["Mitochondria make ATP", SCAN, SCAN])
     write_pdf(files / "Broken.pdf", ["Mitochondria make ATP", "More"])
     cut_in_half(files / "Broken.pdf")
 
-    assert isinstance(import_file(library, biology, files / "Cells.pdf"), Imported)
+    for name in ("Cells.pdf", "Tissues.pptx", "Reader.pdf"):
+        added = import_file(library, biology, files / name)
+        assert isinstance(added, Imported)
+        assert library.picture_state(added.document.id) == "drawn"
+    assert added.unsearchable == 2
     assert isinstance(import_file(library, biology, files / "Broken.pdf"), Refused)
 
+    seen = seen_apart()
+    assert [path for path in seen.files if path.is_file()] == []
+    assert seen.programs == []
     assert list(scratch.iterdir()) == []
 
 
