@@ -409,6 +409,15 @@ test("in a small window the newest notice stands alone and says how many are und
 				await page.waitFor(q(".popup"));
 				await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
 			}
+			if (size.width === 640) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 400, deviceScaleFactor: 1, mobile: false });
+				await page.evaluate("document.querySelector('.class[data-chosen] [aria-label^=\"New chat\"]').click()");
+				await page.waitFor(q(".begin"));
+				await page.evaluate("document.querySelector('.toast-undo').focus()");
+				await page.wait(100);
+				assert.deepEqual((await undosInSight()).slice(0, 3), [true, true, true], "in a new chat the others come up over the message box");
+				await page.evaluate(`${questionBox}.focus()`);
+			}
 			await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
 			await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
 			await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });

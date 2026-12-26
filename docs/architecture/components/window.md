@@ -188,7 +188,7 @@ it needs and draws what comes back.
   own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
   holds them all. Three show in full where there is room, and the rest are scrolled to. In a
   small window (under 900px wide or 620px high) only the newest shows, with how many are under it, and
-  the pointer or the cursor on it brings up the rest. Every page and the chat keep room at their end for
+  the pointer or the cursor on it brings up the rest, over the message box of a new chat too. Every page and the chat keep room at their end for
   the notices, so all of them can be scrolled clear. That room stays after a notice goes for as long as
   taking it away would move the page. While Search is open the notices are at the foot of the window,
   and its list ends above them. A notice that sends the person back to a question goes when that chat is

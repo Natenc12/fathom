@@ -3141,6 +3141,10 @@ kbd {
 		max-height: calc(var(--newest-notice, 162px) + 29px);
 	}
 
+	.toasts:is(:hover, :focus-within) {
+		top: auto;
+	}
+
 	.toasts:not(:hover, :focus-within) .toast {
 		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 	}
