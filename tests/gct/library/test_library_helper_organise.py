@@ -571,6 +571,44 @@ def test_stopping_within_one_file_abandons_it_unsaved_and_lists_it_with_the_file
         assert [each.filename for each in library.list_documents(hydrology.id)] == ["a.pdf"]
 
 
+def test_stop_works_while_a_file_is_still_on_its_way_to_this_mac(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    helper, lines, written, thread = _serve(path)
+    waiting, arrived = threading.Event(), threading.Event()
+
+    def on_its_way(_file: Path) -> tuple[bytes, int]:
+        waiting.set()
+        assert arrived.wait(60)
+        return b"", 0
+
+    monkeypatch.setattr(importer, "_contents", on_its_way)
+    lines.put(
+        _line(
+            "import-1",
+            "import",
+            **{"class": "Hydrology", "files": [str(_a_file(tmp_path, "a.pdf"))]},
+        )
+    )
+    assert waiting.wait(30)
+    lines.put(_line("stop-1", "stop-import", target="import-1"))
+    lines.put(_line("add-1", "add-class", name="Biology"))
+    lines.put(None)
+    thread.join(20)
+    ended = not thread.is_alive()
+    arrived.set()
+    thread.join(60)
+
+    assert ended
+    replies = {each["id"]: each for each in written if each["type"] == "reply"}
+    assert replies["import-1"]["result"]["stopped"] is True
+    [outcome] = replies["import-1"]["result"]["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    assert replies["add-1"]["ok"] is True
+
+
 def _citing_the_file(path: Path) -> tuple[str, str]:
     with Library(path) as library:
         hydrology = library.create_class("Hydrology")

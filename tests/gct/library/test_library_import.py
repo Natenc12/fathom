@@ -578,6 +578,11 @@ def _word_file_renamed(path: Path) -> Path:
     return path
 
 
+def _pipe(path: Path) -> Path:
+    os.mkfifo(path)
+    return path
+
+
 def _folder(path: Path) -> Path:
     path.mkdir()
     return path
@@ -706,6 +711,13 @@ REFUSALS = {
         RefusalReason.MISSING,
         "Moved.pdf is not there any more. Check that it has not been moved, renamed or "
         "deleted, then try again.",
+    ),
+    "pipe named like a PDF": (
+        "Pipe.pdf",
+        _pipe,
+        RefusalReason.UNREADABLE,
+        "Pipe.pdf could not be opened. Check that it is downloaded to this Mac and that you "
+        "have permission to open it, then try again.",
     ),
     "folder named like a PDF": (
         "Notes.pdf",
