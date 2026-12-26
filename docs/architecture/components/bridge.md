@@ -69,7 +69,8 @@ closed on.
   (`desktop/kept-question.ts`)
 - **When the window's page crashes, Fathom quits and opens again.** What quitting already takes care
   of then holds here too: a question without its answer is back in its box. Loading only the page
-  again would leave it out of step with the answers and imports that are still running. If the page
+  again would leave it out of step with the answers and imports that are still running. The
+  window is gone for as long as quitting takes, usually a second or two. If the page
   crashes again within a minute of that, a message asks whether to try once more or quit, so Fathom
   never opens in a loop. (`desktop/main-crash.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a

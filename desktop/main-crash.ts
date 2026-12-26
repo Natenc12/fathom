@@ -15,6 +15,7 @@ export const crashedAgain = {
 interface App {
 	relaunch: (options: { args: string[] }) => void;
 	quit: () => void;
+	once: (event: "before-quit", quitting: () => void) => unknown;
 }
 
 export function restartAfterCrash(
@@ -23,10 +24,15 @@ export function restartAfterCrash(
 	ask: (question: MessageBoxOptions) => Promise<{ response: number }>,
 	now: () => number = Date.now,
 ): (reason: string) => Promise<void> {
+	let ending = false;
+	app.once("before-quit", () => {
+		ending = true;
+	});
 	return async (reason) => {
-		if (reason === "clean-exit") {
+		if (reason === "clean-exit" || ending) {
 			return;
 		}
+		ending = true;
 		const again = started.arguments.includes(afterCrash) && now() - started.at < soonAgain;
 		if (!again || (await ask(crashedAgain)).response === 0) {
 			app.relaunch({ args: [...started.arguments.filter((each) => each !== afterCrash), afterCrash] });

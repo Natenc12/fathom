@@ -179,9 +179,7 @@ function start(setup: Setup): void {
 			}
 		},
 	);
-	const crashed = restartAfterCrash(app, { arguments: process.argv.slice(1), at: Date.now() }, (question) =>
-		dialog.showMessageBox(window, question),
-	);
+	const crashed = restartAfterCrash(app, { arguments: process.argv.slice(1), at: Date.now() }, (question) => dialog.showMessageBox(question));
 	window.webContents.on("render-process-gone", (_event, { reason }) => {
 		void crashed(reason);
 	});
