@@ -385,7 +385,12 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
 
 
 def main() -> None:
-    from gct.ingest.pictures import Original, draw_each
+    try:
+        from gct.ingest.pictures import Original, draw_each
+    except (ImportError, OSError) as exc:
+        if "read" in json.loads(_receive(0, sys.maxsize)[0]):
+            _send(1, {"missing": str(exc)})
+        return
 
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:

@@ -219,6 +219,47 @@ def test_a_reading_process_that_cannot_start_is_a_plain_refusal(
     )
 
 
+@pytest.mark.parametrize("library_name", ["pypdfium2", "lxml.etree", "PIL._imaging", "pptx"])
+@pytest.mark.parametrize("error", ["ImportError", "OSError"])
+def test_with_a_damaged_install_every_file_is_refused_as_that_and_not_as_too_much(
+    library: Library,
+    class_id: str,
+    deck: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    library_name: str,
+    error: str,
+):
+    """A library that is gone raises ImportError; one that is cut short can raise OSError."""
+    damaged = Reader(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            f"""
+import sys
+
+class Damaged:
+    def find_spec(self, name, path=None, target=None):
+        if name == {library_name!r}:
+            raise {error}("it will not load")
+
+sys.meta_path.insert(0, Damaged())
+from gct.ingest import apart
+apart.main()
+""",
+        ]
+    )
+    monkeypatch.setattr(importer, "_reader", damaged)
+
+    for _ in range(2):
+        refused = importer.import_file(library, class_id, deck)
+        assert isinstance(refused, Refused)
+        assert refused.reason is RefusalReason.INSTALL_INCOMPLETE
+        assert "part of its own installation is missing" in refused.message
+    assert library.list_documents(class_id) == []
+    damaged.stop()
+
+
 @pytest.mark.parametrize(
     ("raised", "reason"),
     [
