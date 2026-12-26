@@ -1705,7 +1705,7 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 
 function sessionView(now: Workspace, session: ReviewSession): Node {
 	if (session.phase === "starting") {
-		return h("div", { class: "review-session" }, h("p", { class: "waiting", role: "status", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, "Writing questions from your pages…"), h("div", { class: "q-actions" }, press("Stop writing", { kind: "review", message: { kind: "end" } }, { class: "quiet-button stop-writing" }, icon("stop", 14), "Stop writing")));
+		return h("div", { class: "review-session" }, h("p", { class: "waiting", role: "status", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, "Writing questions from your pages…"));
 	}
 	if (session.phase === "failed") {
 		return h(

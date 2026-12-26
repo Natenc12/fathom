@@ -8,7 +8,6 @@ import type {
 	ReviewResultView,
 	ReviewScope,
 	ReviewStartView,
-	ReviewWork,
 } from "./contract.ts";
 
 export type Graded = Extract<ReviewResultView, { shown: "result" }>;
@@ -83,7 +82,7 @@ export type ReviewRequest =
 	| { call: "startReview"; className: string; ticket: number; scope?: ReviewScope }
 	| { call: "moreReview"; className: string; ticket: number; scope?: ReviewScope }
 	| { call: "checkReview"; className: string; question: number; answer: string | null; ticket: number }
-	| { call: "stopReview"; className: string; work: ReviewWork }
+	| { call: "stopCheck"; className: string }
 	| { call: "addReview"; className: string; passageId: string };
 
 export interface ReviewStep {
@@ -427,13 +426,13 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 		case "stopCheck":
 			return session?.phase !== "checking" || session.stopping
 				? { review: now, requests: [] }
-				: { review: { ...now, session: { ...session, stopping: true } }, requests: [{ call: "stopReview", className: session.className, work: "check" }] };
+				: { review: { ...now, session: { ...session, stopping: true } }, requests: [{ call: "stopCheck", className: session.className }] };
 		case "end": {
-			if (session === undefined) {
+			if (session === undefined || session.phase === "starting") {
 				return { review: now, requests: [] };
 			}
-			const work = session.phase === "starting" ? "start" : session.phase === "checking" ? "check" : session.fetching ? "more" : undefined;
-			return { review: { ...now, session: undefined }, requests: [...(work === undefined ? [] : [{ call: "stopReview", className: session.className, work } as const]), refreshed] };
+			const stops: ReviewRequest[] = session.phase === "checking" ? [{ call: "stopCheck", className: session.className }] : [];
+			return { review: { ...now, session: undefined }, requests: [...stops, refreshed] };
 		}
 		case "add": {
 			if (message.passageId in now.adds && now.adds[message.passageId] === addingLine) {

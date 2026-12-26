@@ -406,23 +406,6 @@ def test_stopping_an_answer_check_saves_no_grade_and_lets_the_next_request_run(
     assert due_now(course) == [due]
 
 
-@pytest.mark.parametrize("op", ["review-start", "review-more"])
-def test_stopping_a_review_question_being_written_saves_none(
-    op: str, course: Course, serve: Callable[..., Served]
-):
-    model = EndableModel(TransientGenerationError("busy"))
-    served = serve(lambda: model)
-    served.send(op, **HYDROLOGY)
-    assert model.started.wait(WAIT)
-
-    served.send("stop-ask", target=op)
-    replies = {str(each["id"]): each for each in served.rest()}
-
-    assert model.asked == 1
-    assert replies[op]["error_kind"] == "stopped"
-    assert due_now(course) == []
-
-
 def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     course: Course, due: int, serve: Callable[..., Served]
 ):

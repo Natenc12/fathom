@@ -308,20 +308,18 @@ test("Stop names the question that is running, an ask or a guide step, and sends
 	assert.deepEqual(await guided, { shown: "cancelled" });
 });
 
-test("a stop in Review names the work of that class that is running, and sends nothing for work that is done", async () => {
+test("Stop checking names the check of that class that is running, and sends nothing once it is graded", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
 	const checked = calls.checkReview("Hydrology", 3, "slow part");
-	void calls.startReview("Geology", null);
-	void calls.moreReview("Hydrology", null);
-	for (const [className, work] of [["Hydrology", "check"], ["Geology", "start"], ["Hydrology", "more"], ["Geology", "check"]] as const) {
-		void calls.stopReview(className, work);
-	}
-	assert.deepEqual(helper.sent.slice(3).map((each) => each.fields), [100, 101, 102].map((target) => ({ op: "stop-ask", target })));
+	void calls.checkReview("Geology", 4, "granite");
+	void calls.stopCheck("Hydrology");
+	void calls.stopCheck("Geology");
+	assert.deepEqual(helper.sent.slice(2).map((each) => each.fields), [100, 101].map((target) => ({ op: "stop-ask", target })));
 	helper.sent[0]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
 	assert.deepEqual(await checked, { shown: "cancelled" });
-	await calls.stopReview("Hydrology", "check");
-	assert.equal(helper.sent.length, 6);
+	await calls.stopCheck("Hydrology");
+	assert.equal(helper.sent.length, 4);
 });
 
 test("the helper's word for a stopped question reaches the window as cancelled, not as a problem", async () => {
@@ -650,9 +648,9 @@ test("the preload gives the page only the forty-nine named calls, each on its ow
 		"startReview",
 		"status",
 		"stopAsk",
+		"stopCheck",
 		"stopImport",
 		"stopListening",
-		"stopReview",
 		"thumbnails",
 	]);
 	assert.deepEqual([...(bridge["pathsOfDropped"]?.(["a.pdf", "made in the page", "b.pptx"]) as string[])], ["/files/a.pdf", "/files/b.pptx"]);
@@ -699,7 +697,7 @@ test("the preload gives the page only the forty-nine named calls, each on its ow
 	await bridge["stopListening"]?.();
 	await bridge["stopImport"]?.();
 	await bridge["stopAsk"]?.();
-	await bridge["stopReview"]?.("Hydrology", "check");
+	await bridge["stopCheck"]?.("Hydrology");
 	await bridge["renameClass"]?.("Hydrology", "Rivers");
 	await bridge["deleteClass"]?.("Hydrology");
 	await bridge["deleteFile"]?.("Hydrology", "d1");
@@ -753,7 +751,7 @@ test("the preload gives the page only the forty-nine named calls, each on its ow
 		["tutor:stop-listening"],
 		["tutor:stop-import"],
 		["tutor:stop-ask"],
-		["tutor:stop-review", "Hydrology", "check"],
+		["tutor:stop-check", "Hydrology"],
 		["tutor:rename-class", "Hydrology", "Rivers"],
 		["tutor:delete-class", "Hydrology"],
 		["tutor:delete-file", "Hydrology", "d1"],
@@ -1520,7 +1518,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.stopListening]: [],
 		[channels.stopImport]: [],
 		[channels.stopAsk]: [],
-		[channels.stopReview]: ["Hydrology", "check"],
+		[channels.stopCheck]: ["Hydrology"],
 		[channels.renameClass]: ["Hydrology", "Rivers"],
 		[channels.deleteClass]: ["Hydrology"],
 		[channels.deleteFile]: ["Hydrology", "d1"],
@@ -1551,7 +1549,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.moreReview]: [null, null],
 		[channels.checkReview]: ["Hydrology", "3", null],
 		[channels.addReview]: ["Hydrology", 7],
-		[channels.stopReview]: ["Hydrology", "ask"],
+		[channels.stopCheck]: [7],
 		[channels.renameClass]: ["Hydrology", 7],
 		[channels.deleteClass]: [7],
 		[channels.deleteFile]: ["Hydrology", 7],
