@@ -367,7 +367,8 @@ export type Command =
 	| "tab-map"
 	| "focus-question"
 	| "toggle-sidebar"
-	| "back";
+	| "back"
+	| "undo";
 
 export type Drafts = Readonly<Record<string, string>>;
 
