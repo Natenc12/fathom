@@ -11,6 +11,7 @@ import errno
 import io
 import os
 import sqlite3
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -482,6 +483,18 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
     )
     assert library.list_documents(biology) == library_with_a_document
     assert library.check() == []
+
+
+def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkeypatch):
+    """It is loaded with the first file, so its absence no longer shows when Fathom opens."""
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+    monkeypatch.setitem(sys.modules, "pypdf.errors", None)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Refused)
+    assert result.reason is RefusalReason.INSTALL_INCOMPLETE
+    assert library.list_documents(biology) == []
 
 
 def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, files):
