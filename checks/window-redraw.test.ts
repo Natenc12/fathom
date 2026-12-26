@@ -2118,7 +2118,7 @@ test("Cmd-Z takes back only what was typed in the box since Fathom last changed 
 		await page.evaluate(`${questionBox}.blur()`);
 		assert.deepEqual(await afterZ(), [0, "How do rivers"], "with the cursor outside the box too");
 	});
-	await withWindow(t, "set=small&askDelay=5000", async (page) => {
+	await withWindow(t, "set=small&askDelay=60000", async (page) => {
 		const afterZ = pressing(page);
 		await openHydrology(page);
 		await page.evaluate(`${questionBox}.focus()`);
