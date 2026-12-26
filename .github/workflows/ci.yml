@@ -205,25 +205,6 @@ jobs:
 
       - run: npm ci
 
-      # Before the node tests: desktop/real-helper.test.ts starts the library's own Python helper.
-      - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
-        with:
-          enable-cache: true
-
-      - name: Install Python 3.14
-        run: uv python install 3.14
-
-      # uv.lock has no build for an Intel Mac of two packages: onnxruntime publishes none, and
-      # cryptography only its source, which would need a Rust and OpenSSL build here. Nothing the
-      # tests below run needs either, so the sync leaves both out. tests/github/test_runner_pools.py holds
-      # this list to exactly the locked packages with no Intel Mac build.
-      - name: Sync Python dependencies
-        env:
-          UV_PYTHON: "3.14"
-          UV_LOCKED: "1"
-        run: uv sync --extra dev --no-install-package onnxruntime --no-install-package cryptography
-
       - run: npx tsc --noEmit
 
       - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
@@ -239,6 +220,24 @@ jobs:
       # moving the library run on both: they ask macOS's own lsof who has the file open. A Python
       # test that skips off macOS goes in this list. The settings are `check`'s, given per step so
       # the node tests above keep their own environment.
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.14
+        run: uv python install 3.14
+
+      # uv.lock has no build for an Intel Mac of two packages: onnxruntime publishes none, and
+      # cryptography only its source, which would need a Rust and OpenSSL build here. The tests
+      # below import neither, so the sync leaves both out. tests/github/test_runner_pools.py holds
+      # this list to exactly the locked packages with no Intel Mac build.
+      - name: Sync Python dependencies
+        env:
+          UV_PYTHON: "3.14"
+          UV_LOCKED: "1"
+        run: uv sync --extra dev --no-install-package onnxruntime --no-install-package cryptography
+
       # --no-sync: by default `uv run` installs the whole lock first, onnxruntime included, which
       # fails on an Intel Mac.
       - name: Python tests that need a Mac
