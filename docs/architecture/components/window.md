@@ -244,13 +244,17 @@ it needs and draws what comes back.
   the box showed. How they are saved is on the [bridge](bridge.md) page.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A guide has a message box of its own.** While a guide is under way in the open chat, the box holds
-  that guide's try, and the class's own words wait out of sight. Any other chat shows the class's own words
+  that guide's try, and the class's own words wait out of sight. If there are any, the empty box says
+  they are kept, until the first step is answered. Any other chat shows the class's own words
   again, and the try is back when its chat is opened. So a try is never sent as a question or to
   another guide, nor a question as a try. When the guide ends, its unsent words, also those in the
   card's own field, go into the class's box: under the words waiting there, on a new line. If it ends while its
-  chat is not open, they go there when that chat is opened. No words replace others. A try goes with
+  chat is not open, they go there when that chat is opened. One exception: words typed ahead in a guide
+  started from an answer, whose first step is stopped from another chat, go straight into the box open
+  there. No words replace others, and sending one try leaves words typed in the other field. A try goes with
   its chat when that is moved, and is deleted with it, unless Undo is pressed. A guide is gone after
-  Fathom is quit, but its unsent words are saved and are in the class's box at the next start. A dictation stops
+  Fathom is quit, but its unsent words, and a typed try whose step had not come, are saved and are in the class's
+  box at the next start. A dictation stops
   when the box changes owner, and what was heard stays with the box it was spoken into.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in

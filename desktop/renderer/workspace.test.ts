@@ -8336,6 +8336,51 @@ test("Guide me's try (issue 817): a try that comes back finds the box or the car
 	}
 });
 
+test("Guide me's try (issue 817): words in the card's own field are kept when a choice or a try from the message box is sent instead, and only a try that was sent leaves the field", () => {
+	const typed = run(twoSteps(started().workspace), { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "Slow water " }).workspace;
+	const refusal: Message = { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } };
+	for (const send of [{ kind: "say", text: "Groundwater" }, { kind: "send", question: "It seeps up" }] satisfies Message[]) {
+		const writing = run(typed, send).workspace;
+		assert.match(unsentWords(writing)[given.hydrology] ?? "", /Slow water/, "also over a quit before the step comes");
+		assert.equal(cardWords(run(writing, { kind: "guided", view: baseFlowStep }).workspace), "Slow water ");
+		assert.equal(inBox(run(writing, refusal).workspace), "Slow water ");
+		const away: Workspace = run(newChatFrom(writing), refusal).workspace;
+		assert.equal(inBox(away), "");
+		assert.deepEqual(unsentWords(away), { [given.hydrology]: "Slow water " });
+		const back = run(away, { kind: "unsaved-chat", className: given.hydrology, newChat: away.guides[0]?.newChat ?? 0 }).workspace;
+		assert.equal(inBox(back), "Slow water ");
+		assert.equal(inBox(run(back, typing(""), { kind: "fresh" }).workspace), "", "they are handed over once");
+	}
+	const sentIt = run(typed, { kind: "say", text: "Slow water " }).workspace;
+	assert.equal(cardWords(run(sentIt, { kind: "guided", view: baseFlowStep }).workspace), "");
+	assert.equal(inBox(run(sentIt, refusal).workspace), "");
+});
+
+test("Guide me's try (issue 817): a try sent from the message box or the card is kept over a quit until its step has come, a clicked choice is not", () => {
+	const guiding = twoSteps(started().workspace);
+	const typed = run(guiding, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }).workspace;
+	for (const writing of [run(guiding, typing("It seeps up"), { kind: "send", question: "It seeps up" }).workspace, run(typed, { kind: "say", text: "It seeps up" }).workspace]) {
+		assert.deepEqual(unsentWords(writing), { [given.hydrology]: "It seeps up" });
+		assert.deepEqual(unsentWords(run(writing, typing("Or rain")).workspace), { [given.hydrology]: "It seeps up\nOr rain" });
+		assert.deepEqual(unsentWords(run(writing, { kind: "guided", view: baseFlowStep }).workspace), {});
+	}
+	assert.deepEqual(unsentWords(run(guiding, clicked(choiceAt(guiding, 0))).workspace), {});
+});
+
+test("Guide me's try (issue 817): when a guide starts over the class's unsent words the empty box says they are kept, until the first step is answered, and says nothing when there are none", () => {
+	const placeholder = (now: Workspace): unknown => only(nodes(view(now), (each) => each.attrs["name"] === "question")).attrs["placeholder"];
+	const kept = "Your unsent words are kept for later";
+	const starting = run(inHydrology, typing("What is runoff?"), { kind: "guideStart", question: "What is base flow?" }).workspace;
+	assert.equal(placeholder(starting), kept);
+	const first = run(starting, { kind: "guided", view: baseFlowStep }).workspace;
+	assert.equal(placeholder(first), kept);
+	assert.equal(placeholder(run(first, clicked(choiceAt(first, 0)), { kind: "guided", view: nextStep }).workspace), "Type your try, or pick a choice above");
+	assert.notEqual(placeholder(run(first, { kind: "stopGuide" }).workspace), kept);
+	const without = started().workspace;
+	assert.notEqual(placeholder(without), kept);
+	assert.equal(placeholder(run(without, { kind: "guided", view: baseFlowStep }).workspace), "Type your try, or pick a choice above");
+});
+
 test("Guide me's try (issue 817): it goes with its chat to another class and back, follows a renamed class, and comes back with Undo of a delete, while the class's own words stay", () => {
 	const guiding = twoSteps(run(inConversation1(), typing("What is runoff?"), { kind: "guideStart", question: "What is base flow?" }).workspace);
 	const half = run(guiding, typing("It seeps")).workspace;

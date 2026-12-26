@@ -604,7 +604,7 @@ function withBox(now: Workspace, className: string, words: string): Workspace {
 
 export function unsentWords(now: Workspace): Drafts {
 	const held = [
-		...now.guides.map((each) => ({ ...each, words: [each.pending === undefined ? each.typed : "", each.box] })),
+		...now.guides.map((each) => ({ ...each, words: [each.typed, each.pending?.fromBox === true ? (each.pending.said ?? "") : "", each.box] })),
 		...now.failedAsks.map((each) => ({ ...each, words: [each.box ?? ""] })),
 	].filter((each) => !chatLeaving(now, each));
 	return held.reduce((kept, { className, words }) => {
@@ -768,14 +768,14 @@ function withoutGuide(now: Workspace, className: string): Workspace {
 function wordsLeftHere(now: Workspace): Workspace {
 	const { chosen } = now;
 	const guide = chosen === undefined ? undefined : guideHere(now, chosen);
-	const ended = guide?.ended === undefined || guide.box === "" ? undefined : guide;
+	const ended = guide?.ended === undefined || guide.typed + guide.box === "" ? undefined : guide;
 	const cards = chosen === undefined ? [] : failedHere(now, chosen).filter((each) => each.box !== undefined);
 	if (chosen === undefined || (ended === undefined && cards.length === 0)) {
 		return now;
 	}
-	const left = withDraft(now, chosen, together(draftOf(now, chosen), ended?.box ?? "", ...cards.map((each) => each.box ?? "")));
+	const left = withDraft(now, chosen, together(draftOf(now, chosen), ended?.typed ?? "", ended?.box ?? "", ...cards.map((each) => each.box ?? "")));
 	const failedAsks = cards.length === 0 ? left.failedAsks : left.failedAsks.map((each) => (cards.includes(each) ? { ...each, box: undefined } : each));
-	return { ...(ended === undefined ? left : withGuide(left, { ...ended, box: "" })), failedAsks };
+	return { ...(ended === undefined ? left : withGuide(left, { ...ended, typed: "", box: "" })), failedAsks };
 }
 
 function triedAgain(guide: Guided, words: string, boxFree: boolean): Guided {
@@ -948,10 +948,11 @@ function guided(now: Workspace, view: GuideView): Step {
 	}
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const question = view.understoodAs ?? current.question;
+	const typed = current.typed.trim() === current.pending?.said ? "" : current.typed;
 	const next: Guided =
 		view.shown === "hint"
-			? { ...current, notice, question, typed: "", sourcesOpen: false, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
-			: { ...current, notice, question, typed: "", shown, step: undefined, ended: view, pending: undefined, failed: undefined };
+			? { ...current, notice, question, typed, sourcesOpen: false, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
+			: { ...current, notice, question, typed, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
 	return { workspace: { ...withGuide(now, next), asking: undefined, note }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
 

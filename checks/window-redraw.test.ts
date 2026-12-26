@@ -2183,6 +2183,26 @@ test("Guide me's try (issue 817): the message box shows the words of the guide o
 	}),
 );
 
+test("Guide me's try (issue 817): the line that says the class's unsent words are kept fits the message box, also beside an open source in the smallest window", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is runoff?");
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		assert.equal(await page.evaluate(`${questionBox}.placeholder`), "Your unsent words are kept for later");
+		await page.evaluate(`${q(".replies > li .cite")}.click()`);
+		await page.waitFor(q(".source-scroll .row.marked"));
+		for (const { width, height } of [smallest, { width: 940, height: 800 }]) {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+			await page.waitFor(`innerWidth === ${String(width)} && ${sidebarsRest}`);
+			const room = await page.evaluate<number>(`(() => { const field = ${questionBox}; const style = getComputedStyle(field); const pen = document.createElement("canvas").getContext("2d"); pen.font = style.font; return field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(field.placeholder).width; })()`);
+			assert.ok(room > 0, `${String(width)}px wide: ${String(room)}px left`);
+		}
+	}),
+);
+
 test("Cmd-Z still takes back what was typed in the message box after the open class was renamed", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await page.evaluate(`tutor.renameClass = async (from, to) => {
