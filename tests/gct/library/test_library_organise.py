@@ -81,7 +81,7 @@ def _added(library: Library, class_id: str) -> dict[str, datetime]:
 
 
 def _cited_places(library: Library, class_id: str) -> set[tuple[str, int]]:
-    """The pages the Map shows as cited, which Home has to count the same."""
+    """The pages the Map shows as cited. Home counts as many while no two files share a name."""
     documents = library.list_documents(class_id)
     names = {each.id: each.filename for each in documents}
     cited = library.cited_document_pages(class_id, documents)
