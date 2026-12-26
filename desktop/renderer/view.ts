@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, halfTyped, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { addedFromReply, aimedFiles, askingIn, cameBack, cannotAsk, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedElsewhere, failedHere, fileProgress, filesOf, filesToAskAgain, finishedWithNothingAdded, firstAsked, guidingOn, hintsFor, importCounts, latestChat, listeningNow, madeUp, mapOf, noFiles, notCovered, nothingSaid, nothingToGuide, openChat, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalText, saysSignedOut, shownThumbnails, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
+import { addedFromReply, aimedFiles, askingIn, cameBack, cannotAsk, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedElsewhere, failedHere, fileProgress, filesOf, filesToAnswerFrom, filesToAskAgain, finishedWithNothingAdded, firstAsked, guidingOn, hintsFor, importCounts, latestChat, listeningNow, madeUp, mapOf, noFiles, noSolvedProblem, notCovered, nothingSaid, nothingToGuide, openChat, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalText, saysSignedOut, shownThumbnails, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -736,7 +736,12 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
 				h("p", { class: "text" }, refusalText(said)),
-				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				h(
+					"div",
+					{ class: "refused-acts" },
+					noSolvedProblem(said) && press("Answer now", { kind: "answerInstead", reply: index }, { class: "again-button", ...(cannotAsk(now, className) || filesToAnswerFrom(now, className, said) === undefined ? { disabled: "" } : {}) }, "Answer now"),
+					press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				),
 				...(addedFromReply(now, index, reply.question) ? [importHere(now, className), partlyRead(now, className)] : []),
 			]
 		: reply.state === "INTEGRITY_FLAGGED"

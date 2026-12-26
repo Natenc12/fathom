@@ -1316,9 +1316,11 @@ kbd {
 	cursor: default;
 }
 
-.failed-acts {
+.failed-acts,
+.refused-acts {
 	display: flex;
-	gap: 8px;
+	flex-wrap: wrap;
+	column-gap: 8px;
 }
 
 .state-error {

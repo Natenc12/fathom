@@ -3148,6 +3148,24 @@ test("worked example not found: the reply says Fathom found no solved problem on
 	assert.equal(refused(run(plain, { kind: "mode", mode: "example" }).workspace), "Your files for this class do not cover this.");
 });
 
+test("worked example not found: Answer now asks the same question as a plain answer, on the files it was asked about, whatever is picked or chosen since", () => {
+	const example = run(inHydrology, { kind: "mode", mode: "example" }, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const refused = run(ask(example, "base flow").workspace, { kind: "asked", view: given.answered({ ...declined, pickedFiles: ["watershed-notes.pdf"] }) }, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const again = run(refused, clicked(button(view(refused), "Answer now")));
+	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "base flow", conversation: 4, files: [notesId] }]);
+	assert.equal(again.workspace.mode, "example", "the message box keeps its mode");
+	const renamed = run(refused, { kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: "notes.pdf" } }).workspace;
+	assert.deepEqual(run(renamed, clicked(button(view(renamed), "Answer now"))).requests, again.requests, "a renamed file is still the one it was asked about");
+	const deleted = run(refused, { kind: "remove", target: { kind: "file", className: given.hydrology, id: notesId, filename: "watershed-notes.pdf" } }).workspace;
+	assert.equal(button(view(deleted), "Answer now").attrs["disabled"], "", "with the picked file gone it does not ask all the others");
+	const followUp = run(ask(run(inHydrology, { kind: "mode", mode: "example" }).workspace, "and how is it measured?").workspace, { kind: "asked", view: given.answered({ ...declined, understoodAs: "How is base flow measured?" }) }).workspace;
+	assert.deepEqual(run(followUp, clicked(button(view(followUp), "Answer now"))).requests.map((each) => each.call === "ask" && each.question), ["How is base flow measured?"]);
+	assert.equal(button(view(again.workspace), "Answer now").attrs["disabled"], "");
+
+	const none = (mode: "example" | "answer", reply: SavedReply): number => nodes(view(run(ask(run(inHydrology, { kind: "mode", mode }).workspace, "base flow").workspace, { kind: "asked", view: given.answered(reply) }).workspace), (each) => each.attrs["class"] === "again-button").length;
+	assert.deepEqual([none("example", declined), none("example", given.refusal), none("answer", declined)], [1, 0, 0]);
+});
+
 test("practice problem not written: the reply says Fathom found no solved problem to go by, as Worked example does", () => {
 	const solved = run(afterAnswers(given.solvedExample), { kind: "aim", className: given.hydrology, id: notesId }).workspace;
 	const refused = run(solved, { kind: "practice", reply: 0 }, { kind: "asked", view: given.answered(declined) }).workspace;

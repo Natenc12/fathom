@@ -969,6 +969,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "chat":
 		case "failed-chat":
 		case "askAgain":
+		case "answerInstead":
 		case "mode":
 		case "tab":
 			focusQuestion();
