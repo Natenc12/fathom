@@ -3214,3 +3214,42 @@ test("sign-in to Claude: signing in outside Fathom with the cursor on Sign in to
 		});
 	}
 });
+
+test("in Search a file picked with the arrows, or held under the mouse, is never swapped for a class to ask when an answer arrives and rows come in above it", { skip }, async (t: TestContext) => {
+	const picked = `${q("#palette-results [aria-selected=true] .label")}?.textContent`;
+	const asks = byText("#palette-results li", "Ask Hydrology: ");
+	const file = byText("#palette-results li", "hydrology-week-01.pdf");
+	const waitingInSearch = async (page: WindowPage): Promise<void> => {
+		await openHydrology(page);
+		await holdReplies(page);
+		await page.evaluate("void (window.__asked = [], tutor.ask = ((ask) => (...given) => { window.__asked.push(given[1]); return ask(...given); })(tutor.ask))");
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor("window.__release !== undefined");
+		await page.click(byText(".nav-row", "Home"));
+		await openSearch(page);
+		await page.type("week 01 pdf?");
+		await page.waitFor(file);
+	};
+	await withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await waitingInSearch(page);
+		await page.key("ArrowDown", "ArrowDown", 40);
+		const before = await page.evaluate<string>(picked);
+		assert.match(before, /pdf$/);
+		await releaseReply(page);
+		await page.waitFor(asks);
+		assert.equal(await page.evaluate(picked), before);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".source-head .page-box"));
+		assert.deepEqual(await page.evaluate("window.__asked"), ["What is base flow?"]);
+	});
+	await withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await waitingInSearch(page);
+		await pressWhileUpdating(page, file, async () => {
+			await releaseReply(page);
+			await page.waitFor(asks);
+		});
+		assert.deepEqual(await page.evaluate("window.__asked"), ["What is base flow?"]);
+	});
+});
