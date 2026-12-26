@@ -2659,6 +2659,39 @@ test("Cmd-Z takes back what came last: words typed after a delete before the del
 	}),
 );
 
+test("redo does not bring words typed in another class (issue 894), and brings back words typed in this one", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const box = typedIn(questionBox);
+		const redo = async (): Promise<unknown> => {
+			await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12, commands: ["redo"] });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12 });
+			return page.evaluate(box);
+		};
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "");
+		assert.equal(await redo(), "What is base flow?", "in the class it was typed in");
+		await commandZ(page);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".class[data-chosen]")}?.textContent.includes("Cell Biology") ?? false`);
+		await page.click(questionBox);
+		assert.equal(await redo(), "", "in another class");
+		await page.type("What is a cell?");
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "");
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "", "undo stays in this class too");
+		assert.equal(await redo(), "What is a cell?");
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.click(questionBox);
+		assert.equal(await redo(), "", "back in the first class");
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${box} === "What is a cell?"`);
+	}),
+);
+
 test("Cmd-Z goes through words typed and deleted after a delete before it brings the chat back, and a press that changes another field leaves the Undo", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);

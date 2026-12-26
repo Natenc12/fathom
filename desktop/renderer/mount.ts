@@ -1903,6 +1903,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		const { value } = field;
 		const since = typedSince.get(field);
+		if (event.inputType === "historyRedo" && since?.get(sinceFathomWrote)?.at(-1) !== value) {
+			event.preventDefault();
+			return;
+		}
 		typedSince.set(field, new Map([sinceFathomWrote, ...noticesOf(now).map(({ id }) => id)].map((id) => [id, since?.get(id) ?? [value]])));
 	});
 	root.addEventListener("input", (event) => {
