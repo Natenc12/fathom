@@ -124,6 +124,44 @@ test("closing Fathom saves the last words at once, and the file is gone when not
 	kept.saveDrafts();
 });
 
+test("a class that is deleted takes its question and typed words with it, and one that is renamed takes them along, in this library only", async (t) => {
+	const folder = appFolder(t);
+	const [here, other] = [keeping(folder), keeping(folder, "/scratch/other.sqlite3")];
+	for (const each of [here, other]) {
+		each.keep(inNewChat);
+		void each.keepDrafts({ Hydrology: "What is ba", Biology: "What is a cell" });
+		each.saveDrafts();
+	}
+	here.classGone("Biology", "Cells");
+	assert.deepEqual(await here.unanswered(chats({})), inNewChat);
+	assert.deepEqual(here.drafts(), { Hydrology: "What is ba", Cells: "What is a cell" });
+	here.classGone("Hydrology", "Rivers");
+	assert.deepEqual(await here.unanswered(chats({})), { ...inNewChat, className: "Rivers" });
+	assert.deepEqual(here.drafts(), { Rivers: "What is ba", Cells: "What is a cell" });
+
+	void here.keepDrafts({ Rivers: "What is base", Cells: "What is a cell" });
+	here.classGone("Rivers");
+	assert.equal(await here.unanswered(chats({})), null);
+	assert.deepEqual(here.drafts(), { Cells: "What is a cell" });
+	assert.deepEqual(await other.unanswered(chats({})), inNewChat);
+	assert.deepEqual(other.drafts(), { Hydrology: "What is ba", Biology: "What is a cell" });
+
+	const lost = here.keepDrafts({ Cells: "What is a cell", Rocks: "What is basalt" });
+	const refused = t.mock.method(fs, "renameSync", () => {
+		throw new Error("ENOSPC");
+	});
+	here.classGone("Rocks");
+	await assert.rejects(lost);
+	refused.mock.restore();
+	here.saveDrafts();
+	assert.deepEqual(here.drafts(), { Cells: "What is a cell" }, "a save that failed does not bring a deleted class's words back");
+
+	other.classGone("Hydrology");
+	here.classGone("Cells");
+	other.classGone("Biology");
+	assert.deepEqual(fs.readdirSync(folder), []);
+});
+
 test("typed words that cannot be saved are refused, leave the file as it was and are saved on close, and a damaged file is read as empty", async (t) => {
 	const folder = appFolder(t);
 	const kept = keeping(folder);
