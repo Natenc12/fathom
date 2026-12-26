@@ -605,6 +605,8 @@ test("menu commands without a class (issue 887): with none made they say to make
 		assert.deepEqual([noticesOf(again).length, again.making, again.announcement === making.announcement], [1, true, false], `${command} again`);
 		const open = run(home, { kind: "command", command }).workspace;
 		assert.deepEqual([open.toast?.text, open.announcement, open.making, open.chosen], ["Open a class first.", "Open a class first.", false, undefined], command);
+		const unread = run(opening, { kind: "classes", view: { shown: "problem", message: "The library is busy." } }, { kind: "command", command }).workspace;
+		assert.deepEqual([unread.toast?.text, unread.making], ["The library is busy.", false], command);
 		assert.equal(run(opening, { kind: "command", command }).workspace.toast, undefined, `${command} while the library opens`);
 		assert.equal(run(inHydrology, { kind: "command", command }).workspace.toast, undefined, `${command} in a class`);
 	}
@@ -1884,6 +1886,7 @@ test("screen reader: that an answer is being checked and can be stopped is said 
 	assert.equal(spoken(run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: " " }).workspace).includes("Checking"), false, "nothing to check");
 	const reviewed = run(reviewing(2), { kind: "review", message: { kind: "answer", answer: "soil" } }).workspace;
 	assert.deepEqual([spoken(reviewed), spokenElsewhere(reviewed, "Checking")], [words, []]);
+	assert.equal(spoken(run(reviewing(2), { kind: "review", message: { kind: "answer", answer: null } }).workspace).includes("Checking"), false, "I don't know");
 	assert.equal(spoken(run(reviewed, { kind: "review", message: { kind: "typed", answer: "x" } }).workspace), words);
 });
 

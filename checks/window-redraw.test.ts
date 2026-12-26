@@ -4559,11 +4559,11 @@ test("screen reader: in Chrome's accessibility tree the cursor lands in a box th
 		await page.type("rain");
 		await page.click(byText(".q-card .big-button", "Check"));
 		await page.waitFor(byText(".q-card .trouble", "Claude is busy."));
-		assert.deepEqual(await saidSince(page), ["Claude is busy."]);
+		assert.deepEqual(await saidSince(page), ["Checking your answer. You can stop it.", "Claude is busy."]);
 
 		await page.click(byText(".q-card .big-button", "Check"));
 		await page.waitFor(cursorOn(byText(".q-card .big-button", "Next question")));
-		assert.deepEqual(await saidSince(page), ["Remembered, back in 3 days. Your notes say: “Quote 1.” From week-01.pdf, page 1."]);
+		assert.deepEqual(await saidSince(page), ["Checking your answer. You can stop it.", "Remembered, back in 3 days. Your notes say: “Quote 1.” From week-01.pdf, page 1."]);
 
 		await press(page, "Enter", "Enter", "\r");
 		await page.waitFor(cursorOn(answerBox));

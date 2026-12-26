@@ -2797,8 +2797,11 @@ function leftByQuit(now: Workspace, left: LeftImport | null): Step {
 }
 
 function needsClass(now: Workspace): Step {
-	if (now.classes?.shown !== "classes") {
+	if (now.classes === undefined) {
 		return { workspace: now };
+	}
+	if (now.classes.shown !== "classes") {
+		return toasted(now, now.classes.message);
 	}
 	if (now.classes.classes.length > 0) {
 		return toasted(now, "Open a class first.");
@@ -4263,7 +4266,7 @@ function reviewWords(before: Workspace, message: ReviewMessage, now: Workspace):
 		return failureWords(before, now, message.view, message.kind === "graded" ? "Not checked." : "Review did not start.");
 	}
 	if (session.phase === "checking") {
-		return checkingWords;
+		return message.kind === "answer" && message.answer !== null ? checkingWords : undefined;
 	}
 	if (session.phase === "graded" && session.graded !== undefined) {
 		const { graded } = session;
