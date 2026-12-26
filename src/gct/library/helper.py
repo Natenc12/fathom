@@ -406,7 +406,8 @@ class Helper:
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
         self._imports: dict[str | int, str] = {}
-        self._deleted: dict[str, dict[str, Document]] = {}
+        self._sent_during: dict[str | int, frozenset[str | int]] = {}
+        self._deleted: dict[str, dict[str, tuple[Document, frozenset[str | int]]]] = {}
         self._ending = False
         self._outline: (
             tuple[
@@ -464,6 +465,8 @@ class Helper:
                             self._asks[parsed.id] = _Asked()
                         if op == "import":
                             self._imports[parsed.id] = _alike(parsed.fields.get("class"))
+                        if op == "delete-file":
+                            self._sent_during[parsed.id] = frozenset(self._imports)
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
                 imports = [each for each in imports if not each[0].done()]
                 under_way = [adding_files for adding_files, _ in imports]
@@ -738,6 +741,7 @@ class Helper:
             self._pending.discard(request)
             self._stops.discard(request)
             self._asks.pop(request, None)
+            self._sent_during.pop(request, None)
             self._imports.pop(request, None)
             if not self._imports:
                 self._deleted = {}
@@ -1141,7 +1145,7 @@ class Helper:
                 ready=ready,
                 incomplete=_cannot_open,
                 partly_read=lambda document_id: partly.update(partly_read=document_id),
-                deleted=lambda sha256: self._deleted_meanwhile(target, sha256),
+                deleted=lambda sha256: self._deleted_meanwhile(request, target, sha256),
             )
         except _StoppedReading:
             imported, message = False, STOPPED_READING
@@ -1436,21 +1440,28 @@ class Helper:
             time.sleep(SECONDS_BETWEEN_LOOKS_AT_AN_IMPORT)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            self._stays_deleted(target, library.list_documents(target.id), file)
+            self._stays_deleted(request, target, library.list_documents(target.id))
             library.delete_document(target.id, file)
         return _Reply(result={"class": target.name, "file": file})
 
     def _stays_deleted(
-        self, target: LibraryClass, documents: Sequence[Document], file: str
+        self, request: _Request, target: LibraryClass, documents: Sequence[Document]
     ) -> None:
+        file = request.text("file")
         with self._stopping:
-            if _alike(target.name) in self._imports.values():
+            sent_before = self._sent_during.get(request.id, frozenset()) & self._imports.keys()
+            if sent_before:
                 gone = self._deleted.setdefault(target.id, {})
-                gone.update({each.sha256: each for each in documents if each.id == file})
+                gone.update(
+                    {each.sha256: (each, sent_before) for each in documents if each.id == file}
+                )
 
-    def _deleted_meanwhile(self, target: LibraryClass, sha256: str) -> Document | None:
+    def _deleted_meanwhile(
+        self, importing: str | int, target: LibraryClass, sha256: str
+    ) -> Document | None:
         with self._stopping:
-            return self._deleted.get(target.id, {}).get(sha256)
+            document, sent_before = self._deleted.get(target.id, {}).get(sha256, (None, ()))
+            return document if importing in sent_before else None
 
     def _delete_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -1730,7 +1741,7 @@ class Helper:
         return _Reply(result={"class": target.name, "file": file, "page_or_slide": page})
 
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             remaining = pictures.fill_some(library)
             if not remaining and not self._started_quiet_work:
                 remaining = 1

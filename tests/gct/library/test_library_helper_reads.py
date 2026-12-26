@@ -27,6 +27,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -34,7 +35,6 @@ import pytest
 from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
-from gct.ingest import pictures as drawing
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, adding, cli, helper, importer, pictures, store
 from gct.library.helper import READS, Helper, _Reply, _Request
@@ -226,6 +226,26 @@ def hold(monkeypatch: pytest.MonkeyPatch, op: str) -> Held:
 
     monkeypatch.setattr(Helper, "_operations", lambda self: {**real(self), op: slowly})
     return held
+
+
+def one_at_a_time(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Say of each drawing, as it starts, whether another one was still under way."""
+    under_way = threading.Lock()
+    met: list[bool] = []
+    real = pictures._draw
+
+    def draw(*given: Any) -> Any:
+        alone = under_way.acquire(blocking=False)
+        met.append(not alone)
+        try:
+            time.sleep(0.05)
+            return real(*given)
+        finally:
+            if alone:
+                under_way.release()
+
+    monkeypatch.setattr(pictures, "_draw", draw)
+    return met
 
 
 def picture(reply: Reply) -> object:
@@ -987,22 +1007,15 @@ def test_a_read_that_cannot_be_answered_at_once_keeps_its_place_before_what_was_
 
 
 @pytest.mark.usefixtures("draws_here")
-def test_a_page_with_no_picture_yet_waits_and_is_drawn_on_the_thread_that_draws_the_others(
+def test_a_page_with_no_picture_yet_waits_for_the_import_and_is_never_drawn_beside_another(
     course: Course,
     serve: Callable[..., Served],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """PDFium crashes when two threads draw at once, so only one thread ever draws."""
+    """PDFium crashes when two threads draw at once, so only one page is ever drawn at a time."""
     served = serve()
     course.forget_pictures()
-    drew: list[int] = []
-    real = drawing.draw_pages
-
-    def draw_pages(*given, **named):
-        drew.append(threading.get_ident())
-        return real(*given, **named)
-
-    monkeypatch.setattr(drawing, "draw_pages", draw_pages)
+    draws = one_at_a_time(monkeypatch)
     held = hold(monkeypatch, "import")
     served.send("import")
     assert held.started.wait(WAIT)
@@ -1012,13 +1025,63 @@ def test_a_page_with_no_picture_yet_waits_and_is_drawn_on_the_thread_that_draws_
     served.lines.put(None)
     first = served.next()
     held.release.set()
-    imported, source, thumbnails, page = served.rest()
+    later = {str(each["id"]): each for each in served.rest()}
 
     assert first["id"] == "list"
-    assert [imported["id"], source["id"], thumbnails["id"]] == ["import", "source", "thumbnails"]
-    assert picture(source) is not None
-    assert picture(page) is not None
-    assert set(drew) == {held.thread}
+    assert later.keys() == {"import", "source", "thumbnails", "page-picture"}
+    assert picture(later["source"]) is not None
+    assert picture(later["page-picture"]) is not None
+    assert draws == [False] * len(draws) != []
+
+
+@pytest.mark.usefixtures("draws_here")
+def test_a_page_opened_while_pages_are_drawn_in_the_background_waits_for_that_drawing(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    course.forget_pictures()
+    draws = one_at_a_time(monkeypatch)
+    held = Held()
+    real = pictures.fill_some
+
+    def fill_some(library: Library) -> int:
+        held.started.set()
+        return real(library)
+
+    monkeypatch.setattr(pictures, "fill_some", fill_some)
+    served.send("pictures")
+    assert held.started.wait(WAIT)
+    for op in ("page-picture", "source"):
+        served.send(op, **course.reads()[op])
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert picture(replies["page-picture"]) is not None
+    assert picture(replies["source"]) is not None
+    assert draws == [False] * len(draws) != []
+
+
+@pytest.mark.parametrize("op", ["delete-file", "delete-class"])
+def test_a_file_deleted_while_its_pages_are_drawn_in_the_background_does_not_fail_the_drawing(
+    op: str, course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    """The window stops asking for pictures until it is opened again once one ask has failed."""
+    served = serve()
+    course.forget_pictures()
+    held = Held()
+    real = pictures._draw
+
+    def draw(*given: Any) -> Any:
+        held.wait()
+        return real(*given)
+
+    monkeypatch.setattr(pictures, "_draw", draw)
+    served.send("pictures")
+    assert held.started.wait(WAIT)
+    served.send(op, **HYDROLOGY, file=course.file_id)
+    assert (served.next()["id"], held.release.is_set()) == (op, False)
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("pictures", True)]
 
 
 def test_a_read_that_meets_a_locked_library_is_answered_in_turn_instead_of_refused(
@@ -1048,10 +1111,7 @@ def test_a_read_that_meets_a_locked_library_is_answered_in_turn_instead_of_refus
     saving.close()
     held.release.set()
 
-    assert [(each["id"], each["ok"]) for each in served.rest()] == [
-        ("import", True),
-        ("show", True),
-    ]
+    assert {str(each["id"]): each["ok"] for each in served.rest()} == {"import": True, "show": True}
 
 
 @pytest.mark.parametrize(("running", "waiting"), [("ask", "import"), ("import", "ask")])
@@ -1351,9 +1411,9 @@ def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_
         assert len(library.list_conversations(left.id)) == 1
 
 
-@pytest.mark.parametrize("sent", [("pictures", "list"), ("list", "pictures")])
+@pytest.mark.parametrize("sent", [("pictures", "list"), ("list", "pictures"), ("import", "list")])
 def test_only_one_thread_opens_the_library_until_the_first_request_has_upgraded_it(
-    sent: tuple[str, str], course: Course, monkeypatch: pytest.MonkeyPatch
+    sent: tuple[str, str], course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """The window asks for pictures and the class list together as it opens. An upgrade copies the
     library first, so a second thread that met it could wait five seconds and be refused."""
@@ -1374,7 +1434,7 @@ def test_only_one_thread_opens_the_library_until_the_first_request_has_upgraded_
     monkeypatch.setattr(Helper, "handle", handle)
     served = Served(course.path, StandInGeneration)
     for op in sent:
-        served.send(op)
+        served.send(op, **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
     served.send("stop-import", target="nothing")
     assert served.next()["id"] == "stop-import"
     both_sent.set()
@@ -2260,3 +2320,38 @@ def test_a_change_under_way_as_the_app_quits_holds_the_next_back_until_it_is_don
     assert [each["id"] for each in served.rest()] == ["import"]
     with Library(course.path) as library:
         assert library.list_classes() == []
+
+
+def test_a_file_added_again_right_after_it_was_deleted_is_added(
+    course: Course, serve: Serve, tmp_path: Path
+):
+    """The window sends both together when files are added while a delete can still be undone."""
+    served = serve()
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    served.send("import", **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
+
+    deleted, imported = served.rest()
+    assert (deleted["ok"], imported["ok"]) == (True, True)
+    assert files_of(course) == ["notes.pdf"]
+
+
+def test_a_file_deleted_during_one_import_and_added_again_by_a_later_one_is_added(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    notes = str(tmp_path / "notes.pdf")
+    served.send("import", **HYDROLOGY, files=[str(rocks), notes])
+    assert held.started.wait(WAIT)
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    assert served.next()["id"] == "delete-file"
+    again = {"id": "again", "op": "import", **HYDROLOGY, "files": [notes]}
+    served.lines.put(json.dumps(again).encode())
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [
+        ("import", True),
+        ("again", True),
+    ]
+    assert files_of(course) == ["notes.pdf", "rocks.pdf"]
