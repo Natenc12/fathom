@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from functools import cache
-from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -42,10 +41,14 @@ def prepare(
     class_id: str,
     embedder: Embeds,
     stop: Callable[[], None] | None = None,
+    done: Callable[[int, int], None] | None = None,
 ) -> int:
     missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
-    for step in batched(missing, PASSAGES_PER_STEP, strict=False):
+    for at in range(0, len(missing), PASSAGES_PER_STEP):
+        step = missing[at : at + PASSAGES_PER_STEP]
         _save(library, step, embedder)
+        if done is not None:
+            done(at + len(step), len(missing))
         if stop is not None:
             stop()
     return len(missing)
