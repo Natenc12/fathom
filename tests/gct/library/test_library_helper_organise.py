@@ -578,6 +578,50 @@ def test_stopping_within_one_file_abandons_it_unsaved_and_lists_it_with_the_file
         assert [each.filename for each in library.list_documents(hydrology.id)] == ["a.pdf"]
 
 
+@pytest.mark.parametrize("at", ["looking for it", "reading it"])
+def test_stop_works_while_a_file_is_still_on_its_way_to_this_mac(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    helper, lines, written, thread = _serve(path)
+    waiting, arrived = threading.Event(), threading.Event()
+
+    chosen = _a_file(tmp_path, "a.pdf")
+    slow, step = (importer, "_contents") if at == "reading it" else (Path, "exists")
+    at_once = getattr(slow, step)
+
+    def on_its_way(file: Path) -> object:
+        if file == chosen:
+            waiting.set()
+            assert arrived.wait(60)
+        return at_once(file)
+
+    monkeypatch.setattr(slow, step, on_its_way)
+    lines.put(
+        _line(
+            "import-1",
+            "import",
+            **{"class": "Hydrology", "files": [str(chosen)]},
+        )
+    )
+    assert waiting.wait(30)
+    lines.put(_line("stop-1", "stop-import", target="import-1"))
+    lines.put(_line("add-1", "add-class", name="Biology"))
+    lines.put(None)
+    thread.join(20)
+    ended = not thread.is_alive()
+    arrived.set()
+    thread.join(60)
+
+    assert ended
+    replies = {each["id"]: each for each in written if each["type"] == "reply"}
+    assert replies["import-1"]["result"]["stopped"] is True
+    [outcome] = replies["import-1"]["result"]["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    assert replies["add-1"]["ok"] is True
+
+
 def _citing_the_file(path: Path) -> tuple[str, str]:
     with Library(path) as library:
         hydrology = library.create_class("Hydrology")
@@ -657,6 +701,16 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         attempt("Other")
         == "A file called 'Other.pdf' is already in this class; choose another name."
     )
+    _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "\u00e9.pdf"}))
+    other = next(
+        each["id"]
+        for cls in _ok(request_("list"))["classes"]
+        for each in cls["files"]
+        if each["filename"] == "other.pdf"
+    )
+    for alike in ("e\u0301.pdf", "\u00c9.pdf"):
+        refused = request_("rename-file", **{"class": "Hydrology", "file": other, "name": alike})
+        assert "is already in this class" in str(refused["error"])
     assert "slashes" in attempt("a/b.pdf")
     assert attempt("x.pdf", "Geology") == FILE_GONE
     assert request_("rename-file", **{"class": "Hydrology", "file": notes})["ok"] is False

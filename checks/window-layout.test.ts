@@ -1889,6 +1889,37 @@ test("the note about a file's scanned pages looks the same in a chat as on the F
 	}),
 );
 
+test("under a worked example not found, Answer now, Ask again and Add files stand in one row, and go under each other in a chat too narrow for them", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate("__harness.refuseQuestions = true; __harness.finishFileAfterNextPage = true; __harness.chosen = ['/fictional/reader.pdf']");
+		await openHydrology(page);
+		await page.click(q(".mode-button"));
+		await page.click(byText(".mode-menu .menu-item", "Worked example"));
+		await page.click(q("textarea[name=question]"));
+		await page.type("Show me base flow");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(byText(".refused-acts button", "Answer now"));
+		assert.equal(await page.evaluate<number>("document.querySelectorAll('.refused-acts button').length"), 2);
+		await page.click(byText(".refused-acts button", "Add files that cover it"));
+		await page.waitFor(byText(".refused-acts button", "Ask again"));
+		for (const { width, rows } of [{ width: 1280, rows: 1 }, { width: 760, rows: 1 }, { width: 380, rows: 2 }]) {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+			await page.waitFor(`innerWidth === ${String(width)} && ${sidebarsRest}`);
+			const { card, buttons } = await page.evaluate<{ card: Box; buttons: (Box & { words: string; whole: boolean })[] }>(
+				`(() => { const box = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; }; return { card: box(${q(".state-refusal")}), buttons: [...document.querySelectorAll(".refused-acts button")].map((e) => ({ ...box(e), words: e.textContent, whole: e.scrollWidth <= e.clientWidth })) }; })()`,
+			);
+			const seen = `${String(width)}px: ${JSON.stringify({ card, buttons })}`;
+			assert.deepEqual(buttons.map((each) => each.words), ["Answer now", "Ask again", "Add files that cover it"]);
+			assert.equal(new Set(buttons.map((each) => each.top)).size, rows, seen);
+			assert.ok(buttons.every((each) => each.whole && each.left >= card.left && each.right <= card.right), `all words inside the chat ${seen}`);
+			for (const [at, each] of buttons.entries()) {
+				const before = buttons[at - 1];
+				assert.ok(before === undefined || (each.top === before.top ? each.left - before.right === 8 : each.left === card.left && each.top - before.bottom === 12), seen);
+			}
+		}
+	}),
+);
+
 test("beside an open source the signing-in banner's buttons go under its words, and a long address ends inside the narrowest class list", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
