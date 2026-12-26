@@ -929,6 +929,23 @@ test("voice input: after a stop with nothing said, the first typed letter takes 
 	assert.equal(box.getAttribute("class"), null);
 });
 
+test("voice input: once the listener has ended after a stop, words that never became final stay in the box as if typed, and a new dictation is left alone", () => {
+	const { dispatch, root } = startedListening("");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base", final: false } });
+	dispatch({ kind: "listen" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing");
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), null);
+	assert.equal(questionField(root)?.value, "what is base");
+
+	dispatch({ kind: "listen" });
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing", "the end of the last dictation stopped the new one");
+	dispatch({ kind: "heard", heard: { heard: "listening" } });
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing");
+});
+
 test("keys (review fix): Cmd-Enter still sends a question from the Ask box and the review answer box", () => {
 	const { dispatch, root, sent } = started();
 	const question = root.querySelector('[name="question"]');

@@ -238,6 +238,7 @@ export type Message =
 	| { kind: "listen" }
 	| { kind: "unlisten" }
 	| { kind: "heard"; heard: Heard }
+	| { kind: "listeningEnded" }
 	| { kind: "launch" }
 	| { kind: "clock"; clock: Clock }
 	| { kind: "menu"; target: Target; x: number; y: number }
@@ -1438,6 +1439,10 @@ function commitRequest(held: Pending): Request {
 		case "file":
 			return { call: "deleteFile", className: target.className, fileId: target.id, id };
 	}
+}
+
+function asRead(filename: string): string {
+	return filename.toLowerCase().normalize("NFC");
 }
 
 export function withoutEnding(filename: string): string {
@@ -2743,6 +2748,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return listeningNow(now) ? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] } : { workspace: now };
 		case "heard":
 			return { workspace: heard(now, message.heard) };
+		case "listeningEnded":
+			return { workspace: now.voice?.phase === "finishing" ? { ...now, voice: undefined } : now };
 		case "clock": {
 			const ticked = { ...now, clock: message.clock };
 			const newDay = now.clock !== undefined && new Date(now.clock.at).toDateString() !== new Date(message.clock.at).toDateString();
@@ -2790,7 +2797,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			if (target.kind === "file") {
 				const wanted = withoutEnding(next) === next ? next + target.filename.slice(withoutEnding(target.filename).length) : next;
-				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && held.filename.toLowerCase() === wanted.toLowerCase());
+				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && asRead(held.filename) === asRead(wanted));
 				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {

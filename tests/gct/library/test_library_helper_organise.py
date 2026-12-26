@@ -650,6 +650,16 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         attempt("Other")
         == "A file called 'Other.pdf' is already in this class; choose another name."
     )
+    _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "\u00e9.pdf"}))
+    other = next(
+        each["id"]
+        for cls in _ok(request_("list"))["classes"]
+        for each in cls["files"]
+        if each["filename"] == "other.pdf"
+    )
+    for alike in ("e\u0301.pdf", "\u00c9.pdf"):
+        refused = request_("rename-file", **{"class": "Hydrology", "file": other, "name": alike})
+        assert "is already in this class" in str(refused["error"])
     assert "slashes" in attempt("a/b.pdf")
     assert attempt("x.pdf", "Geology") == "That document is not in this class; refresh the list."
     assert request_("rename-file", **{"class": "Hydrology", "file": notes})["ok"] is False

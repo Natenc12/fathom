@@ -30,7 +30,7 @@ from gct.library import schema
 from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
-from gct.text_forms import comparable
+from gct.text_forms import as_read, comparable
 
 
 class LibraryError(Exception):
@@ -951,9 +951,9 @@ class Library:
         names = self._connection.execute(
             "SELECT filename FROM documents WHERE class_id = ?", (class_id,)
         )
-        taken = {name.lower() for (name,) in names}
+        taken = {as_read(name) for (name,) in names}
         path, free, number = Path(filename), filename, 2
-        while free.lower() in taken:
+        while as_read(free) in taken:
             free = f"{path.stem} ({number}){path.suffix}"
             number += 1
         return free
@@ -1188,12 +1188,11 @@ class Library:
                     f"Give the file a name before its ending, {ending.lower()}, with more than "
                     "dots and spaces."
                 )
-            clash = self._connection.execute(
-                "SELECT 1 FROM documents WHERE class_id = ? AND id <> ? "
-                "AND lower(filename) = lower(?)",
-                (class_id, document_id, wanted),
-            ).fetchone()
-            if clash is not None:
+            others = self._connection.execute(
+                "SELECT filename FROM documents WHERE class_id = ? AND id <> ?",
+                (class_id, document_id),
+            ).fetchall()
+            if as_read(wanted) in {as_read(name) for (name,) in others}:
                 raise DocumentNameError(
                     f"A file called {wanted!r} is already in this class; choose another name."
                 )
