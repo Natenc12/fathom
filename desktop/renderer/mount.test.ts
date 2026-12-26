@@ -2063,3 +2063,29 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy(reordered), ["class-row Water"]);
 	assert.deepEqual(shownBy(reordered), []);
 });
+
+test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
+	const { root } = quizAsking([baseFlowQuestion]);
+	const endTip = (): string | null | undefined => root.querySelector('[aria-label="End review"]')?.getAttribute("data-tip");
+	assert.match(endTip() ?? "", /Esc/);
+	typeAnswer(root, "ground");
+	assert.doesNotMatch(endTip() ?? "", /Esc/);
+	let left = false;
+	root.querySelector(".review-session")?.fire("keydown", { key: "Escape", target: { blur: () => (left = true) }, preventDefault: () => undefined });
+	assert.equal(left, true);
+	assert.equal(answerBox(root)?.value, "ground");
+});
+
+test("a double click on End review ends only the quiz on top, and the cursor is in the answer that comes back", () => {
+	const open = quizAsking([baseFlowQuestion]);
+	typeAnswer(open.root, "ground");
+	open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 7, lastPage: 7 } } } });
+	const ticket = ticketOf(open.sent, "startReview");
+	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [{ ...baseFlowQuestion, id: 77 }], total: 1, trouble: null } } });
+	open.root.querySelector('[aria-label="End review"]')?.focus();
+	for (const detail of [1, 2]) {
+		open.root.querySelector('[aria-label="End review"]')?.fire("click", { detail });
+	}
+	assert.equal(answerBox(open.root)?.getAttribute("value") ?? answerBox(open.root)?.value, "ground");
+	assert.equal(focused(open.root)?.getAttribute("name"), "answer");
+});

@@ -2859,7 +2859,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (!newDay || now.classes?.shown !== "classes") {
 				return { workspace: ticked };
 			}
-			return now.review.session?.phase === "done" ? withReview(ticked, { kind: "end" }) : { workspace: ticked, requests: [{ call: "reviewOverview" }] };
+			const review = changeSessions(now.review, (session) => (session.phase === "done" ? undefined : session));
+			return { workspace: { ...ticked, review }, requests: [{ call: "reviewOverview" }] };
 		}
 		case "menu":
 			return { workspace: { ...now, menu: { target: message.target, x: message.x, y: message.y, moving: false }, palette: undefined, modes: false, adding: undefined } };
