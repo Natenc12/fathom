@@ -58,7 +58,7 @@ WEAK_TITLES = frozenset(
         OPENING.lower(),
     }
 )
-_CONTINUED = re.compile(r"\s*\((?:cont\.?|continued)\)\s*$", re.IGNORECASE)
+_CONTINUED = re.compile(r"\((?:cont\.?|continued)\)$", re.IGNORECASE)
 _PAGE_NUMBER = re.compile(r"^(?:(?:page|slide|p\.?)\s*)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.IGNORECASE)
 _ENDING = re.compile(r"\.(?:pdf|pptx)\Z")
 _NOT_WORD = re.compile(r"[\W_]+")
