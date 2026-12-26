@@ -490,7 +490,7 @@ it needs and draws what comes back.
   there to what comes next, or back to Add files when none was chosen. Cancel in signing in leaves it on
   Try again or Sign in to Claude. A Review result is scrolled into sight with Next question, which has the
   cursor. When both do not fit, as at 200% zoom, the cursor is on the start of the result, so that Return
-  does not skip what was not read.
+  does not skip what was not read. That holds too when the result came while a source, Search or Ask was open.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
