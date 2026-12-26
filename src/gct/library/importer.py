@@ -8,6 +8,7 @@ import re
 import stat
 import threading
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, wait
@@ -52,6 +53,7 @@ FEWEST_REPEATS = 3
 LONGEST_REPEATED = 60
 
 _PAGE_NUMBER = re.compile(r"\W*(?:(?:page|pg|p)\W*)?(\d{1,6}|[ivxlc]+)(?:\W+\d+|\W*of\W*\d+)?\W*")
+_MARKED = re.compile("[\u00b2\u00b3\u00b9\u2070-\u208e]")
 _SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
@@ -341,11 +343,22 @@ def _reads_differently_now(
 
 
 def _is_outdated(library: Library, document: Document, count: int, units: list[ParsedUnit]) -> bool:
-    now = {unit.page_or_slide: unit.text.split() for unit in units}
+    now = {unit.page_or_slide: unit.text for unit in units}
     kept = library.document_pages(document.class_id, document.id)
     return document.page_count != count or any(
-        page.text.split() != now.get(page.page_or_slide, []) for page in kept
+        _reads_differently(page.text, now.get(page.page_or_slide, "")) for page in kept
     )
+
+
+def _reads_differently(kept: str, now: str) -> bool:
+    if kept.split() == now.split():
+        return False
+    only_lost_marks = _unmarked(kept) == _unmarked(now) and not _MARKED.search(now)
+    return not only_lost_marks
+
+
+def _unmarked(text: str) -> list[str]:
+    return unicodedata.normalize("NFKC", text).replace("\u2212", "-").split()
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> bool:
