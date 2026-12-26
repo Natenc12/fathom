@@ -121,6 +121,15 @@ test("a press waits until what covers a control is gone", { skip }, (t: TestCont
 	}),
 );
 
+test("a press fails, and names what it is under, when something lies over the control for seconds", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`${coverTheWindow("div")}; setTimeout(() => { document.getElementById("arrived-late").remove(); }, 10_000)`);
+		await assert.rejects(page.click(button), /covered by <div id="arrived-late"/);
+		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), undefined);
+	}),
+);
+
 for (const [cover, named] of [["div", "something else"], ["button", "a disabled button"]] as const) {
 	test(`a press that lands on ${named} fails, names what it hit, and leaves the next press alone`, { skip }, (t: TestContext) =>
 		withWindow(t, "set=small", async (page) => {

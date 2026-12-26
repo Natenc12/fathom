@@ -163,9 +163,13 @@ const standsStill = (selector: string): string =>
 		look();
 	})`;
 
+const longestCoverMs = 1000;
+const fewestCoveredFrames = 30;
+
 const readyForAPress = (selector: string): string =>
 	`new Promise((ready, never) => {
 		const until = performance.now() + ${String(updateCeilingMs)};
+		let covered = null;
 		const moves = (animation, target) => {
 			const moved = animation.effect?.target;
 			return animation.playState === "running" && animation.effect.getComputedTiming().endTime !== Infinity && moved instanceof Element && (moved.contains(target) || target.contains(moved));
@@ -182,8 +186,12 @@ const readyForAPress = (selector: string): string =>
 			target?.scrollIntoView({ block: "nearest" });
 			const { left, top, width, height } = target?.getBoundingClientRect() ?? {};
 			const onTop = target && document.elementFromPoint(left + width / 2, top + height / 2);
-			if (onTop && target.contains(onTop) && !document.getAnimations().some((each) => moves(each, target))) return ready();
-			if (performance.now() > until) return never(new Error(target ? "it is moving, or covered by " + (onTop?.outerHTML.slice(0, 120) ?? "nothing: it is off screen") : "it is not in the window"));
+			const moving = target && document.getAnimations().some((each) => moves(each, target));
+			if (onTop && target.contains(onTop) && !moving) return ready();
+			covered = onTop && !target.contains(onTop) && !moving ? (covered ?? { since: performance.now(), frames: 0 }) : null;
+			if (covered) covered.frames += 1;
+			const staysCovered = covered && covered.frames > ${String(fewestCoveredFrames)} && performance.now() - covered.since > ${String(longestCoverMs)};
+			if (staysCovered || performance.now() > until) return never(new Error(target ? "it is moving, or covered by " + (onTop?.outerHTML.slice(0, 120) ?? "nothing: it is off screen") : "it is not in the window"));
 			requestAnimationFrame(look);
 		};
 		look();
