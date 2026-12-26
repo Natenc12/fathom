@@ -600,7 +600,8 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
-    partly = outcome.unsearchable or outcome.unreadable or outcome.cut_short
+    unread = outcome.unreadable or outcome.cut_short or outcome.unread_equations
+    partly = outcome.unsearchable or unread
     if partly and partly_read is not None:
         partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)

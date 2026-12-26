@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from lxml import etree
 from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
@@ -592,6 +593,28 @@ def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_pa
     assert finished["message"] == (
         "Added reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
     )
+
+
+def test_an_import_marks_a_deck_with_an_equation_that_could_not_be_read(start, tmp_path: Path):
+    made = Presentation()
+    title = made.slides.add_slide(made.slide_layouts[5]).shapes.title
+    title.text = "Flow "
+    title.text_frame.paragraphs[0]._p.append(
+        etree.fromstring(
+            '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+            'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+            "<m:oMath><m:new/></m:oMath></a14:m>"
+        )
+    )
+    made.save(str(tmp_path / "wells.pptx"))
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request("import", **HYDROLOGY, files=[str(tmp_path / "wells.pptx")])
+
+    [finished] = [each for each in progress if each["step"] == "finished"]
+    [listed] = result(helper.request("list")[1])["classes"]
+    assert finished["partly_read"] == listed["files"][0]["id"]
 
 
 UNREADABLE = {
