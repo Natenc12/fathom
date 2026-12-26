@@ -15,7 +15,9 @@ import type {
 	CheckView,
 	ClaudeView,
 	ClassesView,
+	AskedQuestion,
 	ConversationsView,
+	QuestionsView,
 	ConversationSummary,
 	ConversationView,
 	ExampleBody,
@@ -206,6 +208,14 @@ function conversationSummary(found: unknown): ConversationSummary | undefined {
 	return isWholeNumber(number) && isText(startedAt) && isWholeNumber(questions) && isText(firstQuestion) && isTextOrNull(title) && isText(lastAskedAt)
 		? { number, startedAt, questions, firstQuestion, title, lastAskedAt }
 		: undefined;
+}
+
+function askedQuestion(found: unknown): AskedQuestion | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { class: className, conversation, reply, question } = found;
+	return isText(className) && isWholeNumber(conversation) && isWholeNumber(reply) && isText(question) ? { className, conversation, reply, question } : undefined;
 }
 
 function citation(found: unknown): Citation | undefined {
@@ -408,6 +418,11 @@ function conversationsView(outcome: Outcome): ConversationsView {
 	return isText(className) && conversations !== undefined
 		? { shown: "conversations", className, conversations }
 		: failed(outcome);
+}
+
+function questionsView(outcome: Outcome): QuestionsView {
+	const questions = shownList(answered(outcome)?.["questions"], askedQuestion);
+	return questions === undefined ? failed(outcome) : { shown: "questions", questions };
 }
 
 function understoodIn(found: Record<string, unknown>): { understoodAs?: string } | undefined {
@@ -950,6 +965,10 @@ export class LibraryCalls {
 
 	async listConversations(className: string): Promise<ConversationsView> {
 		return conversationsView(await this.#helper.request({ op: "conversations", class: className }));
+	}
+
+	async askedQuestions(): Promise<QuestionsView> {
+		return questionsView(await this.#helper.request({ op: "questions" }));
 	}
 
 	async #asked(fields: Record<string, unknown>, onStage: (stage: AskStage) => void): Promise<Outcome> {
