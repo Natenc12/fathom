@@ -1999,6 +1999,10 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
+function asRead(filename: string): string {
+	return filename.toLowerCase().normalize("NFC");
+}
+
 export function withoutEnding(filename: string): string {
 	return filename.replace(/\.(?:pdf|pptx)$/i, "");
 }
@@ -3671,7 +3675,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			if (target.kind === "file") {
 				const wanted = withoutEnding(next) === next ? next + target.filename.slice(withoutEnding(target.filename).length) : next;
-				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && held.filename.toLowerCase() === wanted.toLowerCase());
+				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && asRead(held.filename) === asRead(wanted));
 				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {

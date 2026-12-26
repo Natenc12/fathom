@@ -542,6 +542,31 @@ def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     assert library.check() == []
 
 
+def test_names_that_read_the_same_get_a_number_however_their_accents_are_stored(
+    library, biology, files
+):
+    names = ["R\u00e9sum\u00e9.pdf", "Re\u0301sume\u0301.pdf", "R\u00c9SUM\u00c9.pdf"]
+    folders = [files / str(each) for each in range(3)]
+    for folder in folders:
+        folder.mkdir()
+
+    read_apart = {"CO\u2082.pdf", "CO2.pdf"}
+    for name in read_apart:
+        import_file(library, biology, write_pdf(files / name, [f"Page about {name}"]))
+    assert {each.filename for each in library.list_documents(biology)} == read_apart
+
+    results = [
+        import_file(library, biology, write_pdf(folder / name, [f"Page about {name}"]))
+        for folder, name in zip(folders, names, strict=True)
+    ]
+
+    assert [result.document.filename for result in results] == [
+        "R\u00e9sum\u00e9.pdf",
+        "Re\u0301sume\u0301 (2).pdf",
+        "R\u00c9SUM\u00c9 (3).pdf",
+    ]
+
+
 def test_the_same_file_can_go_into_two_classes(library, biology, files):
     chemistry = library.create_class("Chemistry").id
     path = write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
