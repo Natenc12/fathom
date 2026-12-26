@@ -334,3 +334,14 @@ test("when the library cannot be read at the start, the question comes back unch
 		assert.deepEqual(await keeping(folder).unanswered(chats({ listed: stopped, shown: stopped })), asked);
 	}
 });
+
+test("a reply read for another class or chat does not count as the answer to the kept question", async (t) => {
+	const { shown } = repliedWith(inChat4.question, askedAt);
+	assert.ok(shown.shown === "conversation");
+	const folder = appFolder(t);
+	for (const other of [{ className: "Cell Biology" }, { conversation: 5 }]) {
+		keeping(folder).keep(inChat4);
+		assert.deepEqual(await keeping(folder).unanswered(chats({ shown: { ...shown, ...other } })), inChat4);
+	}
+	assert.equal(await keeping(folder).unanswered(chats({ shown })), null);
+});
