@@ -964,9 +964,33 @@ export function aimedFiles(now: Workspace, className: string): ShownFile[] {
 	return filesOf(now, className).filter((file) => wanted.includes(file.id));
 }
 
-export function mapOf(now: Workspace, className: string): { files: MapFile[]; links: MapLink[] } | undefined {
+interface CourseMap {
+	files: MapFile[];
+	links: MapLink[];
+}
+
+const lastTrimmed = new WeakMap<MapFile[], { gone: string; map: CourseMap }>();
+
+function mapWithout({ files, links }: CourseMap, gone: readonly string[]): CourseMap {
+	const left = files.filter((file) => file.documentId === undefined || !gone.includes(file.documentId));
+	if (left.length === files.length) {
+		return { files, links };
+	}
+	const key = gone.join("\u0000");
+	const last = lastTrimmed.get(files);
+	if (last?.gone === key) {
+		return last.map;
+	}
+	const topics = new Set(left.flatMap((file) => file.topics.map((topic) => topic.id)));
+	const map = { files: left, links: links.filter((link) => topics.has(link.from) && topics.has(link.to)) };
+	lastTrimmed.set(files, { gone: key, map });
+	return map;
+}
+
+export function mapOf(now: Workspace, className: string): CourseMap | undefined {
 	const view = now.maps[className]?.view;
-	return view?.shown === "map" ? { files: view.files, links: view.links } : undefined;
+	const gone = now.pending.flatMap(({ target }) => (target.kind === "file" && target.className === className ? [target.id] : []));
+	return view?.shown === "map" ? mapWithout(view, gone) : undefined;
 }
 
 export interface Placed {
@@ -1403,8 +1427,10 @@ function without(now: Workspace, target: Target): Workspace {
 		};
 	}
 	if (target.kind === "file") {
+		const map = now.maps[target.className];
 		return {
 			...withoutPages(now, target.className, target.filename, target.id),
+			maps: map?.view?.shown === "map" ? { ...now.maps, [target.className]: { ...map, view: { ...map.view, ...mapWithout(map.view, [target.id]) } } } : now.maps,
 			classes:
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
