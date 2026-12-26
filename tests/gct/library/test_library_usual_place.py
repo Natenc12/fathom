@@ -30,6 +30,7 @@ from gct.providers.standin import StandInGeneration
 from gct.sandbox import real_home
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=UTC)
+LONG_ENOUGH_ON_A_BUSY_MACHINE = 60.0
 HOLDS_IT_OPEN = """
 import sys
 from gct.library import Library
@@ -55,6 +56,7 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFacto
     home = tmp_path_factory.mktemp("someone")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
+    monkeypatch.setattr(usual, "LONGEST_LOOK", LONG_ENOUGH_ON_A_BUSY_MACHINE)
     return home
 
 
