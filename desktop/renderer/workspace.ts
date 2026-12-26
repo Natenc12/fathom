@@ -65,6 +65,8 @@ export interface Toast {
 	id: number;
 	text: string;
 	undo: Undo | undefined;
+	attended?: boolean;
+	holds?: number;
 }
 
 export type Change = { renamed: string } | { moved: number; from: string; to: string };
@@ -153,6 +155,7 @@ export type Message =
 	| { kind: "make"; name: string }
 	| { kind: "add" }
 	| { kind: "chose"; paths: string[] }
+	| { kind: "chooserFailed" }
 	| { kind: "ask"; question: string }
 	| { kind: "mode"; mode: Mode }
 	| { kind: "reveal"; reply: number; all?: true }
@@ -247,6 +250,7 @@ export type Message =
 	| { kind: "remove"; target: Target }
 	| { kind: "removed"; id: number; view: DoneView }
 	| { kind: "undo" }
+	| { kind: "attend"; on: boolean }
 	| { kind: "expired"; id: number }
 	| { kind: "closing" }
 	| { kind: "move-chat"; className: string; conversation: number; to: string }
@@ -1248,7 +1252,42 @@ export function paletteResults(now: Workspace): Pick[] {
 const undoWindow = 7000;
 const noticeWindow = 5000;
 
+function besideUndo(now: Workspace, words: string): Step {
+	const { toast } = now;
+	if (toast?.undo === undefined) {
+		return toasted(now, words);
+	}
+	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
+	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...toast, text: `${said} ${words}` } } };
+}
+
+function attended(now: Workspace, on: boolean): Step {
+	const { toast } = now;
+	if (toast?.undo === undefined || (toast.attended === true) === on) {
+		return { workspace: now };
+	}
+	const noticed = { ...now, toast: { ...toast, attended: on } };
+	return on ? { workspace: noticed } : heldLonger(noticed);
+}
+
+function heldLonger(now: Workspace): Step {
+	const { toast } = now;
+	return toast === undefined ? { workspace: now } : { workspace: { ...now, toast: { ...toast, holds: (toast.holds ?? 1) + 1 } }, requests: [{ call: "hold", id: toast.id, ms: undoWindow }] };
+}
+
+function expired(now: Workspace, id: number): Step {
+	const { toast } = now;
+	if (toast?.id !== id) {
+		return { workspace: now };
+	}
+	const holds = (toast.holds ?? 1) - 1;
+	return { workspace: { ...now, toast: toast.attended === true || holds > 0 ? { ...toast, holds } : undefined } };
+}
+
 function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo === undefined ? noticeWindow : undoWindow): Step {
+	if (undo === undefined && now.toast?.undo !== undefined) {
+		return heldLonger(besideUndo(now, text).workspace);
+	}
 	const id = now.ticket + 1;
 	return { workspace: { ...now, ticket: id, toast: { id, text, undo } }, requests: [{ call: "hold", id, ms }] };
 }
@@ -1259,7 +1298,7 @@ function troubled(now: Workspace, view: Trouble): Step {
 
 function listFailed(now: Workspace, view: Trouble): Step {
 	if (view.shown === "problem" && now.toast?.undo !== undefined) {
-		return { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${view.message}` } } };
+		return besideUndo(now, view.message);
 	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
 }
@@ -1334,6 +1373,16 @@ function commitPending(now: Workspace, wanted: (held: Pending) => boolean = () =
 	const { toast } = now;
 	const deadUndo = toast?.undo?.kind === "restore" && due.some((held) => held.id === toast.id);
 	return { workspace: { ...now, pending, toast: deadUndo ? undefined : toast }, requests: due.map(commitRequest) };
+}
+
+function deletesWithoutUndo(step: Step): Step {
+	const { pending, toast } = step.workspace;
+	const undoGone = (held: Pending): boolean => held.id !== toast?.id;
+	if (!pending.some((held) => !held.committing && undoGone(held))) {
+		return step;
+	}
+	const flushed = commitPending(step.workspace, undoGone);
+	return joined(flushed, { ...step, workspace: flushed.workspace });
 }
 
 function commitFileDeletes(now: Workspace, className: string): Step {
@@ -1577,7 +1626,7 @@ function changeSent(now: Workspace, change: Change, words: string): Step {
 	if (!busyAnywhere(now)) {
 		return { workspace: sent };
 	}
-	return sent.toast?.undo === undefined ? toasted(sent, words) : { workspace: { ...sent, toast: { ...sent.toast, text: `${sent.toast.text} ${words}` } } };
+	return besideUndo(sent, words);
 }
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
@@ -2281,6 +2330,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			const returnTo = { className, conversation, reply, citation };
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
 		}
+		case "chooserFailed":
+			return toasted({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
 		case "stepPage": {
 			const { reading } = now;
 			if (reading?.source?.shown !== "source") {
@@ -2449,7 +2500,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				clear: "Fathom couldn’t clear the saved question. It may appear again next time.",
 				restore: "Fathom couldn’t check for an unanswered question from last time.",
 			}[message.action];
-			return now.toast?.undo === undefined ? toasted(now, text) : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
+			return besideUndo(now, text);
 		}
 		case "classes": {
 			if (message.ticket !== undefined && message.ticket !== now.classTicket) {
@@ -2517,6 +2568,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (now.lists[className]?.newest !== ticket) {
 				return { workspace: now };
 			}
+			if (view.shown !== "conversations" && now.lists[className].view?.shown === "conversations") {
+				return troubled(now, view);
+			}
 			return { workspace: unfolded({ ...now, lists: { ...now.lists, [className]: { newest: ticket, view } } }) };
 		}
 		case "shown":
@@ -2525,6 +2579,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			const { className, ticket, view } = message;
 			if (now.maps[className]?.newest !== ticket) {
 				return { workspace: now };
+			}
+			if (view.shown !== "map" && now.maps[className].view?.shown === "map") {
+				return troubled(now, view);
 			}
 			const loaded = { ...now, topics: selectionAfterMap(now, className, view), maps: { ...now.maps, [className]: { newest: ticket, view } } };
 			return { workspace: loaded, requests: loaded.tab === "map" && loaded.chosen === className ? wantedThumbnails(loaded, className, chosenTopic(loaded, className)) : [] };
@@ -2656,7 +2713,9 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: { ...now, trouble: view.message } };
 			}
 			if (view.shown === "problem") {
-				const told = toasted(now, view.message);
+				const { [className]: withUnsavedTitle, ...others } = now.lists;
+				const lists = withUnsavedTitle === undefined ? others : { ...others, [className]: { ...withUnsavedTitle, view: undefined } };
+				const told = toasted({ ...now, lists }, view.message);
 				return joined(told, listing(told.workspace, className));
 			}
 			return { workspace: now };
@@ -2693,10 +2752,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			const sent = changeSent(cleared, { moved: conversation, from: to, to: from }, "This chat moves back as soon as Fathom finishes what it is doing.");
 			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
 		}
-		case "expired": {
-			const cleared = now.toast?.id === message.id ? { ...now, toast: undefined } : now;
-			return commitPending(cleared, (held) => held.id === message.id);
-		}
+		case "attend":
+			return attended(now, message.on);
+		case "expired":
+			return expired(now, message.id);
 		case "closing":
 			return commitPending(now);
 		case "removed": {
@@ -2766,7 +2825,7 @@ function stepFor(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const next = fileDeletesFirst(apply(now, message));
+	const next = deletesWithoutUndo(fileDeletesFirst(apply(now, message)));
 	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const settled = { ...applied, workspace: replied(now, message, applied.workspace) };
 	const step = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
