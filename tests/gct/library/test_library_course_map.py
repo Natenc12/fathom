@@ -569,6 +569,51 @@ def test_the_map_reads_the_pages_again_only_when_the_files_of_the_class_change(
     assert reads() == 2, "the passage behind each page is part of what is kept"
 
 
+def test_two_maps_asked_for_at_once_keep_their_own_topics(
+    helper: Callable[..., Reply], hydrology: Path, tmp_path: Path, monkeypatch
+):
+    """The helper can work on two at the same time, on two threads."""
+    assert helper("add-class", name="Botany")["ok"] is True
+    leaves = write_pdf(tmp_path / "leaves.pdf", ["Leaf structure\nStomata open in light."])
+    assert helper("import", **{"class": "Botany"}, files=[str(leaves)])["ok"] is True
+    alone = mapped(helper)
+    passages = Library.page_passages
+
+    class OtherMapMeanwhile(dict[str, dict[int, str]]):
+        def __eq__(self, other: object) -> bool:
+            same = dict(self) == other
+            monkeypatch.setattr(Library, "page_passages", passages)
+            botany = helper("map", **{"class": "Botany"})["result"]
+            assert [each["filename"] for each in botany["files"]] == ["leaves.pdf"]
+            return same
+
+        __hash__ = None
+
+    monkeypatch.setattr(
+        Library, "page_passages", lambda *given: OtherMapMeanwhile(passages(*given))
+    )
+    assert mapped(helper) == alone
+
+
+def test_a_file_without_words_added_again_is_not_shown_as_the_one_before(
+    helper: Callable[..., Reply], hydrology: Path, tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(Library, "page_passages", lambda *_: {})
+
+    def first_file() -> tuple[str, int]:
+        files = mapped(helper)["files"]
+        assert isinstance(files, list)
+        return files[0]["document_id"], sum(len(topic["pages"]) for topic in files[0]["topics"])
+
+    before, counted = first_file()
+    assert counted == 6
+    (tmp_path / "again").mkdir()
+    shorter = write_pdf(tmp_path / "again" / "1-infiltration.pdf", INFILTRATION[:2])
+    assert helper("delete-file", **{"class": "Hydrology"}, file=before)["ok"] is True
+    assert helper("import", **{"class": "Hydrology"}, files=[str(shorter)])["ok"] is True
+    assert first_file()[1] == 2
+
+
 def test_a_class_with_no_files_has_an_empty_map_and_an_unknown_class_is_refused(
     helper: Callable[..., Reply],
 ):

@@ -1196,7 +1196,8 @@ class Helper:
     ) -> course_map.CourseMap:
         passages = library.page_passages(class_id)
         made_of = [(document.id, document.filename) for document in documents], passages
-        if self._outline is None or self._outline[0] != made_of:
+        kept = self._outline
+        if kept is None or kept[0] != made_of:
             files = [
                 course_map.MapFile(
                     document.filename,
@@ -1212,8 +1213,8 @@ class Helper:
                 )
                 for document in documents
             ]
-            self._outline = made_of, course_map.outline(files)
-        return self._outline[1]
+            self._outline = kept = made_of, course_map.outline(files)
+        return kept[1]
 
     def _thumbnails(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
