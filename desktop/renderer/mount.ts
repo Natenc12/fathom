@@ -1028,6 +1028,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = spokenOver + message.heard.text;
 				field.setSelectionRange?.(field.value.length, field.value.length, "none");
 				grow(field);
+				now = now.chosen === undefined ? now : withDraft(now, now.chosen, field.value);
 			}
 		}
 		if (message.kind === "heard" && message.heard.heard === "level") {
@@ -1054,14 +1055,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (step.workspace !== now) {
 			const previous = now;
 			now = step.workspace;
-			const dictationEnded = hearing(previous) && now.voice?.phase !== previous.voice?.phase;
 			redraw(dispatch, message);
 			const field = questionField();
 			const before = draftOf(previous, previous.chosen);
 			const sameClass = now.chosen === previous.chosen;
-			if (dictationEnded && sameClass && now.chosen !== undefined && field?.value !== undefined && field.value !== before) {
-				now = withDraft(now, now.chosen, field.value);
-			}
 			const draft = draftOf(now, now.chosen);
 			if (field !== null && field.value !== draft && (!sameClass || field.value === before)) {
 				field.value = draft;

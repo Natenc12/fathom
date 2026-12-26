@@ -807,7 +807,7 @@ test("voice input (review): words from a stopped session never reach another cla
 	left.dispatch({ kind: "home" });
 	left.dispatch({ kind: "pick", className: given.hydrology });
 	left.dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionBox(left.root), "");
+	assert.equal(questionBox(left.root), "what is");
 
 	const quick = startedListening("");
 	quick.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
@@ -1031,6 +1031,43 @@ test("quit while Claude answers: a question is kept before it is sent, once, and
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
 	open.dispatch({ kind: "tab", tab: "files" });
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
+});
+
+test("quit while Claude answered: a question on its own card stays saved while other words are changed, erased or sent, until Ask again or Remove", () => {
+	for (const conversation of [1, null]) {
+		const reopened = (): ReturnType<typeof started> => {
+			const open = started(false, { ...opening, drafts: { [given.hydrology]: "And quick flow?" } });
+			open.dispatch({ kind: "home" });
+			open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation, question: "What is base flow?", mode: "answer", files: [] } });
+			const chat = open.sent.find((each) => each.call === "showConversation");
+			if (chat !== undefined) {
+				open.dispatch({ kind: "shown", className: given.hydrology, ticket: chat.ticket, view: given.hydrologyConversation1 });
+			}
+			typeQuestion(open.root, "How do dams work?");
+			typeQuestion(open.root, "");
+			assert.deepEqual(keptCalls(open.sent), ["What is base flow?"]);
+			return open;
+		};
+		const press = (open: ReturnType<typeof started>, words: string): void => {
+			const button = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+			assert.ok(button, words);
+			button.fire("click");
+		};
+
+		const removed = reopened();
+		press(removed, "Remove");
+		assert.deepEqual(keptCalls(removed.sent), ["What is base flow?", null]);
+
+		const again = reopened();
+		press(again, "Ask again");
+		again.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+		assert.equal(keptCalls(again.sent).at(-1), null);
+
+		const other = reopened();
+		typeQuestion(other.root, "How do dams work?").fire("keydown", { key: "Enter" });
+		other.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+		assert.deepEqual(keptCalls(other.sent), ["What is base flow?", "How do dams work?", "What is base flow?"]);
+	}
 });
 
 test("practice recovery clears the saved question only after its chat opens and leaves a newer question alone", () => {
@@ -1340,7 +1377,7 @@ test("question box: the words saved from last time are in their class's box, and
 	assert.deepEqual(drafts(started(false, { ...opening, drafts: { [given.hydrology]: "What is base fl" } }).sent), []);
 });
 
-test("question box: dictated words are saved in the class they were spoken in, and words a dictation was left on never reach another class", () => {
+test("question box: dictated words are saved in the class they were spoken in, and a dictation left by opening another class keeps the words heard so far there", () => {
 	const spokenThere = started();
 	typeQuestion(spokenThere.root, "Explain");
 	[...micOn, spoken(true)].forEach(spokenThere.dispatch);
@@ -1350,8 +1387,33 @@ test("question box: dictated words are saved in the class they were spoken in, a
 	typeQuestion(left.root, "Explain");
 	[...micOn, spoken(false), { kind: "pick", className: given.cellBiology } as const].forEach(left.dispatch);
 	assert.equal(questionField(left.root)?.value, "What is a cell wall?");
+	left.dispatch(spoken(true));
+	assert.deepEqual(drafts(left.sent).at(-1), { [given.cellBiology]: "What is a cell wall?", [given.hydrology]: "Explain In rivers" });
 	left.dispatch({ kind: "pick", className: given.hydrology });
-	assert.equal(questionField(left.root)?.value, "Explain");
+	assert.equal(questionField(left.root)?.value, "Explain In rivers");
+});
+
+test("question box: words heard so far are saved while the dictation still runs, so quitting then keeps them", () => {
+	const { dispatch, root, sent } = started();
+	typeQuestion(root, "Explain");
+	[...micOn, spoken(false)].forEach(dispatch);
+	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "Explain In rivers" });
+});
+
+test("question box: closing Fathom drops the words of a class whose delete is still held or being sent", () => {
+	for (const expired of [false, true]) {
+		const { dispatch, root, sent } = started(false, { ...opening, drafts: { [given.cellBiology]: "What is a cell wall?" } });
+		typeQuestion(root, "What is base fl");
+		dispatch({ kind: "remove", target: { kind: "class", name: given.hydrology } });
+		if (expired) {
+			const held = sent.find((each) => each.call === "hold");
+			assert.ok(held);
+			dispatch({ kind: "expired", id: held.id });
+			assert.equal(sent.at(-1)?.call, "deleteClass");
+		}
+		dispatch({ kind: "closing" });
+		assert.deepEqual(drafts(sent).at(-1), { [given.cellBiology]: "What is a cell wall?" });
+	}
 });
 
 test("first files on Ask: the message box that comes with a class's first file takes the cursor, but not from the name of a new class, a search or selected text", () => {
@@ -1427,7 +1489,7 @@ test("question box (goal): a typed question is still in the box after going Home
 	assert.equal(questionField(open.root)?.value, "What is base flow?");
 });
 
-test("voice input (goal): a finished dictation stays in the box after another tab and back, and leaving mid-dictation keeps only what was typed before it", () => {
+test("voice input (goal): a finished dictation stays in the box after another tab and back, and leaving mid-dictation keeps the words heard so far", () => {
 	const finished = started();
 	typeQuestion(finished.root, "Explain");
 	finished.dispatch({ kind: "listen" });
@@ -1445,7 +1507,7 @@ test("voice input (goal): a finished dictation stays in the box after another ta
 	interrupted.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
 	awayAndBack(interrupted, "map");
 	interrupted.dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionField(interrupted.root)?.value, "Explain");
+	assert.equal(questionField(interrupted.root)?.value, "Explain what is");
 });
 
 test("voice input (review fix): a dictation that ends with no last words, the helper stopping by itself or Stop with no reply, keeps the words shown in the box after another tab and back", () => {

@@ -6120,9 +6120,25 @@ test("quit while Claude answered: words typed while it was being answered stay i
 	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: 1, mode: "example", files: [notesId] }]);
 	assert.equal(inBox(again.workspace), "And quick flow?");
 
+	const filename = "stream-notes.pdf";
+	const renamed = run(shown, { kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: filename } }).workspace;
+	assert.deepEqual(unanswered(renamed)?.files, [filename]);
+
+	const emptied: ClassesView = { shown: "classes", classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] };
+	const noneLeft = broughtBack(leftByQuit, run(typed, { kind: "classes", view: emptied }).workspace).workspace;
+	const words = (now: Workspace): string => texts(only(withClass(view(now), "state-error")));
+	assert.equal(words(noneLeft), "Fathom closed before this was answered. Once this class has a file, press Ask again to send it.");
+	assert.equal(words({ ...noneLeft, classes: loaded.classes }), "Fathom closed before this was answered. Press Ask again to send it.");
+
 	const same = broughtBack(leftByQuit, { ...loaded, drafts: { [given.hydrology]: "What is base flow?" } }).workspace;
 	assert.deepEqual(askAgainButtons(same), []);
 	assert.equal(inBox(same), "What is base flow?");
+});
+
+test("unsent words that cannot be saved: the notice asks to send or copy them only while there are some, in any class", () => {
+	const told = (drafts: Workspace["drafts"]): string | undefined => run({ ...inHydrology, drafts }, { kind: "questionProblem", action: "draft" }).workspace.toast?.text;
+	assert.equal(told({ [given.cellBiology]: "Why?" }), "Fathom couldn’t save the words you have not sent for next time. Send them or copy them before you close Fathom.");
+	assert.equal(told({}), "Fathom couldn’t clear the words you sent or erased. They may be back in the message box next time.");
 });
 
 test("quit while Claude answers: a question whose helper stopped is not let go by other words typed while it was being answered, and typing over it leaves its error on the page", () => {
