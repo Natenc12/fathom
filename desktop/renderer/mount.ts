@@ -66,7 +66,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 		capture?: boolean,
 	) => void;
@@ -727,7 +727,11 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	switch (message?.kind) {
 		case "undo": {
 			const restored = before.pending.find((held) => held.id === before.toast?.id)?.target;
-			return restored === undefined ? undefined : () => [...rowOf(root, restored, now.chosen === undefined), ...ownerAndHeading(root, restored)];
+			if (restored !== undefined) {
+				return () => [...rowOf(root, restored, now.chosen === undefined), ...ownerAndHeading(root, restored)];
+			}
+			const undone = before.toast?.undo;
+			return undone?.kind === "unmove" ? () => rowOf(root, { kind: "chat", className: undone.to, conversation: undone.conversation }, false) : undefined;
 		}
 		case "moved": {
 			const { view } = message;
@@ -742,9 +746,14 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	}
 }
 
+function neighbours(places: PageElement[], from: PageElement | null): PageElement[] {
+	const at = places.findIndex((each) => each === from);
+	return at === -1 ? [] : [...places.slice(at + 1), ...places.slice(0, at).reverse()];
+}
+
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
-	if (nodeOf(spot)?.tag !== "button") {
+	if (!["button", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
 		spot.setAttribute("tabindex", "-1");
 	}
 	spot.focus({ preventScroll: true });
@@ -1072,6 +1081,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
+			const leavesBox = inside(held, ".toast, .aims");
+			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			const open = openInList(now);
@@ -1120,6 +1131,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			land();
+			for (const place of leavesBox ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
+				if (cursor() === null && place !== null) {
+					rest(place);
+				}
+			}
 			const answer = reply?.querySelector(".worked-answer") ?? null;
 			if (cursor() === null && answer !== null) {
 				rest(answer);
@@ -1179,6 +1195,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			return;
 		}
 		const step = update(now, message);
+		if (message.kind === "attend") {
+			now = step.workspace;
+			send(step.requests ?? [], dispatch);
+			return;
+		}
 		if (pageShowsAlready(now, message, step.workspace)) {
 			now = step.workspace;
 			keepUnanswered(dispatch);
@@ -1277,14 +1298,29 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	pressOnce(root);
 	moveByKey(root, dispatch);
+	let pointed = false;
+	const attend = (): void => {
+		const on = pointed || inside(root.ownerDocument.activeElement, ".toast");
+		if (now.toast?.undo !== undefined && on !== (now.toast.attended === true)) {
+			dispatch({ kind: "attend", on });
+		}
+	};
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
+		pointed = inside(event.target as PageElement | null, ".toast");
+		attend();
+	});
+	root.addEventListener("pointerout", (event) => {
+		pointed = inside((event.relatedTarget ?? null) as PageElement | null, ".toast");
+		attend();
 	});
 	root.addEventListener("focusin", (event) => {
 		owed = undefined;
 		places = undefined;
 		placePreview(event.target);
+		attend();
 	});
+	root.addEventListener("focusout", attend);
 	send([{ call: "listClasses", ticket: now.classTicket }, { call: "status" }, { call: "look" }], dispatch);
 	return dispatch;
 }
