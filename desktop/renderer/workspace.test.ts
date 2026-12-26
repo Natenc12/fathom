@@ -10283,6 +10283,7 @@ test("waiting files and a quit: Fathom is told what waits as it changes, before 
 	assert.deepEqual(notedWaiting(run(third.workspace, finishedStep(1, "/a/one.pdf")).requests), []);
 	const next = run(third.workspace, endOf(given.hydrology, ["/a/one.pdf"])).requests.map((each) => each.call);
 	assert.ok(next.includes("noteWaiting") && next.indexOf("noteWaiting") < next.indexOf("importFiles"), next.join(", "));
+	assert.deepEqual(notedWaiting(run(third.workspace, endOf(given.hydrology, ["/a/one.pdf"])).requests), [{ call: "noteWaiting", waiting: [towns, two] }], "files whose turn comes were off the note before they were being added");
 });
 
 test("quit while files waited: the next start names them all once, and each class lists its own and says why", () => {
@@ -10478,6 +10479,23 @@ test("screen reader: stopping files is said once and how it ended once, in the n
 	const held = dropping({ ...loaded, changing: [{ renamed: given.hydrology }] }, given.hydrology, "/a/one.pdf").workspace;
 	assert.equal(spoken(held), "1 file waiting to be added to Hydrology.");
 	assert.equal(spoken(run(held, { kind: "stop" }).workspace), "Stopped. 0 of 1 file added.");
+});
+
+test("quit while files of three classes were still to be added: one notice counts the files, and each class lists its own until files are added to that class", () => {
+	const left = { className: given.hydrology, files: ["week-6.pdf"], waiting: [{ className: "Gone", files: ["lost.pdf"] }, { className: given.cellBiology, files: ["cells.pdf"] }, { className: medieval, files: ["week-6.pdf", "guilds.pdf"] }] };
+	const back = run(loaded, { kind: "leftImport", left }).workspace;
+	assert.deepEqual(toastWords(back), ["Fathom closed before it added 4 files to Hydrology and other classes. See Files in each class."]);
+	assert.match(filesTitle(back, medieval), /Stopped\. 0 of 2 files added\.$/);
+	const adding = dropping(back, given.hydrology, "/a/week-6.pdf").workspace;
+	assert.deepEqual([given.hydrology, given.cellBiology, medieval].map((name) => notAdded(adding, name)), [[], ["cells.pdf"], ["week-6.pdf", "guilds.pdf"]]);
+	const both = dropping(adding, given.cellBiology, "/b/cells.pdf").workspace;
+	assert.deepEqual(notAdded(both, given.cellBiology), [], "a file that is being added again is still called not added");
+	const stopped = run(pick(both, medieval).workspace, { kind: "stop" }, { kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/week-6.pdf", imported: false, message: "" }], stopped: true } }).workspace;
+	assert.deepEqual(toastWords(stopped), ["Stopped. No files were added."]);
+	assert.deepEqual(notAdded(stopped, medieval), ["week-6.pdf", "guilds.pdf"]);
+	const partly = run(pick(dropping(back, given.hydrology, "/a/week-6.pdf", "/a/week-7.pdf").workspace, medieval).workspace, { kind: "stop" }, finishedStep(1, "/a/week-6.pdf"), { kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/week-6.pdf", imported: true, message: "" }, { file: "/a/week-7.pdf", imported: false, message: "" }], stopped: true } }).workspace;
+	assert.deepEqual(toastWords(partly), ["Stopped. The file already added stays, and 1 was not added."]);
+	assert.doesNotMatch(run(partly, libraryListed).workspace.announcement, /of \d files? added/, "what the notice says was said twice");
 });
 
 test("screen reader: files left by a quit are said once, in the words of the notice", () => {

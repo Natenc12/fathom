@@ -1487,11 +1487,12 @@ function nextImport(step: Step): Step {
 }
 
 function notingWaiting(before: Workspace, step: Step): Step {
-	const { queue } = step.workspace;
+	const { queue, importing } = step.workspace;
 	if (queue === before.queue || (queue.length === 0 && before.queue.length === 0)) {
 		return step;
 	}
-	const waiting = queue.map(({ className, paths }) => ({ className, paths }));
+	const beginning = before.queue.filter((each) => each.batch === importing?.batch);
+	const waiting = [...beginning, ...queue].map(({ className, paths }) => ({ className, paths }));
 	return { ...step, requests: [{ call: "noteWaiting", waiting }, ...(step.requests ?? [])] };
 }
 
