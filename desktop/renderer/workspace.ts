@@ -3962,6 +3962,8 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): { class
 			const label = targetLabel(now, target);
 			return { className: now.chosen, words: `${label.charAt(0).toUpperCase()}${label.slice(1)} is back.` };
 		}
+		case "copied":
+			return message.ok && message.reply === -1 && now.copied !== before.copied ? { className: now.chosen, words: "Copied" } : undefined;
 		case "reveal": {
 			const example = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply.example;
 			if (chosen === undefined || example === undefined || example === null) {

@@ -460,9 +460,9 @@ it needs and draws what comes back.
   that was put aside is said with the guide's question. A Review question is not put in the line: it
   describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
   are taken away again, nothing else in that notice is said a second time. What Undo brings back is
-  said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. How many
-  files were added is said only once the
-  class lists them, when the cursor goes to the message box, because moving it cuts speech off.
+  said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
+  quote is said there too. Search has a hidden line of its own, which says once that nothing matches.
+  How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **Questions are headings.** A screen reader can go from question to question in a chat, and to the
   name of an open source or file and of each file on the Map. A practice problem shows no question,

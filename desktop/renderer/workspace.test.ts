@@ -8712,6 +8712,37 @@ test("screen reader: what Undo brings back is said, and a file whose class is st
 	assert.deepEqual(said(run(inHydrology, back).workspace).filter((words) => words.includes("back")), ["Moved this chat back to Hydrology"], "a move that is undone has a notice, which is said once");
 });
 
+test("screen reader: a quote that is copied is said once, each time it is copied, and an answer that is copied is still said once", () => {
+	const reading = readingPictured().workspace;
+	const copied = run(reading, { kind: "copied", reply: -1, ok: true }).workspace;
+	assert.deepEqual(said(copied).filter((words) => /cop/i.test(words)), ["Copied"]);
+	assert.equal(spoken(copied), "Copied");
+	const later = run(copied, { kind: "uncopy" }).workspace;
+	assert.equal(spoken(later), spoken(copied));
+	assert.equal(spoken(run(later, { kind: "copied", reply: -1, ok: true }).workspace), "Copied\u00a0", "the same words again");
+	const failed = run(reading, { kind: "copied", reply: -1, ok: false }).workspace;
+	assert.deepEqual(said(failed).filter((words) => /cop/i.test(words)), ["Fathom could not copy to the clipboard."]);
+	assert.deepEqual(said(run(reading, { kind: "copied", reply: 0, ok: true }).workspace).filter((words) => /cop/i.test(words)), ["Copied"], "an answer says it beside its own button");
+});
+
+test("screen reader: a search that finds nothing is said once, not at each letter, and again only after it found something", () => {
+	const typed = (now: Workspace, query: string): Workspace => run(now, { kind: "typed", query }).workspace;
+	const line = (now: Workspace): Node => only(nodes(only(withClass(view(now), "palette")), (each) => each.attrs["aria-live"] === "polite"));
+	const open = run(opening, { kind: "classes", view: { shown: "classes", classes: [] } }, { kind: "search", open: true }).workspace;
+	assert.equal(texts(line(open)), "", "the line is there before it has words");
+	const none = typed(open, "zz");
+	assert.equal(texts(line(none)), "Nothing matches");
+	assert.deepEqual(said(none).filter((words) => words.includes("Nothing matches")), [], "nor is it said in another line");
+	assert.deepEqual(line(typed(none, "zzz")), line(none), "one more letter changes nothing in the line");
+	const cleared = typed(none, "");
+	assert.equal(texts(line(cleared)), "");
+	assert.equal(texts(line(typed(cleared, "zz"))), "Nothing matches");
+});
+
+test("screen reader: that the library is being opened is said once at launch", () => {
+	assert.deepEqual(said(opening).filter((words) => words.includes("Opening your library")), ["Opening your library\u2026"]);
+});
+
 test("screen reader: the line holds a right-to-left name whole, with no marks around it", () => {
 	const whole = (now: Workspace): Node["children"] => only(nodes(view(now), (each) => each.key === "announcement")).children;
 	const asking = ask(inWaterTheory, "What is base flow?").workspace;

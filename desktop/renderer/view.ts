@@ -301,7 +301,7 @@ function sidebar(now: Workspace): Node {
 		h("div", { class: "home-place" }, chosen === undefined && joined(), press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home"), h("span", { class: "label" }, "Home"))),
 		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true })),
 		now.making && makeForm(now),
-		classes === undefined && status("working", "Opening your library…"),
+		classes === undefined && h("p", { class: "working" }, "Opening your library…"),
 		h("div", { class: "tree-place" }, chosen !== undefined && joined(), h("nav", { class: "tree", "aria-label": "Classes" }, h("ul", {}, ...names.map((name) => classTree(now, name))))),
 		claudeFoot(now),
 	);
@@ -2044,6 +2044,7 @@ function searchPalette(now: Workspace): Node | false {
 	const results = paletteResults(now);
 	const selected = paletteSelected(now);
 	const blocked = whyNotAsked(now);
+	const none = results.length === 0 && blocked === undefined ? "Nothing matches" : "";
 	const field = withBehaviour(
 		h("input", { name: "query", dir: "auto", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
 		{
@@ -2083,8 +2084,9 @@ function searchPalette(now: Workspace): Node | false {
 								{ click: { kind: "choose", at } },
 							)),
 					),
-					results.length === 0 && blocked === undefined && h("li", { class: "none" }, "Nothing matches"),
+					none !== "" && h("li", { class: "none" }, none),
 				),
+				h("p", { class: "sr-only", "aria-live": "polite" }, none),
 			),
 		),
 		{ click: { kind: "search", open: false } },
