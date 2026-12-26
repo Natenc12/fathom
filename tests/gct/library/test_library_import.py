@@ -1064,6 +1064,27 @@ def test_a_file_that_cannot_be_compared_is_only_already_in_the_class(
     assert library.list_documents(biology) == [kept]
 
 
+def test_a_long_file_is_compared_only_until_the_time_for_it_is_over(
+    library, biology, read_before, reads_here, monkeypatch
+):
+    path, kept = read_before
+    now, told = [0.0], []
+
+    def hundred_quick_pages(snapshot, *, read):
+        for page in range(1, 101):
+            now[0] += 1.0
+            read(page, 100)
+        return parse.parse_file(snapshot, read=lambda *_: None)
+
+    monkeypatch.setattr(importer.time, "monotonic", lambda: now[0])
+    reads_here(parse=hundred_quick_pages)
+
+    again = import_file(library, biology, path, read=lambda page, _: told.append(page))
+
+    assert again == Imported(kept, already_in_class=True)
+    assert told == list(range(1, int(importer.COMPARE_SECONDS) + 1))
+
+
 def test_a_file_deleted_while_it_is_compared_does_not_come_back(
     library, biology, read_before, reads_here
 ):
