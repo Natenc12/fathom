@@ -39,17 +39,15 @@ it needs and draws what comes back.
   button asks the same question as a plain one, on the same files. Once the picked files are
   deleted that button is off, and the sentence no longer points to it. It does not say
   there is none, because a request reads only the best matching pages. A refusal keeps its words and
-  buttons when its chat is opened again, until a file is added after the question or the chat is
-  moved to another class. From then on the sentence names the files it searched, not the class's. The
-  window remembers the mode of each question until Fathom is quit. The library does not save it, so
-  after that a refusal for which search did find pages, a plain question's too, says only that Fathom
-  did not find what was asked for in the class's files.
+  buttons when its chat is opened again, until a file is added after the question, the chat is
+  moved to another class or Fathom is quit. From then on the sentence names the files it searched, not
+  the class's. The window remembers the mode of each question and each move only until then, and the
+  library saves neither. So after a quit a refusal, a plain question's too, says only what is true
+  either way: that Fathom did not find what was asked for in the files it searched.
   "Add files that cover it" opens the Files screen's file picker and shows the import under that refusal, so the person
   stays in their chat. "Ask again" stands before it, and after "Answer now", where the files searched may not be the files of
-  the class now: once a file was added after the question, and in a chat moved from another class. The
-  library does not save that move. The window remembers it until Fathom is quit, and later still
-  knows it when the chat is older than one numbered before it. Otherwise it is not
-  there, since the same files would be searched. It asks the question as it was understood, at the
+  the class now: once a file was added after the question, in a chat moved from another class,
+  and in any chat from before Fathom was last quit. Otherwise it is not there, since the same files would be searched. It asks the question as it was understood, at the
   end of the chat, in the mode the message box shows. It searches what the message box
   shows, unless that leaves out every file added since. Then a question that searched the whole class
   searches the whole class again, and the picked files are taken off; one limited to picked files

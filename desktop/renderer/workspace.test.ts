@@ -4143,9 +4143,9 @@ test("practice problem not written: the reply says Fathom found no solved proble
 test("a refusal in a chat opened again: the mode is not saved, so the words are true of a question and of a worked example", () => {
 	const opening = reopen(listedHydrology, 1);
 	const opened = (reply: SavedReply): string => refusalLine(run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [reply] } }).workspace);
-	assert.equal(opened(declined), "Fathom did not find what you asked for in your files for this class.");
+	assert.equal(opened(declined), "Fathom did not find what you asked for in the files it searched.");
 	assert.equal(opened({ ...declined, pickedFiles: ["a.pdf", "b.pptx"] }), "Fathom did not find what you asked for in the files you picked.");
-	assert.equal(opened(given.refusal), "Your files for this class do not cover this. Nothing in them matched the question.", "as when it was asked");
+	assert.equal(opened(given.refusal), "Nothing in the files Fathom searched matched this question.");
 	assert.equal(opened({ ...given.refusal, pickedFiles: ["a.pdf"] }), "The file you picked does not cover this. Nothing in the file you picked matched the question.");
 });
 
@@ -4225,18 +4225,16 @@ test("a refusal says the same, with the same buttons, when its chat is opened ag
 	}
 });
 
-test("a refusal whose chat was moved unopened, or stands after a chat that was started later, names the files it searched, as they may be another class's", () => {
-	const list = (className: string, ...conversations: [number, string][]): ConversationsView => ({ shown: "conversations", className, conversations: conversations.map(([number, startedAt]) => ({ number, startedAt, questions: 1, firstQuestion: "Who?", title: null, lastAskedAt: startedAt })) });
-	const both = listed(run(listed(inHydrology, given.hydrology, 1, list(given.hydrology, [1, refusedAt])), { kind: "launch" }).workspace, given.cellBiology, 3, list(given.cellBiology));
-	const moved = run(both, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 1 } }, { kind: "chat", className: given.cellBiology, conversation: 1 });
-	assert.match(texts(refusedCard(shownAs(moved, given.cellBiology, 1, [lateRefusal]))), /in the files Fathom searched.*Ask again/);
+test("a refusal whose chat was moved unopened names the files it searched, and so does any refusal after Fathom was quit, as the window cannot know whether its chat was moved", () => {
+	const list = (className: string, ...numbers: number[]): ConversationsView => ({ shown: "conversations", className, conversations: numbers.map((number) => ({ number, startedAt: refusedAt, questions: 1, firstQuestion: "Who?", title: null, lastAskedAt: refusedAt })) });
+	const inBiology = (now: Workspace): string => texts(refusedCard(shownAs(run(now, { kind: "chat", className: given.cellBiology, conversation: 1 }), given.cellBiology, 1, [lateRefusal])));
+	const vague = "Not answeredNothing in the files Fathom searched matched this question.Ask againAdd files that cover it";
+	const both = listed(run(listed(inHydrology, given.hydrology, 1, list(given.hydrology, 1)), { kind: "launch" }).workspace, given.cellBiology, 3, list(given.cellBiology));
+	const moved = run(both, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 1 } }).workspace;
+	assert.equal(inBiology(moved), vague);
 
-	const inOrder = (first: string): string => {
-		const now = listed(inHydrology, given.hydrology, 1, list(given.hydrology, [1, first], [2, refusedAt]));
-		return texts(refusedCard(shownAs(run(now, { kind: "chat", className: given.hydrology, conversation: 2 }), given.hydrology, 2, [lateRefusal])));
-	};
-	assert.doesNotMatch(inOrder("2026-12-19T10:00:00+00:00"), /Ask again/);
-	assert.match(inOrder("2026-12-21T10:00:00+00:00"), /in the files Fathom searched.*Ask again/, "chats are numbered as they start, so this one came from another class");
+	const nextDay = listed(run(inHydrology, { kind: "launch" }).workspace, given.cellBiology, 3, list(given.cellBiology, 1));
+	assert.equal(inBiology(nextDay), vague);
 });
 
 test("not answered: Ask again on a follow-up asks it as it was understood, in the mode the message box shows, and a practice problem as one", () => {
@@ -4307,8 +4305,7 @@ test("not answered: Ask again on a question that searched the whole class takes 
 	assert.deepEqual(files(onlyNew), ["d-field"], "the student picked the new file and nothing else");
 	const opening = reopen(listedHydrology, 1);
 	const reopened = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [lateRefusal] } }, aim).workspace;
-	const [still] = run(reopened, { kind: "reaskRefused", reply: 0 }).requests;
-	assert.deepEqual(still?.call === "ask" && still.files, [notesId], "nothing was added, so the student's pick stands");
+	assert.deepEqual(files(reopened), [notesId], "nothing was added, so the student's pick stands");
 });
 
 const chatOrder = (now: Workspace, className: string = given.hydrology): number[] =>

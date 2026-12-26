@@ -1800,18 +1800,14 @@ function noteMoved(now: Workspace, from: string, number: number, to: string, und
 	return undoing && before?.home === to ? others : { ...others, [toSecond(first)]: { home: before?.home ?? from, until: toSecond(last) } };
 }
 
-function askedElsewhere(now: Workspace, className: string, { reply, mode }: Said): boolean {
-	const { conversation, replies } = talkOf(now, className);
-	const started = toSecond(replies[0]?.reply.askedAt ?? "");
+function mayBeElsewhere(now: Workspace, className: string, { reply, mode }: Said): boolean {
+	const started = toSecond(talkOf(now, className).replies[0]?.reply.askedAt ?? "");
 	const move = Object.hasOwn(now.movedChats, started) ? now.movedChats[started] : undefined;
-	if (move !== undefined) {
-		return toSecond(reply.askedAt) <= move.until;
-	}
-	return mode === undefined && conversation !== null && chatsOf(now, className).some((each) => each.number < conversation && toSecond(each.startedAt) > started);
+	return mode === undefined || (move !== undefined && toSecond(reply.askedAt) <= move.until);
 }
 
 export function mayFindMore(now: Workspace, className: string, said: Said): boolean {
-	return addedSince(now, className, said.reply).length > 0 || askedElsewhere(now, className, said);
+	return addedSince(now, className, said.reply).length > 0 || mayBeElsewhere(now, className, said);
 }
 
 function aimedAsAsked(now: Workspace, className: string, said: Said): Workspace {
