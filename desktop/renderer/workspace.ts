@@ -48,7 +48,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { busy, changeReviewFile, changeSessions, noReview, takenUp, takenUpIn, updateReview } from "./review.ts";
+import { addingLine, busy, changeReviewFile, changeSessions, noReview, takenUp, takenUpIn, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
@@ -1664,7 +1664,10 @@ function forgotten(now: Workspace, className: string): Workspace {
 function withoutPages(now: Workspace, className: string, filename: string, documentId: string): Workspace {
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]) => view.file !== filename || (view.documentId !== undefined && view.documentId !== documentId)));
 	const thumbs = Object.fromEntries(Object.entries(now.thumbs).filter(([key]) => !key.startsWith(`${className}\u0000${filename}\u0000`)));
-	return { ...now, peeks, thumbs };
+	const settled = Object.entries(now.review.adds).filter(([, line]) => line !== addingLine);
+	const adding = Object.entries(now.review.adds).filter(([, line]) => line === addingLine);
+	const review = settled.length === 0 ? now.review : { ...now.review, adds: Object.fromEntries(adding) };
+	return { ...now, peeks, thumbs, review };
 }
 
 function without(now: Workspace, target: Target): Workspace {
@@ -1678,13 +1681,14 @@ function without(now: Workspace, target: Target): Workspace {
 		};
 	}
 	if (target.kind === "file") {
+		const left = withoutPages(now, target.className, target.filename, target.id);
 		return {
-			...withoutPages(now, target.className, target.filename, target.id),
+			...left,
 			classes:
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
 					: classes,
-			review: changeReviewFile(now.review, target.className, { id: target.id, from: target.filename, to: undefined }),
+			review: changeReviewFile(left.review, target.className, { id: target.id, from: target.filename, to: undefined }),
 		};
 	}
 	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;
