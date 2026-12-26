@@ -817,8 +817,9 @@ function stopAdding(now: Workspace, ...children: Child[]): Node {
 	return press("Stop adding", { kind: "stop" }, { class: "quiet-button", "aria-label": stopWords(now), title: stopWords(now), ...(stoppedAlready(now) ? { disabled: "" } : {}) }, ...children);
 }
 
-function partlyAnswered(said: Said, index: number): { line: Child[]; box: Child[] } {
+function partlyAnswered(now: Workspace, className: string, said: Said, index: number): { line: Child[]; box: Child[] } {
 	const open = said.gapsOpen === true;
+	const again = mayFindMore(now, className, said);
 	const line = press(
 		"Partly answered",
 		{ kind: "gaps", reply: index },
@@ -828,7 +829,7 @@ function partlyAnswered(said: Said, index: number): { line: Child[]; box: Child[
 	);
 	const box = keyedIf(
 		`gaps-${String(index)}`,
-		open && h("div", { class: "partly-box" }, h("p", { class: "partly-title" }, notCovered(said.reply)), pointed(said.reply.gaps)),
+		open && h("div", { class: "partly-box" }, h("p", { class: "partly-title" }, notCovered(said.reply, again)), pointed(said.reply.gaps), again && askAgain(now, className, { kind: "reaskRefused", reply: index })),
 	);
 	return { line: [line], box: [box] };
 }
@@ -854,10 +855,10 @@ function addedUnder(now: Workspace, className: string, reply: number, question?:
 
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
-	const partly = reply.state === "PARTIAL" && reply.example === null ? partlyAnswered(said, index) : undefined;
+	const partly = reply.state === "PARTIAL" && reply.example === null ? partlyAnswered(now, className, said, index) : undefined;
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
-				h("p", { class: "text" }, refusalText(said, mayFindMore(now, className, said))),
+				h("p", { class: "text" }, refusalText(now, className, said)),
 				h(
 					"div",
 					{ class: "refused-acts" },
@@ -882,7 +883,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 			: [
 				...written(blocksOf(reply.answer), linker(now, className, reply, index)),
 				sourcesRow(now, index, said, partly?.line, partly?.box),
-				partly === undefined && listed(`${notCovered(reply)}:`, reply.gaps),
+				partly === undefined && listed(`${notCovered(reply, mayFindMore(now, className, said))}:`, reply.gaps),
 				actsRow(now, className, index, reply),
 			];
 	return keyed(`reply-${className}-${String(index)}`, h(
@@ -932,7 +933,7 @@ function composer(now: Workspace, className: string): Node {
 				dir: "auto",
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : unsentWordsKept(now, className) ? "Your unsent words are kept" : trying ? "Type your try, or pick above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
+				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : unsentWordsKept(now, className) ? "Your unsent words are kept" : trying ? (guideHere(now, className)?.how === "write" ? "Type your try" : "Type your try, or pick above") : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
 				"aria-label": trying ? "Your try" : "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),

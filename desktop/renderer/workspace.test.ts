@@ -4119,6 +4119,8 @@ test("worked example not found: Answer now asks the same question as a plain ans
 	assert.deepEqual(run(renamed, clicked(button(view(renamed), "Answer now"))).requests, again.requests, "a renamed file is still the one it was asked about");
 	const deleted = run(refused, { kind: "remove", target: { kind: "file", className: given.hydrology, id: notesId, filename: "watershed-notes.pdf" } }).workspace;
 	assert.equal(button(view(deleted), "Answer now").attrs["disabled"], "", "with the picked file gone it does not ask all the others");
+	assert.match(refusalLine(refused), /Answer now may still answer it\.$/);
+	assert.equal(refusalLine(deleted), "Fathom found no solved problem on this in the file you picked.", "it does not point to a button that is off for good");
 	const followUp = run(ask(run(inHydrology, { kind: "mode", mode: "example" }).workspace, "and how is it measured?").workspace, { kind: "asked", view: given.answered({ ...declined, understoodAs: "How is base flow measured?" }) }).workspace;
 	assert.deepEqual(run(followUp, clicked(button(view(followUp), "Answer now"))).requests.map((each) => each.call === "ask" && each.question), ["How is base flow measured?"]);
 	assert.equal(button(view(again.workspace), "Answer now").attrs["disabled"], "");
@@ -4873,6 +4875,8 @@ test("Guide me (issue 846): a guide that ends after a step also offers Answer no
 	const classes = onPicked.classes.classes.map((each) => ({ ...each, files: each.files.filter(({ id }) => id !== notesId) }));
 	const gone = run(onPicked, { kind: "classes", view: { ...onPicked.classes, classes } }).workspace;
 	assert.ok(waysOn(gone).includes("Answer now, off"));
+	assert.match(texts(guideCard(onPicked)), /Answer now may still answer it\./);
+	assert.doesNotMatch(texts(guideCard(gone)), /Answer now may/);
 
 	const midway = withNewFile(run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace);
 	const later = run(midway, clicked(choiceAt(midway, 0)), notCoveredGuide).workspace;
@@ -8164,6 +8168,33 @@ test("partly answered (AS-06): clicking it lists each uncovered point on its own
 	assert.equal(partlyOf(only(answers(closedAgain))).box, undefined);
 });
 
+test("partly answered: once a file was added after the question, or in a chat opened again or moved, the uncovered points and the copied text name the files it searched, with Ask again, as a refusal does", () => {
+	const late: SavedReply = { ...partlyTwice, askedAt: refusedAt };
+	const opened = run(afterAnswers(late), { kind: "gaps", reply: 0 }).workspace;
+	const shown = (now: Workspace): string => texts(only(withClass(view(now), "partly-box")));
+	const copied = (now: Workspace): string[] => run(now, { kind: "copy", reply: 0 }).requests.flatMap((each) => (each.call === "copy" ? [/Not covered by .*:/.exec(each.text)?.[0] ?? ""] : []));
+	assert.equal(shown(opened), `Not covered by your files${uncovered.join("")}`);
+	assert.deepEqual(copied(opened), ["Not covered by your files:"]);
+
+	const added = withNewFile(opened);
+	assert.equal(shown(added), `Not covered by the files it searched${uncovered.join("")}Ask again`);
+	assert.deepEqual(copied(added), ["Not covered by the files it searched:"]);
+	const again = run(added, clicked(button(view(added), "Ask again")));
+	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "How is base flow measured?", conversation: 4 }]);
+	assert.equal(button(view(again.workspace), "Ask again").attrs["disabled"], "");
+
+	const moved = run(opened, { kind: "moved", from: given.hydrology, number: 4, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 2 } });
+	const opening = moved.requests.find((each) => each.call === "showConversation");
+	assert.ok(opening);
+	const there = run(moved.workspace, { kind: "shown", className: given.cellBiology, ticket: opening.ticket, view: { shown: "conversation", className: given.cellBiology, conversation: 2, replies: [late] } }, { kind: "gaps", reply: 0 }).workspace;
+	assert.equal(shown(there), shown(added));
+	assert.deepEqual(copied(there), copied(added));
+
+	const picked = withNewFile(run(afterAnswers({ ...late, pickedFiles: ["watershed-notes.pdf"] }), { kind: "gaps", reply: 0 }).workspace);
+	assert.equal(shown(picked), `Not covered by the file you picked${uncovered.join("")}Ask again`);
+	assert.deepEqual(copied(picked), ["Not covered by the file you picked:"]);
+});
+
 test("partly answered (AS-06): each answer opens on its own, and the uncovered points and the sources fold open and close apart, sources first", () => {
 	const both = afterAnswers(given.partial, partlyTwice);
 	const [first] = answers(both);
@@ -10228,6 +10259,9 @@ test("Guide me's try (issue 817): when a guide starts over the class's unsent wo
 	const without = started().workspace;
 	assert.notEqual(placeholder(without), kept);
 	assert.equal(placeholder(run(without, { kind: "guided", view: baseFlowStep }).workspace), "Type your try, or pick above");
+	const free = run(without, { kind: "guided", view: baseFlowStep }, { kind: "guideHow", how: "write" }).workspace;
+	assert.equal(placeholder(free), "Type your try", "with Free response there is nothing to pick");
+	assert.equal(placeholder(run(free, { kind: "guideHow", how: "choose" }).workspace), "Type your try, or pick above");
 });
 
 test("screen reader: that the class's unsent words are kept is said once, as a guide starts over them, and not when there are none or the chat is opened again", () => {

@@ -36,7 +36,8 @@ it needs and draws what comes back.
   question was limited to them, and adds that nothing in them matched when search found nothing. A
   Worked example or Practice problem can be refused on a topic the files do explain, so there, when
   search did find pages, the sentence says Fathom found no solved problem on it, and an "Answer now"
-  button asks the same question as a plain one, on the same files. It does not say
+  button asks the same question as a plain one, on the same files. Once the picked files are
+  deleted that button is off, and the sentence no longer points to it. It does not say
   there is none, because a request reads only the best matching pages. The library does not save
   which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
   too, says only that Fathom did not find what was asked for in the files it searched. Once a file
@@ -54,7 +55,8 @@ it needs and draws what comes back.
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
-  not cover, and starts closed. An answer whose citations could not be checked is not shown, as the
+  not cover, and starts closed. Where a refusal would name the files it searched and offer "Ask
+  again", the box and the copied text name them too, and the box has the same button. An answer whose citations could not be checked is not shown, as the
   vision says: a grey "Not checked" line, a plain sentence that it could not be checked against the
   files, and an "Ask again" button that sends the same question again in the same chat, in the mode
   the message box shows. Its text, sources and the reasons it failed are not drawn, so it still looks
@@ -105,7 +107,8 @@ it needs and draws what comes back.
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
   example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
   shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
-  In Guide me you can type your try in it too. If that step fails, the try is back in the box, or in
+  In Guide me you can type your try in it too, and it speaks of picking only while there are choices
+  to pick. If that step fails, the try is back in the box, or in
   the card's own field when the box holds new words or another chat or class is open. The separate fields for your own answers, in Guide
   me, a worked example and Review, are not this box. The names of the picked files scroll inside the
   box after three and a half rows, so in the smallest window the typing line and Send stay on screen

@@ -849,11 +849,11 @@ export function copyable(reply: SavedReply): boolean {
 	return !reply.nothingMatched && reply.state !== "INTEGRITY_FLAGGED" && reply.answer.trim() !== "";
 }
 
-export function copyText(reply: SavedReply): string {
+export function copyText(reply: SavedReply, filesMayDiffer = false): string {
 	const sources = reply.citations.map((citation) => `[${String(citation.number)}] ${citation.file}, ${where(citation)}`);
 	return [
 		exampleText(reply),
-		reply.gaps.length > 0 ? `${notCovered(reply)}:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
+		reply.gaps.length > 0 ? `${notCovered(reply, filesMayDiffer)}:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
 		sources.length > 0 ? `Sources:\n${sources.join("\n")}` : "",
 	]
 		.filter((part) => part !== "")
@@ -1729,8 +1729,8 @@ export function pickedFilesWords(picked: number): string {
 	return picked === 1 ? "the file you picked" : "the files you picked";
 }
 
-export function notCovered({ pickedFiles = [] }: SavedReply): string {
-	return `Not covered by ${pickedFiles.length === 0 ? "your files" : pickedFilesWords(pickedFiles.length)}`;
+export function notCovered({ pickedFiles = [] }: SavedReply, filesMayDiffer: boolean): string {
+	return `Not covered by ${pickedFiles.length === 0 ? (filesMayDiffer ? "the files it searched" : "your files") : pickedFilesWords(pickedFiles.length)}`;
 }
 
 export function refusalReason(reply: SavedReply): string | undefined {
@@ -1742,16 +1742,16 @@ export function noSolvedProblem({ reply, mode }: Said): boolean {
 	return !reply.nothingMatched && (mode === "example" || mode === "practice");
 }
 
-export function refusalText(said: Said, filesMayDiffer: boolean): string {
+export function refusalText(now: Workspace, className: string, said: Said): string {
 	const { reply, mode } = said;
 	const picked = reply.pickedFiles?.length ?? 0;
-	const searchedOthers = filesMayDiffer && picked === 0;
+	const searchedOthers = picked === 0 && mayFindMore(now, className, said);
 	if (searchedOthers && (reply.nothingMatched || mode === "answer")) {
 		return reply.nothingMatched ? "Nothing in the files Fathom searched matched this question." : "Fathom did not find what you asked for in the files it searched.";
 	}
 	if (!reply.nothingMatched && mode !== "answer") {
 		const files = picked > 0 ? pickedFilesWords(picked) : searchedOthers ? "the files it searched" : "your files for this class";
-		return noSolvedProblem(said) ? `Fathom found no solved problem on this in ${files}. Answer now may still answer it.` : `Fathom did not find what you asked for in ${files}.`;
+		return noSolvedProblem(said) ? `Fathom found no solved problem on this in ${files}.${filesToAnswerFrom(now, className, said) === undefined ? "" : " Answer now may still answer it."}` : `Fathom did not find what you asked for in ${files}.`;
 	}
 	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
 	return reply.nothingMatched ? `${reason} Nothing in ${picked > 0 ? pickedFilesWords(picked) : "them"} matched the question.` : reason;
@@ -1763,7 +1763,7 @@ export const uncheckedStep = "This step could not be checked against your pages,
 export function nothingToGuide(now: Workspace, guided: Guided): string {
 	const { answer, newFiles } = waysOnFrom(now, guided);
 	const files = guided.files !== undefined ? pickedFilesWords(guided.files.length) : newFiles ? "the files Fathom searched" : "your files for this class";
-	return `Nothing in ${files} covers this question, so there is nothing to guide you through.${answer === undefined ? "" : " Answer now may still answer it."}`;
+	return `Nothing in ${files} covers this question, so there is nothing to guide you through.${answer !== "offered" ? "" : " Answer now may still answer it."}`;
 }
 
 function filesAsked(now: Workspace, className: string, { reply, pickedIds }: Said): ShownFile[] {
@@ -4481,8 +4481,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: begun.workspace, requests: [...(reviewing.requests ?? []), ...(begun.requests ?? [])] };
 		}
 		case "copy": {
-			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
-			return reply === undefined || !copyable(reply) ? { workspace: now } : { workspace: now, requests: [{ call: "copy", text: copyText(reply), reply: message.reply }] };
+			const said = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply];
+			return chosen === undefined || said === undefined || !copyable(said.reply) ? { workspace: now } : { workspace: now, requests: [{ call: "copy", text: copyText(said.reply, mayFindMore(now, chosen, said)), reply: message.reply }] };
 		}
 		case "copied":
 			if (!message.ok) {
@@ -4929,7 +4929,7 @@ function answerWords(now: Workspace, className: string, said: Said): string {
 	const sources = reply.citations.length === 0 ? "" : `, ${plural(reply.citations.length, "source")}`;
 	const outcome = (): string => {
 		if (reply.state === "REFUSAL") {
-			return `Not answered. ${refusalText(said, mayFindMore(now, className, said))}`;
+			return `Not answered. ${refusalText(now, className, said)}`;
 		}
 		if (reply.state === "INTEGRITY_FLAGGED") {
 			return `Not checked. ${uncheckedAnswer}`;
