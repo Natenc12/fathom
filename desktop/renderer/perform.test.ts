@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { TutorBridge } from "./contract.ts";
+import type { ConversationsView, MapView, TutorBridge } from "./contract.ts";
 import { performOne } from "./perform.ts";
 import { stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
-import type { Message, Request } from "./workspace.ts";
+import { opening, unfinished as unfinishedImport, update } from "./workspace.ts";
+import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface Seen {
 	method: string;
@@ -41,8 +42,13 @@ function standIn(seen: Seen[]): TutorBridge {
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
+		stopAsk: answer("stopAsk"),
+		stopCheck: answer("stopCheck"),
 		keepQuestion: answer("keepQuestion"),
+		leftImport: answer("leftImport"),
 		keptQuestion: answer("keptQuestion"),
+		keepDrafts: answer("keepDrafts"),
+		keptDrafts: answer("keptDrafts"),
 		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),
 		showConversation: answer("showConversation"),
@@ -90,7 +96,7 @@ async function perform(request: Request): Promise<{ seen: Seen[]; messages: Mess
 	return { seen, messages };
 }
 
-const trouble = (method: string) => ({ shown: "problem", message: method });
+const trouble = (method: string) => ({ shown: "problem", message: method }) as const;
 
 test("map (review): the Map tab's course map request reaches the bridge and its reply comes back for the same class and ticket", async () => {
 	const { seen, messages } = await perform({ call: "courseMap", className: "Hydrology", ticket: 7 });
@@ -173,60 +179,239 @@ test("Guide me inside a chat: the chat's number reaches the bridge after the pic
 	assert.deepEqual(picked.seen[0]?.args, ["Hydrology", "How is it measured?", "next", [], ["d-1c0a"], 4]);
 });
 
+const hydrologyPage = { className: "Hydrology", passageId: "p1", page: 4 };
+
+const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> } = {
+	listClasses: { call: "listClasses", ticket: 0 },
+	status: { call: "status" },
+	signIn: { call: "signIn" },
+	signInAgain: { call: "signInAgain" },
+	cancelSignIn: { call: "cancelSignIn" },
+	addClass: { call: "addClass", name: "Soil" },
+	renameClass: { call: "renameClass", name: "Hydrology", to: "Rivers" },
+	deleteClass: { call: "deleteClass", name: "Hydrology", id: 11 },
+	chooseFiles: { call: "chooseFiles" },
+	importFiles: { call: "importFiles", className: "Hydrology", paths: ["/scratch/a.pdf"], batch: 1 },
+	stopImport: { call: "stopImport" },
+	renameFile: { call: "renameFile", className: "Hydrology", fileId: "d-1c0a", name: "b.pdf" },
+	deleteFile: { call: "deleteFile", className: "Hydrology", fileId: "d-1c0a", id: 12 },
+	readPage: { call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 },
+	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
+	stopAsk: { call: "stopAsk" },
+	stopCheck: { call: "stopCheck", className: "Hydrology" },
+	keepQuestion: { call: "keepQuestion", question: null },
+	keptQuestion: { call: "keptQuestion" },
+	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
+	leftImport: { call: "leftImport" },
+	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
+	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
+	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
+	peekSource: { call: "peekSource", className: "Hydrology", passageId: "p1" },
+	drawPage: { call: "drawPage", ...hydrologyPage },
+	openInPreview: { call: "openInPreview", ...hydrologyPage },
+	courseMap: { call: "courseMap", className: "Hydrology", ticket: 1 },
+	thumbnails: { call: "thumbnails", className: "Hydrology", file: "a.pdf", pages: [1] },
+	copy: { call: "copy", text: "hello", reply: 2 },
+	look: { call: "look" },
+	setLook: { call: "setLook", choice: "dark" },
+	setFrame: { call: "setFrame", frame: { sidebar: 300, panel: 420 } },
+	startListening: { call: "startListening" },
+	stopListening: { call: "stopListening" },
+	listConversations: { call: "listConversations", className: "Hydrology", ticket: 3 },
+	showConversation: { call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
+	renameConversation: { call: "renameConversation", className: "Hydrology", conversation: 4, name: "Base flow" },
+	deleteConversation: { call: "deleteConversation", className: "Hydrology", conversation: 4, id: 13 },
+	moveConversation: { call: "moveConversation", className: "Hydrology", conversation: 4, to: "Soil", undoing: false },
+	reviewOverview: { call: "reviewOverview" },
+	startReview: { call: "startReview", className: "Hydrology", ticket: 6 },
+	checkReview: { call: "checkReview", className: "Hydrology", question: 8, answer: "base flow", ticket: 6 },
+	moreReview: { call: "moreReview", className: "Hydrology", ticket: 6 },
+	addReview: { call: "addReview", className: "Hydrology", passageId: "p1" },
+	readClock: { call: "readClock" },
+	hold: { call: "hold", id: 14, ms: 0 },
+};
+
+const kindOf = (message: Message): string => (message.kind === "review" ? `review:${message.message.kind}` : message.kind);
+
 test("map (review): every request the window can make is answered by exactly one bridge method and one reply, so none is dropped", async () => {
-	const requests: Request[] = [
-		{ call: "listClasses", ticket: 0 },
-		{ call: "status" },
-		{ call: "addClass", name: "Soil" },
-		{ call: "chooseFiles" },
-		{ call: "importFiles", className: "Hydrology", paths: ["/scratch/a.pdf"], batch: 1 },
-		{ call: "ask", className: "Hydrology", question: "Why?", conversation: null },
-		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
-		{ call: "openSource", className: "Hydrology", passageId: "p1" },
-		{ call: "peekSource", className: "Hydrology", passageId: "p1" },
-		{ call: "courseMap", className: "Hydrology", ticket: 1 },
-		{ call: "thumbnails", className: "Hydrology", file: "a.pdf", pages: [1] },
-		{ call: "copy", text: "hello", reply: 2 },
-		{ call: "look" },
-		{ call: "setLook", choice: "dark" },
-		{ call: "listConversations", className: "Hydrology", ticket: 3 },
-		{ call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
-		{ call: "reviewOverview" },
-		{ call: "startReview", className: "Hydrology", ticket: 6 },
-		{ call: "checkReview", className: "Hydrology", question: 8, answer: "base flow", ticket: 6 },
-		{ call: "moreReview", className: "Hydrology", ticket: 6 },
-		{ call: "addReview", className: "Hydrology", passageId: "p1" },
-	];
 	const kinds: Record<string, string> = {};
-	for (const request of requests) {
+	const unanswered: string[] = [];
+	for (const request of Object.values(oneOfEach)) {
 		const { messages } = await perform(request);
-		assert.equal(messages.length, 1, `${request.call} answered once`);
+		assert.ok(messages.length <= 1, `${request.call} answered once`);
 		const [only] = messages;
-		kinds[request.call] = only?.kind === "review" ? `review:${only.message.kind}` : (only?.kind ?? "none");
+		if (only === undefined) {
+			unanswered.push(request.call);
+		} else {
+			kinds[request.call] = kindOf(only);
+		}
 	}
 	assert.deepEqual(kinds, {
 		listClasses: "classes",
 		status: "status",
+		signIn: "signInEnded",
 		addClass: "made",
+		renameClass: "renamed-class",
+		deleteClass: "removed",
 		chooseFiles: "chose",
 		importFiles: "imported",
+		renameFile: "renamed-file",
+		deleteFile: "removed",
+		readPage: "paged",
 		ask: "asked",
+		keptQuestion: "kept",
+		leftImport: "leftImport",
+		guide: "guided",
 		checkAnswer: "checked",
 		openSource: "source",
 		peekSource: "peeked",
+		drawPage: "drew",
+		openInPreview: "previewed",
 		courseMap: "mapped",
 		thumbnails: "thumbed",
 		copy: "copied",
 		look: "looked",
 		setLook: "looked",
+		stopListening: "listeningEnded",
 		listConversations: "listed",
 		showConversation: "shown",
+		renameConversation: "renamed-chat",
+		deleteConversation: "removed",
+		moveConversation: "moved",
 		reviewOverview: "review:overview",
 		startReview: "review:started",
 		checkReview: "review:graded",
 		moreReview: "review:more",
 		addReview: "review:added",
+		readClock: "clock",
+		hold: "expired",
 	});
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopCheck", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
+});
+
+test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
+	const refused = trouble(unfinished);
+	const refusals: Partial<Record<Request["call"], Message>> = {
+		listClasses: { kind: "classes", ticket: 0, view: refused },
+		status: { kind: "status", view: { shown: "ready", claude: { state: "unknown" } } },
+		addClass: { kind: "made", view: refused },
+		renameClass: { kind: "renamed-class", name: "Hydrology", view: refused },
+		deleteClass: { kind: "removed", id: 11, view: refused },
+		chooseFiles: { kind: "chooserFailed" },
+		importFiles: { kind: "imported", view: refused },
+		renameFile: { kind: "renamed-file", className: "Hydrology", id: "d-1c0a", view: refused },
+		deleteFile: { kind: "removed", id: 12, view: refused },
+		readPage: { kind: "paged", ticket: 7, view: refused },
+		ask: { kind: "asked", view: refused },
+		guide: { kind: "guided", view: refused },
+		checkAnswer: { kind: "checked", className: "Hydrology", conversation: 4, reply: 1, view: refused },
+		openSource: { kind: "source", view: { ...refused, className: "Hydrology", passageId: "p1" } },
+		peekSource: { kind: "peeked", view: refused },
+		drawPage: { kind: "drew", ...hydrologyPage, view: refused },
+		openInPreview: { kind: "previewed", ...hydrologyPage, view: refused },
+		courseMap: { kind: "mapped", className: "Hydrology", ticket: 1, view: refused },
+		thumbnails: { kind: "thumbed", view: refused },
+		listConversations: { kind: "listed", className: "Hydrology", ticket: 3, view: refused },
+		showConversation: { kind: "shown", className: "Hydrology", ticket: 5, view: refused },
+		renameConversation: { kind: "renamed-chat", className: "Hydrology", view: refused },
+		deleteConversation: { kind: "removed", id: 13, view: refused },
+		moveConversation: { kind: "moved", from: "Hydrology", number: 4, undoing: false, view: refused },
+		reviewOverview: { kind: "review", message: { kind: "overview", view: refused } },
+		startReview: { kind: "review", message: { kind: "started", ticket: 6, view: refused } },
+		checkReview: { kind: "review", message: { kind: "graded", ticket: 6, view: refused } },
+		moreReview: { kind: "review", message: { kind: "more", ticket: 6, view: refused } },
+		addReview: { kind: "review", message: { kind: "added", passageId: "p1", view: refused } },
+		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
+		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
+		stopCheck: { kind: "stopRefused", request: { call: "stopCheck", className: "Hydrology" } },
+	};
+	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
+	const refusing = new Proxy(standIn([]), { get: () => refuse });
+	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
+	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "look", "setLook", "setFrame"];
+	const withoutBridge = ["readClock", "hold"];
+	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
+	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
+		const messages: Message[] = [];
+		performOne(request, (message) => messages.push(message), refusing, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(messages, [refusals[request.call]], request.call);
+	}
+});
+
+test("the window goes on after a refused call: Review asks again with the typed answer kept, files can be added again, and a held delete is given back", async () => {
+	const refuse = () => Promise.reject(new Error("refused"));
+	const refusing = new Proxy(standIn([]), { get: () => refuse });
+	const answeredBy = async (workspace: Workspace, request: Request | undefined): Promise<Workspace> => {
+		assert.ok(request !== undefined);
+		const messages: Message[] = [];
+		performOne(request, (message) => messages.push(message), refusing, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+		return messages.reduce((now, message) => update(now, message).workspace, workspace);
+	};
+	const file = { id: "d-1", filename: "a.pdf", length: "2 pages", unit: "page", pageCount: 2, addedAt: null, firstPage: "" } as const;
+	const listed = update(opening, { kind: "classes", view: { shown: "classes", classes: [{ name: "Hydrology", pair: 0, files: [file], pagesCited: 0 }] } }).workspace;
+	const inClass = update(listed, { kind: "pick", className: "Hydrology" }).workspace;
+
+	const begun = update(inClass, { kind: "review", message: { kind: "begin", className: "Hydrology" } }).workspace;
+	const card = { id: 8, question: "What feeds a stream?", file: "a.pdf", unit: "page", pageOrSlide: 1, passageId: "p1" } as const;
+	const asking = update(begun, { kind: "review", message: { kind: "started", ticket: begun.review.ticket, view: { shown: "started", className: "Hydrology", cards: [card], total: 1, trouble: null } } }).workspace;
+	const typed = update(asking, { kind: "review", message: { kind: "typed", answer: "base flow" } }).workspace;
+	const sent = update(typed, { kind: "review", message: { kind: "answer", answer: "base flow" } });
+	assert.equal(sent.workspace.review.session?.phase, "checking");
+	const back = (await answeredBy(sent.workspace, sent.requests?.[0])).review.session;
+	assert.deepEqual([back?.phase, back?.typed, back?.message], ["asking", "base flow", unfinished]);
+
+	const choosing = update(inClass, { kind: "add" });
+	assert.equal(unfinishedImport(choosing.workspace), true);
+	const notChosen = await answeredBy(choosing.workspace, choosing.requests?.[0]);
+	assert.equal(unfinishedImport(notChosen), false);
+	assert.match(notChosen.toast?.text ?? "", /couldn’t open the file picker/);
+	const adding = update(choosing.workspace, { kind: "chose", paths: ["/scratch/b.pdf"] });
+	assert.equal(unfinishedImport(await answeredBy(adding.workspace, adding.requests?.find((each) => each.call === "importFiles"))), false);
+
+	const deleting = update(inClass, { kind: "remove", target: { kind: "class", name: "Hydrology" } });
+	const committed = update(deleting.workspace, { kind: "closing" });
+	assert.equal(committed.workspace.pending.length, 1);
+	const kept = await answeredBy(committed.workspace, committed.requests?.find((each) => each.call === "deleteClass"));
+	assert.deepEqual([kept.pending, kept.toast?.text], [[], unfinished]);
+});
+
+test("a refused call that only refreshes takes nothing away: the chats and the map stay with a passing notice, and a refused status check leaves no lasting one", async () => {
+	const chats: ConversationsView = { shown: "conversations", className: "Hydrology", conversations: [] };
+	const map: MapView = { shown: "map", className: "Hydrology", files: [], links: [] };
+	const listing = update(opening, { kind: "pick", className: "Hydrology" });
+	const listed = update(listing.workspace, { kind: "listed", className: "Hydrology", ticket: 1, view: chats }).workspace;
+	assert.equal(listed.lists["Hydrology"]?.view, chats);
+	const relisted = update(listed, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	assert.deepEqual([relisted.lists["Hydrology"]?.view, relisted.toast?.text], [chats, unfinished]);
+
+	const chat = { number: 1, startedAt: "2026-12-26T09:00:00+00:00", questions: 1, firstQuestion: "What is base flow?", title: "Old title", lastAskedAt: "2026-12-26T09:00:00+00:00" };
+	const withChat = update(listed, { kind: "listed", className: "Hydrology", ticket: 1, view: { ...chats, conversations: [chat] } }).workspace;
+	const renaming = update(withChat, { kind: "rename-start", target: { kind: "chat", className: "Hydrology", conversation: 1 } }).workspace;
+	const sent = update(renaming, { kind: "rename", name: "Never saved" }).workspace;
+	assert.match(JSON.stringify(sent.lists), /Never saved/);
+	const notRenamed = update(sent, { kind: "renamed-chat", className: "Hydrology", view: trouble(unfinished) }).workspace;
+	const unlisted = update(notRenamed, { kind: "listed", className: "Hydrology", ticket: notRenamed.lists["Hydrology"]?.newest ?? 0, view: trouble(unfinished) }).workspace;
+	assert.deepEqual(unlisted.lists["Hydrology"]?.view, trouble(unfinished), "a title that was never saved does not stay");
+
+	const undoable = update(withChat, { kind: "remove", target: { kind: "chat", className: "Hydrology", conversation: 1 } }).workspace;
+	const once = update(undoable, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	const twice = update(once, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	const deleted = undoable.toast?.text ?? "";
+	assert.deepEqual([once, twice].map(({ toast }) => [toast?.text, toast?.undo]), Array(2).fill([`${deleted}. ${unfinished}`, undoable.toast?.undo]));
+
+	const mapped = update(update(listed, { kind: "tab", tab: "map" }).workspace, { kind: "mapped", className: "Hydrology", ticket: 1, view: map }).workspace;
+	assert.equal(mapped.maps["Hydrology"]?.view, map);
+	const remapped = update(mapped, { kind: "mapped", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	assert.deepEqual([remapped.maps["Hydrology"]?.view, remapped.toast?.text], [map, unfinished]);
+
+	const checking = update(listed, { kind: "recheck" });
+	const messages: Message[] = [];
+	performOne({ call: "status" }, (message) => messages.push(message), { ...standIn([]), status: () => Promise.reject(new Error("refused")) }, clipboard, immediate);
+	await new Promise((resolve) => setImmediate(resolve));
+	const checked = messages.reduce((now, message) => update(now, message).workspace, checking.workspace);
+	assert.deepEqual([checking.workspace.checking, checked.checking, checked.trouble], [true, false, undefined]);
 });
 
 test("sign-in to Claude (issue #418's plan): Sign in waits for the sign-in to end and passes on how it ended, and Open the page again and Cancel only reach the bridge", async () => {
@@ -258,7 +443,7 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 
 test("failures when saving, clearing or restoring a pending question reach the window without the file path", async () => {
 	const failed = () => Promise.reject(new Error("EIO: /private/folder/question.json"));
-	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed };
+	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed, keepDrafts: failed };
 	const messages: Message[] = [];
 	const send = (request: Request): void => {
 		performOne(request, (message) => messages.push(message), tutor, clipboard, immediate);
@@ -266,11 +451,13 @@ test("failures when saving, clearing or restoring a pending question reach the w
 	send({ call: "keepQuestion", question: { className: "Hydrology", conversation: null, question: "Why?", mode: "answer", files: [] } });
 	send({ call: "keepQuestion", question: null });
 	send({ call: "keptQuestion" });
+	send({ call: "keepDrafts", drafts: { Hydrology: "Why?" } });
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(messages, [
 		{ kind: "questionProblem", action: "save" },
 		{ kind: "questionProblem", action: "clear" },
 		{ kind: "questionProblem", action: "restore" },
+		{ kind: "questionProblem", action: "draft" },
 	]);
 });
 
@@ -302,6 +489,15 @@ test("a question or Guide me step the app refuses (goal: one refused call must n
 		{ kind: "asked", view: trouble(unfinished) },
 		{ kind: "guided", view: trouble(unfinished) },
 	]);
+});
+
+test("a dictation is over for the page once the listener has ended, also when asking it to stop fails", async () => {
+	for (const stopListening of [() => Promise.resolve(), () => Promise.reject(new Error("refused"))]) {
+		const messages: Message[] = [];
+		performOne({ call: "stopListening" }, (message) => messages.push(message), { ...standIn([]), stopListening }, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(messages, [{ kind: "listeningEnded" }]);
+	}
 });
 
 test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge with Review's start and next-question calls, and a whole-class Review sends none", async () => {
