@@ -434,8 +434,9 @@ def _in_reading_order(
         return whole
     runs = _runs(text_page, indexes)
     numbered = [replace(each, at=number) for number, each in enumerate(runs)]
-    for number, each in enumerate(boxes):
-        after = place_after(*each.edges, numbered)
+    edges = [each.edges for each in boxes]
+    for number, box in enumerate(edges):
+        after = place_after(box, edges, numbered)
         if after < len(runs):
             at = runs[after].at + 1 if after >= 0 else 0
             whole[number] = replace(whole[number], at=at)

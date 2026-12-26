@@ -4,7 +4,7 @@ import io
 import posixpath
 import tempfile
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -36,6 +36,7 @@ _MOST_WORDS_PLACED = 5_000
 _AFTER_ALL = 1 << 62
 _SAME_EDGE = 20.0
 _JUST_ABOVE = 15.0
+_ABOVE = 25.0
 _TOUCHING = 12.0
 _ON_THE_ROW = 150.0
 
@@ -253,7 +254,11 @@ class Words:
     y: float
 
 
-def place_after(left: float, bottom: float, right: float, top: float, words: list[Words]) -> int:
+Edges = tuple[float, float, float, float]
+
+
+def place_after(box: Edges, boxes: Sequence[Edges], words: list[Words]) -> int:
+    left, bottom, right, top = box
     row = [each for each in words if bottom <= each.y <= top]
     before = max(
         (each for each in row if each.left <= left), key=lambda each: each.left, default=None
@@ -263,10 +268,12 @@ def place_after(left: float, bottom: float, right: float, top: float, words: lis
     )
     higher = [each for each in words if each.y > top]
     above = [each for each in higher if each.left <= right and each.right >= left]
+    boxes_above = [each[3] for each in boxes if abs(each[0] - left) <= _SAME_EDGE and each[3] > top]
+    reach = min([top + _ABOVE, *boxes_above])
     heading = [
         each
         for each in above
-        if abs(each.left - left) <= _SAME_EDGE and each.y - top <= _JUST_ABOVE
+        if abs(each.left - left) <= _SAME_EDGE and each.y <= max(top + _JUST_ABOVE, reach)
     ]
     if before is not None and left - before.right <= _TOUCHING:
         return before.at
@@ -312,9 +319,10 @@ def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str]:
         or len(words) > _MOST_WORDS_PLACED
     ):
         return "\n".join([text, *(each.text for each in typed)]), text
+    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
     after: dict[int, list[str]] = {}
-    for each in typed:
-        place = place_after(each.left, each.bottom, each.right, each.top, words)
+    for each, box in zip(typed, boxes, strict=True):
+        place = place_after(box, boxes, words)
         after.setdefault(min(place, len(parts) - 1), []).append(each.text)
     lines = [""]
     for at, part in enumerate(["", *parts], start=-1):
