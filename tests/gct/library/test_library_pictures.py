@@ -20,6 +20,7 @@ import socket
 import sqlite3
 import statistics
 import sys
+import threading
 import time
 import weakref
 from collections.abc import Callable
@@ -748,12 +749,14 @@ def seconds_waiting_for_a_processor() -> float:
     macOS counts the time a process is runnable, which includes the time it runs, so the time it
     ran is taken off. Its counters are in Mach ticks, not nanoseconds. It brings a thread's
     runnable time up to date only when the thread is switched in, wakes or ends its 10 ms time
-    slice, while the time run is current, so a reading can fall short by up to one slice. Off
-    macOS this reads zero and a test timed with it keeps the plain wall clock: CI's Linux check
-    runs on a machine of its own.
+    slice, while the time run is current, so a reading can fall short by up to one slice.
+
+    Linux counts the wait itself, in nanoseconds, for each thread: CI's Linux check runs several
+    tests at once, so this one can wait there too.
     """
     if sys.platform != "darwin":
-        return 0.0
+        threads = Path("/proc/self/task").glob("*/schedstat")
+        return sum(int(each.read_text().split()[1]) for each in threads) / 1e9
     system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
     usage, timebase = _UsageV4(), _Timebase()
     if system.proc_pid_rusage(os.getpid(), RUSAGE_INFO_V4, ctypes.byref(usage)) != 0:
@@ -791,6 +794,7 @@ def test_the_source_opens_in_under_150_ms(tmp_path: Path):
     assert max(times) < 0.150
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_file_whose_pictures_will_not_draw_still_imports(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -810,6 +814,7 @@ def test_a_file_whose_pictures_will_not_draw_still_imports(
     assert pictures.fill_some(library) == 0
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_one_page_that_will_not_draw_does_not_cost_the_others(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -859,6 +864,58 @@ def test_a_deck_leaves_memory_after_each_step_of_drawing_it(
         gc.enable()
 
 
+@pytest.mark.parametrize("kind", ["pdf", "pptx"])
+def test_pictures_are_the_same_when_no_thread_can_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+):
+    file = (
+        write_pdf(tmp_path / "long.pdf", pages=6)
+        if kind == "pdf"
+        else write_deck(tmp_path / "long.pptx")
+    )
+    count = 6 if kind == "pdf" else len(Presentation(str(file)).slides)
+    pages = range(1, count + 1)
+    usual = drawing.draw_pages(file.read_bytes(), f".{kind}", pages)
+
+    def cannot_start(_: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", cannot_start)
+    alone = drawing.draw_pages(file.read_bytes(), f".{kind}", pages)
+
+    assert [each.page_or_slide for each in usual.pictures] == list(pages)
+    assert alone == usual
+
+
+def test_only_a_few_drawn_pages_wait_to_be_packed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    drawn = packed = most = 0
+    counting = threading.Lock()
+    pack, render = drawing._picture, drawing.pdfium.PdfPage.render
+
+    def counted_pack(*given):
+        nonlocal packed
+        made = pack(*given)
+        with counting:
+            packed += 1
+        return made
+
+    def counted_render(*given, **named):
+        nonlocal drawn, most
+        with counting:
+            drawn += 1
+            most = max(most, drawn - packed)
+        return render(*given, **named)
+
+    monkeypatch.setattr(drawing, "_picture", counted_pack)
+    monkeypatch.setattr(drawing.pdfium.PdfPage, "render", counted_render)
+    file = write_pdf(tmp_path / "long.pdf", pages=30)
+    made = drawing.draw_pages(file.read_bytes(), ".pdf", range(1, 31))
+
+    assert len(made.pictures) == 30
+    assert most <= drawing.MOST_PACKED_AT_ONCE
+
+
+@pytest.mark.usefixtures("draws_here")
 def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1036,8 +1093,8 @@ def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents
     assert remaining == [1, 0, 0]
 
 
-def test_drawing_and_reading_pictures_uses_no_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_reading_a_file_and_drawing_its_pages_uses_no_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen_apart
 ):
     def forbidden(*_: object, **__: object):
         raise AssertionError("the picture code reached for the network")
@@ -1051,7 +1108,12 @@ def test_drawing_and_reading_pictures_uses_no_network(
         import_into(library, hydrology.id, write_deck(tmp_path / "d.pptx"))
         cited = passages_of(library, hydrology.id, "gauge-log.pdf")[0]
 
-    assert asker(path)("source", **{"class": "Hydrology"}, passage=cited)["ok"]
+    shown = asker(path)("source", **{"class": "Hydrology"}, passage=cited)
+
+    assert shown["result"]["picture"] is not None
+    seen = seen_apart()
+    assert seen.network == []
+    assert seen.programs == []
 
 
 def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(course, tmp_path: Path):
@@ -1125,6 +1187,7 @@ def all_drawn(library: Library, class_id: str) -> bool:
     return all(library.page_picture(document.id, page) is not None for page in pages)
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_disk_that_fills_while_pages_are_drawn_costs_no_page_its_picture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
