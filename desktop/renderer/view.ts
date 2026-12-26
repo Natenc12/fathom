@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, waysOnFrom } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, waitsForAnswer, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
@@ -450,7 +450,7 @@ function linker(now: Workspace, className: string, said: Pick<SavedReply, "plain
 	let bracket = -1;
 	return (text) =>
 		sideBySide(
-			text.split(/( *\[\d+\])/).map((piece, at) => {
+			text.split(/((?<! ) *\[\d+\])/).map((piece, at) => {
 				if (at % 2 === 0) {
 					return piece;
 				}
@@ -761,7 +761,7 @@ function addThatCover(now: Workspace, reply: number, question: string): Node {
 }
 
 function addedUnder(now: Workspace, className: string, reply: number, question?: string): Child[] {
-	return now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === reply && (question === undefined || now.addedFrom.question === question) ? [importHere(now, className), partlyRead(now, className)] : [];
+	return addedFromHere(now, className, reply, question) ? [importHere(now, className), partlyRead(now, className)] : [];
 }
 
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
@@ -928,7 +928,7 @@ function composer(now: Workspace, className: string): Node {
 				"div",
 				{ class: "aims", role: "group", "aria-label": "Asking only about" },
 				...aimed.map((file) =>
-					keyed(`aim-${file.id}`, h("span", { class: "aim" }, icon("page", 13), h("span", { class: "aim-name", dir: direction(file.filename) }, file.filename), !locked && press(`Stop limiting questions to ${file.filename}`, { kind: "aim", className, id: file.id }, { class: "aim-x", "data-repeats": "unpick", "aria-label": `Stop limiting questions to ${file.filename}` }, icon("close", 11)))),
+					keyed(`aim-${file.id}`, h("span", { class: "aim" }, icon("page", 13), h("span", { class: "aim-name", dir: direction(file.filename), title: file.filename }, file.filename), !locked && press(`Stop limiting questions to ${file.filename}`, { kind: "aim", className, id: file.id }, { class: "aim-x", "data-repeats": "unpick", "aria-label": `Stop limiting questions to ${file.filename}` }, icon("close", 11)))),
 				),
 			),
 	);
@@ -1870,13 +1870,14 @@ function homeScreen(now: Workspace): Node {
 	const names = classNamed(now);
 	const none = now.classes?.shown === "classes" && names.length === 0;
 	const latest = latestChat(now);
+	const opensLatest: Message | undefined = latest && { kind: "chat", className: latest.className, conversation: latest.chat.number };
 	const resume =
-		latest === undefined
+		latest === undefined || opensLatest === undefined
 			? false
 			: press(
 					chatName(latest.chat),
-					{ kind: "chat", className: latest.className, conversation: latest.chat.number },
-					{ class: "resume", "aria-label": `Resume: ${chatName(latest.chat)}` },
+					opensLatest,
+					{ class: "resume", "aria-label": `Resume: ${chatName(latest.chat)}`, ...(waitsForAnswer(now, opensLatest) === undefined ? {} : { disabled: "" }) },
 					h("span", { class: "resume-tile", "aria-hidden": "true" }, icon("ask", 16)),
 					h("span", { class: "resume-text" }, h("b", {}, `Pick up ${apart(latest.className)}`), h("small", {}, [apart(chatName(latest.chat)), ago(latest.chat.lastAskedAt, now)].filter((part) => part !== "").join(" \u00b7 "))),
 					h("span", { class: "resume-go", "aria-hidden": "true" }, "Resume"),
@@ -2054,6 +2055,7 @@ function paletteIcon(message: Message): IconName {
 	switch (message.kind) {
 		case "chat":
 		case "unsaved-chat":
+		case "question":
 		case "askIn":
 			return "ask";
 		case "open":
@@ -2072,7 +2074,7 @@ function searchPalette(now: Workspace): Node | false {
 	const results = paletteResults(now);
 	const selected = paletteSelected(now);
 	const blocked = whyNotAsked(now);
-	const none = results.length === 0 && blocked === undefined ? "Nothing matches" : "";
+	const none = results.length > 0 || blocked !== undefined ? "" : palette.questions === undefined ? "Looking through your questions…" : "Nothing matches";
 	const field = withBehaviour(
 		h("input", { name: "query", dir: "auto", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
 		{
@@ -2103,9 +2105,11 @@ function searchPalette(now: Workspace): Node | false {
 						keyed(rowKey(result), withBehaviour(
 								h(
 									"li",
-									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected) },
+									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected), ...(result.chat === undefined ? {} : { "aria-label": `${apart(result.label)}, asked in the chat \u201c${apart(result.chat)}\u201d, ${apart(result.hint)}` }) },
 									icon(paletteIcon(result.message), 14),
-									h("span", { class: "label", dir: direction(result.label) }, result.label),
+									result.chat === undefined
+										? h("span", { class: "label", dir: direction(result.label) }, result.label)
+										: h("span", { class: "asked" }, h("span", { class: "label", dir: direction(result.label) }, result.label), h("span", { class: "in-chat" }, `in \u201c${apart(result.chat)}\u201d`)),
 									h("small", { dir: direction(result.hint) }, result.hint),
 									at === selected && h("kbd", { "aria-hidden": "true" }, "↵"),
 								),

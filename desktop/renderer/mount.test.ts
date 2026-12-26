@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ReviewCard, ReviewResultView } from "./contract.ts";
+import type { KeptDrafts, ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { mount, placePreview, sourcesGatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
-import { opening } from "./workspace.ts";
+import { fromKept, opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
 
 class FakeText {
@@ -1569,7 +1569,7 @@ test("question box (review): deleting a class takes the words in its box with it
 	assert.equal(leftAfterDelete("What is base flow?", [], hint), "");
 });
 
-const drafts = (sent: Request[]): Record<string, string>[] => sent.flatMap((each) => (each.call === "keepDrafts" ? [each.drafts] : []));
+const drafts = (sent: Request[]): KeptDrafts[] => sent.flatMap((each) => (each.call === "keepDrafts" ? [each.drafts] : []));
 
 test("question box: each class has its own words, there after another class, chat, tab or Home, and Enter sends only the words of the class that is open", () => {
 	const { dispatch, root, sent } = started();
@@ -1603,6 +1603,22 @@ test("question box: the words saved from last time are in their class's box, and
 	assert.equal(questionField(root)?.value, "");
 	assert.equal(drafts(sent).length, 1);
 	assert.deepEqual(drafts(started(false, { ...opening, drafts: { [given.hydrology]: "What is base fl" } }).sent), []);
+});
+
+test("question box: the files picked for unsent words are saved with them, also when only the picks change, and are back beside the words at the next start", () => {
+	const chips = (root: FakeElement): string => root.querySelector(".aims")?.textContent ?? "";
+	const { dispatch, root, sent } = started();
+	dispatch({ kind: "aim", className: given.hydrology, id: "d-1c0a" });
+	assert.deepEqual(drafts(sent), [], "picks alone are no unsent question");
+	typeQuestion(root, "What is base fl");
+	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: { words: "What is base fl", files: ["d-1c0a"] } });
+	const kept = drafts(sent).at(-1) ?? {};
+	const next = started(false, { ...opening, ...fromKept(kept) });
+	assert.equal(questionField(next.root)?.value, "What is base fl");
+	assert.match(chips(next.root), /watershed-notes\.pdf/);
+	assert.deepEqual(drafts(next.sent), []);
+	next.dispatch({ kind: "aim", className: given.hydrology, id: "d-1c0a" });
+	assert.deepEqual(drafts(next.sent).at(-1), { [given.hydrology]: { words: "What is base fl", files: [] } });
 });
 
 test("question box: dictated words are saved in the class they were spoken in, and a dictation left by opening another class keeps the words heard so far there", () => {
@@ -2222,6 +2238,58 @@ test("the second click of a double click does nothing on the four icons, New cha
 	assert.deepEqual(seen(), before);
 	click(".chat-name", 1);
 	assert.equal(seen()["menus"], 1);
+});
+
+test("a question found in Search is still gone to when another tab was opened before its chat had loaded, or the chat loaded only at the second try, and only once", () => {
+	const { root, dispatch, sent } = started(false, opening);
+	const loads = (view: typeof given.hydrologyConversation1): void => {
+		const loading = sent.findLast((each) => each.call === "showConversation");
+		assert.ok(loading);
+		dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view });
+	};
+	const wentTo = (): (string | null)[] => {
+		const went = root.ownerDocument.scrolledTo.map((each) => each.getAttribute("data-reply")).filter((each) => each !== null);
+		root.ownerDocument.scrolledTo = [];
+		return went;
+	};
+	dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 2 });
+	dispatch({ kind: "tab", tab: "files" });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), []);
+	dispatch({ kind: "tab", tab: "ask" });
+	assert.deepEqual(wentTo(), ["1"]);
+	dispatch({ kind: "tab", tab: "files" });
+	dispatch({ kind: "tab", tab: "ask" });
+	assert.deepEqual(wentTo(), []);
+
+	dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 3 });
+	loads({ shown: "problem", message: "It could not be read." });
+	assert.deepEqual(wentTo(), []);
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), ["2"]);
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), []);
+});
+
+test("a question found in Search in a chat with a guide under way is scrolled to, not the guide's step, and the guide stays", () => {
+	const { root, dispatch, sent } = started(false, opening);
+	const opens = sent.length;
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	const loading = sent.slice(opens).find((each) => each.call === "showConversation");
+	assert.ok(loading);
+	dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view: given.hydrologyConversation1 });
+	dispatch({ kind: "guideStart", question: "What is base flow?" });
+	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } });
+	for (const away of [{ kind: "tab", tab: "ask" }, { kind: "home" }] satisfies Message[]) {
+		dispatch(away);
+		root.ownerDocument.scrolledTo = [];
+		dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 2 });
+		const inChat = root.ownerDocument.scrolledTo.filter((each) => each.getAttribute("data-reply") !== null || each.getAttribute("class") === "guide-panel");
+		assert.deepEqual(inChat.map((each) => each.getAttribute("data-reply")), ["1"], away.kind);
+		assert.equal(root.querySelectorAll(".guide-panel").length, 1);
+	}
 });
 
 test("a double click on another class's name brings back what was open there, also when its second click lands on a chat, and one click more on the name goes to its new chat page", () => {

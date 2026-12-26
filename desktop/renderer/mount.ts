@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, sameBox, unsentWords, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, unfinished, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, signingIn, withWords } from "./workspace.ts";
+import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, unfinished } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -90,7 +90,7 @@ interface PageElement {
 	matches?: (selector: string) => boolean;
 	focus: (options: { preventScroll: boolean }) => void;
 	blur?: () => void;
-	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
+	scrollIntoView: (options: { block: "nearest" | "center" | "start" | "end" }) => void;
 	requestSubmit?: () => void;
 	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
 }
@@ -537,7 +537,7 @@ function create(node: Node, at: Patching, form: Around): PageElement {
 	for (const child of node.children) {
 		made.append(typeof child === "string" ? text(child, at) : create(child, at, own));
 	}
-	if (node.attrs["data-grow"] === "true") {
+	if (node.tag === "textarea") {
 		at.fresh.push(made);
 	}
 	return made;
@@ -877,7 +877,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	for (const field of at.fresh) {
 		const end = field.value?.length ?? 0;
 		field.setSelectionRange?.(end, end, "none");
-		grow(field);
+		if (nodeOf(field)?.attrs["data-grow"] === "true") {
+			grow(field);
+		}
 	}
 	followMessageBox(root);
 	startEntrances(root, message?.kind === "command");
@@ -1104,6 +1106,21 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function keepPickedInSight(root: PageRoot, before: Workspace, now: Workspace): void {
+	const placeIn = (each: Workspace): number => paletteSelected(each) + (whyNotAsked(each) === undefined ? 0 : 1);
+	if (before.palette !== undefined && now.palette !== undefined && placeIn(before) !== placeIn(now) && root.querySelector(".palette:active") === null) {
+		root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+	}
+}
+
+function questionToShow(now: Workspace, shown: WeakSet<object>): { reply: number } | undefined {
+	if (now.chosen === undefined || now.tab !== "ask") {
+		return undefined;
+	}
+	const { goTo, opening, failed } = talkOf(now, now.chosen);
+	return goTo === undefined || opening !== undefined || failed !== undefined || shown.has(goTo) ? undefined : goTo;
+}
+
 function placeAfter(place: string, before: Workspace, message: Message | undefined): string | undefined {
 	const [tab = "", className = "", rest = ""] = place.split("\u0000");
 	if (message?.kind === "renamed-class" && message.view.shown === "renamed" && message.name === className) {
@@ -1136,6 +1153,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 	let left = new Map<string, { message: number; past: number }>();
 	let unseen = new Map<string, NonNullable<Workspace["asking"]>>();
 	let turn = 0;
+	const questionsShown = new WeakSet();
 	const messageTops = (): number[] => [...root.querySelectorAll(".replies > li")].map((each) => each.offsetTop ?? 0);
 	for (const kind of ["wheel", "pointerdown", "keydown"] as const) {
 		root.ownerDocument.addEventListener?.(kind, (event) => {
@@ -1173,8 +1191,9 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			}
 			const question = unseen.get(to);
 			unseen.delete(to);
-			const showsGuide = opensGuide(before, now);
-			if (!showsGuide && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
+			const goTo = questionToShow(now, questionsShown);
+			const showsGuide = goTo === undefined && opensGuide(before, now);
+			if (!showsGuide && goTo === undefined && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
 				return;
 			}
 			const place = left.get(to);
@@ -1183,15 +1202,19 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 				if (page === null || turn !== thisTurn) {
 					return;
 				}
-				if (showsGuide) {
+				if (goTo !== undefined) {
+					questionsShown.add(goTo);
+					const at = talkOf(now, now.chosen ?? "").replies.findIndex((said) => said.unsaved === null && said.savedIndex === goTo.reply - 1);
+					root.querySelector(`[data-reply="${String(at)}"]`)?.scrollIntoView({ block: "start" });
+				} else if (showsGuide) {
 					(root.querySelector(".guide-panel") ?? root.querySelector(".guide-card"))?.scrollIntoView({ block: "nearest" });
 				} else if (place !== undefined) {
 					page.scrollTop = (messageTops()[place.message] ?? 0) + place.past;
 				}
-				if (question !== undefined && !showsGuide) {
+				if (question !== undefined && !showsGuide && goTo === undefined) {
 					showLatest(root, now, question, true);
 				}
-				if ((place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
+				if ((goTo ?? place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
 					root.ownerDocument.defaultView?.requestAnimationFrame?.(show);
 				}
 			};
@@ -1454,6 +1477,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
 			followQuestion(root, before, now);
+			keepPickedInSight(root, before, now);
 		};
 		paint();
 	};
@@ -1466,9 +1490,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
-	let savedDrafts = JSON.stringify(unsentWords(now));
+	let savedDrafts = JSON.stringify(draftsToKeep(now));
 	const keepDrafts = (dispatch: Dispatch): void => {
-		const drafts = unsentWords(now);
+		const drafts = draftsToKeep(now);
 		const words = JSON.stringify(drafts);
 		if (words !== savedDrafts) {
 			savedDrafts = words;
@@ -1742,6 +1766,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		places = undefined;
 		onSignIn &&= inside(event.target as PageElement | null, signInButtons);
 		placePreview(event.target);
+		const focused = event.target as PageElement;
+		if (focused.matches?.(".aim-x:focus-visible") === true) {
+			focused.closest?.(".aim")?.scrollIntoView({ block: "nearest" });
+		}
 		attend();
 	});
 	root.addEventListener("focusout", attend);

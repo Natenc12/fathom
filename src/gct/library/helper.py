@@ -76,6 +76,7 @@ UNFINISHED = (
 READS = (
     "list",
     "conversations",
+    "questions",
     "show",
     "source",
     "map",
@@ -601,6 +602,7 @@ class Helper:
             "ask": self._ask,
             "guide": self._guide,
             "conversations": self._conversations,
+            "questions": self._questions,
             "show": self._show,
             "source": self._source,
             "check": self._check,
@@ -1115,6 +1117,23 @@ class Helper:
             }
         )
 
+    def _questions(self, request: _Request, notices: io.StringIO) -> _Reply:
+        with self._existing(notices) as library:
+            asked = library.asked_questions()
+        return _Reply(
+            result={
+                "questions": [
+                    {
+                        "class": each.class_name,
+                        "conversation": each.conversation,
+                        "reply": each.reply,
+                        "question": each.question,
+                    }
+                    for each in asked
+                ]
+            }
+        )
+
     def _stop_import_here(self, request: _Request, notices: io.StringIO) -> _Reply:
         raise _BadRequest("Stopping an import is handled as the request arrives.")
 
@@ -1283,10 +1302,7 @@ class Helper:
         class_name = request.text("class")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            documents = sorted(
-                library.list_documents(target.id),
-                key=lambda document: course_map.natural_key(document.filename),
-            )
+            documents = library.list_documents(target.id)
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)

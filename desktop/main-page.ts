@@ -242,6 +242,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className)
 				? library.listConversations(className)
 				: refused("Listing conversations needs a class name."),
+		[channels.askedQuestions]: () => library.askedQuestions(),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&
