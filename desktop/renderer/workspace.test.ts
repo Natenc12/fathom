@@ -6871,6 +6871,12 @@ test("quit while Claude answered: an edited question that is moved with its chat
 		assert.equal(inBox(back), words === "" ? "What is base flow in winter?" : words);
 		assert.equal(back.failedAsks.length, cards, words);
 	}
+
+	const undone = run(edited, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }, move, { kind: "home" }, { kind: "undo" }, { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace;
+	const question = unanswered(undone);
+	assert.ok(question);
+	const back = broughtBack(question, { ...loaded, drafts: undone.drafts }).workspace;
+	assert.deepEqual([inBox(back), back.failedAsks.length], ["What is base flow in winter?", 0], "also after an Undo pressed from Home");
 });
 
 test("unsent words that cannot be saved: the notice asks to send or copy them only while there are some, in any class", () => {
