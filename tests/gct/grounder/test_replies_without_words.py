@@ -55,7 +55,20 @@ def test_a_reply_of_labels_alone_is_asked_for_again_and_never_shown(
     assert "no words" in why or why == "a part is empty"
 
 
-@pytest.mark.parametrize("short", ["4 [S1]", "∞ [S1]", "x² [S1]", "→ [S1]", "是 [S1]", "`*` [S1]", "-5 [S1]", "+ [S1]", "\"-\" [S1]"])
+@pytest.mark.parametrize(
+    "short",
+    [
+        "4 [S1]",
+        "∞ [S1]",
+        "x² [S1]",
+        "→ [S1]",
+        "是 [S1]",
+        "`*` [S1]",
+        "-5 [S1]",
+        "+ [S1]",
+        '"-" [S1]',
+    ],
+)
 def test_an_answer_of_one_number_sign_or_letter_is_still_an_answer(chunks, scripted, short: str):
     found = answer("q", chunks(1), "owner", generator=scripted(f"{short}\nCOVERAGE: complete"))
 
