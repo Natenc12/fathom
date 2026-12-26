@@ -60,7 +60,9 @@ pictures of pages and slides for the window.
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
   placed, they come after its text. A cited answer is marked by its whole box, unless the page has over
-  2,000. Ticks are drawn and add no words. Passwords and hidden boxes add no words either. Typed words
+  2,000. Ticks are drawn and add no words. Passwords, hidden boxes and boxes
+  with no room on the page add no words either, and typed words past 50,000 letters on one page are
+  left out. Typed words
   do not make a scan readable: whether a page is a scan is decided by its printed words alone.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a

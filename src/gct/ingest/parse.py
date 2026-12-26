@@ -33,6 +33,9 @@ _PASSWORD_FIELD = 1 << 13
 _NOT_SHOWN = 1 << 1 | 1 << 5
 MOST_BOXES_PLACED = 500
 _MOST_WORDS_PLACED = 5_000
+MOST_TYPED = 50_000
+MOST_OPTIONS = 2_000
+_LEAST_SEEN = 1.0
 _AFTER_ALL = 1 << 62
 _SAME_EDGE = 20.0
 _JUST_ABOVE = 15.0
@@ -199,7 +202,11 @@ def _typed_text(field) -> str:
     kind, value = _inherited(field, "/FT"), _inherited(field, "/V")
     if kind == "/Ch":
         chosen = value if isinstance(value, list) else [value]
-        pairs = [each for each in _inherited(field, "/Opt") or [] if isinstance(each, list)]
+        pairs = [
+            each
+            for each in (_inherited(field, "/Opt") or [])[:MOST_OPTIONS]
+            if isinstance(each, list)
+        ]
         shown = {str(pair[0]): str(pair[1]) for pair in pairs}
         words = [shown.get(str(each), str(each)) for each in chosen if isinstance(each, str)]
         return " ".join(", ".join(words).split())
@@ -226,16 +233,47 @@ def _typed_in(listed) -> _Typed | None:
     return _Typed(text, min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)) if text else None
 
 
+Edges = tuple[float, float, float, float]
+
+
+def can_be_seen(box: Edges, page: Edges) -> bool:
+    left, bottom, right, top = box
+    wide = min(right, page[2]) - max(left, page[0])
+    high = min(top, page[3]) - max(bottom, page[1])
+    return wide >= _LEAST_SEEN and high >= _LEAST_SEEN
+
+
+def _page_edges(page: PageObject) -> Edges:
+    crop, media = page.cropbox, page.mediabox
+    return (
+        max(min(crop.left, crop.right), min(media.left, media.right)),
+        max(min(crop.bottom, crop.top), min(media.bottom, media.top)),
+        min(max(crop.left, crop.right), max(media.left, media.right)),
+        min(max(crop.bottom, crop.top), max(media.bottom, media.top)),
+    )
+
+
 def _typed_on(page: PageObject) -> list[_Typed]:
     try:
         listed = page["/Annots"] if "/Annots" in page else None
+        edges = _page_edges(page)
     except MemoryError:
         raise
     except Exception:
         return []
     if not isinstance(listed, list):
         return []
-    found = [typed for each in listed if (typed := _typed_in(each)) is not None]
+    found: list[_Typed] = []
+    left = MOST_TYPED
+    for each in listed:
+        typed = _typed_in(each)
+        if typed is None:
+            continue
+        left -= len(typed.text)
+        if left < 0:
+            break
+        if can_be_seen((typed.left, typed.bottom, typed.right, typed.top), edges):
+            found.append(typed)
     return sorted(found, key=lambda typed: (-typed.top, typed.left))
 
 
@@ -245,9 +283,6 @@ class Words:
     left: float
     right: float
     y: float
-
-
-Edges = tuple[float, float, float, float]
 
 
 def place_after(box: Edges, boxes: Sequence[Edges], words: list[Words]) -> int:
