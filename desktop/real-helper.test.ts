@@ -217,6 +217,11 @@ test("real helper: an answer arrives with its stages, its citation, the file pic
 	assert.deepEqual(replies, [first.reply, second.reply].map((reply) => ({ ...reply, askedAt: toTheSecond(reply.askedAt) })));
 	const { conversations } = as(await calls.listConversations("Hydrology"), "conversations");
 	assert.deepEqual(conversations.map(({ number, questions, firstQuestion, title }) => ({ number, questions, firstQuestion, title })), [{ number: 1, questions: 2, firstQuestion: "What is base flow of a river?", title: null }]);
+	const { questions } = as(await calls.askedQuestions(), "questions");
+	assert.deepEqual(questions, [
+		{ className: "Hydrology", conversation: 1, reply: 1, question: "What is base flow of a river?" },
+		{ className: "Hydrology", conversation: 1, reply: 2, question: "How is it fed?" },
+	]);
 });
 
 test("real helper: a refusal, a bracketed number that is no citation and a citation of speaker notes each reach the window as what they are", async () => {

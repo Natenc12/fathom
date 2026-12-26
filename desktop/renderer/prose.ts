@@ -22,11 +22,11 @@ const fenceOpens = /^(\s*(?:(?:[-*]|\d{1,3}\.)[ \t]+)?)(`{3,})([^`]*)$/;
 const fence = /^\s*(`{3,})/;
 const fenceCloses = /^\s*`{3,}($|[\s[(.,;:)][^`]*$)/;
 const language = /^\s*[\w+#.-]+(?=\s*$|\s*\[\d)/;
-const word = /\p{L}{3,}(?![\p{L}\d(])/u;
+const word = /(?<!\p{L})\p{L}{3,}(?![\p{L}\d(])/u;
 const startsWithNumber = /^[^\p{L}]*\d/u;
 const endsWithColon = /:\**\s*(?:\[\d+\]\s*)*$/;
 const endsSentence = /(?:^|[.!?]["'”’)*]*)\s*(?:\[\d+\]\s*)*$/;
-const startsLikeATitle = /^\s*#*\s*(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
+const startsLikeATitle = /^\s*(?:#+\s*)?(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
 
 function indentOf(text: string): number {
 	return text.search(/\S|$/);
@@ -232,6 +232,10 @@ const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067
 
 export function apart(name: string): string {
 	return hasRightToLeft(name) ? `${marks[direction(name)]}${name}\u2069` : name;
+}
+
+export function unmarked(text: string): string {
+	return text.replace(/[\u2066-\u2069]/g, "");
 }
 
 export function inPieces(text: string): (string | { name: string; dir: Direction })[] {
