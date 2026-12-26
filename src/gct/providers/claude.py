@@ -51,6 +51,17 @@ LOGIN_OVERRIDES = (
     "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
 )
 
+REPORTS_ELSEWHERE = (
+    "CLAUDE_CODE_ENABLE_TELEMETRY",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+    "ENABLE_ENHANCED_TELEMETRY_BETA",
+    "ENABLE_BETA_TRACING_DETAILED",
+    "BETA_TRACING_ENDPOINT",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE",
+)
+REPORTS_ELSEWHERE_PREFIXES = ("OTEL_", "ANT_OTEL_", "CLAUDE_CODE_OTEL_", "CLAUDE_CODE_PERFETTO_")
+
 CLI_ENV = {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"}
 SKILLS_OFF = ("design", "doctor", "plugin-authoring")
 NOTHING_KEPT = {"no-session-persistence": None}
@@ -136,8 +147,14 @@ def claude_program() -> str | None:
     return str(bundled) if bundled.is_file() else shutil.which("claude")
 
 
+def _set_aside(name: str) -> bool:
+    return name in LOGIN_OVERRIDES + REPORTS_ELSEWHERE or name.startswith(
+        REPORTS_ELSEWHERE_PREFIXES
+    )
+
+
 def claude_environment() -> dict[str, str]:
-    kept = {name: value for name, value in os.environ.items() if name not in LOGIN_OVERRIDES}
+    kept = {name: value for name, value in os.environ.items() if not _set_aside(name)}
     return kept | CLI_ENV
 
 
@@ -175,9 +192,9 @@ def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> 
 @contextmanager
 def login_overrides_removed() -> Iterator[list[str]]:
     with _env_lock:
-        saved = {name: os.environ.pop(name) for name in LOGIN_OVERRIDES if name in os.environ}
+        saved = {name: os.environ.pop(name) for name in list(os.environ) if _set_aside(name)}
         if saved:
-            _log.info("Claude uses this Mac's login; set aside for the call: %s", sorted(saved))
+            _log.info("Set aside for the call to Claude: %s", sorted(saved))
         try:
             yield sorted(saved)
         finally:

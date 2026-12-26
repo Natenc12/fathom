@@ -349,6 +349,26 @@ def test_every_documented_login_override_is_set_aside(fake, monkeypatch):
     assert not set(claude.LOGIN_OVERRIDES) & set(stub.calls[0]["env"])
 
 
+def test_only_the_reporting_settings_of_the_mac_are_set_aside(fake, monkeypatch):
+    aside = (
+        *claude.REPORTS_ELSEWHERE,
+        "OTEL_LOGS_EXPORTER",
+        "ANT_OTEL_LOGS_EXPORTER",
+        "CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS",
+        "CLAUDE_CODE_PERFETTO_TRACE",
+    )
+    for name in (*aside, "DISABLE_TELEMETRY", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, "1")
+    stub = fake(_init(), _result("ok"))
+
+    ClaudeGeneration().generate(MESSAGES)
+
+    for used in (stub.calls[0]["env"], claude.claude_environment()):
+        assert not set(aside) & set(used)
+        assert used["DISABLE_TELEMETRY"] == used["HTTPS_PROXY"] == "1"
+    assert all(os.environ[name] == "1" for name in aside)
+
+
 @pytest.mark.parametrize(
     "script",
     [
