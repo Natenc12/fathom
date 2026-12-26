@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import math
 import os
 import re
+import stat
+import threading
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -38,6 +43,8 @@ MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
 DRAWING_SHARE = 0.5
 UNSEARCHABLE_SHARE = 1 / 4
+STOP_CHECK_SECONDS = 0.05
+COMPARE_SECONDS = 20.0
 MOST_PAGES_NAMED = 5
 NEARLY_EVERY_PAGE = 4 / 5
 FEWEST_REPEATS = 3
@@ -196,7 +203,12 @@ def import_file(
                 _drop(library, class_id, imported)
                 raise
 
-    check()
+    try:
+        check()
+    except Exception:
+        if imported.already_in_class:
+            return imported
+        raise
     _prepare_for_search_by_meaning(library, class_id, load_model, check, ready)
     return imported
 
@@ -239,7 +251,17 @@ def _import(
         )
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
-    original = _read(path)
+    try:
+        in_class = {each.sha256: each for each in library.list_documents(class_id)}
+    except UnknownClassError as exc:
+        raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
+    except LibraryError as exc:
+        raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
+    original = _read(path, stop)
+    already = in_class.get(hashlib.sha256(original).hexdigest())
+    if already is not None:
+        differs = _reads_differently_now(library, already, FileSnapshot(name, original), read, stop)
+        return Imported(already, already_in_class=True, reads_differently_now=differs)
     with _working_copy(name), _installed(name):
         snapshot = FileSnapshot(name, original)
         count, units = _parse(snapshot, kind, read, stop)
@@ -247,8 +269,9 @@ def _import(
     with_text = {unit.page_or_slide for unit in texts}
     broken = [unit.page_or_slide for unit in units if unit.unreadable]
     try:
-        free = _free_name(library, class_id, name)
-        saved = library.save_document(class_id, free, original, count, texts)
+        saved = library.save_document(
+            class_id, name, original, count, texts, number_a_taken_name=True
+        )
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -272,43 +295,44 @@ def _import(
         except BaseException:
             _drop(library, class_id, imported)
             raise
-    elif _is_outdated(library, saved.document, count, texts):
-        would_be_added = not _is_refused_as_a_scan(snapshot, count, units, stop)
-        imported = replace(imported, reads_differently_now=would_be_added)
     return imported
 
 
-def _is_refused_as_a_scan(
+def _reads_differently_now(
+    library: Library,
+    document: Document,
     snapshot: FileSnapshot,
-    count: int,
-    units: list[ParsedUnit],
+    read: Read | None,
     stop: Callable[[], None] | None,
 ) -> bool:
+    ends = time.monotonic() + COMPARE_SECONDS
+
+    def check() -> None:
+        if stop is not None:
+            stop()
+        if time.monotonic() > ends:
+            raise TimeoutError(f"comparing {snapshot.name} took too long")
+
+    kind = _KINDS[Path(snapshot.name).suffix.lower()]
     try:
-        _unsearchable(snapshot, count, units, stop)
-    except _Refusal:
-        return True
-    return False
+        with _working_copy(snapshot.name), _installed(snapshot.name):
+            count, units = _parse(snapshot, kind, read, check)
+        texts = [unit for unit in units if not unit.unreadable]
+        if not _is_outdated(library, document, count, texts):
+            return False
+        _unsearchable(snapshot, count, units, check)
+        check()
+    except Exception:
+        return False
+    return True
 
 
 def _is_outdated(library: Library, document: Document, count: int, units: list[ParsedUnit]) -> bool:
     now = {unit.page_or_slide: unit.text.split() for unit in units}
-    try:
-        kept = library.document_pages(document.class_id, document.id)
-    except LibraryError:
-        return False
+    kept = library.document_pages(document.class_id, document.id)
     return document.page_count != count or any(
         page.text.split() != now.get(page.page_or_slide, []) for page in kept
     )
-
-
-def _free_name(library: Library, class_id: str, name: str) -> str:
-    taken = {each.filename.lower() for each in library.list_documents(class_id)}
-    path, free, number = Path(name), name, 2
-    while free.lower() in taken:
-        free = f"{path.stem} ({number}){path.suffix}"
-        number += 1
-    return free
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> None:
@@ -435,15 +459,37 @@ def _unsearchable(
     return found if found >= enough else 0
 
 
-def _read(path: Path) -> bytes:
+def _contents(path: Path) -> tuple[bytes, int]:
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(f"{path.name} is not an ordinary file")
+    with path.open("rb") as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > MAX_FILE_BYTES:
+            return b"", size
+        original = source.read(MAX_FILE_BYTES + 1)
+        return original, len(original)
+
+
+def unless_stopped[Found](find: Callable[[], Found], stop: Callable[[], None] | None) -> Found:
+    finding: Future[Found] = Future()
+
+    def run() -> None:
+        try:
+            finding.set_result(find())
+        except BaseException as exc:
+            finding.set_exception(exc)
+
+    threading.Thread(target=run, name="look at a chosen file", daemon=True).start()
+    while not wait([finding], timeout=STOP_CHECK_SECONDS).done:
+        if stop is not None:
+            stop()
+    return finding.result()
+
+
+def _read(path: Path, stop: Callable[[], None] | None) -> bytes:
     name = path.name
-    original = b""
     try:
-        with path.open("rb") as source:
-            size = os.fstat(source.fileno()).st_size
-            if size <= MAX_FILE_BYTES:
-                original = source.read(MAX_FILE_BYTES + 1)
-                size = len(original)
+        original, size = unless_stopped(lambda: _contents(path), stop)
     except FileNotFoundError as exc:
         raise _Refusal(
             RefusalReason.MISSING,

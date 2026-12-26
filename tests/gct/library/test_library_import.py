@@ -29,6 +29,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 import gct.ingest.parse as parse
+from gct.ingest.apart import ReadingStoppedError
 from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import count_with_pictures
 from gct.library import Imported, Library, RefusalReason, Refused, import_file
@@ -850,6 +851,10 @@ def test_importing_the_same_file_twice_gives_one_document(library, biology, file
     assert library.check() == []
 
 
+class StopHereError(Exception):
+    pass
+
+
 def _as_read_before(library: Library, class_id: str, path: Path, pages: list[str]) -> None:
     units = [
         ParsedUnit(text, path.name, number) for number, text in enumerate(pages, start=1) if text
@@ -941,6 +946,90 @@ def test_a_file_already_in_the_class_is_read_once_to_say_so(library, biology, fi
     assert reads == ["Trees.pdf"]
 
 
+@pytest.fixture
+def read_before(library, biology, files, reads_here, monkeypatch):
+    """A file an ordinary import added while Fathom still read less of it."""
+    import gct.library.importer as importer
+
+    def first_page_only(snapshot, *, read):
+        return parse.parse_file(snapshot, read=read)[:1]
+
+    path = write_pdf(files / "Trees.pdf", ["First", None, "Water rises"])
+    reader = importer._reader
+    reads_here(parse=first_page_only)
+    added = import_file(library, biology, path)
+    monkeypatch.setattr(importer, "_reader", reader)
+    assert isinstance(added, Imported) and not added.already_in_class
+
+    def never(*_given, **_named):
+        raise AssertionError("a file already in the class is never saved again")
+
+    monkeypatch.setattr(Library, "save_document", never)
+    return path, added.document
+
+
+def test_a_file_an_ordinary_import_added_says_when_it_would_be_read_differently(
+    library, biology, read_before
+):
+    path, kept = read_before
+
+    again = import_file(library, biology, path)
+
+    assert again == Imported(kept, already_in_class=True, reads_differently_now=True)
+    assert library.list_documents(biology) == [kept]
+
+
+@pytest.mark.parametrize("ends", ["stopped", "slow", "too much", "damaged", "a fault"])
+def test_a_file_that_cannot_be_compared_is_only_already_in_the_class(
+    library, biology, read_before, reads_here, monkeypatch, ends
+):
+    import gct.library.importer as importer
+
+    path, kept = read_before
+    stopped = []
+
+    def parse_file(snapshot, *, read):
+        if ends == "too much":
+            raise ReadingStoppedError("Reading this file was stopped.")
+        if ends == "damaged":
+            raise parse.ParseError("unparseable", "damaged")
+        if ends == "a fault":
+            raise RuntimeError("a fault")
+        if ends == "stopped":
+            stopped.append(True)
+        return parse.parse_file(snapshot, read=read)
+
+    def stop():
+        if stopped:
+            raise StopHereError
+
+    reads_here(parse=parse_file)
+    if ends == "slow":
+        monkeypatch.setattr(importer, "COMPARE_SECONDS", -1.0)
+
+    again = import_file(library, biology, path, read=lambda *_: stop(), stop=stop)
+
+    assert again == Imported(kept, already_in_class=True)
+    assert library.list_documents(biology) == [kept]
+
+
+def test_a_file_deleted_while_it_is_compared_does_not_come_back(
+    library, biology, read_before, reads_here
+):
+    path, kept = read_before
+
+    def parse_file(snapshot, *, read):
+        library.delete_document(biology, kept.id)
+        return parse.parse_file(snapshot, read=read)
+
+    reads_here(parse=parse_file)
+
+    again = import_file(library, biology, path)
+
+    assert again == Imported(kept, already_in_class=True)
+    assert library.list_documents(biology) == []
+
+
 def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     library, biology, files
 ):
@@ -966,6 +1055,31 @@ def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     ]
     assert len(library.list_documents(biology)) == 4
     assert library.check() == []
+
+
+def test_names_that_read_the_same_get_a_number_however_their_accents_are_stored(
+    library, biology, files
+):
+    names = ["R\u00e9sum\u00e9.pdf", "Re\u0301sume\u0301.pdf", "R\u00c9SUM\u00c9.pdf"]
+    folders = [files / str(each) for each in range(3)]
+    for folder in folders:
+        folder.mkdir()
+
+    read_apart = {"CO\u2082.pdf", "CO2.pdf"}
+    for name in read_apart:
+        import_file(library, biology, write_pdf(files / name, [f"Page about {name}"]))
+    assert {each.filename for each in library.list_documents(biology)} == read_apart
+
+    results = [
+        import_file(library, biology, write_pdf(folder / name, [f"Page about {name}"]))
+        for folder, name in zip(folders, names, strict=True)
+    ]
+
+    assert [result.document.filename for result in results] == [
+        "R\u00e9sum\u00e9.pdf",
+        "Re\u0301sume\u0301 (2).pdf",
+        "R\u00c9SUM\u00c9 (3).pdf",
+    ]
 
 
 def test_the_same_file_can_go_into_two_classes(library, biology, files):
@@ -1048,6 +1162,11 @@ def _html_saved_as_pdf(path: Path) -> Path:
 def _word_file_renamed(path: Path) -> Path:
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("word/document.xml", "<w:document/>")
+    return path
+
+
+def _pipe(path: Path) -> Path:
+    os.mkfifo(path)
     return path
 
 
@@ -1186,6 +1305,13 @@ REFUSALS = {
         RefusalReason.MISSING,
         "Moved.pdf is not there any more. Check that it has not been moved, renamed or "
         "deleted, then try again.",
+    ),
+    "pipe named like a PDF": (
+        "Pipe.pdf",
+        _pipe,
+        RefusalReason.UNREADABLE,
+        "Pipe.pdf could not be opened. Check that it is downloaded to this Mac and that you "
+        "have permission to open it, then try again.",
     ),
     "folder named like a PDF": (
         "Notes.pdf",

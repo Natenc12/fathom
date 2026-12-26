@@ -14,7 +14,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache
@@ -30,7 +30,7 @@ from gct.library import schema
 from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
-from gct.text_forms import comparable
+from gct.text_forms import as_read, comparable
 
 
 class LibraryError(Exception):
@@ -991,6 +991,17 @@ class Library:
             raise UnknownDocumentError(FILE_GONE)
         return Document(*row)
 
+    def _free_filename(self, class_id: str, filename: str) -> str:
+        names = self._connection.execute(
+            "SELECT filename FROM documents WHERE class_id = ?", (class_id,)
+        )
+        taken = {as_read(name) for (name,) in names}
+        path, free, number = Path(filename), filename, 2
+        while as_read(free) in taken:
+            free = f"{path.stem} ({number}){path.suffix}"
+            number += 1
+        return free
+
     def save_document(
         self,
         class_id: str,
@@ -998,6 +1009,8 @@ class Library:
         original: bytes,
         page_count: int,
         units: Sequence[ParsedUnit],
+        *,
+        number_a_taken_name: bool = False,
     ) -> SavedDocument:
         if not isinstance(filename, str) or not filename.strip():
             raise DocumentContentError("A document needs a filename.")
@@ -1047,10 +1060,12 @@ class Library:
             ).fetchone()
             if existing is not None:
                 return SavedDocument(self._document(class_id, existing[0]), already_in_class=True)
+            if number_a_taken_name:
+                saved = replace(saved, filename=self._free_filename(class_id, filename))
             self._connection.execute(
                 "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (saved.id, class_id, filename, sha256, page_count, original),
+                (saved.id, class_id, saved.filename, sha256, page_count, original),
             )
             self._connection.execute(
                 "INSERT INTO document_added (document_id, added_at) VALUES (?, ?)",
@@ -1215,12 +1230,11 @@ class Library:
                     f"Give the file a name before its ending, {ending.lower()}, with more than "
                     "dots and spaces."
                 )
-            clash = self._connection.execute(
-                "SELECT 1 FROM documents WHERE class_id = ? AND id <> ? "
-                "AND lower(filename) = lower(?)",
-                (class_id, document_id, wanted),
-            ).fetchone()
-            if clash is not None:
+            others = self._connection.execute(
+                "SELECT filename FROM documents WHERE class_id = ? AND id <> ?",
+                (class_id, document_id),
+            ).fetchall()
+            if as_read(wanted) in {as_read(name) for (name,) in others}:
                 raise DocumentNameError(
                     f"A file called {wanted!r} is already in this class; choose another name."
                 )
