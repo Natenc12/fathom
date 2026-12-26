@@ -353,6 +353,9 @@ test("several files added to a class with no files: the first one in is listed a
 	assert.equal(questionBox(ready).attrs["disabled"], undefined);
 	assert.deepEqual(cards(ready), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"]);
 
+	const early = run(ready, { kind: "classes", view: listing([notesNow, { ...notesNow, id: "d-tides", filename: "tides.pdf" }]) }, isIn(paths[1])).workspace;
+	assert.deepEqual(cards(early), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"], "the list can come just before the word that a file is in");
+
 	const second = run(ready, isIn(paths[1]));
 	assert.equal(asksForList(second), false);
 	assert.deepEqual(cards(second.workspace), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"]);

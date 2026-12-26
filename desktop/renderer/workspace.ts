@@ -4397,7 +4397,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const stepped = (each: Importing): Importing => (each.batch === progress.batch ? { ...each, steps: withProgress(each.steps, progress) } : each);
-			const workspace = { ...now, importing: now.importing && stepped(now.importing), imported: now.imported.map(stepped) };
+			const read = { ...now, importing: now.importing && stepped(now.importing), imported: now.imported.map(stepped) };
+			const workspace = newlyAdded(progress) ? withFilesInListed(read) : read;
 			const { importing } = workspace;
 			const moreToRead = importing?.batch === progress.batch && importing.steps.filter((step) => step.step === "finished").length < importing.paths.length;
 			return moreToRead && newlyAdded(progress) && noFiles(now, importing.className) ? classList(workspace, "progress") : { workspace };
