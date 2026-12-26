@@ -24,7 +24,7 @@ const desktopFolder = import.meta.dirname;
 export const scheme = "tutor";
 const pageHost = "app";
 export const pageOrigin = `${scheme}://${pageHost}`;
-export const notOurPage = "Only the tutor's own page may call the tutor.";
+export const notOurPage = "Only Fathom's own page may call Fathom.";
 
 const pageFiles: Record<string, { file: string; type: string; typescript: boolean }> = {
 	"/": { file: "renderer/index.html", type: "text/html", typescript: false },
@@ -215,19 +215,19 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.renameConversation]: (_event, className, conversation, name) =>
 			isText(className) && isConversation(conversation) && isText(name)
 				? library.renameConversation(className, conversation, name)
-				: refused("Renaming a conversation needs a class name, its number and the new name."),
+				: refused("Renaming a chat needs a class name, its number and the new name."),
 		[channels.deleteConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.deleteConversation(className, conversation)
-				: refused("Deleting a conversation needs a class name and its number."),
+				: refused("Deleting a chat needs a class name and its number."),
 		[channels.moveConversation]: (_event, className, conversation, to, want) =>
 			isText(className) && isConversation(conversation) && isText(to) && (want === undefined || isConversation(want))
 				? library.moveConversation(className, conversation, to, want)
-				: refused("Moving a conversation needs a class name, its number and the class to move it to."),
+				: refused("Moving a chat needs a class name, its number and the class to move it to."),
 		[channels.listConversations]: (_event, className) =>
 			isText(className)
 				? library.listConversations(className)
-				: refused("Listing conversations needs a class name."),
+				: refused("Listing chats needs a class name."),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&
@@ -246,7 +246,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						mode ?? undefined,
 						files,
 					)
-				: refused("A question needs a class name, the question, a conversation number or null, and optionally the mode example or practice and a list of file IDs."),
+				: refused("A question needs a class name, the question, a chat number or null, and optionally the mode example or practice and a list of file IDs."),
 		[channels.keepQuestion]: (_event, question) => {
 			if (question !== null && !isKeptQuestion(question)) {
 				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
@@ -262,7 +262,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)
-				: refused("Checking an answer needs a class name, a conversation, a reply number and the answer as text."),
+				: refused("Checking an answer needs a class name, a chat, a reply number and the answer as text."),
 		[channels.guide]: (event, className, question, move, turns, files, conversation) =>
 			isText(className) &&
 			isText(question) &&
@@ -283,11 +283,11 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						files ?? undefined,
 						conversation,
 					)
-				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs and a conversation number."),
+				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs and a chat number."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)
-				: refused("Showing a conversation needs a class name and its number."),
+				: refused("Showing a chat needs a class name and its number."),
 		[channels.openSource]: (_event, className, passageId) =>
 			isText(className) && isText(passageId)
 				? library.openSource(className, passageId)
