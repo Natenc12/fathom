@@ -1006,6 +1006,14 @@ CUT = LINES[: LINES.index(b"(Line 9)") + len(b"(Line 9)")]
 WHOLE = zlib.compress(LINES)
 
 
+def _flushed(data):
+    packing = zlib.compressobj()
+    return packing.compress(data) + packing.flush(zlib.Z_SYNC_FLUSH)
+
+
+FLUSHED = _flushed(LINES)
+
+
 @pytest.mark.parametrize("pages", [[2], [1, 2, 3]], ids=["one page", "every page"])
 @pytest.mark.parametrize(
     ("content", "found"),
@@ -1026,6 +1034,26 @@ WHOLE = zlib.compress(LINES)
         pytest.param(lambda *_: _packed(WHOLE[:-4]), "all", id="without its checksum"),
         pytest.param(lambda *_: _packed(WHOLE + b"\r\n"), "all", id="with a line end after it"),
         pytest.param(lambda *at: _in_a_form(*at, _plain), "all", id="a form"),
+        pytest.param(lambda *_: _plain(CUT + b" T"), "part", id="stops inside an instruction"),
+        pytest.param(lambda *_: _plain(CUT + b" Tj"), "all", id="text never ended"),
+        pytest.param(lambda *_: _packed(FLUSHED), "all", id="flushed but never closed"),
+        pytest.param(
+            lambda *_: _plain(LINES + b"% BT in a comment"), "all", id="a text mark in a comment"
+        ),
+        pytest.param(
+            lambda *_: _plain(LINES + b"/Span <</ActualText (a BT note)>> BDC EMC"),
+            "all",
+            id="a text mark in a note",
+        ),
+        pytest.param(
+            lambda writer, _: ArrayObject(
+                [NullObject(), writer._add_object(_plain(LINES)), writer._add_object(NullObject())]
+            ),
+            "all",
+            id="nulls among its content",
+        ),
+        pytest.param(lambda *_: NullObject(), "blank", id="null content"),
+        pytest.param(lambda *_: _packed(_flushed(b"")), "blank", id="blank and never closed"),
         pytest.param(lambda *_: _plain(b""), "blank", id="blank"),
         pytest.param(lambda *_: _packed(zlib.compress(b"q Q")), "blank", id="blank and packed"),
         pytest.param(lambda *_: ArrayObject(), "blank", id="blank with no content listed"),

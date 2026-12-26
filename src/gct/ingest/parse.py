@@ -47,6 +47,13 @@ _MOST_FORMS_CHECKED = 200
 _TEXT_MARK = re.compile(rb"(?<![^\s\])>])(?:BT|ET)(?![^\s\[(</%])")
 _DRAWS = re.compile(rb"(/[^\s/()<>\[\]{}%]+)\s+Do\b")
 
+_FLUSHED = b"\x00\x00\xff\xff"
+_OPERATORS = frozenset(
+    b"b B b* B* BDC BI BMC BT BX c cm CS cs d d0 d1 Do DP EI EMC ET EX f F f* G g gs h i ID j J K "
+    b"k l m M MP n q Q re RG rg ri s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w "
+    b"W W* y ' \"".split()
+)
+
 _PPTX_MAX_PARTS = 10_000
 _PPTX_MAX_PART_BYTES = 512 * 1024 * 1024
 _PPTX_MAX_XML_BYTES = 32 * 1024 * 1024
@@ -339,17 +346,22 @@ def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str]:
     return "\n".join(line.strip("\n") for line in lines if line.strip()), text
 
 
-def _is_flate_whole(packed: bytes) -> bool:
+def _is_flate_closed(stream: StreamObject, packed: bytes) -> bool:
     if not packed.strip():
         return True
     if len(packed) < 2 or packed[0] & 15 != 8 or int.from_bytes(packed[:2]) % 31:
-        return False
+        if stream.get_data():
+            return True
+        raise ValueError("this is not Flate data")
     unpacking = zlib.decompressobj(-zlib.MAX_WBITS)
-    unpacking.decompress(packed[2:], _PDF_STREAM_MAX_BYTES + 1)
+    body = packed[2:]
+    found = unpacking.decompress(body, _PDF_STREAM_MAX_BYTES + 1)
+    if body and not found and not unpacking.eof and not body.endswith(_FLUSHED):
+        raise ValueError("this Flate data is cut off before its first byte")
     return unpacking.eof
 
 
-def _unpacks_whole(stream: StreamObject) -> bool:
+def _is_closed(stream: StreamObject) -> bool:
     from pypdf.filters import ASCII85Decode, ASCIIHexDecode
     from pypdf.generic import ArrayObject
 
@@ -362,24 +374,41 @@ def _unpacks_whole(stream: StreamObject) -> bool:
             case "/ASCIIHexDecode" | "/AHx":
                 packed = ASCIIHexDecode.decode(packed)
             case "/FlateDecode" | "/Fl":
-                return _is_flate_whole(packed)
+                return _is_flate_closed(stream, packed)
             case _:
                 return True
     return True
 
 
+def _breaks_off(content: bytes) -> bool:
+    from pypdf.generic import ContentStream
+
+    ended = ContentStream(None, None)
+    ended.set_data(content + b"\nendofpage")
+    *earlier, (left_over, _) = ended.operations
+    if left_over or not earlier:
+        return bool(left_over)
+    last = earlier[-1][1]
+    return last not in _OPERATORS and any(each.startswith(last) for each in _OPERATORS)
+
+
 def _is_whole(drawn: DictionaryObject, streams: list[PdfObject], seen: set[int]) -> bool:
-    from pypdf.generic import DictionaryObject, StreamObject
+    from pypdf.generic import DictionaryObject, NullObject, StreamObject
 
     parts: list[bytes] = []
     for each in streams:
         stream = each.get_object()
-        if not isinstance(stream, StreamObject) or not _unpacks_whole(stream):
+        if isinstance(stream, NullObject):
+            continue
+        if not isinstance(stream, StreamObject):
             return False
+        closed = _is_closed(stream)
         parts.append(stream.get_data())
+        if not closed and _breaks_off(b"\n".join(parts)):
+            return False
     content = b"\n".join(parts)
     marks = _TEXT_MARK.findall(content)
-    if marks and marks[-1] == b"BT":
+    if marks and marks[-1] == b"BT" and _breaks_off(content):
         return False
     resources = drawn["/Resources"] if "/Resources" in drawn else None
     if not isinstance(resources, DictionaryObject) or "/XObject" not in resources:
@@ -407,8 +436,9 @@ def _is_damaged(page: PageObject) -> bool:
     try:
         if "/Contents" not in page:
             return False
-        contents = page["/Contents"]
-        streams = list(contents) if isinstance(contents, ArrayObject) else [contents]
+        contents = page.raw_get("/Contents")
+        listed = contents.get_object()
+        streams = list(listed) if isinstance(listed, ArrayObject) else [contents]
         return not _is_whole(page, streams, set())
     except MemoryError:
         raise

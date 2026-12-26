@@ -623,7 +623,7 @@ def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, bi
     path = write_pdf(files / "Reader.pdf", ["One", "Two", "Three", "Four"])
     writer = PdfWriter(clone_from=path)
     whole = writer.pages[1]["/Contents"].get_object().get_data()
-    for number, content in ((2, whole[: whole.rindex(b"ET")]), (3, b"BT (")):
+    for number, content in ((2, whole[: whole.rindex(b"ET")] + b"(and more) "), (3, b"BT (")):
         stream = DecodedStreamObject()
         stream.set_data(content)
         writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
