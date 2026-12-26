@@ -1182,6 +1182,9 @@ function followReader(root: PageRoot): Reader {
 				last = look(page);
 				away = !sent && toEnd(page) > nearTheEnd;
 			}
+			if (page !== null) {
+				whenResized(page, reading);
+			}
 			if (sent) {
 				unread.delete(to ?? "");
 			}

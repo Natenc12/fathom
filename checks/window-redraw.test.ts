@@ -619,6 +619,14 @@ test("a window made larger again while waiting, or zoomed out, does not count as
 			await page.waitFor(`innerWidth === ${String(width)} && innerHeight === ${String(height)} && ${sidebarsRest}`);
 			await page.wait(100);
 		};
+		await resize([1200, 800]);
+		await sendQuestion(page);
+		await resize([1500, 800]);
+		const notchUp = await page.evaluate<number>(`(() => { const chat = ${q("#scroll")}; chat.scrollTop -= 100; return chat.scrollTop; })()`);
+		await page.wait(100);
+		await releaseReply(page);
+		await page.waitFor(answeredWhole);
+		assert.deepEqual(await page.evaluate(`[${scrollTopNow}, ${toAnswerShown}]`), [notchUp, "Answer ready"], "wider, then one notch up");
 		for (const source of [false, true]) {
 			for (const [name, steps] of Object.entries(sizes)) {
 				for (const jumps of name === "narrower, then taller" ? [false, true] : [false]) {
