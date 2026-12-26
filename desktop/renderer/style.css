@@ -1945,7 +1945,7 @@ kbd {
 	font-style: italic;
 }
 
-.box:has(.ghost) textarea::placeholder {
+.box textarea[data-suggests]::placeholder {
 	color: transparent;
 }
 
@@ -3741,6 +3741,11 @@ mark {
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
+}
+
+/* A change to one row, or to the topic beside it, leaves the rest of a long list alone. */
+.map-screen .scroll {
+	contain: strict;
 }
 
 .outline {

@@ -3051,10 +3051,13 @@ test("voice input (brief): leaving the question box for another tab, Home or Sea
 
 test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
 	const box = (now: Workspace): Node => only(withClass(view(now), "box"));
+	const hidesItsPlaceholder = (now: Workspace): boolean => only(nodes(box(now), (each) => each.tag === "textarea")).attrs["data-suggests"] === "true";
 	assert.equal(withClass(box(inHydrology), "ghost").length, 1);
+	assert.equal(hidesItsPlaceholder(inHydrology), true, "or the placeholder shows through the suggestion");
 
 	const now = listening();
 	assert.deepEqual(withClass(box(now), "ghost"), []);
+	assert.equal(hidesItsPlaceholder(now), false);
 	assert.equal(only(withClass(box(now), "hear")).tag, "span");
 	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening");
 	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
@@ -5965,4 +5968,36 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 	const twins = listed.map((each) => ({ ...each, files: each.files.map((file) => (file.id === "d-52b7" ? { ...file, filename: "watershed-notes.pdf" } : file)) }));
 	const elsewhere = run(back, { kind: "classes", view: { shown: "classes", classes: twins } }, { kind: "renamed-file", className: given.cellBiology, id: "d-52b7", view: { shown: "renamed", name: "cells.pdf" } }).workspace;
 	assert.deepEqual(unanswered(elsewhere)?.files, files, "a file with the same name was renamed in another class");
+});
+
+test("picking a topic on the Map draws again only the files whose marked topic changed, and a changed file or link is always drawn", () => {
+	const { hydrologyMap } = given;
+	assert.equal(hydrologyMap.shown, "map");
+	const [notes, groundwater] = hydrologyMap.files;
+	assert.ok(notes && groundwater);
+	const files: MapFile[] = [notes, groundwater, { ...notes, filename: "third.pdf", topics: notes.topics.map((topic) => ({ ...topic, id: `third-${topic.id}` })) }];
+	const mapped = (map: typeof hydrologyMap): Workspace => run(inHydrology, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 1, view: map }).workspace;
+	const drawn = (now: Workspace): Node[] => withClass(view(now), "outline-file");
+	const marked = (now: Workspace, mark = "aria-current"): string[] => withClass(view(now), "topic-row").filter((row) => row.attrs[mark] === "true").map((row) => row.attrs["aria-label"] ?? "");
+	const linked = (now: Workspace): number => withClass(view(now), "link-mark").length;
+
+	const first = mapped({ ...hydrologyMap, files });
+	const picked = run(first, { kind: "topic", id: "1-1" }).workspace;
+	assert.deepEqual(marked(first), ["Watershed basics, pages 1\u20134"]);
+	assert.deepEqual(marked(picked), ["Base flow, slides 7\u201312, linked to another file"]);
+	const [before, after] = [drawn(first), drawn(picked)];
+	assert.deepEqual(before.map((file, at) => file === after[at]), [false, false, true]);
+
+	const shut = run(picked, { kind: "topic-shut" }).workspace;
+	assert.deepEqual([marked(shut), marked(shut, "data-return").length], [[], 1], "a shut topic is marked to return to");
+	assert.equal(linked(first), 2);
+	assert.equal(linked(mapped({ ...hydrologyMap, files, links: [] })), 0, "the same files with no links");
+	const asked = mapped({ ...hydrologyMap, files: files.map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, questions: 1 })) })) });
+	assert.ok(withClass(view(asked), "outline-file").every((file) => withClass(file, "topic-dot").every((dot) => dot.attrs["data-state"] === "asked")), "new counts are shown");
+});
+
+test("no rule styles a placeholder through :has, which makes Chrome style the whole window again at every change", () => {
+	const selectors = [...styles.replaceAll(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)].flatMap(([, list = ""]) => list.split(/,(?![^(]*\))/)).map((each) => each.trim());
+	assert.ok(selectors.some((each) => each.includes(":has(")), "the rules are read");
+	assert.deepEqual(selectors.filter((each) => /:has\(.*::placeholder/.test(each)), []);
 });
