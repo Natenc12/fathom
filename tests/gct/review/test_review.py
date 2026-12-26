@@ -447,6 +447,18 @@ GROUNDWATER = "Lecture 07 Groundwater.pdf"
 RECHARGE_AND_WELLS = ReviewScope(GROUNDWATER, 2, 3)
 
 
+def test_a_topic_with_nothing_worth_asking_is_not_offered_again_though_the_class_has_more_pages(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    declined: set[str] = set()
+    topic = session.start(
+        library, class_id, Recording(), "recording", TODAY, declined, scope=RECHARGE_AND_WELLS
+    )
+    assert (topic.questions, topic.again) == ([], False)
+    assert library.passages_left_to_ask_about(class_id, 1, declined) == 1
+
+
 def test_quiz_me_on_a_map_topic_asks_only_from_the_topics_pages(
     hydrology: tuple[Library, str],
 ):

@@ -40,6 +40,7 @@ export interface ReviewSession {
 	results: ReviewOutcome[];
 	graded: Graded | undefined;
 	message: string | undefined;
+	again?: true;
 	typed: string;
 	outdated: ReviewClass | undefined;
 }
@@ -87,7 +88,7 @@ export interface ReviewStep {
 
 export const noMoreLine = "No more questions could be written from your pages today.";
 export const tryAgainLine = "No question could be written from the pages Fathom tried. Try again.";
-export const tryMoreLine = "No other question could be written from the pages Fathom tried. You can try again from Review.";
+export const tryMoreLine = "No other question could be written from the pages Fathom tried this time.";
 
 export const addingLine = "Adding to Review…";
 export const addedLine = "Added to Review";
@@ -284,7 +285,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				return { review: { ...now, session: { ...session, phase: "failed", message: view.message } }, requests: [] };
 			}
 			if (view.cards.length === 0 && view.again === true) {
-				return { review: { ...now, session: { ...session, phase: "failed", message: tryAgainLine } }, requests: [refreshed] };
+				return { review: { ...now, session: { ...session, phase: "done", again: true, message: tryAgainLine } }, requests: [refreshed] };
 			}
 			if (view.cards.length === 0) {
 				return {

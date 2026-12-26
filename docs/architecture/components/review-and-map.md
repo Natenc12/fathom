@@ -48,15 +48,16 @@ Two study aids built from one class's files.
   window knows that Claude is signed out, no new question can be written, so the line gives only the
   questions that are due, up to six. Working out the length never asks Claude, so the line cannot
   know beforehand that Claude is busy, that its sign-in will expire partway through or that a page
-  will give no question. The review can then be shorter, and its last card says why. The ring, the
+  will give no question. A page whose replies could not be used still counts, because the next reply
+  may be good. The review can then be shorter, and its last card says why. The ring, the
   class list, Home and the class cards still count only what is due.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
   question. A passage with nothing worth asking is not sent to Claude again until the app restarts. A
   passage for which Claude's replies could not be used stays available, but goes to the back: it is
   tried again once the passages not tried yet are used up.
 - **A review with no question says whether to try again.** While the class still has passages to ask
-  about, the window offers Try again. Only when none are left does it say that no more questions
-  could be written.
+  about, the window offers Try again. It does not once Claude has found nothing worth asking in all
+  of them.
 - **Busy is not declined.** If Claude is still busy after one retry, writing stops, the window shows
   Claude's reason, and the passage stays available for the next try.
 - **Strict reply formats.** The model must reply in the fixed shape (a verdict and a quote, or a
