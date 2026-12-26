@@ -96,7 +96,7 @@ def test_the_whole_suite_runs_and_every_question_is_scored():
 
 @pytest.mark.skipif(
     not IN_THE_MERGE_CHECK,
-    reason="the clock is checked only in the merge check, on a GitHub runner doing only the checks; "
+    reason="the clock is checked only in the merge check, on a runner doing only the checks; "
     "a busy Mac stretches it. The test above checks computing time on every run.",
 )
 def test_the_whole_suite_finishes_in_under_30_seconds_in_the_merge_check():

@@ -23,7 +23,7 @@ const slow = { timeout: 600_000 };
 const className = "Hydrology 101";
 const question = "What is base flow?";
 const runtimePackages = ["numpy", "onnxruntime", "pillow", "pypdf", "pypdfium2", "python-pptx", "tokenizers"];
-const developmentPackages = ["pytest", "ruff", "mypy", "reportlab", "coverage"];
+const developmentPackages = ["pytest", "pytest-xdist", "execnet", "ruff", "mypy", "reportlab", "coverage"];
 
 function filesIn(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, withFileTypes: true })
