@@ -499,7 +499,8 @@ export interface Workspace {
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
-	nameWaiting: string | undefined;
+	namesWaiting: string[];
+	nameOpen: boolean;
 	namesSent: string[];
 	trouble: string | undefined;
 	claude: ClaudeView | undefined;
@@ -582,7 +583,8 @@ export const opening: Workspace = {
 	reading: undefined,
 	returnTo: undefined,
 	refusedName: undefined,
-	nameWaiting: undefined,
+	namesWaiting: [],
+	nameOpen: false,
 	namesSent: [],
 	trouble: undefined,
 	claude: undefined,
@@ -1461,9 +1463,13 @@ function heldBack(now: Workspace, className: string): boolean {
 	return changing(now, className) || now.pending.some(({ target, committing }) => owner(target) === className && (target.kind === "class" || (target.kind === "file" && !committing)));
 }
 
+function nextLot(now: Workspace): Batch | undefined {
+	return unfinished(now) ? undefined : now.queue.find((each) => !heldBack(now, each.className));
+}
+
 function nextImport(step: Step): Step {
 	const now = step.workspace;
-	const next = unfinished(now) ? undefined : now.queue.find((each) => !heldBack(now, each.className));
+	const next = nextLot(now);
 	if (next === undefined) {
 		return step;
 	}
@@ -2849,24 +2855,37 @@ function deleteWaits(now: Workspace, name: string): boolean {
 }
 
 function newClassWaits(now: Workspace): Step {
-	const waits = (busyAnywhere(now) && !unfinished(now)) || (now.nameWaiting !== undefined && deleteWaits(now, now.nameWaiting));
+	const waits = (busyAnywhere(now) && !unfinished(now)) || now.namesWaiting.some((name) => deleteWaits(now, name));
 	return waits ? toasted(now, newClassWaiting) : { workspace: now };
 }
 
-function newClassSent(before: Workspace, step: Step, message: Message): Step {
+function withNameWaiting(now: Workspace, name: string): Workspace {
+	const others = now.nameOpen ? now.namesWaiting.slice(0, -1) : now.namesWaiting;
+	const known = others.includes(name) || now.namesSent.includes(name);
+	return { ...now, namesWaiting: known ? others : [...others, name], nameOpen: !known && now.making, refusedName: undefined };
+}
+
+function newClassSent(before: Workspace, step: Step, message: Message, name: string): Step {
 	const now = step.workspace;
-	const name = now.nameWaiting;
-	if (name === undefined || (busyAnywhere(now) && message.kind !== "closing") || deleteWaits(now, name)) {
+	if (deleteWaits(now, name)) {
 		return step;
 	}
+	const inForm = now.nameOpen && now.namesWaiting.at(-1) === name;
+	const free = { ...now, namesWaiting: now.namesWaiting.filter((each) => each !== name), nameOpen: now.nameOpen && !inForm };
 	const still = message.kind === "moved" && message.view.shown !== "moved" && deleteWaits(before, name) ? now.pending.find(deletedWith(name)) : undefined;
 	if (still !== undefined) {
 		const told = `The \u201c${apart(owner(still.target))}\u201d you deleted is still there. The new class can be made once its Undo is gone.`;
-		const free = { ...now, nameWaiting: undefined };
-		return joined(step, now.making ? { workspace: { ...free, refusedName: told } } : toasted(free, told));
+		return joined(step, inForm ? { workspace: { ...free, refusedName: told } } : toasted(free, told));
 	}
-	const flushed = commitPending({ ...now, nameWaiting: undefined, namesSent: [...now.namesSent, name] }, deletedWith(name));
+	const flushed = commitPending({ ...free, namesSent: [...now.namesSent, name] }, deletedWith(name));
 	return joined(step, { workspace: flushed.workspace, requests: [...(flushed.requests ?? []), { call: "addClass", name }] });
+}
+
+function newClassesSent(before: Workspace, step: Step, message: Message): Step {
+	const { workspace } = step;
+	const now = workspace.nameOpen && !workspace.making ? { ...workspace, nameOpen: false } : workspace;
+	const held = busyAnywhere(now) && message.kind !== "closing" && nextLot(now) === undefined;
+	return (held ? [] : now.namesWaiting).reduce((sofar, name) => newClassSent(before, sofar, message, name), { ...step, workspace: now });
 }
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
@@ -3493,7 +3512,7 @@ function withClaudeSignedOut(now: Workspace, message: Message): Workspace {
 function apply(now: Workspace, message: Message): Step {
 	const name = message.kind === "make" ? message.name.trim() : "";
 	if (now.namesSent.includes(name)) {
-		return newClassWaits({ ...now, nameWaiting: undefined, refusedName: undefined });
+		return newClassWaits(withNameWaiting(now, name));
 	}
 	const namesSent = message.kind === "made" ? now.namesSent.slice(1) : now.namesSent;
 	const listOver = now.listOver && !leavesList.has(message.kind);
@@ -3662,7 +3681,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (name === "") {
 				return { workspace: { ...now, refusedName: now.refusedName === nameNeeded ? `${nameNeeded}${soTheSameWordsAreSaidAgain}` : nameNeeded } };
 			}
-			return newClassWaits({ ...now, nameWaiting: name, refusedName: undefined });
+			return newClassWaits(withNameWaiting(now, name));
 		}
 		case "add": {
 			if (chosen === undefined || now.choosing !== undefined) {
@@ -4799,7 +4818,7 @@ export function update(now: Workspace, message: Message): Step {
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
 	const settled = { ...applied, workspace: withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review }) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
-	const moved = notingWaiting(now, nextImport(newClassSent(now, signed, message)));
+	const moved = notingWaiting(now, nextImport(newClassesSent(now, signed, message)));
 	const step = { ...moved, workspace: announced(now, message, moved.workspace) };
 	const left =
 		hearing(step.workspace) &&

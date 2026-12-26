@@ -6372,6 +6372,34 @@ test("a new class whose name is changed while it waits is made once, under the l
 	assert.deepEqual(adds(run(blank, answered).requests), ["Geology"], "a blank name does not take the class away");
 });
 
+test("new classes named one after the other, the form closed between them, all wait, show as waiting and are made in order (issue 894)", () => {
+	const naming: Message = { kind: "making", open: true };
+	const shut: Message = { kind: "making", open: false };
+	const make = (name: string): Message => ({ kind: "make", name });
+	const adds = (requests: Request[]): string[] => requests.flatMap((each) => (each.call === "addClass" ? [each.name] : []));
+	const coming = (now: Workspace): string[] => withClass(view(now), "coming").flatMap((list) => list.children.map((each) => texts(each as Node)));
+	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
+	const ends: [string, Workspace, Message][] = [
+		["an answer being written", askingInConversation1(), answered],
+		["files being added", addingToHydrology(inHydrology), { kind: "imported", view: given.mixedImportDone }],
+	];
+	for (const [what, busy, free] of ends) {
+		const waiting: Workspace = run(busy, naming, make("Biology"), shut, naming, make("Chemisty"), make("Chemistry")).workspace;
+		assert.deepEqual(coming(waiting), ["BiologyWaiting", "ChemistryWaiting"], what);
+		assert.deepEqual(adds(run(waiting, free).requests), ["Biology", "Chemistry"], what);
+		const again = run(waiting, make("Biology"), make("Physics")).workspace;
+		assert.deepEqual(coming(again), ["BiologyWaiting", "PhysicsWaiting"], `${what}: a name that waits already is not asked for twice, nor taken away by the next`);
+	}
+});
+
+test("new classes that wait are asked for before each further set of files, also while an answer is being written (issue 894)", () => {
+	const queued = dropping(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, "Medieval Trade", "/a/towns.pdf").workspace;
+	const adding = { ...queued, asking: askingInConversation1().asking };
+	const waiting = run(adding, { kind: "making", open: true }, { kind: "make", name: "Biology" }).workspace;
+	const next = run(waiting, finishedStep(1, "/a/one.pdf"), endOf(given.hydrology, ["/a/one.pdf"])).requests;
+	assert.deepEqual(next.flatMap((each) => (each.call === "addClass" || each.call === "importFiles" ? [each.call] : [])), ["addClass", "importFiles"]);
+});
+
 test("that a chat or a new chat waits for the answer is no longer said once the answer is in, failed or was stopped (issue 873), also beside an Undo", () => {
 	const ends: Record<string, Message> = {
 		answered: { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }, 1) },

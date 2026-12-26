@@ -289,8 +289,9 @@ function makeForm(now: Workspace): Node {
 }
 
 function comingClasses(now: Workspace): Node | false {
-	const names = unfinished(now) ? [...now.namesSent, ...(now.nameWaiting === undefined ? [] : [now.nameWaiting])] : [];
-	return names.length > 0 && h("ul", { class: "coming", "aria-label": "Classes made once your files are in" }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
+	const names = [...(unfinished(now) ? now.namesSent : []), ...now.namesWaiting];
+	const until = unfinished(now) ? "Classes made once your files are in" : "Classes made once Fathom has finished what it is doing";
+	return names.length > 0 && h("ul", { class: "coming", "aria-label": until }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
 }
 
 function stopWords(now: Workspace): string {
@@ -659,8 +660,8 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 					{ class: "try-form" },
 					withBehaviour(h("input", { name: `answer-${String(index)}`, class: "tryi", dir: "auto", value: typed, placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(halfTyped ? { "data-half-typed": "" } : {}), ...(unsaved ? { disabled: "" } : {}) }), {
 						input: (answer) => ({ kind: "tried", reply: index, answer }),
-					}),
 						keys: { Enter: { ignoresHeld: true } },
+					}),
 					pending && keyed("stop-try", press(stopWords, { kind: "stopTry", reply: index }, { class: "quiet-button stop-check", "data-one-click": "true", "aria-label": stopWords, "data-tip": stopWords, "data-tip-above": "", ...(attempt.stopping !== undefined ? { disabled: "" } : {}) }, icon("stop", 14), h("span", { class: "stop-words" }, stopWords))),
 					h("button", { type: "submit", class: "main-button check-button", "data-one-click": "true", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
 					pending && h("span", { class: "sr-only", role: "status" }, attempt.stopping !== undefined ? "Stopping…" : ""),

@@ -1834,12 +1834,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const draft = boxOf(now, now.chosen);
 			const wordsStay = previous.chosen === now.chosen && draft !== "" && field?.value === draft;
 			if (field !== null && !stays && !wordsStay) {
+				const typed = typedSince.get(field);
 				typedSince.delete(field);
-			}
 				typedElsewhere = field.value !== draft ? undefined : typed === undefined ? typedElsewhere : { from: previous, field, typed };
 				if (typedElsewhere?.field === field && sameBox(typedElsewhere.from, now)) {
 					typedSince.set(field, typedElsewhere.typed);
 				}
+			}
 			if (field !== null && field.value !== draft && (!stays || field.value === before)) {
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
@@ -1922,8 +1923,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	root.addEventListener("input", (event) => {
 		waitsInBox = undefined;
 		stopJustGone = undefined;
-		const field = event.target as PageElement | null;
 		typedElsewhere = undefined;
+		const field = event.target as PageElement | null;
 		const { value } = field ?? {};
 		if (field === null || value === undefined) {
 			return;
