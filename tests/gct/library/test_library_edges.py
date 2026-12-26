@@ -188,8 +188,8 @@ GUIDING = {
 }
 
 
-def guided(library: Library, request: dict[str, object]) -> tuple[bool, list[str]]:
-    """Whether the helper gave a step, and what Claude was told for it."""
+def guided(library: Library, request: dict[str, object]) -> tuple[str | None, list[str]]:
+    """Why the helper gave no step, if it gave none, and what Claude was told."""
     save(library, library.create_class("Hydrology").id, "lecture.pdf", TOPIC_PAGES)
     asked: list[str] = []
 
@@ -207,16 +207,19 @@ def guided(library: Library, request: dict[str, object]) -> tuple[bool, list[str
     helper = Helper(cli._place(str(library.path)), Listening, replies.append)
     helper.handle(json.dumps(request).encode())
     [reply] = [found for found in map(json.loads, replies) if "ok" in found]
-    return reply["ok"], asked
+    return reply["error"], asked
 
 
 def test_the_next_guided_step_is_told_what_the_student_said(library: Library):
-    given, [told] = guided(library, GUIDING)
+    refused, [told] = guided(library, GUIDING)
 
-    assert given
+    assert refused is None
     assert "Is it rain?" in told
     assert "Perhaps melting snow" in told
 
 
-def test_a_blank_question_is_not_guided(library: Library):
-    assert guided(library, GUIDING | {"question": " "}) == (False, [])
+def test_a_blank_question_is_not_guided_and_says_to_type_one(library: Library):
+    refused, told = guided(library, GUIDING | {"question": " "})
+
+    assert refused == "Type a question to be guided through."
+    assert told == []
