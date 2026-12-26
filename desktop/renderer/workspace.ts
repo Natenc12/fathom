@@ -2076,6 +2076,9 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	} else {
 		step = { workspace: next, requests: step.requests ?? [] };
 	}
+	if (wasOpen && now.leftByQuit?.className === from && (goes || draft.trim() === "")) {
+		step = { ...step, workspace: { ...step.workspace, leftByQuit: { ...now.leftByQuit, className: to } } };
+	}
 	const chat: Target = { kind: "chat", className: from, conversation: number };
 	const text = `Moved ${targetLabel(now, chat)} ${undoing ? "back to" : "to"} ${to}`;
 	const undo: Undo | undefined = undoing ? undefined : { kind: "unmove", from, to, number, conversation: view.conversation, words: free ? (goes ? draft : "") : undefined };
