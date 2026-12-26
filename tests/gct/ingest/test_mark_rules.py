@@ -54,5 +54,12 @@ def test_nothing_is_marked_when_the_start_and_end_of_a_passage_are_far_apart_on_
     assert marks([OPENING, *BETWEEN, CLOSING], passage) == {}
 
 
+def test_nothing_is_marked_when_the_long_middle_of_a_passage_is_not_on_the_page():
+    passage = " ".join([OPENING, *BETWEEN, CLOSING])
+
+    assert len(marks([OPENING, *BETWEEN, CLOSING], passage)[0]) == 22
+    assert marks([OPENING, CLOSING], passage) == {}
+
+
 def test_a_passage_whose_start_is_not_on_the_page_costs_the_other_passages_no_mark():
     assert list(marks([OPENING, *BETWEEN], f"{CLOSING} {OPENING}", BETWEEN[3])) == [1]
