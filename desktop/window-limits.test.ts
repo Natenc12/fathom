@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { pageOrigin, servePage } from "./main-page.ts";
-import { openLimited, type LimitedWindow } from "./window-limits.ts";
+import { limitLookups, openLimited, type LimitedWindow } from "./window-limits.ts";
 
 type Handler<Name extends keyof LimitedWindow["session"]> = Parameters<LimitedWindow["session"][Name]>[0];
 
@@ -89,6 +90,19 @@ test("the page opens only once its connections, its own machine's included, are 
 	assert.deepEqual(steps, ["send every connection to http://127.0.0.1:9 except <-loopback>", `open ${pageOrigin}/`]);
 	assert.equal(network, "disable_non_proxied_udp");
 	assert.equal((await limited(true)).steps.length, 1);
+});
+
+test("the window looks up no address by name", () => {
+	const switches: (string | undefined)[][] = [];
+	limitLookups({ commandLine: { appendSwitch: (...given) => switches.push(given) } });
+	assert.deepEqual(switches, [["host-resolver-rules", "MAP * ~NOTFOUND"]]);
+});
+
+test("the app limits lookups before it is ready and opens its page only through the limits", () => {
+	const main = readFileSync(new URL("main.ts", import.meta.url), "utf8");
+	assert.match(main, /limitLookups\(app\);[\s\S]*app\.whenReady\(\)/);
+	assert.match(main, /openLimited\(window\.webContents, /);
+	assert.doesNotMatch(main, /\.load(?:URL|File)\(/);
 });
 
 test("the page's content policy allows only its own scripts and styles and pictures given as data", async () => {

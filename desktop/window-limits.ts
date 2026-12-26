@@ -1,4 +1,4 @@
-import type { Session, WebContents } from "electron";
+import type { App, Session, WebContents } from "electron";
 
 export type LimitedWindow = Pick<WebContents, "setWindowOpenHandler" | "setWebRTCIPHandlingPolicy" | "isDestroyed" | "loadURL"> & {
 	on: (event: "will-navigate", listener: (event: { preventDefault: () => void }) => void) => unknown;
@@ -10,6 +10,10 @@ function isNeeded(permission: string): boolean {
 }
 
 const nowhere = { mode: "fixed_servers", proxyRules: "http://127.0.0.1:9", proxyBypassRules: "<-loopback>" } as const;
+
+export function limitLookups(app: { commandLine: Pick<App["commandLine"], "appendSwitch"> }): void {
+	app.commandLine.appendSwitch("host-resolver-rules", "MAP * ~NOTFOUND");
+}
 
 export async function openLimited(contents: LimitedWindow, page: string): Promise<void> {
 	contents.setWindowOpenHandler(() => ({ action: "deny" }));

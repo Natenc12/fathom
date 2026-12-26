@@ -30,7 +30,7 @@ closed on.
   compromised page from reaching the file system.
 - **The page gets only what it uses.** Of all the permissions a web page can ask for, it may only copy
   text; the microphone belongs to the separate voice listener. Before the page opens, its connections
-  are pointed at an address that answers nothing, because everything it shows comes from the app
+  are pointed at an address that answers nothing and no name is looked up, because everything it shows comes from the app
   itself and its content policy does not cover every kind of connection.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
