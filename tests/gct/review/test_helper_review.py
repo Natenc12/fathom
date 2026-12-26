@@ -3,7 +3,7 @@ from __future__ import annotations
 import itertools
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -19,7 +19,7 @@ from gct.review import session
 
 Reply = dict[str, object]
 Request = Callable[..., Reply]
-START = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+START = datetime(2026, 12, 18, 12, 0).astimezone()
 HYDROLOGY = {"class": "Hydrology"}
 GEOLOGY = {"class": "Geology"}
 

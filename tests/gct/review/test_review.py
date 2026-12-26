@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from old_library import undo_version_13
@@ -28,7 +28,7 @@ PAGE = (
 )
 SENTENCE = "The Tamsk Aquifer is recharged at about 85 millimetres per year."
 TODAY = date(2026, 12, 18)
-NOON = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+NOON = datetime(2026, 12, 18, 12, 0).astimezone()
 
 
 class Scripted:
