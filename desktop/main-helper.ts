@@ -938,7 +938,7 @@ export class LibraryCalls {
 			show(file);
 		} else {
 			const missing = result?.["missing"];
-			tell(!this.#isNewUser() && isText(missing) ? missing : this.#usedBefore.was() ? libraryGone(file) : noLibraryYet);
+			tell(this.#isNewUser() ? (this.#usedBefore.was() ? libraryGone(file) : noLibraryYet) : isText(missing) ? missing : `There is no library at ${file}.`);
 		}
 	}
 
