@@ -32,6 +32,7 @@ _PDF_STREAM_LIMITS = (
 
 _PPTX_MAX_PARTS = 10_000
 _PPTX_MAX_PART_BYTES = 512 * 1024 * 1024
+_PPTX_MAX_XML_BYTES = 32 * 1024 * 1024
 _PPTX_MAX_TOTAL_BYTES = 1024 * 1024 * 1024
 _PPTX_READ_CHUNK_BYTES = 1024 * 1024
 
@@ -267,6 +268,7 @@ def _copy_counted_parts(path: _Source, clean) -> None:
                 with _malformed_archive_is_unparseable(path):
                     stream = archive.open(part)
                 size = 0
+                most = _most_bytes(part)
                 with stream, copy.open(part.filename, "w") as out:
                     while True:
                         with _malformed_archive_is_unparseable(path):
@@ -275,7 +277,7 @@ def _copy_counted_parts(path: _Source, clean) -> None:
                             break
                         size += len(chunk)
                         total += len(chunk)
-                        if size > _PPTX_MAX_PART_BYTES or total > _PPTX_MAX_TOTAL_BYTES:
+                        if size > most or total > _PPTX_MAX_TOTAL_BYTES:
                             raise ParseError(
                                 "too_long", f"{path.name} expands past the parser's limits"
                             )
@@ -295,9 +297,14 @@ def _check_pptx_parts(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
         raise ParseError("unparseable", f"{path.name} uses an unsupported compression method")
 
 
+def _most_bytes(part: zipfile.ZipInfo) -> int:
+    is_xml = part.filename.lower().endswith((".xml", ".rels"))
+    return _PPTX_MAX_XML_BYTES if is_xml else _PPTX_MAX_PART_BYTES
+
+
 def _check_declared_sizes(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
     if (
-        any(part.file_size > _PPTX_MAX_PART_BYTES for part in parts)
+        any(part.file_size > _most_bytes(part) for part in parts)
         or sum(part.file_size for part in parts) > _PPTX_MAX_TOTAL_BYTES
     ):
         raise ParseError("too_long", f"{path.name} expands past the parser's limits")

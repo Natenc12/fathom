@@ -28,6 +28,9 @@ from gct.ingest.parse import paragraph_text, slide_shapes
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
 WEBP_QUALITY = 80
+MOST_PIXELS = 100_000_000
+PICTURE_FORMATS = ("BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP")
+_LARGEST_SHAPE = 20
 
 _EMU_PER_POINT = 12_700
 _SLIDE_BACKGROUND = (255, 255, 255)
@@ -435,8 +438,8 @@ def _draw_slides(original: bytes, pages: Sequence[int]) -> list[PagePicture]:
     slides = list(presentation.slides)
     slide_width = int(presentation.slide_width or 9_144_000)
     slide_height = int(presentation.slide_height or 5_143_500)
-    scale = PICTURE_WIDTH / slide_width
-    size = (PICTURE_WIDTH, max(1, round(slide_height * scale)))
+    scale = min(PICTURE_WIDTH / slide_width, MAX_PICTURE_SIDE / slide_height)
+    size = (max(1, round(slide_width * scale)), max(1, round(slide_height * scale)))
     pictures: list[PagePicture] = []
     for number in pages:
         try:
@@ -483,6 +486,8 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if shape.left is None or shape.top is None or shape.width is None or shape.height is None:
         return
     x0, y0, x1, y1 = frame.box(shape.left, shape.top, shape.width, shape.height)
+    if max(x1 - x0, y1 - y0) > _LARGEST_SHAPE * max(image.size):
+        return
     try:
         kind = shape.shape_type
     except NotImplementedError:
@@ -590,8 +595,21 @@ def _paint_group(image: Image.Image, draw: ImageDraw.ImageDraw, group, frame: _F
 
 def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, float]) -> None:
     width, height = max(1, round(box[2] - box[0])), max(1, round(box[3] - box[1]))
+    left, top = round(box[0]), round(box[1])
+    seen = (
+        max(0, -left),
+        max(0, -top),
+        min(width, image.width - left),
+        min(height, image.height - top),
+    )
+    if seen[0] >= seen[2] or seen[1] >= seen[3]:
+        return
     try:
-        with Image.open(io.BytesIO(shape.image.blob)) as source:
+        with Image.open(io.BytesIO(shape.image.blob), formats=PICTURE_FORMATS) as source:
+            if source.width * source.height > MOST_PIXELS:
+                source.draft("RGB", (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE))
+            if source.width * source.height > MOST_PIXELS:
+                raise ValueError("the picture has too many pixels")
             kept = (
                 round(source.width * shape.crop_left),
                 round(source.height * shape.crop_top),
@@ -601,11 +619,15 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
             cropped = source.convert("RGBA").crop(kept)
             if 0 in cropped.size:
                 raise ValueError("the crop keeps less than one pixel")
-            fitted = cropped.resize((width, height))
+            across, down = cropped.width / width, cropped.height / height
+            fitted = cropped.resize(
+                (seen[2] - seen[0], seen[3] - seen[1]),
+                box=(seen[0] * across, seen[1] * down, seen[2] * across, seen[3] * down),
+            )
     except Exception:
         _paint_placeholder(ImageDraw.Draw(image), box, "Picture")
         return
-    image.paste(fitted, (round(box[0]), round(box[1])), fitted)
+    image.paste(fitted, (left + seen[0], top + seen[1]), fitted)
 
 
 def _paint_placeholder(

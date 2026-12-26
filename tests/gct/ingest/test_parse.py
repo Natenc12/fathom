@@ -1239,6 +1239,22 @@ class TestPptxArchiveLimits:
         assert exc_info.value.reason == "too_long"
         assert presentation_calls == []
 
+    @pytest.mark.parametrize("name", ["ppt/slides/extra.xml", "ppt/slides/_rels/extra.XML.RELS"])
+    def test_a_part_of_text_has_a_lower_limit_than_a_picture(
+        self, pptx_factory, presentation_calls, name
+    ):
+        limit = parse_mod._PPTX_MAX_XML_BYTES
+        path = pptx_factory("deck.pptx", ["Some text"])
+        _add_parts(path, [name, "ppt/media/picture.bin"])
+        _rewrite_central_record(path, name, declared_size=limit + 1)
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "too_long"
+        assert presentation_calls == []
+        assert limit < parse_mod._PPTX_MAX_PART_BYTES
+
     def test_parts_declaring_more_than_the_total_are_refused_before_copying(
         self, pptx_factory, presentation_calls
     ):
