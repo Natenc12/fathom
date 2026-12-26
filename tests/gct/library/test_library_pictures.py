@@ -124,6 +124,10 @@ def decoded(image: bytes) -> Image.Image:
     return picture
 
 
+def marks_of(library: Library, class_id: str, passage: str) -> list[drawing.Box]:
+    return library.marks_in_document(library.passage(class_id, passage).document_id, passage)
+
+
 def passages_of(library: Library, class_id: str, filename: str) -> list[str]:
     [document] = [each for each in library.list_documents(class_id) if each.filename == filename]
     return [
@@ -189,7 +193,7 @@ def test_a_passage_is_marked_at_the_lines_it_starts_and_ends_on(course, tmp_path
     first, second, third = passages_of(library, hydrology.id, "gauge-log.pdf")
 
     def lines_of(passage: str) -> list[drawing.Box]:
-        return library.passage_marks(hydrology.id, passage)
+        return marks_of(library, hydrology.id, passage)
 
     def top_of(line: int) -> float:
         baseline = FIRST_BASELINE_POINTS - LINE_PITCH_POINTS * line
@@ -224,7 +228,7 @@ def test_the_mark_lands_on_the_cited_words_in_the_picture(course, tmp_path: Path
     assert picture is not None
     page = decoded(picture.image).convert("L")
 
-    box = library.passage_marks(hydrology.id, second)[0]
+    box = marks_of(library, hydrology.id, second)[0]
     left, right = round(box.x0 * page.width), round(box.x1 * page.width)
     top, bottom = round(box.y0 * page.height), round(box.y1 * page.height)
     slack = 3
@@ -247,7 +251,7 @@ def test_a_passage_with_words_split_by_a_hyphen_at_a_line_end_is_marked(course, 
     import_into(library, hydrology.id, write_lines(tmp_path / "base-flow.pdf", *lines))
     [passage] = passages_of(library, hydrology.id, "base-flow.pdf")
 
-    boxes = library.passage_marks(hydrology.id, passage)
+    boxes = marks_of(library, hydrology.id, passage)
 
     assert [box.y0 for box in boxes] == [
         pytest.approx(
@@ -274,11 +278,11 @@ def test_an_unusual_character_costs_the_page_none_of_its_marks(
     import_into(library, hydrology.id, tmp_path / "unusual.pdf")
     [plain] = passages_of(library, hydrology.id, "plain.pdf")
     [unusual] = passages_of(library, hydrology.id, "unusual.pdf")
-    lines_marked = library.passage_marks(hydrology.id, plain)
+    lines_marked = marks_of(library, hydrology.id, plain)
 
     assert "q" not in library.passage(hydrology.id, unusual).text
     assert len(lines_marked) == len(lines)
-    assert library.passage_marks(hydrology.id, unusual) == lines_marked
+    assert marks_of(library, hydrology.id, unusual) == lines_marked
 
 
 def test_an_unreadable_character_in_a_passage_costs_it_no_mark(tmp_path: Path):
@@ -304,7 +308,7 @@ def test_a_slide_picture_carries_no_mark(course, tmp_path: Path):
     import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
 
     for passage in passages_of(library, hydrology.id, "recession.pptx"):
-        assert library.passage_marks(hydrology.id, passage) == []
+        assert marks_of(library, hydrology.id, passage) == []
 
 
 def test_a_passage_whose_middle_reads_differently_on_the_page_is_marked_from_start_to_end():
@@ -719,7 +723,7 @@ def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):
         import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
         _, second, _ = passages_of(library, hydrology.id, "gauge-log.pdf")
         [slide] = passages_of(library, hydrology.id, "recession.pptx")[:1]
-        stored = library.passage_marks(hydrology.id, second)
+        stored = marks_of(library, hydrology.id, second)
     request = asker(path)
 
     page = request("source", **{"class": "Hydrology"}, passage=second)["result"]["picture"]
@@ -928,7 +932,7 @@ def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark
 
     assert library.page_picture(document.id, 1) is not None
     assert (
-        library.passage_marks(hydrology.id, passages_of(library, hydrology.id, "gauge-log.pdf")[0])
+        marks_of(library, hydrology.id, passages_of(library, hydrology.id, "gauge-log.pdf")[0])
         == []
     )
 
@@ -1125,7 +1129,7 @@ def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(cours
 
     assert library.page_picture(document.id, 1) is not None
     assert library.picture_state(document.id) == "drawn"
-    boxes = library.passage_marks(hydrology.id, passage)
+    boxes = marks_of(library, hydrology.id, passage)
     assert len(boxes) == 1
     assert boxes[0].y0 == pytest.approx((792 - 700 - 6) / 792, abs=0.005)
 
