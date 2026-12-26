@@ -313,6 +313,7 @@ test("Guide me kept: a guided chat with no step to show opens on the guide's car
 			assert.equal(await scrollChatTo(page, 100), 100);
 			await home();
 			await releaseReply(page);
+			await page.waitFor("__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0] === null");
 			await comesBack(shows);
 			await page.click(byText(".guide-card button", "Stop guiding"));
 			await page.waitFor(`${q(".guide-card")} === null`);
