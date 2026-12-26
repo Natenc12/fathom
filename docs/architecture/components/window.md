@@ -115,7 +115,9 @@ it needs and draws what comes back.
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
-  asked to delete it seven seconds later. Adding files to a class first sends a file delete waiting
+  asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
+  for seven seconds after both have left. A notice without a button is said beside an Undo, not in its
+  place. Whenever an Undo goes unpressed, its delete is sent then, also when the window closes. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals,
   because the library refuses names that differ only in capitals. Anything that has Claude write
@@ -239,6 +241,19 @@ it needs and draws what comes back.
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
+  item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and
+  Tab closes it and goes on from the button that opened it. Ask, Review, Map and Files, and a Guide me
+  step's two ways to answer, are each one stop for Tab. The arrows only move between them: Return or Space
+  chooses.
+  (`desktop/renderer/mount.ts`)
+- **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
+  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
+  goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
+  a heading takes it, not the button inside, so a second Return does nothing there.
+  It moves only when it would be lost, and no outline shows after a click.
+  (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
   shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing
   slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
@@ -329,14 +344,17 @@ it needs and draws what comes back.
   `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.
 - `checks/window-redraw.test.ts` checks interactions and updates. `checks/window-layout.test.ts`
   checks layout and appearance. Node can run the two files in parallel. Both use the actions
-  and stand-in bridge in `checks/window-browser/`. Each window starts a separate hidden Chrome
-  with its own temporary profile. Each Chrome is tied to the test process that
-  started it and quits when that process ends, even when it is killed. A small helper started
-  beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
-  folder from the temp folder once the test process is gone and Chrome has quit, so a run killed
-  partway leaves no profile behind; it never stops Chrome's main process itself.
+  and stand-in bridge in `checks/window-browser/`. The windows of one file share one hidden Chrome
+  with a temporary profile, and each window has a browser context of its own, so nothing one check
+  leaves behind reaches the next. After a failed check that Chrome is stopped, and the next check
+  starts another. Each Chrome is tied to the test process that started it and quits when that
+  process ends, even when it is killed. A small helper started beside each Chrome
+  (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile folder from the temp
+  folder once the test process is gone and Chrome has quit, so a run killed partway leaves no
+  profile behind; it never stops Chrome's main process itself.
   `checks/window-browser.test.ts` checks both. Chrome starts with
   `--disable-backgrounding-occluded-windows`, so its page stays visible, and keeps answering, when
-  the Mac's display turns off mid-run. A check can start its Chrome with scroll bars always shown or
+  the Mac's display turns off mid-run. A check can ask for scroll bars always shown or
   shown only while scrolling, as on a Mac with or without a mouse, whatever the Mac running it is
-  set to. The browser checks skip without Chrome; CI fails instead.
+  set to; those windows share a Chrome started that way. The browser checks skip without Chrome; CI
+  fails instead.
