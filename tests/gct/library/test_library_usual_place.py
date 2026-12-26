@@ -932,9 +932,8 @@ def test_a_clean_up_goes_behind_waiting_requests_and_quitting_ends_it(
 
     def cleaned(now: datetime, stop: Callable[[], bool]) -> bool:
         if stop():
-            if "stopped" not in seen and not stepped_aside.is_set():
-                seen.append("someone waits")
-                stepped_aside.set()
+            seen.append("someone waits")
+            stepped_aside.set()
             return False
         checking.set()
         deadline = time.monotonic() + 60
