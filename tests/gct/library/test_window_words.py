@@ -116,7 +116,7 @@ def _words(found: object) -> list[str]:
 
 
 def test_no_error_or_notice_the_helper_sends_the_window_names_a_command(
-    tmp_path: Path, no_search_model, monkeypatch, damage
+    tmp_path: Path, no_search_model, monkeypatch, damage, reads_here
 ):
     import pypdf._encryption as encryption
     from pypdf._crypt_providers import _fallback
@@ -156,6 +156,7 @@ def test_no_error_or_notice_the_helper_sends_the_window_names_a_command(
             "chat gone, check", "check-answer", **HYDROLOGY, conversation=9, reply=1, answer="1"
         ),
     ]
+    reads_here()
     for helper in ("CryptAES", "aes_cbc_decrypt", "aes_ecb_decrypt"):
         monkeypatch.setattr(encryption, helper, getattr(_fallback, helper))
     refused.append(window("reader missing", "import", **HYDROLOGY, files=[str(locked)]))
