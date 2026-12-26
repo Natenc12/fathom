@@ -7,7 +7,7 @@ from gct.library import Library, Passage, ReviewQuestion, ReviewScope
 from gct.providers.base import Generation, TransientGenerationError
 from gct.review.check import Outcome, Unchecked, check
 from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered
-from gct.review.write import Unwritten, write
+from gct.review.write import NOTHING_TO_ASK, Unwritten, write
 
 SPARE_PASSAGES = 4
 
@@ -17,12 +17,14 @@ class Started:
     questions: list[ReviewQuestion]
     total: int
     trouble: str | None
+    again: bool = False
 
 
 @dataclass(frozen=True)
 class Next:
     question: ReviewQuestion | None
     trouble: str | None
+    again: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,10 +47,14 @@ def _askable(
     class_id: str,
     limit: int,
     declined: set[str],
+    unusable: list[str],
     scope: ReviewScope | None = None,
 ) -> list[Passage]:
-    found = library.passages_to_ask_about(class_id, limit + len(declined), scope)
-    return [each for each in found if each.id not in declined][:limit]
+    wanted = limit + len(declined) + len(unusable)
+    found = library.passages_to_ask_about(class_id, wanted, scope)
+    turn = {passage_id: place for place, passage_id in enumerate(unusable, 1)}
+    left = [each for each in found if each.id not in declined]
+    return sorted(left, key=lambda each: turn.get(each.id, 0))[:limit]
 
 
 def size(
@@ -70,15 +76,21 @@ def _write_one(
     written_by: str,
     today: date,
     declined: set[str],
+    unusable: list[str],
     scope: ReviewScope | None = None,
 ) -> Next:
     trouble: str | None = None
-    for passage in _askable(library, class_id, SPARE_PASSAGES + 1, declined, scope):
+    for passage in _askable(library, class_id, SPARE_PASSAGES + 1, declined, unusable, scope):
         drafted = write(passage.text, generator)
         if isinstance(drafted, Unwritten):
             if drafted.busy:
                 raise TransientGenerationError(drafted.reason)
-            declined.add(passage.id)
+            if passage.id in unusable:
+                unusable.remove(passage.id)
+            if drafted == NOTHING_TO_ASK:
+                declined.add(passage.id)
+            else:
+                unusable.append(passage.id)
             trouble = drafted.reason
             continue
         saved, created = library.add_review_question(
@@ -92,7 +104,8 @@ def _write_one(
         )
         if created:
             return Next(saved, None)
-    return Next(None, trouble)
+    left = library.passages_left_to_ask_about(class_id, 1, declined, scope)
+    return Next(None, trouble, again=left > 0)
 
 
 def start(
@@ -102,19 +115,22 @@ def start(
     written_by: str,
     today: date,
     declined: set[str] | None = None,
+    unusable: list[str] | None = None,
     daily: int = DAILY_QUESTIONS,
     scope: ReviewScope | None = None,
 ) -> Started:
     declined = set() if declined is None else declined
+    unusable = [] if unusable is None else unusable
     questions = library.due_review_questions(class_id, today, daily, scope)
-    trouble: str | None = None
+    first = Next(None, None)
     if not questions:
-        first = _write_one(library, class_id, generator, written_by, today, declined, scope)
-        trouble = first.trouble
+        first = _write_one(
+            library, class_id, generator, written_by, today, declined, unusable, scope
+        )
         if first.question is not None:
             questions.append(first.question)
     total = size(library, class_id, len(questions), declined, daily, scope) if questions else 0
-    return Started(questions, total, None if questions else trouble)
+    return Started(questions, total, first.trouble, first.again)
 
 
 def more(
@@ -124,10 +140,12 @@ def more(
     written_by: str,
     today: date,
     declined: set[str] | None = None,
+    unusable: list[str] | None = None,
     scope: ReviewScope | None = None,
 ) -> Next:
     declined = set() if declined is None else declined
-    return _write_one(library, class_id, generator, written_by, today, declined, scope)
+    unusable = [] if unusable is None else unusable
+    return _write_one(library, class_id, generator, written_by, today, declined, unusable, scope)
 
 
 def add(

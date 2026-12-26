@@ -86,6 +86,8 @@ export interface ReviewStep {
 }
 
 export const noMoreLine = "No more questions could be written from your pages today.";
+export const tryAgainLine = "No question could be written from the pages Fathom tried. Try again.";
+export const tryMoreLine = "No other question could be written from the pages Fathom tried. You can try again from Review.";
 
 export const addingLine = "Adding to Review…";
 export const addedLine = "Added to Review";
@@ -281,6 +283,9 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			if (view.shown === "problem" || view.shown === "stopped") {
 				return { review: { ...now, session: { ...session, phase: "failed", message: view.message } }, requests: [] };
 			}
+			if (view.cards.length === 0 && view.again === true) {
+				return { review: { ...now, session: { ...session, phase: "failed", message: tryAgainLine } }, requests: [refreshed] };
+			}
 			if (view.cards.length === 0) {
 				return {
 					review: { ...now, session: { ...session, phase: "done", message: view.trouble === null ? undefined : noMoreLine } },
@@ -353,7 +358,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 					requests: [refreshed],
 				};
 			}
-			const because = view.shown !== "more" ? view.message : view.card === null ? noMoreLine : undefined;
+			const because = view.shown !== "more" ? view.message : view.card !== null ? undefined : view.again === true ? tryMoreLine : noMoreLine;
 			const shorter = { ...session, total: session.cards.length, fetching: false, changesWhileWaiting: [], shortBecause: because };
 			return session.phase === "writing"
 				? { review: { ...now, session: { ...shorter, phase: "done", graded: undefined, message: because } }, requests: [refreshed] }
