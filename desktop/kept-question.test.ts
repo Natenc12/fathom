@@ -3,7 +3,7 @@ import fs, { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { keepingIn, questionFile, type Keeping } from "./kept-question.ts";
+import { draftsFile, keepingIn, questionFile, type Keeping } from "./kept-question.ts";
 import type { ConversationsView, ConversationView, KeptQuestion } from "./preload-bridge.ts";
 
 const askedAt = "2026-12-22T09:15:30.750Z";
@@ -74,6 +74,57 @@ test("rewriting a question file with wider permissions makes it private again, i
 	keeping(folder).keep(null);
 	assert.equal(existsSync(file), false);
 	assert.deepEqual(fs.readdirSync(folder), []);
+});
+
+test("the words typed in each class are saved once typing pauses, for this library only, and come back at the next start", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const folder = appFolder(t);
+	const [here, other] = [keeping(folder), keeping(folder, "/scratch/other.sqlite3")];
+	assert.deepEqual(here.drafts(), {});
+	const calls = [here.keepDrafts({ Hydrology: "W" }), here.keepDrafts({ Hydrology: "What is ba", Biology: " " })];
+	t.mock.timers.tick(499);
+	assert.equal(existsSync(draftsFile(folder)), false);
+	t.mock.timers.tick(1);
+	await Promise.all(calls);
+	assert.equal(statSync(draftsFile(folder)).mode & 0o777, 0o600);
+	void other.keepDrafts({ Hydrology: "Other library" });
+	other.saveDrafts();
+	assert.deepEqual(keeping(folder).drafts(), { Hydrology: "What is ba" });
+	assert.deepEqual(keeping(folder, "/scratch/other.sqlite3").drafts(), { Hydrology: "Other library" });
+	assert.equal(existsSync(questionFile(folder)), false);
+});
+
+test("closing Fathom saves the last words at once, and the file is gone when nothing typed is left", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const folder = appFolder(t);
+	const kept = keeping(folder);
+	void kept.keepDrafts({ Hydrology: "What is base flow" });
+	kept.saveDrafts();
+	assert.deepEqual(keeping(folder).drafts(), { Hydrology: "What is base flow" });
+	void kept.keepDrafts({});
+	kept.saveDrafts();
+	assert.deepEqual(fs.readdirSync(folder), []);
+	kept.saveDrafts();
+});
+
+test("typed words that cannot be saved are refused and leave the file as it was, and a damaged file is read as empty", async (t) => {
+	const folder = appFolder(t);
+	const kept = keeping(folder);
+	void kept.keepDrafts({ Hydrology: "What is base flow" });
+	kept.saveDrafts();
+	const failure = new Error("renameSync");
+	const refused = t.mock.method(fs, "renameSync", () => {
+		throw failure;
+	});
+	const lost = kept.keepDrafts({ Hydrology: "What is recharge" });
+	kept.saveDrafts();
+	await assert.rejects(lost, failure);
+	refused.mock.restore();
+	assert.deepEqual(kept.drafts(), { Hydrology: "What is base flow" });
+	for (const damaged of ["{", "[]", '{"":{"Hydrology":7}}']) {
+		writeFileSync(draftsFile(folder), damaged);
+		assert.deepEqual(kept.drafts(), {}, damaged);
+	}
 });
 
 for (const stage of ["writeFileSync", "fsyncSync", "renameSync"] as const) {

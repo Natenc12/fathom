@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords } from "./workspace.ts";
+import { draftOf, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withDraft } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -144,7 +144,7 @@ function escEnds({ review: { session } }: Workspace): boolean {
 }
 
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.failedAsk === now.failedAsk) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
+	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
 }
 
 interface Around {
@@ -821,6 +821,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			}
 			return;
 		}
+		case "removeFailed":
+			(root.querySelector('[name="question"]') ?? root.querySelector(".empty h2"))?.focus({ preventScroll: true });
+			return;
 		case "workOut":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
@@ -841,6 +844,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
+		case "failed-chat":
+		case "askAgain":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -857,7 +862,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		}
 		case "shown":
 			if (message.className === now.chosen) {
-				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.failedAsk?.leftByQuit !== undefined ? "end" : "nearest" });
+				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.leftByQuit !== undefined ? "end" : "nearest" });
 			}
 			return;
 		case "topic-shut":
@@ -888,6 +893,9 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
 	if (answered && !guiding && questionStarts < chatStarts - 1) {
 		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
+	}
+	if (answered) {
+		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
 	}
 	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
@@ -1011,6 +1019,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
+	let savedDrafts = now.drafts;
+	const keepDrafts = (dispatch: Dispatch): void => {
+		if (now.drafts !== savedDrafts) {
+			savedDrafts = now.drafts;
+			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
+		}
+	};
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === "listen" && !listeningNow(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
@@ -1042,6 +1057,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const step = update(now, message);
 		if (pageShowsAlready(now, message, step.workspace)) {
 			now = step.workspace;
+			keepDrafts(dispatch);
 			keepUnanswered(dispatch);
 			return;
 		}
@@ -1051,14 +1067,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			now = step.workspace;
 			const dictationEnded = hearing(previous) && now.voice?.phase !== previous.voice?.phase;
 			redraw(dispatch, message);
-			const shown = dictationEnded && questionField()?.value !== previous.draft ? questionField()?.value : undefined;
-			if (shown !== undefined) {
-				now = { ...now, draft: shown };
-			}
 			const field = questionField();
-			if (field?.value === previous.draft && now.draft !== previous.draft) {
-				field.value = now.draft;
-				spokenOver = spacedForSpeech(now.draft);
+			const before = draftOf(previous, previous.chosen);
+			const sameClass = now.chosen === previous.chosen;
+			if (dictationEnded && sameClass && now.chosen !== undefined && field?.value !== undefined && field.value !== before) {
+				now = withDraft(now, now.chosen, field.value);
+			}
+			const draft = draftOf(now, now.chosen);
+			if (field !== null && field.value !== draft && (!sameClass || field.value === before)) {
+				field.value = draft;
+				spokenOver = spacedForSpeech(draft);
 				grow(field);
 				if (message.kind === "asked" || message.kind === "guided") {
 					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
@@ -1077,6 +1095,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				dispatch({ kind: "uncopy" });
 			});
 		}
+		keepDrafts(dispatch);
 		keepUnanswered(dispatch);
 		if (requests.length > 0) {
 			send(requests, dispatch);
