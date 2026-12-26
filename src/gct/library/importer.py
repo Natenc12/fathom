@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from pypdf.errors import DependencyError
 
+from gct.ingest.apart import DrawingInterrupted
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
 from gct.ingest.pictures import count_with_pictures
 from gct.library import pictures
@@ -219,8 +220,11 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
         if stop is not None:
             stop()
         try:
-            if not pictures.draw_step(library, document.id, document.filename):
-                return
+            with pictures.stopped_by(stop):
+                if not pictures.draw_step(library, document.id, document.filename):
+                    return
+        except DrawingInterrupted:
+            continue
         except Exception:
             return
 
