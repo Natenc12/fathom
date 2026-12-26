@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -113,6 +114,8 @@ COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
 STOPPED_READING = "Not added: stopped while reading this file."
 THREAD_SWITCH_SECONDS_AT_QUIT = 0.0001
+ANSWER_SECONDS_AT_QUIT = 2.0
+STOPPED_ANSWER_SECONDS_AT_QUIT = 0.25
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 _BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
@@ -524,8 +527,8 @@ class Helper:
                 held_classes |= _parsed(line).classes_named()
         for line in waiting:
             reader.submit(self._save_or_hold, line, held, held_classes)
-        reader.submit(worker.shutdown)
-        reader.submit(self._save_held, held)
+        answer_until = time.monotonic() + ANSWER_SECONDS_AT_QUIT
+        reader.submit(self._save_held, held, worker, answer_until)
 
     def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
         request = _parsed(line)
@@ -534,9 +537,27 @@ class Helper:
             held.append(line)
             held_classes |= classes
 
-    def _save_held(self, held: Sequence[bytes]) -> None:
+    def _save_held(
+        self, held: Sequence[bytes], worker: ThreadPoolExecutor, answer_until: float
+    ) -> None:
+        if not held:
+            return
+        running = threading.Thread(target=worker.shutdown)
+        running.start()
+        running.join(max(0.0, answer_until - time.monotonic()))
+        running.join(STOPPED_ANSWER_SECONDS_AT_QUIT if self._stop_running_answer() else None)
         for line in held:
             self.handle(line)
+
+    def _stop_running_answer(self) -> bool:
+        with self._stopping:
+            running = [each for each in self._asks.values() if each.begun]
+            for each in running:
+                each.stopped = True
+        for each in running:
+            if each.model is not None:
+                each.model.stop()
+        return bool(running)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()

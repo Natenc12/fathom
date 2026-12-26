@@ -34,7 +34,11 @@ Two front doors to the same library code.
   change refused on the second, as when the library is locked, is tried once more when the first
   worker is done. A later change that names a class of a refused change, or of the change still
   running on the first, waits with it, so a class is not deleted while a chat is on its way out.
-  Changes to other classes do not wait. From `quit` on, Python's threads also take turns far more often than usual:
+  Changes to other classes do not wait. When a refused change waits for an answer, a check or a
+  review question, that gets two seconds from `quit` to finish and is then stopped as `stop-ask`
+  would, so nothing of it is saved. The waiting changes are done a quarter of a second later at the
+  latest, even if Claude's process takes longer to end, because the bridge ends the helper after
+  three seconds. From `quit` on, Python's threads also take turns far more often than usual:
   reading a PDF keeps Python busy, and one change beside it could otherwise take all of the three
   seconds there are. Input that closes without that line is not a quit: everything sent is still
   done, in order.
