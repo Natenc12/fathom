@@ -214,31 +214,37 @@ function driveWith({ send, hear }: Pick<Connection, "send" | "hear">): WindowPag
 		send,
 		wait: (ms) => wait(ms),
 		async mostRestyled(run) {
-			const counts: number[] = [];
+			const trace = { ended: false, counts: [] as number[] };
 			const stopCounting = hear("Tracing.dataCollected", (params) => {
 				for (const { name, args } of (params as { value: { name: string; args?: { elementCount?: number } }[] }).value) {
-					if (name === "UpdateLayoutTree") {
-						counts.push(args?.elementCount ?? 0);
+					if (name === "UpdateLayoutTree" && args?.elementCount !== undefined) {
+						trace.counts.push(args.elementCount);
 					}
 				}
 			});
-			let ended = false;
 			const stopWaiting = hear("Tracing.tracingComplete", () => {
-				ended = true;
+				trace.ended = true;
 			});
-			await send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline"], excludedCategories: ["*"] }, transferMode: "ReportEvents" });
-			await run();
-			await send("Tracing.end");
-			for (let waited = 0; !ended && waited < updateCeilingMs; waited += 20) {
-				await wait(20);
+			try {
+				await send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline"], excludedCategories: ["*"] }, transferMode: "ReportEvents" });
+				try {
+					await run();
+				} finally {
+					await send("Tracing.end");
+					for (let waited = 0; !trace.ended && waited < updateCeilingMs; waited += 20) {
+						await wait(20);
+					}
+				}
+			} finally {
+				stopCounting();
+				stopWaiting();
 			}
-			stopCounting();
-			stopWaiting();
-			if (!ended || counts.length === 0) {
+			if (!trace.ended || trace.counts.length === 0) {
 				throw new Error("Chrome did not say which elements it restyled");
 			}
-			return Math.max(...counts);
+			return Math.max(...trace.counts);
 		},
+
 		async waitUntil(expression, ms = updateCeilingMs) {
 			const until = Date.now() + ms;
 			while (Date.now() < until) {

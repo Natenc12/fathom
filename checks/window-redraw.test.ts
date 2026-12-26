@@ -663,6 +663,7 @@ test("opening a menu in the message box of a long chat, or typing there, does no
 	withWindow(t, "set=small&replies=40", async (page) => {
 		await openChat(page, 40);
 		await page.waitFor(q(".ghost"));
+		assert.equal(await page.evaluate<string>(`getComputedStyle(${q("textarea[name=question]")}, "::placeholder").color`), "rgba(0, 0, 0, 0)", "the suggestion is not written twice");
 		const all = await page.evaluate<number>("document.querySelectorAll('*').length");
 		const menu = await page.mostRestyled(async () => {
 			await page.click(q(".mode-button"));
