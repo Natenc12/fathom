@@ -138,7 +138,7 @@ function clearedBy(message: Message): string | undefined {
 }
 
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.failedAsk === now.failedAsk) || (message.kind === "review" && message.message.kind === "typed");
+	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit) || (message.kind === "review" && message.message.kind === "typed");
 }
 
 interface Around {
@@ -830,6 +830,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
+		case "failed-chat":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -846,7 +847,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		}
 		case "shown":
 			if (message.className === now.chosen) {
-				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.failedAsk?.leftByQuit !== undefined ? "end" : "nearest" });
+				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.leftByQuit !== undefined ? "end" : "nearest" });
 			}
 			return;
 		case "topic-shut":
@@ -877,6 +878,9 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
 	if (answered && !guiding && questionStarts < chatStarts - 1) {
 		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
+	}
+	if (answered) {
+		last?.querySelector(".answer + .again-button")?.scrollIntoView({ block: "nearest" });
 	}
 	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
