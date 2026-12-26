@@ -222,6 +222,58 @@ test("a lot whose turn comes is named once, whether Fathom dies before it begins
 	assert.equal(existsSync(importFile(folder)), false);
 });
 
+test("a lot that begins takes only itself off those that wait", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	imports.waiting([lot("Geology", 2, "/b/rocks.pdf"), lot("Biology", 3, "/c/cells.pdf")]);
+	imports.begin("Geology", ["/b/rocks.pdf"], 2);
+	assert.deepEqual(await keepingImportsIn(folder, "").left(classes("Geology", "Biology")), [{ className: "Geology", files: ["rocks.pdf"] }, { className: "Biology", files: ["cells.pdf"] }]);
+});
+
+test("a second lot for a class loses no name to files the lot before it added in the same second, also when that one was stopped", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T10:00:05.200Z") });
+	const inThatSecond = "2026-01-01T10:00:05+00:00";
+	for (const stops of [false, true]) {
+		const folder = appFolder(t);
+		const imports = keepingImportsIn(folder, "");
+		const first = imports.begin("Hydrology", ["/a/one.pdf"], 1);
+		if (stops) {
+			imports.stopping();
+		}
+		first.step(finished("one.pdf", true));
+		first.ended({ ...done, stopped: stops });
+		imports.begin("Hydrology", ["/a/two.pdf", "/a/three.pdf"], 2);
+		const saved = readFileSync(importFile(folder), "utf8");
+		assert.deepEqual(await keepingImportsIn(folder, "").left(holdingFrom(inThatSecond, "one.pdf")), [{ className: "Hydrology", files: ["two.pdf", "three.pdf"] }]);
+		writeFileSync(importFile(folder), saved);
+		assert.deepEqual(await keepingImportsIn(folder, "").left(holdingFrom(inThatSecond, "one.pdf", "two.pdf")), [{ className: "Hydrology", files: ["three.pdf"] }]);
+		writeFileSync(importFile(folder), saved);
+		const slowlyFinished = await holdingFrom(longAgo, "one.pdf").listClasses();
+		const quick = await holdingFrom(inThatSecond, "two.pdf").listClasses();
+		assert.ok(slowlyFinished.shown === "classes" && quick.shown === "classes");
+		const files = [...slowlyFinished.classes, ...quick.classes].flatMap((each) => each.files);
+		const both: ClassesView = { shown: "classes", classes: [{ name: "Hydrology", pair: 0, files, pagesCited: 0 }] };
+		assert.deepEqual(await keepingImportsIn(folder, "").left({ listClasses: () => Promise.resolve(both) }), [{ className: "Hydrology", files: ["three.pdf"] }], "a file saved well before its import ended was counted");
+		writeFileSync(importFile(folder), saved);
+		assert.deepEqual(await keepingImportsIn(folder, "").left(holdingFrom(inThatSecond, "one (2).pdf")), [{ className: "Hydrology", files: ["two.pdf", "three.pdf"] }], "a file that went in under a free name was taken for one of the next lot");
+		t.mock.timers.setTime(Date.now() + 1000);
+		imports.begin("Hydrology", ["/c/one.pdf", "/a/five.pdf"], 3);
+		assert.deepEqual(await keepingImportsIn(folder, "").left(holdingFrom(new Date().toISOString(), "one (2).pdf")), [{ className: "Hydrology", files: ["five.pdf"] }], "files added before that second were counted");
+		t.mock.timers.setTime(Date.parse("2026-01-01T10:00:05.200Z"));
+	}
+});
+
+test("files added while a stopped lot was still ending are named when the helper dies then", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	const kept = imports.begin("Hydrology", paths, 1);
+	imports.stopping();
+	imports.waiting([lot("Geology", 2, "/b/rocks.pdf")]);
+	kept.ended({ shown: "stopped", message: stoppedWorking });
+	imports.waiting([]);
+	assert.deepEqual(await keepingImportsIn(folder, "").left(classes("Hydrology", "Geology")), [{ className: "Geology", files: ["rocks.pdf"] }]);
+});
+
 test("Stop leaves nothing to say about the files that waited, also when nothing was being read", async (t) => {
 	const folder = appFolder(t);
 	const imports = keepingImportsIn(folder, "");
@@ -263,7 +315,7 @@ test("names kept before files that wait were kept too are still told, and a dama
 	assert.deepEqual(await keepingImportsIn(folder, "").left(holding()), [{ className: "Hydrology", files: ["one.pdf"] }]);
 	for (const waiting of [7, null, [null], [{ className: "Hydrology", files: [7] }]]) {
 		writeFileSync(importFile(folder), JSON.stringify({ "": { ...before, waiting } }));
-		assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
+		assert.deepEqual(await keepingImportsIn(folder, "").left(holding()), [{ className: "Hydrology", files: ["one.pdf"] }]);
 	}
 });
 

@@ -25,7 +25,8 @@ interface Waiting extends LeftImport {
 interface Saved extends LeftImport {
 	began: number;
 	added: number;
-	waiting?: Waiting[];
+	before?: unknown;
+	waiting?: unknown;
 }
 
 export function importFile(folder: string): string {
@@ -50,8 +51,7 @@ function isSaved(value: unknown): value is Saved {
 		"began" in value &&
 		typeof value.began === "number" &&
 		"added" in value &&
-		typeof value.added === "number" &&
-		(!("waiting" in value) || (Array.isArray(value.waiting) && value.waiting.every(isLeft)))
+		typeof value.added === "number"
 	);
 }
 
@@ -64,8 +64,13 @@ function savedIn(file: string): Record<string, Saved> {
 	}
 }
 
-function addedSince(began: number, files: readonly ShownFile[]): number {
-	return files.filter((each) => each.addedAt !== null && Date.parse(each.addedAt) >= began).length;
+function addedSince({ began, before, added }: Saved, files: readonly ShownFile[]): number {
+	const since = files.filter((each) => each.addedAt !== null && Date.parse(each.addedAt) >= began).map((each) => each.filename.normalize());
+	const ofEarlierLots = (Array.isArray(before) ? before : []).filter((each) => {
+		const { name, ext } = path.parse(String(each).normalize());
+		return since.some((held) => held === `${name}${ext}` || (held.startsWith(`${name} (`) && held.endsWith(`)${ext}`)));
+	});
+	return Math.max(0, since.length - ofEarlierLots.length - added);
 }
 
 export function keepingImportsIn(folder: string, library: string): KeepingImports {
@@ -75,6 +80,7 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 	let noting = 0;
 	let reading: Saved | null = null;
 	let waiting: Waiting[] = [];
+	const went: { className: string; name: string; at: number }[] = [];
 	const save = (left: Saved | null, queue = waiting): void => {
 		reading = left;
 		waiting = queue;
@@ -101,30 +107,38 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			const began = Math.floor(Date.now() / 1000) * 1000;
 			const cutOff: string[] = [];
 			let coming = files.map((each) => path.basename(each));
+			const before = went.filter((each) => each.className === className && each.at >= began).map((each) => each.name);
 			let added = 0;
-			save({ className, files: coming, began, added }, waiting.filter((each) => each.batch !== batch));
+			save({ className, files: coming, began, before, added }, waiting.filter((each) => each.batch !== batch));
 			return {
 				step: (step) => {
-					if (step.step !== "finished" || mine !== noting) {
+					if (step.step !== "finished") {
+						return;
+					}
+					const isNew = step.imported && step.length !== null;
+					if (isNew) {
+						went.push({ className, name: path.basename(step.file), at: Date.now() });
+					}
+					if (mine !== noting) {
 						return;
 					}
 					const [done, ...rest] = coming;
-					if (step.imported && step.length !== null) {
+					if (isNew) {
 						added += 1;
 					}
 					if (closing && !step.imported && done !== undefined) {
 						cutOff.push(done);
 					}
 					coming = rest;
-					save({ className, files: [...cutOff, ...coming], began, added });
+					save({ className, files: [...cutOff, ...coming], began, before, added });
 				},
 				ended: (view) => {
-					if (mine !== noting || closing) {
+					if (closing) {
 						return;
 					}
 					if (view.shown === "stopped") {
 						lost = true;
-					} else {
+					} else if (mine === noting) {
 						save(null);
 					}
 				},
@@ -142,9 +156,8 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			}
 		},
 		classGone: (className, newName) => {
-			const followed = <Lot extends LeftImport>(lots: Lot[]): Lot[] => lots.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }]));
-			if ([reading, ...waiting].some((each) => each?.className === className)) {
-				save(followed(reading === null ? [] : [reading])[0] ?? null, followed(waiting));
+			if (waiting.some((each) => each.className === className)) {
+				save(reading, waiting.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }])));
 			}
 		},
 		closing: () => {
@@ -160,9 +173,9 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 				return null;
 			}
 			save(reading);
-			const lots = [saved, ...(saved.waiting ?? [])];
+			const lots = [saved, ...(Array.isArray(saved.waiting) ? saved.waiting.filter(isLeft) : [])];
 			const left = listed.classes.flatMap(({ name, files: held }) => {
-				const files = lots.flatMap((each) => (each.className !== name ? [] : each === saved ? each.files.slice(Math.max(0, addedSince(saved.began, held) - saved.added)) : each.files));
+				const files = lots.flatMap((each) => (each.className !== name ? [] : each === saved ? each.files.slice(addedSince(saved, held)) : each.files));
 				return files.length === 0 ? [] : [{ className: name, files }];
 			});
 			return left.length === 0 ? null : left;
