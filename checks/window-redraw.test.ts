@@ -5740,3 +5740,30 @@ test("next question: a double click on Send next only makes it wait, Don’t sen
 		assert.equal(await page.evaluate(`${q(".toast-text")}.textContent`), "Stopped. Your question is kept in the chat.");
 	}),
 );
+
+test("next question: when the answer lands while the cursor is on Don’t send yet or Send next, the cursor goes to the message box, and a click on Stop right then stops nothing and leaves it there", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const answers = `document.querySelectorAll(".replies > li:not(.pending)").length`;
+		const typeNext = (): Promise<void> => page.type("And what does it mean downstream");
+		await openChat(page, 12);
+		await holdReplies(page);
+		await sendQuestion(page);
+		await typeNext();
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${waitingLine} !== null`);
+		await page.evaluate(`${q(".not-yet")}.focus()`);
+		const [x, y] = await page.evaluate<[number, number]>(`(() => { const r = ${q(".stop-answer")}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+		await page.evaluate(`(() => { window.__stops = []; const { stopAsk } = tutor; tutor.stopAsk = () => { window.__stops.push(1); return stopAsk(); }; })()`);
+		await page.evaluate(`(() => { new MutationObserver((_, seen) => { if (${answers} === 13 && ${q(".stop-answer")} !== null) { seen.disconnect(); window.__cursor = document.activeElement.getAttribute("name"); for (const type of ["mousedown", "mouseup", "click"]) { window.__kept = document.elementFromPoint(${String(x)}, ${String(y)}).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1 })) && window.__kept !== false; } } }).observe(document.body, { subtree: true, childList: true }); })()`);
+		await releaseReply(page);
+		await page.waitFor(`${answers} === 13 && window.__cursor !== undefined`);
+		assert.deepEqual(await page.evaluate(`[window.__cursor, ${cursorOn(questionBox)}, window.__stops.length, window.__kept]`), ["question", true, 0, false]);
+
+		await page.waitFor(q(".reply.pending"));
+		await typeNext();
+		await page.evaluate(`${q(".send-next")}.focus()`);
+		await releaseReply(page);
+		await page.waitFor(`${answers} === 14 && ${q(".reply.pending")} === null`);
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "And what does it mean downstream"]);
+	}),
+);

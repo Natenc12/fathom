@@ -2669,3 +2669,32 @@ test("next question: words typed on in the box take the waiting question back, a
 	assert.equal(sent.filter((each) => each.call === "ask").length, 1);
 	assert.equal(root.querySelector('[name="question"]')?.value, "And in summer? Or");
 });
+
+test("next question: a Stop meant for the answer that has just landed does not stop the question that went by itself, and a press where Send next stood does not start dictation, for the length of a double click", () => {
+	const passes = (timers: { ms: number; run: () => void }[]): void => {
+		timers.filter(({ ms }) => ms === 700).forEach(({ run }) => {
+			run();
+		});
+	};
+	const { dispatch, sent, timers } = started();
+	const calls = (call: Request["call"]): number => sent.filter((each) => each.call === call).length;
+	for (const words of ["What is base flow?", "And in summer?"]) {
+		dispatch({ kind: "draft", question: words });
+		dispatch({ kind: "send", question: words });
+	}
+	passes(timers.splice(0));
+	dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	dispatch({ kind: "stopAsk" });
+	assert.equal(calls("stopAsk"), 0);
+	passes(timers.splice(0));
+	dispatch({ kind: "stopAsk" });
+	assert.equal(calls("stopAsk"), 1);
+
+	dispatch({ kind: "draft", question: "And in spring?" });
+	dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	dispatch({ kind: "listen" });
+	assert.equal(calls("startListening"), 0);
+	passes(timers.splice(0));
+	dispatch({ kind: "listen" });
+	assert.equal(calls("startListening"), 1);
+});

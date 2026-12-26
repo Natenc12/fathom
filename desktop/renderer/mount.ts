@@ -1654,6 +1654,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
 	let stopJustGone: PageElement | undefined;
+	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -1832,7 +1833,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if ((message?.kind === "chose" || message?.kind === "chooserFailed") && cursor()?.matches?.(".empty h2") === true) {
 				root.querySelector(".add-files")?.focus({ preventScroll: true });
 			}
-			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
+			if (cursor() === null && inside(held, ".stop-answer, .stop-writing, .not-yet, .send-next")) {
 				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
 			if (owed !== undefined) {
@@ -1910,7 +1911,23 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			at.focus({ preventScroll: true });
 		}
 	};
+	const heldOff = (kind: "stopAsk" | "listen"): void => {
+		const held = { kind };
+		movedUnder = held;
+		later(clock, unsteadyDoubleClick.ms, () => {
+			movedUnder = movedUnder === held ? undefined : movedUnder;
+		});
+	};
+	root.addEventListener("mousedown", (event) => {
+		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
+		if (button !== null && movedUnder !== undefined && nodeOf(button)?.click?.kind === movedUnder.kind) {
+			event.preventDefault();
+		}
+	});
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === movedUnder?.kind) {
+			return;
+		}
 		if (message.kind === "command" && message.command === "focus-question") {
 			waitsInBox = undefined;
 		}
@@ -1975,8 +1992,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const requests = step.requests ?? [];
 		if (step.workspace !== now) {
 			const previous = now;
+			const couldSendNext = root.querySelector(".send-next") !== null && boxOf(previous, previous.chosen) !== "";
 			now = step.workspace;
 			redraw(dispatch, message);
+			if (message.kind === "sendNext") {
+				heldOff("stopAsk");
+			} else if (couldSendNext && previous.asking !== undefined && now.asking === undefined) {
+				heldOff("listen");
+			}
 			const field = questionField();
 			const before = boxOf(previous, previous.chosen);
 			const stays = message.kind === "renamed-class" || sameBox(previous, now);

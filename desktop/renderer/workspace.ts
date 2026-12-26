@@ -1127,7 +1127,7 @@ function saidIfAway(now: Workspace, className: string, what: "question" | "pract
 
 function nextNotSent(now: Workspace, { className, question }: NonNullable<Workspace["next"]>, named = now.chosen): { back: Workspace; words: string } {
 	const here = now.chosen === className;
-	const words = `Your next question${here || named === className ? "" : ` in ${apart(className)}`} was not sent.`;
+	const words = `Your next question${named === className ? "" : ` in ${apart(className)}`} was not sent.`;
 	return { back: { ...now, next: undefined, questionsBack: [...now.questionsBack.filter((each) => each.className !== className), { className, question, here, words }] }, words };
 }
 
@@ -1260,10 +1260,11 @@ function cancelledQuestion(now: Workspace, className: string, asked: Omit<Failed
 	const here = elsewhereInClass === undefined && now.chosen === className && now.tab === "ask";
 	const typed = draftOf(now, className).trim();
 	const elsewhere = now.chosen !== undefined && now.chosen !== className;
-	if (elsewhereInClass === undefined && now.next?.className === className && typed === question) {
+	const nextHere = now.next?.className === className ? now.next : undefined;
+	if (elsewhereInClass === undefined && nextHere?.mode === mode && typed === question && String(nextHere.files) === String(files)) {
 		return toldIn(now, "Stopped.");
 	}
-	if (elsewhereInClass !== undefined || (typed !== "" && typed !== question) || ((elsewhere || now.next !== undefined) && mode !== now.mode)) {
+	if (elsewhereInClass !== undefined || nextHere !== undefined || (typed !== "" && typed !== question) || ((elsewhere || now.next !== undefined) && mode !== now.mode)) {
 		const kept: KeptQuestion = { className, conversation: null, question, mode, files: namesOf(now, className, files), stopped: true };
 		return toldIn(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true, leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } }, elsewhereInClass), `Stopped. Your question is kept in ${here ? "the chat" : elsewhereInClass !== undefined && now.chosen === className ? "its own chat" : apart(className)}.`);
 	}
@@ -1633,7 +1634,7 @@ export function nextWaits(now: Workspace, className: string): string | undefined
 function whenNextGoes(now: Workspace, className: string): string {
 	const { asking } = now;
 	if (asking === undefined) {
-		return "when the change to this class is saved";
+		return changing(now, className) ? "when the change to this class is saved" : "once Undo for the deleted file is gone";
 	}
 	if (asking.stopping !== undefined) {
 		return "as soon as this has stopped";
@@ -1647,7 +1648,8 @@ function whenNextGoes(now: Workspace, className: string): string {
 }
 
 export function nextGoes(now: Workspace): boolean {
-	return now.next !== undefined && !cannotAsk(now, now.next.className);
+	const { next, pending } = now;
+	return next !== undefined && !cannotAsk(now, next.className) && !pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === next.className);
 }
 
 function nextStays(now: Workspace, next: NonNullable<Workspace["next"]>): boolean {
@@ -1690,10 +1692,11 @@ function waitsItsTurn(now: Workspace, className: string, question: string): Step
 	return { workspace: { ...held, next: { className, conversation, newChat, question, mode: now.mode, files: aimedFiles(now, className).map(({ id }) => id) } } };
 }
 
-function sendsNext(now: Workspace, { className, question }: NonNullable<Workspace["next"]>): Step {
+function sendsNext(now: Workspace, { className, question, mode, files }: NonNullable<Workspace["next"]>): Step {
 	const { workspace, requests = [] } = apply({ ...now, next: undefined, chosen: className }, { kind: "send", question });
 	const { chosen, tab, modes, adding, returnTo, voice, note } = now;
-	return { workspace: { ...workspace, chosen, tab, modes, adding, returnTo, voice, note }, requests: requests.filter(({ call }) => call !== "stopListening") };
+	const failedAsks = now.failedAsks.filter((each) => workspace.failedAsks.includes(each) || each.mode !== mode || String(each.files) !== String(files));
+	return { workspace: { ...workspace, failedAsks, chosen, tab, modes, adding, returnTo, voice, note }, requests: requests.filter(({ call }) => call !== "stopListening") };
 }
 
 export function failedWords(now: Workspace, { className, leftByQuit, message }: FailedAsk): string {
@@ -4392,7 +4395,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "send": {
 			const question = message.question.trim();
-			if (chosen !== undefined && now.next?.className === chosen && now.next.question === message.question && !nextGoes(now)) {
+			if (chosen !== undefined && now.next?.className === chosen && now.next.question === message.question && cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
 			if (chosen !== undefined && question !== "" && changing(now, chosen)) {
@@ -5407,19 +5410,32 @@ function keptAtStart(before: Workspace, now: Workspace): { className: string; wo
 	return starts && chosen === asking.className && unsentWordsKept(now, chosen) ? { className: chosen, words: "Your unsent words are kept." } : undefined;
 }
 
-function nextWords(before: Workspace, message: Message, now: Workspace): Outcome | undefined {
+function whereNextWent(before: Workspace, now: Workspace, className: string): string {
+	const { asking } = before;
+	if (now.chosen !== className || (asking !== undefined && asking.className !== className)) {
+		return ` in ${apart(className)}`;
+	}
+	return asking === undefined || askingHere(before, className) ? "" : " in this chat";
+}
+
+function nextNotSentNow(before: Workspace, now: Workspace): string | undefined {
+	const { next } = before;
+	return next === undefined || now.next !== undefined ? undefined : now.questionsBack.find((each) => each.className === next.className && !before.questionsBack.includes(each))?.words;
+}
+
+function nextWords(before: Workspace, message: Message, now: Workspace): string | undefined {
 	if (now.next !== undefined && nextGoes(now)) {
-		return { className: now.next.className, words: "Your next question was sent." };
+		return `Your next question${whereNextWent(before, now, now.next.className)} was sent.`;
 	}
 	if (now.next !== undefined && before.next === undefined) {
-		return { className: now.next.className, words: `Your question waits. It is sent ${whenNextGoes(now, now.next.className)}.` };
+		return `Your question waits. It is sent ${whenNextGoes(now, now.next.className)}.`;
 	}
 	const failed = (message.kind === "asked" || message.kind === "guided") && (message.view.shown === "problem" || message.view.shown === "stopped");
 	const className = before.next?.className;
 	if (now.next !== undefined || className === undefined || failed || now.chosen !== className || now.tab !== "ask") {
 		return undefined;
 	}
-	return { className, words: `Your question no longer waits.${boxOf(now, className).trim() === "" ? "" : " Press Return to send it."}` };
+	return `Your question no longer waits.${boxOf(now, className).trim() === "" ? "" : " Press Return to send it."}`;
 }
 
 function newlyTold(was: Toast | undefined, is: Toast): boolean {
@@ -5434,6 +5450,7 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 		return now;
 	}
 	const next = nextWords(before, message, now);
+	const notSent = nextNotSentNow(before, now);
 	const outcome = outcomeOf(before, message, now) ?? keptAtStart(before, now);
 	const files = filesTold(before, now);
 	const old = [...takenBack(before, message, now), ...dropWordsGone(before, message, now)];
@@ -5442,7 +5459,7 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 		const words = is.opens?.some((id) => was?.opens?.includes(id) !== true) !== true ? noticeWords(was, is, endsSomething(message), old) : undefined;
 		return words === undefined || (message.kind === "imported" && words === now.saidWithTheList) ? [] : [{ id: is.id, words, told: words === is.told }];
 	});
-	if (outcome === undefined && files === undefined && next === undefined && changed.length === 0) {
+	if (outcome === undefined && files === undefined && next === undefined && notSent === undefined && changed.length === 0) {
 		const noticeGone = now.announcedNotice !== undefined && !noticesOf(now).some((each) => each.id === now.announcedNotice);
 		const unsaidNow = old.some((each) => now.announcement.includes(unmarked(each)));
 		if (now.announcement === "" || !(noticeGone || unsaidNow || movedOn(before, message, now))) {
@@ -5452,7 +5469,8 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 		return { ...now, announcement: stillBeingSaid ? now.announcement : "", announcedNotice: undefined };
 	}
 	const ended = outcome === undefined || changed.some((each) => each.told) ? undefined : withItsClass(now, outcome);
-	const words = unmarked([ended, files, ...changed.map((each) => each.words), next && withItsClass(now, next)].filter((part) => part !== undefined).join(" "));
+	const parts = [ended, files, ...changed.map((each) => each.words), next].filter((part) => part !== undefined);
+	const words = unmarked((notSent === undefined || parts.some((part) => part.includes(notSent)) ? parts : [...parts, notSent]).join(" "));
 	return { ...now, announcement: words === now.announcement ? `${words}${soTheSameWordsAreSaidAgain}` : words, announcedNotice: changed.at(-1)?.id };
 }
 

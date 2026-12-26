@@ -367,10 +367,15 @@ it needs and draws what comes back.
   is. The answer that came stays in sight, with the next question below it. It goes only as it was left:
   a change to its words, mode or picked files, Don't send yet, another chat, a chat or class deleted or moved, or an
   answer that failed takes it back, which is said once, and the words stay in the box. A renamed class keeps it. A quit
-  keeps the words, unsent. A second class's question is refused while one waits, and so is a try at a Guide me
+  keeps the words, unsent. While a file deleted in its class can still be brought back, it waits on, so
+  that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is
+  ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in
+  another. For the length of a double click after that, Stop does nothing, and nor does the microphone
+  once an answer has landed while Send next stood there. A cursor on Don't send yet or Send next goes to
+  the message box when the button goes. A second class's question is refused while one waits, and so is a try at a Guide me
   step that is still being written.
-  (`next`, `nextStays` and `sendsNext` in `desktop/renderer/workspace.ts`, `showNextBelow` in
-  `desktop/renderer/mount.ts`)
+  (`next`, `nextStays` and `sendsNext` in `desktop/renderer/workspace.ts`, `showNextBelow` and
+  `heldOff` in `desktop/renderer/mount.ts`)
 - **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands between
   the typed answer and "Checking…" under a worked example and a practice problem, so "Checking…" keeps
   Check's place under the pointer. In a narrow window it is only its icon, so the answer can still be

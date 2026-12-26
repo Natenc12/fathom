@@ -11967,7 +11967,7 @@ test("next question: one for another class says where the answer is being writte
 	for (const [mode, from] of [["answer", onFiles], ["guide", guideNext]] as const) {
 		const { workspace, requests, told } = thenNext(from, winterAnswer);
 		assert.deepEqual([askedOf(requests), workspace.chosen, workspace.tab, draftOf(workspace, given.cellBiology)], [[mode === "guide" ? "Cell Biology guide: What is a cell?" : "Cell Biology null: What is a cell?"], given.hydrology, "files", ""]);
-		assert.match(told, /Cell Biology: Your next question was sent\.$/);
+		assert.match(told, / Your next question in Cell Biology was sent\.$/);
 	}
 });
 
@@ -12076,7 +12076,55 @@ test("next question: it goes only as it was left, so other picked files, a picke
 		assert.deepEqual(askedOf(thenNext(back, back.asking?.className === given.hydrology ? winterAnswer : cellAnswer).requests), [], how);
 	}
 	const unpickedGone = run(nextInConversation1(aim(notes)), { kind: "remove", target: { ...file, id: slides, filename: "groundwater-week-5.pptx" } }).workspace;
-	assert.deepEqual(askedOf(thenNext(unpickedGone, cellAnswer).requests), ["Hydrology 1: And in summer?"], "a file it was not limited to makes no difference");
+	const held = thenNext(unpickedGone, cellAnswer).workspace;
+	assert.equal(held.next?.question, "And in summer?", "a file it was not limited to does not take it back");
+});
+
+test("next question: while a file deleted in its class can still be brought back it waits on with the Undo and the notice of the answer both there, and goes by itself once the file is gone or back", () => {
+	const slides: Target = { kind: "file", className: given.hydrology, id: "d-9f42", filename: "groundwater-week-5.pptx" };
+	const landed = thenNext(run(nextInConversation1(), { kind: "remove", target: slides }).workspace, cellAnswer);
+	const [notice] = noticesOf(landed.workspace);
+	assert.deepEqual([askedOf(landed.requests), notice?.undo?.kind, notice?.text, nextLines(landed.workspace)], [[], "restore", "Deleted groundwater-week-5.pptx. Your answer in Cell Biology is ready.", ["Sends once Undo for the deleted file is gone", "Don\u2019t send yet"]]);
+	const id = notice?.id ?? 0;
+	const gone = thenNext(landed.workspace, ...Array.from({ length: notice?.holds ?? 1 }, (): Message => ({ kind: "expired", id })));
+	assert.deepEqual(gone.requests.flatMap((each) => (each.call === "deleteFile" || each.call === "ask" ? [each.call] : [])), ["deleteFile", "ask"]);
+	assert.match(gone.told, /Your next question was sent\.$/);
+	const back = thenNext(landed.workspace, { kind: "undo", id });
+	assert.deepEqual([askedOf(back.requests), filesOf(back.workspace, given.hydrology).length], [["Hydrology 1: And in summer?"], 2]);
+	assert.deepEqual(askedOf(run(landed.workspace, { kind: "send", question: "And in summer?" }).requests), ["Hydrology 1: And in summer?"], "Return sends it at once");
+
+	const elsewhere = thenNext(pick(nextInConversation1(), "Medieval Trade").workspace, cellAnswer).workspace;
+	assert.deepEqual(toastWords(elsewhere), ["Your answer in Cell Biology is ready."], "sending it leaves that notice there");
+	assert.equal(withClass(view(elsewhere), "toast-open").length, 1);
+});
+
+test("next question: a stopped question with the same words but another mode or other files is kept on its card when the next one goes", () => {
+	const example = run(inHydrology, { kind: "mode", mode: "example" }, { kind: "ask", question: "Slope" }, { kind: "mode", mode: "answer" }).workspace;
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: "d-1c0a" }, { kind: "ask", question: "Slope" }, { kind: "aim", className: given.hydrology, id: "d-1c0a" }).workspace;
+	for (const [asked, mode, files] of [[example, "example", []], [picked, "answer", ["d-1c0a"]]] as const) {
+		const { workspace, requests } = thenNext(typeAndSend(asked, "Slope").workspace, { kind: "stopAsk" }, cancelled);
+		assert.deepEqual(askedOf(requests).length, 1);
+		assert.deepEqual(failedHere(workspace, given.hydrology).map((each) => [each.question, each.mode, each.files]), [["Slope", mode, files]]);
+	}
+});
+
+test("next question: that it was not sent is said each time, also while the notice of an earlier one is still there", () => {
+	const failed: Message = { kind: "asked", view: { shown: "problem", message: "Claude is busy." } };
+	const deleting = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	const once = run(typeAndSend(ask(deleting, "One?").workspace, "Two?").workspace, failed).workspace;
+	assert.equal(once.announcement, "Claude is busy. Your next question was not sent.");
+	const twice = run({ ...ask(inHydrology, "Two?").workspace, toast: once.toast, earlier: once.earlier, pending: once.pending, ticket: once.ticket, questionsBack: once.questionsBack }, { kind: "draft", question: "Three?" }, { kind: "send", question: "Three?" }, failed).workspace;
+	assert.equal(toastWords(twice).length, 1);
+	assert.match(twice.announcement, /^Claude is busy\. Your next question was not sent\./);
+});
+
+test("next question: what is said names where it went when the finished answer was in another class or chat", () => {
+	const biology = typeAndSend(pick(askingInConversation1(), given.cellBiology).workspace, "What is a cell?").workspace;
+	assert.equal(thenNext(biology, winterAnswer).told, "Hydrology: Answer ready, 2 sources. Your next question in Cell Biology was sent.");
+	const newChatNext = typeAndSend(newChatFrom(askingInConversation1()), "And in summer?").workspace;
+	assert.match(thenNext(newChatNext, winterAnswer).told, /Your next question in this chat was sent\.$/);
+	const failed = thenNext(biology, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } });
+	assert.match(failed.told, /Your next question in Cell Biology was not sent\.$/);
 });
 
 for (const name of ["constructor", "__proto__", "toString"]) {
