@@ -13,7 +13,7 @@ export function whyItCannotOpen(error: unknown): string {
 		return "This Mac’s disk is full, so Fathom could not save a file it needs. Free up some space, then open Fathom again.";
 	}
 	if (code !== undefined && notAllowed.includes(code) && file !== undefined) {
-		return `Fathom could not save a file it needs, because this Mac does not let it change this folder:\n\n${path.dirname(file)}\n\nIn Finder, check that you can add files to it, then open Fathom again.`;
+		return `Fathom could not save a file it needs, because this Mac does not let it change this folder:\n\n${path.dirname(file)}\n\nIn Finder, choose Go > Go to Folder and paste that line. Check that you can add files there, then open Fathom again.`;
 	}
 	const detail = error instanceof Error ? error.message : String(error);
 	return `Something went wrong while Fathom was opening. Open it again, and if it keeps happening, restart your Mac.\n\n${detail}`;
