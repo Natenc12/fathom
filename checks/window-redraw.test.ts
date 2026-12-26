@@ -1062,6 +1062,39 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 	});
 });
 
+test("while a guide runs the mode menu says by keyboard why it is locked, and Stop guiding there ends the guide with the cursor in the message box and the mode free again", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const button = q(".mode-button");
+		const menu = q(".mode-menu");
+		const enter = (): Promise<void> => press(page, "Enter", "Enter", "\r");
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		assert.deepEqual(await page.evaluate(`[${button}.textContent, ${button}.getAttribute("aria-label")]`), ["Guide me", "Guide me, locked while you are being guided"]);
+
+		await page.click(button);
+		await page.waitFor(menu);
+		await page.click(byText(".mode-menu .menu-item", "Answer now"));
+		assert.deepEqual(
+			await page.evaluate(`({ menu: ${menu} !== null, mode: ${button}.textContent, says: ${q(".toast-text")}.textContent, cursor: ${cursorOn(questionBox)} })`),
+			{ menu: false, mode: "Guide me", says: "You are being guided in this chat. Press Stop guiding first, or start a new chat.", cursor: true },
+			"a press on another mode only says why",
+		);
+
+		await page.evaluate(`${button}.focus()`);
+		await enter();
+		await page.waitFor(menu);
+		for (let tabs = 0; tabs < 4; tabs += 1) {
+			await page.key("Tab", "Tab", 9);
+		}
+		assert.equal(await page.evaluate<string>("document.activeElement.textContent"), "Stop guidingThe mode is locked while you are being guided");
+		await enter();
+		await page.waitFor(`${q(".guide-card")} === null`);
+		assert.deepEqual(await page.evaluate(`({ menu: ${menu} !== null, mode: ${button}.textContent, locked: ${button}.hasAttribute("aria-label"), cursor: ${cursorOn(questionBox)} })`), { menu: false, mode: "Answer now", locked: false, cursor: true });
+	}),
+);
+
 test("the mode menu and the + menu close with Esc and with a press outside them, and picking files keeps the + menu open", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);

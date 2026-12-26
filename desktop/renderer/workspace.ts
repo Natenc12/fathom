@@ -2087,7 +2087,7 @@ function startsGuide(now: Workspace, className: string, question: string, files:
 	};
 }
 
-function guiding(now: Workspace, className: string): boolean {
+export function guiding(now: Workspace, className: string): boolean {
 	const here = guideHere(now, className);
 	return here !== undefined && here.ended === undefined;
 }
@@ -2343,6 +2343,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
+			if (guiding(now, chosen)) {
+				return guidedAlready({ ...now, modes: false });
+			}
 			const closed = { ...now, mode: message.mode, modes: false, adding: undefined, tab: "ask" as const };
 			return { workspace: closed };
 		}
@@ -2505,7 +2508,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return current.fromAnswer && answerShown ? { workspace: closed } : plainAsk(closed, chosen, current.question);
 		}
 		case "stopGuide":
-			return chosen === undefined || guideHere(now, chosen) === undefined || guideLoading(now, chosen) ? { workspace: now } : { workspace: withoutGuide(now, chosen) };
+			return chosen === undefined || guideHere(now, chosen) === undefined || guideLoading(now, chosen) ? { workspace: now } : { workspace: { ...withoutGuide(now, chosen), modes: false } };
 		case "guided":
 			return guided(now, message.view);
 		case "ask": {

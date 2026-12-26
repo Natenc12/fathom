@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, halfTyped, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -817,11 +817,15 @@ function composer(now: Workspace, className: string): Node {
 			},
 		},
 	);
-	const current = modes.find((each) => each.mode === now.mode) ?? modes[0];
+	const session = guideHere(now, className);
+	const locked = guiding(now, className);
+	const shownMode = locked ? "guide" : now.mode;
+	const shownName = modes.find((each) => each.mode === shownMode)?.name ?? "Answer now";
+	const lockedMode = locked ? { "aria-label": `${shownName}, locked while you are being guided`, "data-tip": "Locked while you are being guided" } : {};
 	const mode = h(
 		"div",
 		{ class: "mode" },
-		press(current?.name ?? "Answer now", { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes) }, h("span", {}, current?.name ?? "Answer now"), icon("down", 14)),
+		press(shownName, { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes), ...lockedMode }, h("span", {}, shownName), icon("down", 14)),
 		now.modes &&
 			h(
 				"div",
@@ -831,15 +835,21 @@ function composer(now: Workspace, className: string): Node {
 					const name = h("b", { class: "name" }, each.name);
 					const body: Child[] = [tile, h("span", { class: "label" }, name, h("small", {}, each.line))];
 					const { mode: chosenMode } = each;
-					const on = chosenMode === now.mode;
-					return press(each.name, { kind: "mode", mode: chosenMode }, { class: "menu-item", role: "menuitemradio", "aria-checked": String(on) }, ...body, on && icon("check", 14, { class: "icon tick" }));
+					const on = chosenMode === shownMode;
+					return press(each.name, { kind: "mode", mode: chosenMode }, { class: "menu-item", role: "menuitemradio", "aria-checked": String(on), ...(locked ? { "aria-disabled": "true" } : {}) }, ...body, on && icon("check", 14, { class: "icon tick" }));
 				}),
+				locked &&
+					press(
+						"Stop guiding",
+						{ kind: "stopGuide" },
+						{ class: "menu-item", role: "menuitem", ...(guideLoading(now, className) ? { "aria-disabled": "true" } : {}) },
+						h("span", { class: "tile" }, icon("stop")),
+						h("span", { class: "label" }, h("b", { class: "name" }, "Stop guiding"), h("small", {}, "The mode is locked while you are being guided")),
+					),
 			),
 	);
 	const files = filesOf(now, className);
-	const session = guideHere(now, className);
-	const locked = session !== undefined && session.ended === undefined;
-	const aimed = locked ? files.filter((file) => session.files?.includes(file.id) === true) : aimedFiles(now, className);
+	const aimed = locked ? files.filter((file) => session?.files?.includes(file.id) === true) : aimedFiles(now, className);
 	const adding = now.adding;
 	const tileOf = (name: IconName): Node => h("span", { class: "tile" }, icon(name, 15));
 	const pickFrom = h(

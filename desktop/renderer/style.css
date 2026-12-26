@@ -745,6 +745,7 @@ kbd {
 }
 
 .plus-button[aria-expanded="true"]::after,
+.mode-button[aria-expanded="true"]::after,
 .section-head:has(+ .make) [data-tip]::after {
 	display: none;
 }
@@ -2043,14 +2044,15 @@ kbd {
 	color: var(--t1);
 }
 
-.plus-button[data-tip]::after {
+.plus-button[data-tip]::after,
+.mode-button[data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
 	left: 0;
 	transform: none;
 }
 
-.menu-item:disabled {
+.menu-item:is(:disabled, [aria-disabled="true"]) {
 	opacity: 0.5;
 	cursor: default;
 }
@@ -2225,7 +2227,7 @@ kbd {
 	color: var(--ac-text);
 }
 
-.menu-item:hover:not(:disabled),
+.menu-item:hover:not(:disabled, [aria-disabled="true"]),
 .menu-item:focus-visible {
 	background: var(--ac-tint);
 }

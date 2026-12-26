@@ -3920,7 +3920,7 @@ test("map (review): Guide me on a topic with a chat open sends no chat number, b
 test("map (your choice on a second Guide me press): Guide me on the same topic returns to the guided session under way, even while its next hint loads, while another topic or a stopped or refused session starts afresh", () => {
 	const chosen = chosenOnMap("Infiltration");
 	const hinted = run(chosen, clicked(button(topicActions(chosen), "Guide me")), { kind: "guided", view: baseFlowStep }).workspace;
-	const away = run(hinted, { kind: "mode", mode: "answer" }, { kind: "tab", tab: "map" }).workspace;
+	const away = run(hinted, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "answer" }, { kind: "pick", className: given.hydrology }, { kind: "tab", tab: "map" }).workspace;
 	const back = run(away, clicked(button(topicActions(away), "Guide me")));
 	assert.deepEqual(back.requests, []);
 	assert.equal(back.workspace.tab, "ask");
@@ -5868,6 +5868,68 @@ test("asking about specific files (AS-11): while Guide me runs its tags show the
 	assert.equal(button(plusMenu(guiding), "Ask about specific filesLocked while you are being guided").attrs["disabled"], "");
 	const unscoped = run(inHydrology, { kind: "mode", mode: "guide" }, { kind: "guideStart", question: "What is base flow?" }).workspace;
 	assert.deepEqual(withClass(view(unscoped), "aim"), []);
+});
+
+function modeMenu(now: Workspace): { shows: string; says: string | undefined; menu: Workspace; items: string[] } {
+	const shown = only(withClass(view(now), "mode-button"));
+	const menu = run(now, clicked(shown)).workspace;
+	const items = withClass(only(withClass(view(menu), "mode-menu")), "menu-item");
+	return {
+		shows: texts(shown),
+		says: shown.attrs["aria-label"],
+		menu,
+		items: items.map((each) => `${texts(only(withClass(each, "name")))}${each.attrs["aria-checked"] === "true" ? ", ticked" : ""}${each.attrs["aria-disabled"] === undefined ? "" : ", off"}`),
+	};
+}
+
+const unlockedIn = (mode: string): { shows: string; says: undefined; items: string[] } => ({ shows: mode, says: undefined, items: ["Answer now", "Guide me", "Worked example"].map((each) => (each === mode ? `${each}, ticked` : each)) });
+
+const modeSeen = (now: Workspace): { shows: string; says: string | undefined; items: string[] } => {
+	const { shows, says, items } = modeMenu(now);
+	return { shows, says, items };
+};
+
+test("Guide me (issue 761): while a guide runs in the open chat the mode shows Guide me and is locked, with the reason and Stop guiding in its menu, and once it stops the mode is the one from before", () => {
+	const answered = run(inHydrology, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const locked = { shows: "Guide me", says: "Guide me, locked while you are being guided", items: ["Answer now, off", "Guide me, ticked, off", "Worked example, off", "Stop guiding"] };
+	for (const [mode, name] of [["answer", "Answer now"], ["guide", "Guide me"], ["example", "Worked example"]] as const) {
+		const before = run(answered, { kind: "mode", mode }).workspace;
+		assert.deepEqual(modeSeen(before), unlockedIn(name));
+		const writing = run(before, { kind: "guideStart", question: "What is base flow?", fromAnswer: true }).workspace;
+		assert.deepEqual(modeSeen(writing), { ...locked, items: [...locked.items.slice(0, 3), "Stop guiding, off"] }, "the first step is still being written, and the card's own Stop guiding is off too");
+
+		const guiding = run(writing, { kind: "guided", view: baseFlowStep }).workspace;
+		assert.deepEqual(modeSeen(guiding), locked, name);
+		const { menu } = modeMenu(guiding);
+		assert.match(texts(only(withClass(view(menu), "mode-menu"))), /Stop guidingThe mode is locked while you are being guided$/);
+		const other = run(menu, { kind: "mode", mode: mode === "answer" ? "example" : "answer" }).workspace;
+		assert.deepEqual(modeSeen(other), locked);
+		assert.equal(other.mode, mode, "no other way to a mode gets past the lock");
+		assert.equal(texts(only(withClass(view(other), "toast-text"))), "You are being guided in this chat. Press Stop guiding first, or start a new chat.");
+
+		const stopped = run(menu, clicked(button(only(withClass(view(menu), "mode-menu")), "Stop guidingThe mode is locked while you are being guided"))).workspace;
+		assert.equal(guideHere(stopped, given.hydrology), undefined);
+		assert.equal(stopped.modes, false, "the menu is closed");
+		assert.deepEqual(modeSeen(stopped), unlockedIn(name));
+		const uncovered = run(guiding, clicked(choiceAt(guiding, 0)), { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["base flow"] } }).workspace;
+		assert.deepEqual(modeSeen(uncovered), unlockedIn(name), "a guide that has ended locks nothing");
+	}
+});
+
+test("Guide me (issue 761): a guide in one chat leaves the mode free in a new chat, another chat and another class, and is still locked on the way back, whatever was chosen there", () => {
+	const guiding = run(listedHydrology, { kind: "mode", mode: "guide" }, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
+	const guide = guideHere(guiding, given.hydrology);
+	assert.ok(guide?.newChat);
+	for (const away of [{ kind: "fresh" }, { kind: "chat", className: given.hydrology, conversation: 4 }, { kind: "pick", className: given.cellBiology }] satisfies Message[]) {
+		const elsewhere = run(guiding, away).workspace;
+		assert.deepEqual(modeSeen(elsewhere), unlockedIn("Guide me"), away.kind);
+		const chosen = run(elsewhere, { kind: "mode", mode: "example" }).workspace;
+		assert.deepEqual(modeSeen(chosen), unlockedIn("Worked example"), away.kind);
+		const back: Workspace = run(chosen, { kind: "unsaved-chat", className: given.hydrology, newChat: guide.newChat }).workspace;
+		assert.equal(guideHere(back, given.hydrology)?.id, guide.id);
+		assert.equal(modeMenu(back).says, "Guide me, locked while you are being guided", away.kind);
+		assert.deepEqual(modeSeen(run(back, { kind: "stopGuide" }).workspace), unlockedIn("Worked example"), away.kind);
+	}
 });
 
 test("asking about specific files (AS-11): picking files is allowed in Guide me", () => {
