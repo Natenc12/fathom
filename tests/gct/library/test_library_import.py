@@ -11,6 +11,7 @@ import errno
 import io
 import os
 import sqlite3
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -21,7 +22,7 @@ from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter, apply_configuration
 from pypdf.generic import NameObject, NullObject, NumberObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -271,7 +272,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
     path = write_restricted_pdf(
         files / "Reading.pdf", ["Stomata open in light", None, "Guard cells swell"], algorithm
     )
-    assert parse.PdfReader(path).is_encrypted
+    assert PdfReader(path).is_encrypted
 
     result = import_file(library, biology, path)
 
@@ -484,12 +485,24 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
     assert library.check() == []
 
 
+def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkeypatch):
+    """It is loaded with the first file, so its absence no longer shows when Fathom opens."""
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+    monkeypatch.setitem(sys.modules, "pypdf.errors", None)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Refused)
+    assert result.reason is RefusalReason.INSTALL_INCOMPLETE
+    assert library.list_documents(biology) == []
+
+
 def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, files):
     path = write_pdf(files / "Slides.pdf", ["Stomata open in light", None, "Guard cells swell"])
     path.write_bytes(b"junk\n" + path.read_bytes())
     assert path.stat().st_size > 1000
 
-    with parse.apply_configuration(maximum_declared_stream_length=1000):
+    with apply_configuration(maximum_declared_stream_length=1000):
         result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)

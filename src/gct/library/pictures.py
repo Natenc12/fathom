@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from gct.ingest.apart import Attempt, Drawer, NotStartedError
-from gct.ingest.pictures import PagePicture
+from gct.ingest.drawn import PagePicture
 from gct.library.store import Library, LibraryError, LibraryUnavailableError
 
 PAGES_PER_STEP = 12
