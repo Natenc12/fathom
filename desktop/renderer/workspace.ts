@@ -862,15 +862,18 @@ export function mayFindMore(now: Workspace, className: string, { reply, mode }: 
 	return mode === undefined || addedSince(now, className, reply).length > 0;
 }
 
-function aimedAsAsked(now: Workspace, className: string, reply: SavedReply): Workspace {
+function aimedAsAsked(now: Workspace, className: string, { pickedFiles: asked = [], ...reply }: SavedReply): Workspace {
 	const aimed = aimedFiles(now, className);
-	const asked = reply.pickedFiles ?? [];
-	const samePicked = aimed.map((file) => file.filename).sort().join("\u0000") === [...asked].sort().join("\u0000");
-	if (asked.length > 0 && !samePicked) {
+	const added = addedSince(now, className, reply);
+	if (aimed.length === 0 || added.length === 0 || aimed.some((file) => added.includes(file))) {
 		return now;
 	}
-	const searched = asked.length === 0 ? [] : [...aimed, ...addedSince(now, className, reply)];
-	return { ...now, aimed: { ...now.aimed, [className]: [...new Set(searched.map((file) => file.id))] } };
+	const named = filesOf(now, className).filter((file) => asked.includes(file.filename) && !added.includes(file));
+	if (asked.length > 0 && (named.length !== aimed.length || !named.every((file) => aimed.includes(file)))) {
+		return now;
+	}
+	const searched = asked.length === 0 ? [] : [...aimed, ...added];
+	return { ...now, aimed: { ...now.aimed, [className]: searched.map((file) => file.id) } };
 }
 
 function answered(now: Workspace, asked: AskView): Step {

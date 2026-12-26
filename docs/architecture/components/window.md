@@ -45,10 +45,11 @@ it needs and draws what comes back.
   the class now: once a file was added after the question, and in a chat opened again, because the
   library does not save that a chat was moved from another class. Right after a refusal it is not
   there, since the same files would be searched. It asks the question as it was understood, at the
-  end of the chat, in the mode the message box shows. A question that searched the whole class
-  searches the whole class again, and files picked by then are taken off. If the files picked are
-  still the ones the refusal names, the files added since join them; otherwise it searches what the
-  message box shows. Red marks that nothing was answered; the words and the button keep it calm and
+  end of the chat, in the mode the message box shows. It searches what the message box
+  shows, unless that leaves out every file added since. Then a question that searched the whole class
+  searches the whole class again, and the picked files are taken off; one limited to picked files
+  takes the added files along, if the box still has the ones the refusal names that are left in the
+  class. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
