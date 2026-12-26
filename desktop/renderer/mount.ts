@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid, signingIn } from "./workspace.ts";
+import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid, signingIn, draftOf, withWords } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -838,7 +838,7 @@ function showInList(root: PageRoot, row: string | undefined, renamed: string | u
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
 	const mapDrawn = root.querySelector(".topic-row") !== null;
-	const atOnce = message === undefined || message.kind === "narrow" || (message.kind === "command" && message.command !== "toggle-sidebar");
+	const atOnce = message === undefined || message.kind === "narrow" || message.kind === "tight" || (message.kind === "command" && message.command !== "toggle-sidebar");
 	root.querySelector(".app")?.setAttribute("data-slides", String(!atOnce));
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
@@ -884,6 +884,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
 			return;
+		case "topic":
+		case "sits":
+			if (now.tight) {
+				focusPanel();
+			}
+			return;
 		case "search":
 		case "making":
 		case "menu":
@@ -907,6 +913,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
 			if (opens) {
 				focusWhatOpened(message.command === "back");
+			} else if (now.listOver) {
+				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
 			} else {
 				focusQuestion();
 			}
@@ -1126,7 +1134,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 }
 
 const longestDoubleClick = 2000;
-export const sourcesGatherFor = 250;
+export const gatherFor = 250;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
@@ -1305,6 +1313,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			land();
+			if (now.tight && cursor() === null && openOver(now).length === 0 && (inside(held, ".sidebar") || inside(cameFrom, ".sidebar"))) {
+				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
+			}
 			for (const place of leavesBox ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
 				if (cursor() === null && place !== null) {
 					rest(place);
@@ -1340,23 +1351,31 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
-	let sourcesWaitToBeDrawn = false;
-	const drawSourcesTogether = (arrived: Message): void => {
-		if (sourcesWaitToBeDrawn) {
+	let savedDrafts = now.drafts;
+	const keepDrafts = (dispatch: Dispatch): void => {
+		if (now.drafts !== savedDrafts) {
+			savedDrafts = now.drafts;
+			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
+		}
+	};
+	let waitsToBeDrawn = false;
+	const drawTogether = (arrived: Message): void => {
+		if (waitsToBeDrawn) {
 			return;
 		}
-		sourcesWaitToBeDrawn = true;
-		later(clock, sourcesGatherFor, () => {
-			sourcesWaitToBeDrawn = false;
-			if (now.peeks !== drawn.peeks) {
+		waitsToBeDrawn = true;
+		later(clock, gatherFor, () => {
+			waitsToBeDrawn = false;
+			if (now !== drawn) {
 				redraw(dispatch, arrived);
 			}
 		});
 	};
 	const dispatch: Dispatch = (message) => {
-		if (message.kind === "peeked") {
+		const pageCount = message.kind === "progress" && message.progress.step === "read" && message.progress.number < message.progress.of;
+		if (message.kind === "peeked" || pageCount) {
 			now = update(now, message).workspace;
-			drawSourcesTogether(message);
+			drawTogether(message);
 			return;
 		}
 		if (message.kind === "listen" && !listeningNow(now)) {
@@ -1371,6 +1390,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = spokenOver + message.heard.text;
 				field.setSelectionRange?.(field.value.length, field.value.length, "none");
 				grow(field);
+				now = now.chosen === undefined ? now : withWords(now, now.chosen, field.value);
 			}
 		}
 		if (message.kind === "heard" && message.heard.heard === "level") {
@@ -1394,6 +1414,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		if (pageShowsAlready(now, message, step.workspace)) {
 			now = step.workspace;
+			keepDrafts(dispatch);
 			keepUnanswered(dispatch);
 			return;
 		}
@@ -1401,16 +1422,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (step.workspace !== now) {
 			const previous = now;
 			now = step.workspace;
-			const dictationEnded = hearing(previous) && now.voice?.phase !== previous.voice?.phase;
 			redraw(dispatch, message);
-			const shown = dictationEnded && questionField()?.value !== previous.draft ? questionField()?.value : undefined;
-			if (shown !== undefined) {
-				now = { ...now, draft: shown };
-			}
 			const field = questionField();
-			if (field?.value === previous.draft && now.draft !== previous.draft) {
-				field.value = now.draft;
-				spokenOver = spacedForSpeech(now.draft);
+			const before = draftOf(previous, previous.chosen);
+			const sameClass = now.chosen === previous.chosen;
+			const draft = draftOf(now, now.chosen);
+			if (field !== null && field.value !== draft && (!sameClass || field.value === before)) {
+				field.value = draft;
+				spokenOver = spacedForSpeech(draft);
 				grow(field);
 				if (message.kind === "asked" || message.kind === "guided") {
 					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
@@ -1429,6 +1448,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				dispatch({ kind: "uncopy" });
 			});
 		}
+		keepDrafts(dispatch);
 		keepUnanswered(dispatch);
 		if (requests.length > 0) {
 			send(requests, dispatch);
@@ -1445,6 +1465,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	};
 	follow("(prefers-color-scheme: dark)", (matches) => ({ kind: "lookSeen", look: matches ? "dark" : "light" }));
 	follow("(width < 880px)", (narrow) => ({ kind: "narrow", narrow }));
+	follow("(width < 520px)", (tight) => ({ kind: "tight", tight, typing: tight && inside(root.ownerDocument.activeElement, ".main input, .main textarea") }));
 	draw(root, now, dispatch, undefined, drag, false);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
@@ -1480,14 +1501,17 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			dispatch({ kind: "modes", open: false });
 			dispatch({ kind: "adding", open: undefined });
 		}
+		if (now.listOver && !inside(event.target as PageElement | null, ".sidebar, .sidebar-button, .popup, .menu-scrim, .toast")) {
+			dispatch({ kind: "list-away" });
+		}
 	});
 	root.ownerDocument.addEventListener?.("keydown", (event) => {
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
 		const taken = event.defaultPrevented === true || covered || inside(event.target as PageElement | null, "input, textarea");
-		if (beside !== undefined && !taken && keyName(event) === "Escape") {
+		if ((now.listOver || beside !== undefined) && !taken && keyName(event) === "Escape") {
 			event.preventDefault();
-			dispatch(shutting[beside]);
+			dispatch(now.listOver || beside === undefined ? { kind: "sidebar" } : shutting[beside]);
 		}
 	});
 	pressOnce(root);
