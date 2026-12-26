@@ -948,7 +948,7 @@ function closedBefore(className: string): string {
 	return `Fathom closed before your question in ${apart(className)} was answered. Go back to it to try again.`;
 }
 
-function stoppedBefore(className: string): string {
+function stoppedByStudent(className: string): string {
 	return `You stopped your question in ${apart(className)}. Go back to it to try again.`;
 }
 
@@ -957,7 +957,7 @@ function awaitingAVisit(now: Workspace): (FailedAsk | Guided)[] {
 }
 
 function goBackWords(all: (FailedAsk | Guided)[]): string[] {
-	return all.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), closedBefore(className), stoppedBefore(className)]);
+	return all.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), closedBefore(className), stoppedByStudent(className)]);
 }
 
 function visited(before: Workspace, now: Workspace): string[] {
@@ -1150,7 +1150,7 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
-	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, kept.stopped === true ? stoppedBefore(className) : closedBefore(className));
+	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, kept.stopped === true ? stoppedByStudent(className) : closedBefore(className));
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
