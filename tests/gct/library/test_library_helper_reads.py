@@ -565,7 +565,7 @@ def test_a_question_stopped_as_it_begins_never_reaches_the_model(serve: Callable
         return model
 
     served = serve(generator)
-    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    served.send("ask", **HYDROLOGY, question="Why?", conversation=1)
     assert choosing.started.wait(WAIT)
     served.send("stop-ask", target="ask")
     assert served.next()["id"] == "stop-ask"
