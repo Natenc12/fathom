@@ -3081,14 +3081,15 @@ function readsAfterRename(step: Step, from: string, to: string): Step {
 	}
 	const { reading, viewing, talks } = step.workspace;
 	const talk = namedIn(talks, to);
-	if (talk?.opening !== undefined && talk.conversation !== null) {
+	if (talk !== undefined && (talk.opening !== undefined || talk.failed !== undefined) && talk.conversation !== null) {
 		step = joined(step, loadConversation(step.workspace, to, talk.conversation));
 	}
-	if (viewing?.className === to && viewing.view === undefined) {
+	if (viewing?.className === to && viewing.view?.shown !== "page") {
 		step = joined(step, readFilePage(step.workspace, viewing));
 	}
 	if (reading?.className === to) {
-		return joined({ ...step, requests: [...(step.requests ?? []), ...lookupFor(reading)] }, drawing(step.workspace, { ...reading, drawing: [] }));
+		const again = reading.source?.shown === "source" ? reading : { ...reading, source: undefined };
+		return joined({ ...step, requests: [...(step.requests ?? []), ...lookupFor(again)] }, drawing(step.workspace, { ...again, drawing: [] }));
 	}
 	return step;
 }
