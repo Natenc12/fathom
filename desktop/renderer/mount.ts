@@ -1123,7 +1123,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			land();
-			for (const place of leavesBox ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
+			const stop = [held, owed].find((each) => each?.isConnected === false && nodeOf(each)?.click?.kind === "stop");
+			if (stop !== undefined && stop === owed) {
+				owed = undefined;
+			}
+			for (const place of leavesBox || stop !== undefined ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
 				if (cursor() === null && place !== null) {
 					rest(place);
 				}

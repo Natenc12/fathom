@@ -273,7 +273,7 @@ function comingClasses(now: Workspace): Node | false {
 
 function stopWords(now: Workspace): string {
 	const [current, waiting] = [unfinished(now) ? now.importing?.className : undefined, queuedPaths(now).length];
-	const also = waiting === 0 ? "" : `${current === undefined ? "" : " and "}${counted(waiting, "waiting file")}`;
+	const also = waiting === 0 ? "" : `${current === undefined ? "" : ", and "}${counted(waiting, "waiting file")}`;
 	return `Stop adding ${current === undefined ? "" : `files to ${current}`}${also}`;
 }
 
@@ -289,7 +289,7 @@ function importLine(now: Workspace): Node | false {
 	if (className === undefined || addingShownHere(now)) {
 		return false;
 	}
-	const done = importing?.steps.reduce((sum, step) => sum + (step.step === "finished" ? 1 : step.step === "read" ? step.number / step.of : 0), 0) ?? 0;
+	const done = importing?.steps.reduce((sum, step) => sum + (step.step === "finished" ? 1 : step.step === "read" ? step.number / (step.of + 1) : 0), 0) ?? 0;
 	const words = now.stopping ? "Stopping\u2026" : importing === undefined ? `${counted(waiting, "file")} waiting` : [progressWords(importing), waiting > 0 && `${String(waiting)} waiting`].filter((part) => part !== false).join(" \u00b7 ");
 	return h(
 		"div",
@@ -313,6 +313,9 @@ function addingSaid(now: Workspace): string {
 	const underRefusal = now.chosen === importing?.className && now.tab === "ask" && addedFrom?.batch === importing?.batch;
 	if (importing === undefined || importing.result !== undefined || underRefusal) {
 		return "";
+	}
+	if (now.stopping) {
+		return "Stopping.";
 	}
 	const waiting = queuedPaths(now).length;
 	return `Adding ${counted(importing.paths.length, "file")} to ${importing.className}.${waiting === 0 ? "" : ` ${counted(waiting, "more file")} waiting.`}`;

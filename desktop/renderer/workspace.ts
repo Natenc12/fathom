@@ -1739,7 +1739,7 @@ function removing(now: Workspace, target: Target): Step {
 		menu: undefined,
 		renaming: undefined,
 		pending: [...base.pending, { id, target, committing: false }],
-		toast: { id, text: `Deleted ${label}${waiting === 0 ? "" : `. ${waiting === 1 ? "The file" : `The ${String(waiting)} files`} waiting to be added to it ${waiting === 1 ? "is" : "are"} dropped too.`}`, undo: { kind: "restore" } },
+		toast: { id, text: `Deleted ${label}${waiting === 0 ? "" : `. Its ${waiting === 1 ? "waiting file" : `${String(waiting)} waiting files`} will not be added.`}`, undo: { kind: "restore" } },
 	};
 	if (target.kind === "file" && aimedFiles(base, className).some((file) => file.id === target.id) && aimedFiles(next, className).length === 0) {
 		next = { ...next, toast: { id, text: `${label} was removed, so questions search all files again`, undo: { kind: "restore" } } };
@@ -2633,11 +2633,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return joined(failed, picked(failed.workspace, view.name));
 		}
 		case "progress": {
-			const { importing } = now;
-			if (importing?.batch !== message.progress.batch) {
+			const { progress } = message;
+			if (!importsOf(now).some((each) => each.batch === progress.batch)) {
 				return { workspace: now };
 			}
-			return { workspace: { ...now, importing: { ...importing, steps: withProgress(importing.steps, message.progress) } } };
+			const stepped = (each: Importing): Importing => (each.batch === progress.batch ? { ...each, steps: withProgress(each.steps, progress) } : each);
+			return { workspace: { ...now, importing: now.importing && stepped(now.importing), imported: now.imported.map(stepped) } };
 		}
 		case "imported": {
 			const { importing } = now;

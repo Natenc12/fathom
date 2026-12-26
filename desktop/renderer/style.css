@@ -984,13 +984,32 @@ kbd {
 	grid-column: 1 / -1;
 }
 
+.adding:last-child {
+	margin-bottom: 10px;
+}
+
 .main > .adding {
-	padding: 4px 24px 8px;
+	padding: 4px 24px;
+}
+
+.main > .adding .adding-words {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 10px;
+}
+
+.main > .adding .adding-name {
+	max-width: 100%;
+}
+
+.main > .adding .bar {
+	display: none;
 }
 
 .coming {
 	flex: none;
-	padding: 0 2px 4px 10px;
+	padding: 0 10px 4px;
 	list-style: none;
 }
 
@@ -1031,6 +1050,12 @@ kbd {
 	font: inherit;
 	font-weight: 600;
 	cursor: pointer;
+}
+
+.adding .act {
+	margin: 0 -6px;
+	padding: 5px 6px;
+	border-radius: 6px;
 }
 
 .adding .act:disabled {
