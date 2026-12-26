@@ -131,7 +131,11 @@ it needs and draws what comes back.
   the card when the guide is asked again. The line that files were added stays with the guide that ended.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
-  until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
+  until Stop guiding or Explain it to me. After Fathom is quit or crashes it is put aside in its chat
+  with its row, at the last step that had come, and does not open by itself. A try sent for a step still being written
+  is back in its box. A guide whose first step had not come is not kept: its question is, like any
+  question Fathom was closed on. One that ended is not kept. How it is saved is on the
+  [bridge](bridge.md) page. Another chat, a new chat, another
   class or Home puts it aside, also while its next step is being written. That step goes to its own
   guide with anything said about it, and one that fails or cannot be checked is told in the usual
   notice. A guide that comes back on screen shows its last step. While the guide is under way, the chat's
@@ -326,9 +330,9 @@ it needs and draws what comes back.
   chat is not open, they go there when that chat is opened. One exception: words typed ahead in a guide
   started from an answer, whose first step is stopped from another chat, go straight into the box open
   there. No words replace others, and sending one try leaves words typed in the other field. A try goes with
-  its chat when that is moved, and is deleted with it, unless Undo is pressed. A guide is gone after
-  Fathom is quit, but its unsent words, and a typed try whose step had not come, are saved and are in the class's
-  box at the next start. A dictation stops
+  its chat when that is moved, and is deleted with it, unless Undo is pressed. After a quit the tries are
+  back in their guide. Words typed ahead of a first step that had not come, and those of a guide that ended,
+  are in the class's box at the next start. A dictation stops
   when the box changes owner, and what was heard stays with the box it was spoken into.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
@@ -346,7 +350,8 @@ it needs and draws what comes back.
   a failed question is also kept over a quit, like the question described next, whatever else is asked
   meanwhile. Of several with a card, the latest is kept. Failed questions follow a moved chat and a renamed class,
   go with a deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that
-  failed has no card: its try stays in the guide, ready to send, until the guide is closed.
+  failed has no card: its try stays in the guide, ready to send, until the guide is closed, also after a quit.
+  The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
   being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
@@ -392,10 +397,10 @@ it needs and draws what comes back.
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. One question
-  is kept at most, and the one being asked comes first. A Guide me question starts again from the first step. If other words were typed in
+  is kept at most, and the one being asked comes first. A Guide me question whose first step had not come starts again from it. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed. If the person has already opened a class when the question comes
-  back, they stay there, a notice names the question's class, and the question is on such a card. (A
+  back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
 - **A refused file is not passed over.** If an import ends while its list of files is not on screen,
@@ -505,7 +510,7 @@ it needs and draws what comes back.
   or crashes, the words are back in the box when that chat is opened or Review or a quiz asks that
   question again, also if they were being checked, until they are graded or erased.
   A review and a quiz that hold the same question share its words. Typed answers go where their chat or class goes, and with its delete, or that of the question's file, once Undo is over.
-  An answer typed in Guide me is not kept, because the guide itself is not.
+  An answer typed in Guide me is kept with its guide.
   Coming back to a half-typed answer in Review, the cursor is in it, after its last word. The same goes
   for one under an example, or a try in a guide's card, when the cursor was last in it before the chat
   was left, it is in sight and the message box is empty. Otherwise, and always with ⌘L, the cursor is
