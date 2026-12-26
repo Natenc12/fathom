@@ -629,7 +629,7 @@ def test_an_upgraded_library_saves_lists_and_shows_conversations(
 
     code, out = tutor("ask", "Hydrology", COVERED)
     assert code == 0
-    assert "Your library was upgraded to work with this version of the tutor." in out
+    assert "Your library was upgraded to work with this version of Fathom." in out
     assert out.endswith(f"\n{follow_up(path, 'Hydrology', 1)}\n")
     assert tutor("conversations", "Hydrology")[1].endswith(
         f"Conversations in Hydrology:\n  1. 2026-12-06, 1 question: {COVERED}\n"
@@ -813,7 +813,7 @@ def test_a_version_4_library_keeps_its_conversations_and_takes_follow_ups(
     )
 
     assert code == 0, out.getvalue()
-    assert "Your library was upgraded to work with this version of the tutor." in out.getvalue()
+    assert "Your library was upgraded to work with this version of Fathom." in out.getvalue()
     assert f"\nUnderstood as: {LEANING_REWRITTEN}\n" in out.getvalue()
     assert rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
     assert rows(path, "SELECT * FROM messages")[:1] == kept
