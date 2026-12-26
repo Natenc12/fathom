@@ -279,12 +279,15 @@ it needs and draws what comes back.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **One hidden line tells a screen reader how things ended.** A line that arrives with its words
   already in it is often not read out. So one status line, which nobody sees, is always in the page,
-  and a short outcome is put in it: an answer, a refusal, a hint, a step shown, a try checked, files
-  added, or why any of these failed. It names the class when that is not the one on screen, and is
+  and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
+  shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
+  why any of these failed. It names the class when that is not the one on screen, and is
   emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
   the line says only that it was not answered. A question that failed off screen is said in the words
-  of its notice, which is then not a status itself. How many files were added is said only once the
+  of its notice. The words of every passing notice go in the line too, with that Undo is there, and no
+  notice is a status itself. A Review question is not put in the line: it describes its answer box, so
+  it is read when the cursor lands there. How many files were added is said only once the
   class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **Questions are headings.** A screen reader can go from question to question in a chat, and to the

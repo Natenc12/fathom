@@ -954,6 +954,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			const held = page.activeElement;
 			const hadBox = questionField() !== null;
+			const inReview = inside(held, ".q-card");
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			const open = openInList(now);
@@ -982,7 +983,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && phase !== now.review.session?.phase;
 			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
 				const current = cursor();
-				if (current === null ? now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
+				if (current === null ? inReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
 					root.querySelector(".review-session")?.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
 				}
 			}

@@ -186,6 +186,79 @@ test("an empty answer cannot be sent, and a check that fails keeps the question 
 	assert.equal(broken.workspace.review.session?.phase, "asking");
 });
 
+function spoken(now: Workspace): string {
+	return texts(only(nodes(view(now), (each) => each.key === "announcement")));
+}
+
+function saidBeside(now: Workspace): string[] {
+	return nodes(only(withClass(view(now), "review-screen")), (each) => each.attrs["role"] === "status" || each.attrs["role"] === "alert").map(texts);
+}
+
+test("screen reader: a Review question belongs to its answer box, in a review and in a quiz", () => {
+	const quiz = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Base flow", scope: { file: first.file, firstPage: 3, lastPage: 3 } } } }).workspace;
+	const quizzing = run(quiz, { kind: "review", message: { kind: "started", ticket: quiz.review.ticket, view: { shown: "started", className: given.hydrology, cards: [first], total: 1, trouble: null } } }).workspace;
+	for (const now of [started(onReview.workspace), quizzing]) {
+		const described = only(nodes(view(now), (each) => each.tag === "textarea" && each.attrs["name"] === "answer")).attrs["aria-describedby"];
+		assert.ok(described);
+		assert.equal(texts(only(nodes(view(now), (each) => each.attrs["id"] === described))), first.question);
+		assert.equal(spoken(now), "", "the cursor in the box already has the question read out");
+	}
+});
+
+test("screen reader: a Review result and the end of a review are each said once, in the window's one line, and go when the student moves on", () => {
+	const quote = "Your notes say: “Base flow is the part of stream flow that comes from groundwater seeping into the channel.” From watershed-notes.pdf, page";
+	const graded = afterFirstAnswer();
+	assert.equal(spoken(graded.workspace), `Remembered, back in 3 days. ${quote} 3.`);
+	assert.deepEqual(saidBeside(graded.workspace), []);
+	const grown = run(graded.workspace, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [hydrology] } } }, { kind: "review", message: { kind: "more", ticket: graded.more, view: { shown: "more", className: given.hydrology, card: second, trouble: null } } }).workspace;
+	assert.equal(spoken(grown), spoken(graded.workspace), "a late reply says the result again or takes it back");
+	const next = run(grown, { kind: "review", message: { kind: "next" } }).workspace;
+	assert.equal(spoken(next), "");
+	const checking = run(next, { kind: "review", message: { kind: "answer", answer: null } });
+	const missed = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(second, "missed", 1) } }).workspace;
+	assert.equal(spoken(missed), `Not yet, back tomorrow. ${quote} 4.`);
+	const away = run(checking.workspace, { kind: "pick", className: given.cellBiology }, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(second, "missed", 1) } }).workspace;
+	assert.equal(spoken(away), `Hydrology: Not yet, back tomorrow. ${quote} 4.`);
+
+	const done = run(missed, { kind: "review", message: { kind: "next" } }).workspace;
+	const card = only(withClass(view(done), "done"));
+	const [heading, summary] = [only(nodes(card, (each) => each.tag === "h2")), only(withClass(card, "muted"))].map(texts);
+	assert.equal(spoken(done), "Done for today. 1 remembered, 1 back tomorrow.");
+	assert.equal(spoken(done), `${heading ?? ""}. ${summary ?? ""}`);
+	assert.deepEqual(saidBeside(done), []);
+	const refreshed = run(done, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 1 }] } } }).workspace;
+	assert.equal(spoken(refreshed), spoken(done), "what is due later is not said on top");
+	assert.equal(spoken(run(done, { kind: "review", message: { kind: "end" } }).workspace), "");
+
+	const short = run(graded.workspace, { kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: graded.more, view: { shown: "more", className: given.hydrology, card: null, trouble: null } } }).workspace;
+	assert.equal(spoken(short), "Done for today. 1 remembered. No more questions could be written from your pages today.");
+});
+
+test("screen reader: a review that cannot start and an answer that cannot be checked are each said once, and only that it failed when a banner says why", () => {
+	const problem = { shown: "problem", message: "Claude is busy." } as const;
+	const signedOut = { shown: "problem", message: "Claude is signed out.", signedOut: true } as const;
+	const stopped = { shown: "stopped", message: "The tutor stopped working." } as const;
+	const begun = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
+	const checking = run(started(onReview.workspace), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	const start = (from: Workspace, view: typeof problem | typeof signedOut | typeof stopped): Workspace => run(from, { kind: "review", message: { kind: "started", ticket: from.review.ticket, view } }).workspace;
+	const check = (from: Workspace, view: typeof problem | typeof signedOut | typeof stopped): Workspace => run(from, { kind: "review", message: { kind: "graded", ticket: from.review.ticket, view } }).workspace;
+	const ends: [Workspace, string][] = [
+		[start(begun, problem), "Claude is busy."],
+		[start(begun, signedOut), "Review did not start."],
+		[start(run(begun, { kind: "stopped", message: stopped.message }).workspace, stopped), "Review did not start."],
+		[check(checking, problem), "Claude is busy."],
+		[check(checking, signedOut), "Not checked."],
+		[check(run(checking, { kind: "stopped", message: stopped.message }).workspace, stopped), "Not checked."],
+	];
+	for (const [now, words] of ends) {
+		assert.equal(spoken(now), words);
+		assert.deepEqual(saidBeside(now), []);
+		assert.equal(withClass(view(now), "trouble").length, 1, "the words are still on the page");
+	}
+	const again = run(check(checking, problem), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	assert.equal(spoken(again), "", "a second try leaves the first failure in the line");
+});
+
 test("Show the page (brief): opens the cited page in the reading panel and keeps the question", () => {
 	const asking = started(onReview.workspace);
 	const shown = run(asking, clicked(button(view(asking), "Show the page")));

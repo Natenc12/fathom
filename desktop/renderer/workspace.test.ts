@@ -1319,7 +1319,7 @@ test("screen reader: each way a question can end is said once, in a line that is
 		["an unsaved answer", asked({ shown: "unsaved", className: given.hydrology, notice: null, reply: { ...given.grounded, citations: [] }, message: "Not saved." }), "Answer ready. Not saved."],
 		["a notice", asked({ shown: "answered", className: given.hydrology, conversation: 4, notice: "Searched by words only.", reply: { ...given.grounded, citations: [] } }), "Answer ready. Searched by words only."],
 		["a failure", asked(problem), "Claude is busy."],
-		["a hint", guideOver(baseFlowStep), "Hint ready."],
+		["a hint", guideOver(baseFlowStep), `Hint ready. ${baseFlowStep.question}`],
 		["a guide the files do not cover", guideOver({ shown: "refusal", className: given.hydrology, notice: null, gaps: [] }), "Not answered. Nothing in your files for this class covers this question, so there is nothing to guide you through."],
 		["an unchecked step", guideOver({ shown: "unchecked", className: given.hydrology, notice: null, reasons: [] }), "Not checked. This step could not be checked against your pages, so it is not shown."],
 		["a failed step", guideOver(problem), "Claude is busy."],
@@ -1340,7 +1340,7 @@ test("screen reader: an outcome in a class that is not on screen names the class
 	assert.equal(spoken(ask(afterAnswers(given.grounded), "And quick flow?").workspace), "");
 });
 
-test("screen reader: a question that failed off screen is said once, in the words of its notice, and other notices are still a status of their own", () => {
+test("screen reader: a question that failed off screen is said once, in the words of its notice, and a later notice is said too", () => {
 	const words = "Your question in Hydrology was not answered. Go back to it to try again.";
 	const problem = { shown: "problem", message: "Claude is busy." } as const;
 	const asking = ask(inHydrology, "What is base flow?").workspace;
@@ -1356,16 +1356,47 @@ test("screen reader: a question that failed off screen is said once, in the word
 			assert.deepEqual(spokenElsewhere(back, "Claude is busy"), []);
 			assert.ok(button(view(back), "Ask again"));
 			const later = run(away, { kind: "questionProblem", action: "clear" }).workspace;
-			assert.equal(only(withClass(view(later), "toast")).attrs["role"], "status");
+			assert.equal(spoken(later), "Fathom couldn’t clear the saved question. It may appear again next time.");
 		}
 	}
 	const deleted = run(run(asking, { kind: "pick", className: given.cellBiology }).workspace, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, { kind: "asked", view: problem }).workspace;
 	assert.equal(texts(only(withClass(view(deleted), "toast-text"))), `Deleted Medieval Trade ${words}`);
 	assert.equal(spoken(deleted), words);
 	assert.deepEqual(spokenElsewhere(deleted, words), []);
-	for (const next of [{ kind: "questionProblem", action: "clear" }, { kind: "classes", view: problem }] satisfies Message[]) {
-		assert.equal(only(withClass(view(run(deleted, next).workspace), "toast")).attrs["role"], "status", `a notice added after it is not said: ${next.kind}`);
+	for (const [next, added] of [[{ kind: "questionProblem", action: "clear" }, "Fathom couldn’t clear the saved question. It may appear again next time."], [{ kind: "classes", view: problem }, "Claude is busy."]] satisfies [Message, string][]) {
+		assert.equal(spoken(run(deleted, next).workspace), added, `a notice added after it is not said: ${next.kind}`);
 	}
+});
+
+test("screen reader: a passing notice is said in the line and is no status itself, with its Undo, and not once the Undo has gone", () => {
+	const deleted = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	assert.equal(spoken(deleted), "Deleted Medieval Trade. Undo is available.");
+	assert.deepEqual(spokenElsewhere(deleted, "Deleted"), []);
+	assert.equal(spoken(run(deleted, { kind: "undo" }).workspace), "");
+	assert.equal(spoken(run(deleted, { kind: "expired", id: deleted.toast?.id ?? -1 }).workspace), "");
+	assert.equal(spoken(run(deleted, { kind: "home" }).workspace), "", "said again on Home");
+	const again = run(deleted, { kind: "remove", target: { kind: "class", name: given.cellBiology } }).workspace;
+	assert.equal(spoken(again), `Deleted ${given.cellBiology}. Undo is available.`);
+	const refused = run(inHydrology, { kind: "drop", paths: ["/a/notes.txt"] }).workspace;
+	assert.equal(spoken(refused), "Only PDF and PowerPoint files can be added.");
+	assert.equal(spoken(run(refused, { kind: "drop", paths: ["/a/notes.txt"] }).workspace), "Only PDF and PowerPoint files can be added.\u00a0", "the same notice again");
+	const answered = run(ask(deleted, "What is base flow?").workspace, { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }) }).workspace;
+	assert.equal(spoken(answered), "Answer ready.", "an Undo that still shows is said again with the answer");
+});
+
+test("screen reader: signing in to Claude and adding files are each said in one place, and a file's page count is not read out page by page", () => {
+	const roles = (now: Workspace): unknown => only(withClass(view(now), "claude-foot")).attrs["role"];
+	const out = checkedAs(loaded, { state: "signed-out" });
+	const waiting = run(out, { kind: "signIn" }).workspace;
+	const ready: Message = { kind: "status", view: { shown: "ready", claude: { state: "ready", email: null, plan: null } } };
+	const back = run(waiting, { kind: "signInEnded", end: "signed-in" }, ready).workspace;
+	assert.deepEqual([out, waiting, back].map(roles), [undefined, undefined, undefined], "the banner or the notice already says it");
+	assert.equal(spoken(back), "Signed in to Claude. Fathom is ready to answer.");
+	assert.equal(roles(run(checkedAs(loaded, { state: "unknown" }), { kind: "recheck" }, ready).workspace), "status", "nothing else says that Claude is ready after Try again");
+
+	const adding = run(addingToHydrology(inHydrology), { kind: "tab", tab: "files" }, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+	assert.ok(withClass(view(adding), "loading").length > 0);
+	assert.deepEqual(withClass(view(adding), "loading").flatMap((card) => nodes(card, (each) => each.attrs["role"] === "status")), []);
 });
 
 test("screen reader: removing a failed question takes back what was said about it", () => {
@@ -1443,7 +1474,7 @@ test("screen reader: when files are in, how many were added is said once, with w
 	const whole: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "scan.pdf", imported: true, message: "", length: "3 pages" } };
 	const unread = run(empty, whole, { kind: "imported", view: { ...allIn, files: [...allIn.files] } }, { kind: "classes", view: { shown: "problem", message: "The list could not be read." } }).workspace;
 	assert.equal(unread.tab, "files");
-	assert.equal(spoken(unread), "1 of 1 file added.", "opening Files when the list cannot be read wipes the count");
+	assert.equal(spoken(unread), "1 of 1 file added. The list could not be read.", "the count or the notice that shows with it is not said");
 });
 
 test("screen reader: the page is the window's main part, and each question, a practice problem, an open source or file and each file on the Map is a heading", () => {
@@ -4315,15 +4346,13 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	const moving = run(both, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace;
 	assert.deepEqual(moving.toast, { ...deleted.toast, text: `${deleted.toast?.text ?? ""} This chat moves as soon as Fathom finishes what it is doing.` });
 	assert.deepEqual(run(moving, { kind: "undo" }).workspace.pending, []);
-	const status = (now: Workspace): unknown => only(withClass(view(now), "toast")).attrs["role"];
 	const alreadySaid = { ...both, toast: deleted.toast && { ...deleted.toast, told: "Your question was not answered." } };
-	assert.equal(status(alreadySaid), undefined);
-	assert.equal(status(run(alreadySaid, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace), "status", "the added words are read aloud");
+	assert.equal(spoken(run(alreadySaid, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace), "This chat moves as soon as Fathom finishes what it is doing.", "the added words are read aloud");
 
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
 	assert.equal(run({ ...done, importing: adding.importing }, { kind: "undo" }).workspace.toast?.text, "This chat moves back as soon as Fathom finishes what it is doing.");
 	const failedSaid = { ...done, toast: done.toast && { ...done.toast, told: "Your question was not answered." }, changing: [{ renamed: given.hydrology }] };
-	assert.equal(status(run(failedSaid, { kind: "undo" }).workspace), "status", "why Undo waits is read aloud");
+	assert.equal(spoken(run(failedSaid, { kind: "undo" }).workspace), "Wait for this class to finish what it is doing, then press Undo again.", "why Undo waits is read aloud");
 
 	const checking = run(reviewing(1), answerCard).workspace;
 	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });

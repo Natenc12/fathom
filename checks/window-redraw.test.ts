@@ -1661,3 +1661,81 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 		);
 	}
 });
+
+const recordLiveRegions = `(() => {
+	const live = '[role=status], [role=alert], [aria-live]';
+	window.__said = [];
+	new MutationObserver((changes) => {
+		const added = changes.flatMap((change) => [...change.addedNodes]).filter((node) => node instanceof Element);
+		const touched = changes.map(({ target }) => (target instanceof Element ? target : target.parentElement)?.closest(live) ?? null);
+		const regions = new Set([...touched, ...added.flatMap((element) => [element.closest(live), ...element.querySelectorAll(live)])]);
+		for (const region of regions) if (region !== null && region.isConnected && region.textContent.trim() !== "") window.__said.push(region.textContent.trim());
+	}).observe(document.body, { subtree: true, childList: true, characterData: true });
+})()`;
+const saidSince = (page: WindowPage): Promise<string[]> => page.evaluate<string[]>("window.__said.splice(0)");
+const focusedInTree = async (page: WindowPage): Promise<{ role: unknown; name: unknown; description: unknown } | undefined> => {
+	interface Value {
+		value: unknown;
+	}
+	const { nodes } = (await page.send("Accessibility.getFullAXTree")) as { nodes: { role?: Value; name?: Value; description?: Value; properties?: { name: string; value: Value }[] }[] };
+	const found = nodes.findLast((each) => each.properties?.some(({ name, value }) => name === "focused" && value.value === true));
+	return found && { role: found.role?.value, name: found.name?.value, description: found.description?.value };
+};
+
+test("screen reader: in Chrome's accessibility tree the cursor lands in a box that carries the question, and the result, the end, a step and a notice are each said once", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(recordLiveRegions);
+		await page.evaluate(`(() => {
+			const info = { name: "Hydrology", due: 2, minutes: 1, total: 2, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] };
+			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
+			const card = (id, question) => ({ id, question, file: "week-01.pdf", unit: "page", pageOrSlide: id, passageId: "p-week-01.pdf-" + id });
+			tutor.startReview = (className) => Promise.resolve({ shown: "started", className, cards: [card(1, "What feeds base flow?"), card(2, "What is quick flow?")], total: 2, trouble: null });
+			const results = [{ shown: "problem", message: "Claude is busy." }, { outcome: "remembered", days: 3 }, { outcome: "missed", days: 1 }];
+			tutor.checkReview = (className, question) => Promise.resolve({ shown: "result", className, question, quote: "Quote " + question + ".", file: "week-01.pdf", unit: "page", pageOrSlide: question, passageId: "p-week-01.pdf-" + question, ...results.shift() });
+		})()`);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label^=Review]"));
+		await page.waitFor(byText(".review-screen .big-button", "Start review"));
+		await saidSince(page);
+
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(cursorOn(answerBox));
+		assert.deepEqual(await focusedInTree(page), { role: "textbox", name: "Your answer", description: "What feeds base flow?" });
+		await saidSince(page);
+
+		await page.type("rain");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(byText(".q-card .trouble", "Claude is busy."));
+		assert.deepEqual(await saidSince(page), ["Claude is busy."]);
+
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(cursorOn(byText(".q-card .big-button", "Next question")));
+		assert.deepEqual(await saidSince(page), ["Remembered, back in 3 days. Your notes say: “Quote 1.” From week-01.pdf, page 1."]);
+
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(cursorOn(answerBox));
+		assert.deepEqual(await focusedInTree(page), { role: "textbox", name: "Your answer", description: "What is quick flow?" });
+		await page.click(byText(".q-card .link-button", "I don’t know"));
+		await page.waitFor(cursorOn(byText(".q-card .big-button", "See how it went")));
+		assert.deepEqual(await saidSince(page), ["Not yet, back tomorrow. Your notes say: “Quote 2.” From week-01.pdf, page 2."]);
+
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(cursorOn(byText(".done .big-button", "Back to Ask")));
+		const [end, ...more] = await saidSince(page);
+		assert.match(end ?? "", /^Done for (?:today|now)\. 1 remembered, 1 back tomorrow\./);
+		assert.deepEqual(more, []);
+
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 4);
+		await saidSince(page);
+		await page.click(guideMeThrough);
+		await page.waitFor(onStep(1));
+		assert.deepEqual((await saidSince(page)).filter((words) => words.includes("What comes")), ["Hint ready. What comes at step 1?"]);
+
+		await page.click(q("[aria-label='More for Medieval Trade']"));
+		await page.click(byText(".popup .menu-item", "Delete"));
+		await page.waitFor(q(".toast-undo"));
+		assert.deepEqual(await saidSince(page), ["Deleted Medieval Trade. Undo is available."]);
+	}),
+);
