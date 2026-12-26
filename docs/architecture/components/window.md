@@ -268,6 +268,10 @@ it needs and draws what comes back.
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
   is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
   too long for the list ends in "…" and shows whole on hover.
+  Review does the same when questions could not be made or an answer could not be checked for that
+  reason, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
+  while the sign-in runs, and then to Ask again, Try again or the message box, unless the student has
+  gone elsewhere meanwhile.
   The window checks again when it regains focus, and after a sign-in ends well. It shows
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
@@ -316,7 +320,12 @@ it needs and draws what comes back.
   their smallest widths fit, so the class list, with the sign-in foot under it, steps aside while the
   right sidebar is open. Closing that brings it back, and so does Show or hide sidebar, which shuts what
   is open on the right. In a small window that is zoomed in, the class list alone can leave the page
-  less than 360px, and the chat narrows with it.
+  less than 360px, and the chat narrows with it, down to 300px. Below 520px, where even that does not
+  fit, the page has the whole window: the class list lies over it only while its button asks for it,
+  and goes once something in it is opened, the page is pressed or Esc. None of that is saved. A source,
+  a file or a topic then takes the page's place under the top bar, and the Map shows its topics until
+  one is clicked. Notices stay in sight above it. When the window gets this narrow while something is
+  being typed in the page, what is open on the right closes, so the words go on in their box.
   The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes

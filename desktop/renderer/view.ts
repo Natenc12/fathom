@@ -1,5 +1,5 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, hidesSignInBanner, needsSignIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf, canUndo, noticesOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -310,8 +310,9 @@ export const signInUnfinished = "Fathom can\u2019t answer yet: the sign-in to Cl
 export const signInWaiting = "Finish signing in on the Claude page in your browser. Fathom carries on by itself.";
 
 function signedOutHere(now: Workspace): boolean {
-	const { chosen } = now;
-	return chosen !== undefined && now.tab === "ask" && failedHere(now, chosen).at(-1)?.signedOut === true;
+	const { chosen, review } = now;
+	const reviewSaysSo = now.tab === "review" && review.session?.className === chosen && hidesSignInBanner(review.session);
+	return reviewSaysSo || (chosen !== undefined && now.tab === "ask" && failedHere(now, chosen).at(-1)?.signedOut === true);
 }
 
 function claudeBanner(now: Workspace): Node | false {
@@ -325,7 +326,7 @@ function claudeBanner(now: Workspace): Node | false {
 		);
 	}
 	if (now.signIn === "failed") {
-		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signInUnfinished), press("Try again", { kind: "signIn" }, { class: "primary-small" }));
+		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signInUnfinished), !signedOutHere(now) && press("Try again", { kind: "signIn" }, { class: "primary-small" }));
 	}
 	if (now.claude?.state === "signed-out" && !signedOutHere(now)) {
 		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signedOutBanner), press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" }));
@@ -333,11 +334,12 @@ function claudeBanner(now: Workspace): Node | false {
 	return false;
 }
 
-function signInAction(now: Workspace, { id, className }: FailedAsk): Node {
+function signInFirst(now: Workspace, again: Node): Node {
+	const look = { class: again.attrs["class"] ?? "", "data-sign-in": "" };
 	if (signingIn(now)) {
-		return h("button", { type: "button", class: "primary-small", disabled: "" }, "Signing in\u2026");
+		return h("button", { type: "button", ...look, disabled: "" }, "Signing in\u2026");
 	}
-	return now.claude?.state === "ready" ? press("Ask again", { kind: "askAgain", id }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }) : press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" });
+	return now.claude?.state === "ready" ? { ...again, attrs: { ...again.attrs, ...look } } : press("Sign in to Claude", { kind: "signIn" }, look);
 }
 
 const tabs: { tab: Tab; label: string; shortcut: string; glyph: keyof typeof actGlyphs }[] = [
@@ -1055,7 +1057,7 @@ function failedCard(now: Workspace, failed: FailedAsk): Node {
 	const entering = { "data-enter": `failed-${String(id)}` };
 	const card =
 		failed.signedOut === true
-			? h("article", { class: "answer claude-needed", ...entering }, h("p", { role: "alert" }, message), h("div", { class: "row" }, signInAction(now, failed)))
+			? h("article", { class: "answer claude-needed", ...entering }, h("p", { role: "alert" }, message), h("div", { class: "row" }, signInFirst(now, press("Ask again", { kind: "askAgain", id }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }))))
 			: mode === "guide"
 				? h("article", { class: "answer guide-card", "aria-label": "Guide me", ...entering }, h("p", { class: "trouble failed", role: "alert" }, message))
 				: h("article", { class: "answer state-error", ...entering }, ...paragraphsOf(message).map((paragraph) => h("p", { class: "text" }, paragraph)));
@@ -1214,7 +1216,7 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	);
 }
 
-function troubleNote(importing: Workspace["importing"]): Child {
+function troubleNote(importing: Workspace["importing"]): Node | false {
 	const result = importing?.result;
 	return result !== undefined && result.shown !== "done" && status("trouble", result.message);
 }
@@ -1266,10 +1268,10 @@ function filesScreen(now: Workspace, className: string): Node {
 						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
+				keyedIf("adding-trouble", troubleNote(importing)),
+				keyedIf("not-added", problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false)))),
 				partlyRead(now, className),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
-				troubleNote(importing),
-				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),
 				files.length === 0 && progress.length === 0 && importing === undefined && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
 			),
 		),
@@ -1373,6 +1375,12 @@ function nextLine(info: ReviewClass): string {
 
 function beginButton(className: string, label: string, disabled: boolean, topic?: QuizTopic): Node {
 	return press(label, { kind: "review", message: { kind: "begin", className, ...(topic === undefined ? {} : { topic }) } }, { class: "big-button", ...(disabled ? { disabled: "" } : {}) });
+}
+
+function againButton(now: Workspace, session: ReviewSession): Node {
+	const again = beginButton(session.className, "Try again", false, session.topic);
+	const button = needsSignIn(session) ? signInFirst(now, again) : again;
+	return { ...button, attrs: { ...button.attrs, "data-autofocus": "true" } };
 }
 
 function weekBars(info: ReviewClass): Node {
@@ -1591,7 +1599,7 @@ function pips(session: ReviewSession): Node {
 	);
 }
 
-function questionCard(session: ReviewSession): Node | false {
+function questionCard(now: Workspace, session: ReviewSession): Node | false {
 	const card = cardOf(session);
 	if (card === undefined) {
 		return false;
@@ -1644,7 +1652,12 @@ function questionCard(session: ReviewSession): Node | false {
 		: h(
 				"div",
 				{ class: "q-actions" },
-				h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+				keyed(
+					"check",
+					needsSignIn(session)
+						? signInFirst(now, h("button", { type: "submit", class: "big-button" }, "Try again", h("kbd", {}, "⌘↵")))
+						: h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+				),
 				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` }),
 				press("I don\u2019t know", { kind: "review", message: { kind: "answer", answer: null } }, { class: "link-button", ...(phase === "checking" ? { disabled: "" } : {}) }),
 			);
@@ -1679,7 +1692,8 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const buttons = h(
 		"div",
 		{ class: "q-actions center" },
-		press("Back to Ask", { kind: "tab", tab: "ask" }, { class: "big-button", "data-autofocus": "true" }),
+		needsSignIn(session) && againButton(now, session),
+		press("Back to Ask", { kind: "tab", tab: "ask" }, needsSignIn(session) ? { class: "quiet-button" } : { class: "big-button", "data-autofocus": "true" }),
 		press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 	);
 	if (!empty && info !== undefined && info.due > 0) {
@@ -1704,7 +1718,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 			"div",
 			{ class: "review-session" },
 			status("trouble", session.message ?? "The questions could not be made."),
-			h("div", { class: "q-actions" }, beginButton(session.className, "Try again", false, session.topic), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
+			h("div", { class: "q-actions" }, againButton(now, session), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
 		);
 	}
 	if (session.phase === "done") {
@@ -1721,7 +1735,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
 				iconButton("close", now.reading === undefined ? "End review  Esc" : "End review", { kind: "review", message: { kind: "end" } }, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
 			),
-			questionCard(session),
+			questionCard(now, session),
 		),
 		{ keys: { Escape: { message: now.reading === undefined ? { kind: "review", message: { kind: "end" } } : { kind: "back" } } } },
 	);
@@ -2183,7 +2197,7 @@ export function view(now: Workspace): Node {
 				: beside === "topic" && chosen !== undefined && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
-		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", style: frameStyle(now.frame) },
+		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", "data-tight": String(now.tight), style: frameStyle(now.frame) },
 		h("div", { class: "titlebar" }),
 		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { class: "icon-button sidebar-button", "data-one-click": "true", "aria-pressed": String(sidebarShown(now)) }),
 		sidebar(now),

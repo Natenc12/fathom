@@ -789,6 +789,22 @@ test("partly scanned file: the tutor's words about the pages it cannot search sh
 	assert.deepEqual(withClass(refused, "file").map(texts), [row]);
 });
 
+test("Files: why a file was not added, or why adding stopped, stands above the file cards, so a class with many files does not push it out of view", () => {
+	const lab = "/Users/student/Course files/rivers-lab.pdf";
+	const why = "rivers-lab.pdf cannot be opened.";
+	const above = (words: string, ...ends: Message[]): void => {
+		const files = view(run(addFiles(inHydrology).workspace, { kind: "chose", paths: [lab] }, ...ends).workspace);
+		const shelf = texts(files).indexOf(texts(only(withClass(files, "shelf"))));
+		assert.ok(texts(files).includes(words) && texts(files).indexOf(words) < shelf, words);
+	};
+	above(
+		why,
+		{ kind: "progress", progress: { batch: 1, step: "finished", file: lab, imported: false, message: why, length: null } },
+		{ kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [{ file: lab, imported: false, message: why }] } },
+	);
+	above("The library is busy.", { kind: "imported", view: { shown: "problem", message: "The library is busy." } });
+});
+
 test("one import at a time: while a file choice or import is unfinished, Add files is disabled in every class, pressing it again starts nothing, and the running import keeps its progress", () => {
 	const choosing = addFiles(inHydrology).workspace;
 	assert.equal(addButton(view(choosing)).attrs["disabled"], "");
@@ -3892,6 +3908,30 @@ test("map (narrow window): the class list stays beside the topic panel while bot
 	}
 	assert.equal(sidebars(run(map, { kind: "narrow", narrow: false }).workspace), "open open", "a wider window shows both again");
 	assert.equal(topicRowNamed(map, "Base flow").attrs["aria-label"], "Base flow, slides 7–12, linked to another file");
+});
+
+test("zoomed in (tight window): the class list is away until its button asks for it and goes once something in it is opened, a wider window shows it as before, nothing about it is saved, and the Map shows its topics before one is opened over them", () => {
+	const tight = run(inHydrology, { kind: "narrow", narrow: true }, { kind: "tight", tight: true }).workspace;
+	assert.equal(sidebars(tight), "closed closed");
+	const listed = run(tight, clicked(sidebarButton(tight)));
+	assert.equal(sidebars(listed.workspace), "open closed");
+	assert.deepEqual(listed.requests, []);
+	assert.equal(sidebars(run(listed.workspace, clicked(sidebarButton(listed.workspace))).workspace), "closed closed");
+	assert.equal(sidebars(run(listed.workspace, { kind: "fold", className: given.cellBiology }).workspace), "open closed", "folding a class keeps the list");
+	for (const leaves of [{ kind: "pick", className: given.hydrology }, { kind: "home" }, { kind: "fresh" }, { kind: "search", open: true }, { kind: "list-away" }, { kind: "command", command: "tab-files" }] satisfies Message[]) {
+		assert.equal(sidebars(run(listed.workspace, leaves).workspace), "closed closed", leaves.kind);
+	}
+	const failed = run(ask(tight, "What is base flow?").workspace, askFailed, { kind: "fresh" }).workspace;
+	const overIt = run(failed, clicked(sidebarButton(failed))).workspace;
+	assert.equal(sidebars(run(overIt, clicked(unsavedChat(overIt, "What is base flow?"))).workspace), "closed closed", "a chat whose question failed leaves the list as any chat does");
+	assert.equal(sidebars(run(tight, { kind: "making", open: true }).workspace), "open closed", "the class list holds the new class's name field");
+	assert.equal(sidebars(run(tight, { kind: "tight", tight: false }, { kind: "narrow", narrow: false }).workspace), "open closed");
+
+	const map = run(onMap().workspace, { kind: "narrow", narrow: true }, { kind: "tight", tight: true }).workspace;
+	assert.equal(sidebars(map), "closed closed");
+	const topic = run(map, clicked(topicRowNamed(map, "Base flow"))).workspace;
+	assert.equal(sidebars(topic), "closed open");
+	assert.equal(sidebars(run(topic, { kind: "topic-shut" }).workspace), "closed closed");
 });
 
 test("map: Close shuts the topic panel, which stays shut on that class only, and clicking a topic opens it again, the one already chosen and one reached from a chat too", () => {

@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid } from "./workspace.ts";
+import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid, signingIn } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -838,7 +838,7 @@ function showInList(root: PageRoot, row: string | undefined, renamed: string | u
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
 	const mapDrawn = root.querySelector(".topic-row") !== null;
-	const atOnce = message === undefined || message.kind === "narrow" || (message.kind === "command" && message.command !== "toggle-sidebar");
+	const atOnce = message === undefined || message.kind === "narrow" || message.kind === "tight" || (message.kind === "command" && message.command !== "toggle-sidebar");
 	root.querySelector(".app")?.setAttribute("data-slides", String(!atOnce));
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
@@ -884,6 +884,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
 			return;
+		case "topic":
+		case "sits":
+			if (now.tight) {
+				focusPanel();
+			}
+			return;
 		case "search":
 		case "making":
 		case "menu":
@@ -907,6 +913,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
 			if (opens) {
 				focusWhatOpened(message.command === "back");
+			} else if (now.listOver) {
+				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
 			} else {
 				focusQuestion();
 			}
@@ -1199,6 +1207,8 @@ function moveByKey(root: PageRoot, dispatch: Dispatch): void {
 	});
 }
 
+const signInButtons = "[data-sign-in], .banner.sign-in button, .claude-foot button";
+
 export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
 	let now = start;
 	let drawn = start;
@@ -1206,6 +1216,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let spokenOver = "";
 	let owed: PageElement | undefined;
 	let places: (() => PageElement[]) | undefined;
+	let onSignIn = false;
+	let signInCard: PageElement | null = null;
+	let waitsInReview = false;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
@@ -1229,6 +1242,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			const held = page.activeElement;
 			const hadBox = questionField() !== null;
+			if (!onSignIn && (message?.kind === "signIn" || message?.kind === "status") && inside(held, signInButtons)) {
+				onSignIn = true;
+				signInCard = held?.closest?.(".reply") ?? null;
+			}
+			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
+				waitsInReview = inside(held, ".review-screen");
+			}
 			const reply = held?.closest?.(".reply") ?? null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
@@ -1248,6 +1268,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (inside(cursor(), ".source-panel") && !inside(cameFrom, ".source-panel")) {
 				panelFrom = cameFrom;
 			}
+			if (onSignIn && (cursor() === null || cursor()?.getAttribute("disabled") !== null)) {
+				const next = signInCard?.querySelector("[data-sign-in]:not([disabled])") ?? [...root.querySelectorAll("[data-sign-in]:not([disabled])")].at(-1) ?? root.querySelector(".banner.sign-in button") ?? (signingIn(now) ? null : (questionField() ?? root.querySelector(".main h2")));
+				if (next !== null) {
+					rest(next);
+				}
+			}
+			onSignIn &&= signingIn(now);
 			const land = (): void => {
 				for (const place of cursor() === null ? (places?.() ?? []) : []) {
 					rest(place);
@@ -1280,11 +1307,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && phase !== now.review.session?.phase;
 			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
 				const current = cursor();
-				if (current === null ? now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
-					root.querySelector(".review-session")?.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+				if (current === null ? waitsInReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
+					const session = root.querySelector(".review-session");
+					((current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]"))?.focus({ preventScroll: true });
 				}
 			}
 			land();
+			if (now.tight && cursor() === null && openOver(now).length === 0 && (inside(held, ".sidebar") || inside(cameFrom, ".sidebar"))) {
+				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
+			}
 			for (const place of leavesBox ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
 				if (cursor() === null && place !== null) {
 					rest(place);
@@ -1425,6 +1456,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	};
 	follow("(prefers-color-scheme: dark)", (matches) => ({ kind: "lookSeen", look: matches ? "dark" : "light" }));
 	follow("(width < 880px)", (narrow) => ({ kind: "narrow", narrow }));
+	follow("(width < 520px)", (tight) => ({ kind: "tight", tight, typing: tight && inside(root.ownerDocument.activeElement, ".main input, .main textarea") }));
 	draw(root, now, dispatch, undefined, drag, false);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
@@ -1453,19 +1485,24 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	root.addEventListener("pointerdown", (event) => {
+		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
+		onSignIn &&= inside(event.target as PageElement | null, signInButtons);
 		if (!inside(event.target as PageElement | null, ".mode, .plus")) {
 			dispatch({ kind: "modes", open: false });
 			dispatch({ kind: "adding", open: undefined });
+		}
+		if (now.listOver && !inside(event.target as PageElement | null, ".sidebar, .sidebar-button, .popup, .menu-scrim, .toast")) {
+			dispatch({ kind: "list-away" });
 		}
 	});
 	root.ownerDocument.addEventListener?.("keydown", (event) => {
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
 		const taken = event.defaultPrevented === true || covered || inside(event.target as PageElement | null, "input, textarea");
-		if (beside !== undefined && !taken && keyName(event) === "Escape") {
+		if ((now.listOver || beside !== undefined) && !taken && keyName(event) === "Escape") {
 			event.preventDefault();
-			dispatch(shutting[beside]);
+			dispatch(now.listOver || beside === undefined ? { kind: "sidebar" } : shutting[beside]);
 		}
 	});
 	pressOnce(root);
@@ -1498,7 +1535,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	root.addEventListener("focusin", (event) => {
 		owed = undefined;
+		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
+		onSignIn &&= inside(event.target as PageElement | null, signInButtons);
 		placePreview(event.target);
 		attend();
 	});
