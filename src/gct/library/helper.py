@@ -650,13 +650,17 @@ class Helper:
     def _clean_up_after_what_was_sent(
         self, worker: ThreadPoolExecutor, adder: ThreadPoolExecutor
     ) -> None:
-        adder.submit(self._clean_up, worker.submit(_its_turn), worker, adder)
+        adder.submit(self._clean_up, worker.submit(_its_turn), self._answering, worker, adder)
 
     def _clean_up(
-        self, turn: Future[None], worker: ThreadPoolExecutor, adder: ThreadPoolExecutor
+        self,
+        turn: Future[None],
+        answers: Sequence[Future[None]],
+        worker: ThreadPoolExecutor,
+        adder: ThreadPoolExecutor,
     ) -> None:
         turn.result()
-        wait(self._answering)
+        wait(answers)
         with self._tidying:
             finished = usual.clean_up(self._clock(), self._someone_waits)
         if not finished:

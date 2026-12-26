@@ -24,7 +24,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -1843,7 +1843,7 @@ def test_a_question_waits_for_a_clean_up_that_has_begun(
     now: Future[None] = Future()
     now.set_result(None)
     clean_up = served.helper._clean_up
-    threading.Thread(target=clean_up, args=(now, None, None), daemon=True).start()
+    threading.Thread(target=clean_up, args=(now, [], None, None), daemon=True).start()
     assert cleaning.started.wait(WAIT)
 
     served.send("ask", **QUESTION)
@@ -1925,6 +1925,39 @@ def test_a_change_to_another_class_and_a_lookup_after_it_do_not_wait_for_an_answ
     result = listed["result"]
     assert isinstance(result, dict)
     assert [each["name"] for each in result["classes"]] == ["Hydrology", "Rocks"]
+
+
+def test_a_clean_up_waits_for_no_answer_that_waits_for_work_behind_it(
+    course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The answer waits for the rename, the rename for the import, and that for the clean-up."""
+    monkeypatch.setattr(helper.usual, "clean_up", lambda *_: True)
+    monkeypatch.setattr(helper.usual, "settle", lambda: None)
+    monkeypatch.setattr(helper.usual, "current", lambda: course.path)
+    monkeypatch.setattr(helper.usual, "left_beside", lambda: None)
+    opening = Held()
+    real = Helper._list
+
+    def list_slowly(self: Helper, request: _Request, notices: io.StringIO) -> _Reply:
+        opening.wait()
+        return real(self, request, notices)
+
+    monkeypatch.setattr(Helper, "_list", list_slowly)
+    served = Served(course.path, StandInGeneration)
+    served.helper._place = replace(served.helper._place, chosen=None)
+    served.send("list")
+    assert opening.started.wait(WAIT)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    served.send("ask", **{**QUESTION, "class": "Water"})
+    served.send("stop-ask", target="nothing")
+    assert served.next()["id"] == "stop-ask"
+    opening.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [
+        (op, True) for op in ("list", "import", "rename-class", "ask")
+    ]
 
 
 def test_packing_the_library_waits_for_the_answer_and_for_nothing_that_went_ahead_of_it(
