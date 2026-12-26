@@ -352,7 +352,9 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
             },
         ]
 
-    assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
+    counted = [each for each in progress if each["step"] != "ready"]
+    assert [each["file"] for each in progress if each.get("percent") == 50] == [str(pdf), str(pptx)]
+    assert [{k: v for k, v in each.items() if k != "id"} for each in counted] == [
         *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
         *steps(
             pptx,
@@ -1924,3 +1926,27 @@ def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(star
 
     assert reply["ok"] is False
     assert reply["error"] == UNFINISHED
+
+
+def test_opening_the_app_loads_nothing_that_only_adding_or_asking_needs(library_path: Path):
+    with Library(library_path) as library:
+        library.create_class("Hydrology")
+    opened = """
+import io, sys
+from gct.library import cli, helper
+
+requests = io.BytesIO(b'{"id": 1, "op": "list"}')
+helper.main(
+    sys.argv[1:], generator=cli.selected_generator, requests=requests, replies=sys.stderr
+)
+heavy = {"PIL", "lxml", "numpy", "onnxruntime", "pptx", "pypdf", "pypdfium2", "tokenizers"}
+print(*sorted(heavy & sys.modules.keys()))
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", opened, "--library", str(library_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert '"name": "Hydrology"' in done.stderr
+    assert (done.returncode, done.stdout) == (0, "\n"), "these were loaded before they were needed"

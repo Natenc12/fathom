@@ -20,6 +20,7 @@ import socket
 import sqlite3
 import statistics
 import sys
+import threading
 import time
 import weakref
 from collections.abc import Callable
@@ -859,6 +860,57 @@ def test_a_deck_leaves_memory_after_each_step_of_drawing_it(
             assert [each() for each in opened] == [None] * slide
     finally:
         gc.enable()
+
+
+@pytest.mark.parametrize("kind", ["pdf", "pptx"])
+def test_pictures_are_the_same_when_no_thread_can_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+):
+    file = (
+        write_pdf(tmp_path / "long.pdf", pages=6)
+        if kind == "pdf"
+        else write_deck(tmp_path / "long.pptx")
+    )
+    count = 6 if kind == "pdf" else len(Presentation(str(file)).slides)
+    pages = range(1, count + 1)
+    usual = drawing.draw_pages(file.read_bytes(), f".{kind}", pages)
+
+    def cannot_start(_: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", cannot_start)
+    alone = drawing.draw_pages(file.read_bytes(), f".{kind}", pages)
+
+    assert [each.page_or_slide for each in usual.pictures] == list(pages)
+    assert alone == usual
+
+
+def test_only_a_few_drawn_pages_wait_to_be_packed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    drawn = packed = most = 0
+    counting = threading.Lock()
+    pack, render = drawing._picture, drawing.pdfium.PdfPage.render
+
+    def counted_pack(*given):
+        nonlocal packed
+        made = pack(*given)
+        with counting:
+            packed += 1
+        return made
+
+    def counted_render(*given, **named):
+        nonlocal drawn, most
+        with counting:
+            drawn += 1
+            most = max(most, drawn - packed)
+        return render(*given, **named)
+
+    monkeypatch.setattr(drawing, "_picture", counted_pack)
+    monkeypatch.setattr(drawing.pdfium.PdfPage, "render", counted_render)
+    file = write_pdf(tmp_path / "long.pdf", pages=30)
+    made = drawing.draw_pages(file.read_bytes(), ".pdf", range(1, 31))
+
+    assert len(made.pictures) == 30
+    assert most <= drawing.MOST_PACKED_AT_ONCE
 
 
 @pytest.mark.usefixtures("draws_here")

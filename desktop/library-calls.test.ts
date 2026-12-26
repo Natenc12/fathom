@@ -246,6 +246,8 @@ test("an import passes on each step the helper reports, refusals in the helper's
 	sent.progress({ ...progress, step: "started", file: "/a.pdf" });
 	sent.progress({ ...progress, step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 });
 	sent.progress({ ...progress, step: "read", file: "/a.pdf", unit: "chapter", number: 2, of: 4 });
+	sent.progress({ ...progress, step: "ready", file: "/a.pdf", percent: 40 });
+	sent.progress({ ...progress, step: "ready", file: "/a.pdf", percent: "most" });
 	sent.progress({ ...progress, step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" });
 	sent.progress({ ...progress, step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null });
 	helper.answer(
@@ -265,6 +267,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 	assert.deepEqual(steps, [
 		{ step: "started", file: "/a.pdf" },
 		{ step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 },
+		{ step: "ready", file: "/a.pdf", percent: 40 },
 		{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" },
 		{ step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null },
 	]);
