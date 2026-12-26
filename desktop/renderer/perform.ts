@@ -122,6 +122,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "ask":
 			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
+		case "stopAsk":
+			void tutor.stopAsk().catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
+			return;
 		case "keepQuestion":
 			void tutor.keepQuestion(request.question).catch(() => {
 				reply({ kind: "questionProblem", action: request.question === null ? "clear" : "save" });
@@ -136,6 +141,16 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 					reply({ kind: "questionProblem", action: "restore" });
 				},
 			);
+			return;
+		case "keepDrafts":
+			void tutor.keepDrafts(request.drafts).catch(() => {
+				reply({ kind: "questionProblem", action: "draft" });
+			});
+			return;
+		case "leftImport":
+			void tutor.leftImport().then((left) => {
+				reply({ kind: "leftImport", left });
+			});
 			return;
 		case "checkAnswer":
 			void orUnfinished(tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer)).then((view) => {
@@ -177,6 +192,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
 			});
 			return;
+		case "stopCheck":
+			void tutor.stopCheck(request.className).catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
+			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
 				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
@@ -187,13 +207,20 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });
 			});
 			return;
+		case "askedQuestions":
+			void orUnfinished(tutor.askedQuestions()).then((view) => {
+				reply({ kind: "questionsRead", view });
+			});
+			return;
 		case "showConversation":
 			void orUnfinished(tutor.showConversation(request.className, request.conversation)).then((view) => {
 				reply({ kind: "shown", className: request.className, ticket: request.ticket, view });
 			});
 			return;
 		case "stopImport":
-			void tutor.stopImport();
+			void tutor.stopImport().catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
 			return;
 		case "readClock":
 			reply({ kind: "clock", clock: { at: timers.now(), hour: new Date().getHours() } });

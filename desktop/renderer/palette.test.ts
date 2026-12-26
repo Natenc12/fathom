@@ -58,6 +58,17 @@ test("letters scattered through a name are not a match", () => {
 	}
 });
 
+test("a question asked in a chat ranks below every name with the words, above one that only its hint matches, and not by first letters", () => {
+	const entries = [{ label: "What is flow at base?", asked: true as const }, { label: "Week 1", hint: "Base flow" }, { label: "Notes on debased flows" }, { label: "Base flow", asked: true as const }];
+	assert.deepEqual(labels(rank(entries, "base flow")), ["Notes on debased flows", "Base flow", "What is flow at base?", "Week 1"]);
+	assert.deepEqual(labels(rank([{ label: "Base flow", asked: true }], "bf")), []);
+});
+
 test("a shortcut hint is searchable but ranks below a label match", () => {
 	assert.deepEqual(labels(rank(items, "cmd")), ["New chat in Hydrology"]);
+});
+
+test("the marks that keep a Hebrew name apart in a label do not hide it from a search", () => {
+	const label = "Ask \u2068\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd\u2069";
+	assert.deepEqual(labels(rank([{ label: "Home" }, { label: "A \u05e9\u05ea\u05d5\u05e8\u05ea" }, { label }], "\u05ea\u05d5\u05e8\u05ea")), [label, "A \u05e9\u05ea\u05d5\u05e8\u05ea"]);
 });

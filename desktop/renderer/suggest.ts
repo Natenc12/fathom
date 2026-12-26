@@ -26,13 +26,41 @@ function stem(filename: string): string {
 	return clean(bare.replace(/[-_]+/g, " "));
 }
 
-function subjectOf(filename: string): string {
-	const words = stem(filename).replace(/( \(\d+\))+$/, "").replace(/\b(week|lecture|lec|session|class|part)\s*\d+\b/gi, " ");
-	return clean(words.replace(/^\d+\s+/, "").replace(/\s+\d+$/, ""));
+const wordsForAnyFile = new Set(
+	`a all an and volume volumes vol edition by for from in my no number of on or our the to with
+	week wk lecture lectures lec lect lecturer session class classes course part day unit module chapter chapters chap ch section sec lesson topic topics seminar tutorial tut recitation page pages pg
+	slide slides slideshow deck note notes handout handouts reading readings reader text textbook book ebook article paper document doc docs file files pdf ppt pptx powerpoint presentation keynote scan scans scanned image img photo screenshot
+	material materials resource resources syllabus schedule outline summary overview introduction intro recap review revision guide study sheet cheatsheet cheat worksheet workbook notebook transcript appendix supplement supplementary extra misc
+	exam exams midterm midterms quiz test tests homework hw assignment assignments exercise exercises problem problems pset ps set practice practical lab project essay report question questions qs answer answers solution solutions key sample example examples
+	copy copies final finals draft version ver rev revised updated update corrected edited annotated new old latest original current complete completed full short long combined merged compressed print printable export download downloaded untitled unnamed blank microsoft word student students teacher instructor professor prof dr
+	one two three four five six seven eight nine ten eleven twelve mod manual list rubric template
+	first second third last ii iii iv vi vii viii ix st nd rd th
+	january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec
+	monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thur thurs fri sat sun spring summer autumn fall winter semester term year sem am pm`.split(/\s+/),
+);
+const courseCode = /\b[A-Z]{2,5} ?\d{3,4}[A-Z]?\b/g;
+
+const shortSubjects = /(^|\s)(pH|H2O|C\+\+|C#|t[ -]tests?)(?=\s|$)/i;
+const subjectAlone = /^(the )?(volume|solutions?|current|sun)$/i;
+const chapterOrWeek = /^(chapter|chap|ch|week|wk)[\s.]*\d+(\.\d+)*[\s.,:\u2013\u2014]*/i;
+
+function saysWhatItIsAbout(subject: string): boolean {
+	if (shortSubjects.test(subject)) {
+		return true;
+	}
+	const words = subject.replace(courseCode, " ").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").match(/[\p{L}\p{M}]+/gu) ?? [];
+	return words.some((word) => !wordsForAnyFile.has(word.toLowerCase()) && !/^[A-Za-z]$/.test(word));
+}
+
+function subjectOf(filename: string): string | undefined {
+	const words = stem(filename).replace(/( \(\d+\))+$/, "").replace(/\b(week|lecture|lec|session|class|part)\s*\d+(\.\d+)*\b/gi, " ");
+	const subject = clean(words.replace(/^[\s.,:;\u2013\u2014]+|[\s.,:;\u2013\u2014]+$/g, "").replace(/^\d+[.:]?\s+/, "").replace(/\s+\d+$/, ""));
+	const numbered = chapterOrWeek.test(stem(filename)) && subjectAlone.test(stem(filename).replace(chapterOrWeek, ""));
+	return numbered || saysWhatItIsAbout(subject) ? subject : undefined;
 }
 
 export function suggestFromFiles(filenames: string[]): string[] {
-	const subjects = filenames.map(subjectOf).filter((subject) => subject !== "");
+	const subjects = filenames.map(subjectOf).filter((subject) => subject !== undefined);
 	const seen = new Set<string>();
 	const questions: string[] = [];
 	for (const subject of subjects) {
@@ -53,7 +81,7 @@ function topicOf(line: string): string | undefined {
 	const text = clean(line.replace(/^\d+(\.\d+)*[.)]?\s+/, ""));
 	const words = text === "" ? 0 : text.split(" ").length;
 	const isTitle =
-		words > 0 && words <= longestTopic && !/[.:;,?!]$/.test(text) && !isFurniture(text) && /[A-Za-z]/.test(text);
+		words > 0 && words <= longestTopic && !/[.:;,?!]$/.test(text) && !isFurniture(text) && /[A-Za-z]/.test(text) && (subjectAlone.test(text) || saysWhatItIsAbout(text));
 	return isTitle ? text : undefined;
 }
 

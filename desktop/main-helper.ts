@@ -15,7 +15,9 @@ import type {
 	CheckView,
 	ClaudeView,
 	ClassesView,
+	AskedQuestion,
 	ConversationsView,
+	QuestionsView,
 	ConversationSummary,
 	ConversationView,
 	ExampleBody,
@@ -80,6 +82,7 @@ interface Reply {
 	result: unknown;
 	error: string | null;
 	signedOut?: true;
+	cancelled?: true;
 }
 
 export type Outcome = { reply: Reply } | { stopped: string };
@@ -113,6 +116,7 @@ function parsedLine(line: string): Line | undefined {
 			result: found["result"],
 			error: typeof error === "string" ? error : null,
 			...(found["error_kind"] === "claude-signed-out" ? { signedOut: true as const } : {}),
+			...(found["error_kind"] === "stopped" ? { cancelled: true as const } : {}),
 		},
 	};
 }
@@ -204,6 +208,14 @@ function conversationSummary(found: unknown): ConversationSummary | undefined {
 	return isWholeNumber(number) && isText(startedAt) && isWholeNumber(questions) && isText(firstQuestion) && isTextOrNull(title) && isText(lastAskedAt)
 		? { number, startedAt, questions, firstQuestion, title, lastAskedAt }
 		: undefined;
+}
+
+function askedQuestion(found: unknown): AskedQuestion | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { class: className, conversation, reply, question } = found;
+	return isText(className) && isWholeNumber(conversation) && isWholeNumber(reply) && isText(question) ? { className, conversation, reply, question } : undefined;
 }
 
 function citation(found: unknown): Citation | undefined {
@@ -334,6 +346,10 @@ function failed(outcome: Outcome): Trouble {
 		: { shown: "problem", message: outcome.reply.error ?? unfinished };
 }
 
+function wasCancelled(outcome: Outcome): boolean {
+	return "reply" in outcome && outcome.reply.cancelled === true;
+}
+
 function claudeView(found: unknown): ClaudeView {
 	if (found === null) {
 		return { state: "unused" };
@@ -389,8 +405,9 @@ function pageView(outcome: Outcome): PageView {
 		return failed(outcome);
 	}
 	const { class: className, id, file, unit, page_or_slide: pageOrSlide, page_count: pageCount, text } = result;
+	const picture = sourcePicture(result["picture"]);
 	return isText(className) && isText(id) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isWholeNumber(pageCount) && isText(text)
-		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text }
+		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text, ...(picture === null ? {} : { picture }) }
 		: failed(outcome);
 }
 
@@ -403,12 +420,20 @@ function conversationsView(outcome: Outcome): ConversationsView {
 		: failed(outcome);
 }
 
+function questionsView(outcome: Outcome): QuestionsView {
+	const questions = shownList(answered(outcome)?.["questions"], askedQuestion);
+	return questions === undefined ? failed(outcome) : { shown: "questions", questions };
+}
+
 function understoodIn(found: Record<string, unknown>): { understoodAs?: string } | undefined {
 	const understoodAs = found["understood_as"] ?? null;
 	return isTextOrNull(understoodAs) ? (understoodAs === null ? {} : { understoodAs }) : undefined;
 }
 
 function guideView(outcome: Outcome): GuideView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	if (result === undefined) {
 		return failed(outcome);
@@ -444,6 +469,9 @@ function guideView(outcome: Outcome): GuideView {
 }
 
 function askView(outcome: Outcome): AskView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	if ("stopped" in outcome) {
 		return failed(outcome);
 	}
@@ -702,6 +730,9 @@ function reviewMoreView(outcome: Outcome): ReviewMoreView {
 }
 
 function reviewResultView(outcome: Outcome): ReviewResultView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	if (result === undefined) {
 		return failed(outcome);
@@ -798,11 +829,19 @@ const pauseForOthers = (): Promise<void> => pauseFor(50);
 const waitBeforePacking = 5000;
 const answeredBesideTheRest = "status";
 
+function heard(outcome: Outcome): void {
+	if ("reply" in outcome && !outcome.reply.ok) {
+		throw new Error(outcome.reply.error ?? "The helper refused to stop.");
+	}
+}
+
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
+	#asking: number | undefined;
+	readonly #checking = new Map<string, number>();
 
 	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
@@ -871,7 +910,7 @@ export class LibraryCalls {
 
 	async stopImport(): Promise<void> {
 		if (this.#running !== undefined) {
-			await this.#helper.request({ op: "stop-import", target: this.#running });
+			heard(await this.#helper.request({ op: "stop-import", target: this.#running }));
 		}
 	}
 
@@ -928,6 +967,37 @@ export class LibraryCalls {
 		return conversationsView(await this.#helper.request({ op: "conversations", class: className }));
 	}
 
+	async askedQuestions(): Promise<QuestionsView> {
+		return questionsView(await this.#helper.request({ op: "questions" }));
+	}
+
+	async #asked(fields: Record<string, unknown>, onStage: (stage: AskStage) => void): Promise<Outcome> {
+		let sent: number | undefined;
+		const outcome = await this.#helper.request(
+			fields,
+			(progress) => {
+				const stage = askStage(progress);
+				if (stage !== undefined) {
+					onStage(stage);
+				}
+			},
+			(id) => {
+				sent = id;
+				this.#asking = id;
+			},
+		);
+		if (this.#asking === sent) {
+			this.#asking = undefined;
+		}
+		return outcome;
+	}
+
+	async stopAsk(): Promise<void> {
+		if (this.#asking !== undefined) {
+			heard(await this.#helper.request({ op: "stop-ask", target: this.#asking }));
+		}
+	}
+
 	async ask(
 		className: string,
 		question: string,
@@ -936,14 +1006,7 @@ export class LibraryCalls {
 		mode?: ExampleMode,
 		files?: string[],
 	): Promise<AskView> {
-		return askView(
-			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, (progress) => {
-				const stage = askStage(progress);
-				if (stage !== undefined) {
-					onStage(stage);
-				}
-			}),
-		);
+		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, onStage));
 	}
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
@@ -965,12 +1028,7 @@ export class LibraryCalls {
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, (progress) => {
-				const stage = askStage(progress);
-				if (stage !== undefined) {
-					onStage(stage);
-				}
-			}),
+			await this.#asked({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, onStage),
 		);
 	}
 
@@ -1002,7 +1060,22 @@ export class LibraryCalls {
 	}
 
 	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
-		return reviewResultView(await this.#helper.request({ op: "review-check", class: className, question, answer }));
+		let sent: number | undefined;
+		const outcome = await this.#helper.request({ op: "review-check", class: className, question, answer }, undefined, (id) => {
+			sent = id;
+			this.#checking.set(className, id);
+		});
+		if (this.#checking.get(className) === sent) {
+			this.#checking.delete(className);
+		}
+		return reviewResultView(outcome);
+	}
+
+	async stopCheck(className: string): Promise<void> {
+		const target = this.#checking.get(className);
+		if (target !== undefined) {
+			heard(await this.#helper.request({ op: "stop-ask", target }));
+		}
 	}
 
 	async addReview(className: string, passageId: string): Promise<ReviewAddView> {

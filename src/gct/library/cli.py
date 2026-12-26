@@ -40,7 +40,7 @@ from gct.library.store import (
     SavedState,
 )
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, Stoppable
 from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
@@ -591,7 +591,12 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         asked, model = _asked(
-            library, arguments.library, target, question, arguments.conversation, generator
+            library,
+            arguments.library,
+            target,
+            question,
+            arguments.conversation,
+            lambda: _Watched(generator()),
         )
         result = asked.result
         match result:
@@ -644,12 +649,12 @@ def _asked(
     target: LibraryClass,
     question: str,
     conversation: int | None,
-    generator: Callable[[], Generation],
+    watched: Callable[[], _Watched],
     on_stage: ReportStage | None = None,
     document_ids: Collection[str] | None = None,
 ) -> tuple[AskResult, _Watched]:
     earlier = _earlier(library, place, target, question, conversation)
-    model = _Watched(generator())
+    model = watched()
     return (
         ask(
             library,
@@ -911,10 +916,20 @@ def _check(arguments: argparse.Namespace, _: Callable[[], Generation], out: Text
     return 1
 
 
+class _Stopped(Exception):
+    pass
+
+
 class _Watched:
     def __init__(self, inner: Generation) -> None:
         self._inner = inner
+        self._stopped = False
         self.failure: Exception | None = None
+
+    def stop(self) -> None:
+        self._stopped = True
+        if isinstance(self._inner, Stoppable):
+            self._inner.stop()
 
     @property
     def model_id(self) -> str:
@@ -931,6 +946,8 @@ class _Watched:
     def generate(self, messages: Sequence[Message]) -> str:
         self.failure = None
         try:
+            if self._stopped:
+                raise _Stopped
             return self._inner.generate(messages)
         except Exception as exc:
             self.failure = exc
