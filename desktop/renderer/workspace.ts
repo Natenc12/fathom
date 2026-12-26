@@ -52,7 +52,7 @@ import { rank } from "./palette.ts";
 import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, noReview, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
-import { chatWords, followed, questionWords } from "./words.ts";
+import { chatWords, followed, isAbout, questionWords, withoutFile } from "./words.ts";
 
 export type Tab = "ask" | "files" | "review" | "map";
 
@@ -2080,11 +2080,6 @@ function withoutPages(now: Workspace, className: string, filename: string, docum
 	return { ...now, peeks, thumbs, review };
 }
 
-function isAbout(key: string, className: string, documentId: string): boolean {
-	const [of, question, file] = key.split("\u0000");
-	return of === className && question?.startsWith("?") === true && file === documentId;
-}
-
 function without(now: Workspace, target: Target): Workspace {
 	const { classes } = now;
 	if (target.kind === "class") {
@@ -2100,7 +2095,7 @@ function without(now: Workspace, target: Target): Workspace {
 		const left = withoutPages(now, target.className, target.filename, target.id);
 		return {
 			...left,
-			drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => !isAbout(key, target.className, target.id))),
+			drafts: withoutFile(now.drafts, target.className, target.id),
 			maps: map?.view?.shown === "map" ? { ...now.maps, [target.className]: { ...map, view: { ...map.view, ...mapWithout(map.view, [target.id]) } } } : now.maps,
 			classes:
 				classes?.shown === "classes"
@@ -2375,7 +2370,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	let step = listing(withoutRow(now, from, number), from);
 	step = joined(step, listing(step.workspace, to));
 	const [was, is] = [chatWords(from, number), chatWords(to, view.conversation)];
-	const carried = <Value,>(words: Readonly<Record<string, Value>>): Record<string, Value> => followed(followed(words, is), was, is);
+	const carried = <Value,>(words: Readonly<Record<string, Value>>): Record<string, Value> => followed(words, was, is);
 	const along = <Held extends InChat & { className: string }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
 	let next: Workspace = { ...step.workspace, failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), worked: carried(step.workspace.worked), drafts: carried(step.workspace.drafts), expanded: { ...step.workspace.expanded, [to]: true } };
 	const { waiting } = now;
@@ -2716,14 +2711,17 @@ function answersKept(before: Workspace, message: Message, now: Workspace): Works
 		const started = said.kind === "started" ? sessionWith(before.review, said.ticket) : undefined;
 		if (said.kind === "started" && started !== undefined && started.topic === undefined && said.view.shown === "started" && said.view.cards.length < dailyIn(before, started.className)) {
 			const due = said.view.cards.map((card) => questionWords(started.className, card.id));
-			const graded = Object.keys(now.drafts).filter((each) => each.startsWith(`${started.className}\u0000?`) && !due.some((asked) => each.startsWith(`${asked}\u0000`)));
+			const held = now.review.aside.map(answerKey);
+			const graded = Object.keys(now.drafts).filter((each) => each.startsWith(`${started.className}\u0000?`) && !held.includes(each) && !due.some((asked) => each.startsWith(`${asked}\u0000`)));
 			kept = graded.reduce((left, each) => withDraft(left, each, ""), now);
 		}
 	}
-	const wordsFor = (session: ReviewSession): string => (session.typed === "" ? (kept.drafts[answerKey(session) ?? ""] ?? "") : "");
-	return [kept.review.session, ...kept.review.aside].some((each) => each !== undefined && wordsFor(each) !== "")
-		? { ...kept, review: changeSessions(kept.review, (each) => ({ ...each, typed: each.typed === "" ? wordsFor(each) : each.typed })) }
-		: kept;
+	const withWords = (session: ReviewSession): ReviewSession => {
+		const key = answerKey(session);
+		const typed = key === undefined ? session.typed : draftOf(kept, key);
+		return typed === session.typed ? session : { ...session, typed };
+	};
+	return [kept.review.session, ...kept.review.aside].some((each) => each !== undefined && withWords(each) !== each) ? { ...kept, review: changeSessions(kept.review, withWords) } : kept;
 }
 
 function dailyIn(now: Workspace, className: string): number {

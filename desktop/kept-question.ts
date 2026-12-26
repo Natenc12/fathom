@@ -4,7 +4,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { Drafts, KeptQuestion } from "./preload-bridge.ts";
-import { followed } from "./renderer/words.ts";
+import { followed, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
@@ -19,6 +19,7 @@ export interface Keeping {
 	saveDrafts: () => void;
 	classGone: (className: string, newName?: string) => void;
 	wordsGone: (from: string, to?: string) => void;
+	fileGone: (className: string, fileId: string) => void;
 }
 
 const fileName = "question.json";
@@ -108,7 +109,7 @@ export function draftsFile(folder: string): string {
 	return path.join(folder, draftsName);
 }
 
-function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { draftOf: (from: string, to: string | undefined) => void } {
+function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { changeDrafts: (change: (drafts: Drafts) => Drafts) => void } {
 	const file = draftsFile(folder);
 	let waiting: { drafts: Drafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
 	const write = (drafts: Drafts): void => {
@@ -141,11 +142,11 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 			return savedIn(file, isDrafts)[library] ?? {};
 		},
 		saveDrafts,
-		draftOf: (from, to) => {
+		changeDrafts: (change) => {
 			if (waiting === undefined) {
-				write(followed(savedIn(file, isDrafts)[library] ?? {}, from, to));
+				write(change(savedIn(file, isDrafts)[library] ?? {}));
 			} else {
-				waiting.drafts = followed(waiting.drafts, from, to);
+				waiting.drafts = change(waiting.drafts);
 				saveDrafts();
 			}
 		},
@@ -158,7 +159,10 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		const others = Object.entries(savedIn(file, isSaved)).filter(([each]) => each !== library);
 		replace(file, question === null ? others : [...others, [library, { ...question, askedAt: now().toISOString() }]]);
 	};
-	const drafts = draftsIn(folder, library);
+	const { changeDrafts, ...drafts } = draftsIn(folder, library);
+	const wordsFollow = (from: string, to: string | undefined) => (): void => {
+		changeDrafts((words) => followed(words, from, to));
+	};
 	const questionOf = (className: string, newName: string | undefined): void => {
 		const all = savedIn(file, isSaved);
 		const saved = all[library];
@@ -167,12 +171,12 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			replace(file, newName === undefined ? others : [...others, [library, { ...saved, className: newName }]]);
 		}
 	};
-	const gone = (forgets: typeof questionOf[], from: string, to: string | undefined): void => {
+	const gone = (...forgets: (() => void)[]): void => {
 		for (const forget of forgets) {
 			try {
-				forget(from, to);
+				forget();
 			} catch (error) {
-				console.error("What was kept for a class, chat or question could not be changed with it.", error);
+				console.error("What was kept for a class, chat, file or question could not be changed with it.", error);
 			}
 		}
 	};
@@ -180,10 +184,17 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		...drafts,
 		keep,
 		classGone: (className, newName) => {
-			gone([questionOf, drafts.draftOf], className, newName);
+			gone(() => {
+				questionOf(className, newName);
+			}, wordsFollow(className, newName));
 		},
 		wordsGone: (from, to) => {
-			gone([drafts.draftOf], from, to);
+			gone(wordsFollow(from, to));
+		},
+		fileGone: (className, fileId) => {
+			gone(() => {
+				changeDrafts((words) => withoutFile(words, className, fileId));
+			});
 		},
 		unanswered: async (chats) => {
 			const saved = savedIn(file, isSaved)[library];

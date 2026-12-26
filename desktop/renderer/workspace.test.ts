@@ -8235,3 +8235,34 @@ test("a review answer goes with its deleted file, and one graded as Fathom was k
 	assert.equal(Object.keys(reviewOf(counted, [other, third]).drafts).length, 1, "a question that may still be due lost its words");
 	assert.equal(Object.keys(reviewOf(counted, [other], given.hydrology, { title: "Runoff", scope: { file: "watershed-notes.pdf", firstPage: 1, lastPage: 2 } }).drafts).length, 1);
 });
+
+test("Review and a quiz that hold the same question show the same typed words, also when they are extended or erased, and each question its own", () => {
+	const quizTopic = { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 7 } };
+	const second = { ...notesCard, id: 22 };
+	const end: Message = { kind: "review", message: { kind: "end" } };
+	const inReview = (now: Workspace): Workspace => run(now, { kind: "tab", tab: "ask" }, { kind: "tab", tab: "review" }).workspace;
+	const quiz = reviewOf(run(reviewOf(loaded, [notesCard, second]), typesAnswer("soil soaks")).workspace, [notesCard, second], given.hydrology, quizTopic);
+	assert.equal(answerBox(quiz), "soil soaks");
+	for (const words of ["soil soaks up rain", ""]) {
+		assert.equal(answerBox(inReview(run(quiz, typesAnswer(words), end).workspace)), words);
+	}
+	const graded: Message = { kind: "review", message: { kind: "graded", ticket: quiz.review.ticket, view: { shown: "result", className: given.hydrology, question: notesCard.id, outcome: "missed", quote: "", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 6, passageId: notesCard.passageId, days: 1 } } };
+	const later = run(quiz, answerCard, graded, { kind: "review", message: { kind: "next" } }, typesAnswer("s"), typesAnswer("so"), typesAnswer("soil"), end).workspace;
+	assert.equal(answerBox(inReview(later)), "soil");
+});
+
+test("starting Review with few questions due keeps the words of a quiz put aside on a question that is not due", () => {
+	const counted = run(loaded, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 1, daily: 2, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null }] } } }).workspace;
+	const quiz = run(reviewOf(counted, [notesCard], given.hydrology, { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 7 } }), typesAnswer("soil")).workspace;
+	const review = reviewOf(quiz, [{ ...notesCard, id: 22 }]);
+	assert.deepEqual([review.review.aside.map((each) => each.typed), Object.values(review.drafts)], [["soil"], ["soil"]]);
+});
+
+test("a chat moved onto a number that still has old words, or a class renamed to a name that has, brings only its own", () => {
+	const typing = run(workingOut(afterAnswers(given.solvedExample)), tries).workspace;
+	const stale = `${given.cellBiology}\u00007\u00003`;
+	const moved = run({ ...typing, drafts: { ...typing.drafts, [stale]: "old", [`${given.cellBiology}\u000077\u00003`]: "other chat" } }, ...chatMoved(given.hydrology, 4, given.cellBiology, 7)).workspace;
+	assert.deepEqual(Object.values(moved.drafts).sort(), ["0.3 million", "other chat"]);
+	const renamed = run({ ...typing, drafts: { ...typing.drafts, ["Rivers\u00001\u00000"]: "old" } }, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual(Object.values(renamed.drafts), ["0.3 million"]);
+});

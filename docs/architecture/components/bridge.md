@@ -101,7 +101,7 @@ closed on.
 - **Both files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question and typed words itself, whatever the page remembers, so a new class
   with an old name never gets them. Typed answers also follow a moved chat, and go with a deleted
-  chat and a graded review question, also when the reply comes after the window has closed.
+  chat or file and a graded review question, also when the reply comes after the window has closed.
   (`desktop/main-page.ts`, `desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.

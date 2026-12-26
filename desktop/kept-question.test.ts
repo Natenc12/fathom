@@ -161,6 +161,30 @@ test("answers typed in other boxes follow a renamed class or a moved chat and go
 	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "other" });
 });
 
+test("typed answers about a deleted file go with it, and a chat moved onto a number with old words brings only its own", (t) => {
+	const kept = keeping(appFolder(t));
+	const others = { Hydrology: "d-1", "Hydrology\u00001\u00000": "a", "Hydrology\u0000?7\u0000d-11": "b", "Biology\u0000?7\u0000d-1": "c" };
+	void kept.keepDrafts({ ...others, "Hydrology\u0000?7\u0000d-1": "gone", "Biology\u00004\u00002": "old", "Biology\u000044\u00002": "d" });
+	kept.fileGone("Hydrology", "d-1");
+	kept.wordsGone("Hydrology\u00001", "Biology\u00004");
+	assert.deepEqual(kept.drafts(), { Hydrology: "d-1", "Biology\u00004\u00000": "a", "Hydrology\u0000?7\u0000d-11": "b", "Biology\u0000?7\u0000d-1": "c", "Biology\u000044\u00002": "d" });
+});
+
+test("typed words that cannot be dropped with their chat, file or class are logged and do not fail the delete", (t) => {
+	const kept = keeping(appFolder(t));
+	void kept.keepDrafts({ Hydrology: "What is base flow" });
+	kept.saveDrafts();
+	const failure = new Error("renameSync");
+	t.mock.method(fs, "renameSync", () => {
+		throw failure;
+	});
+	const logged = t.mock.method(console, "error", () => undefined);
+	kept.wordsGone("Hydrology\u00001");
+	kept.fileGone("Hydrology", "d-1");
+	kept.classGone("Biology");
+	assert.deepEqual(logged.mock.calls.map((call) => (call.arguments as unknown[])[1]), [failure, failure, failure]);
+});
+
 test("typed words that cannot be saved are refused, leave the file as it was and are saved on close, and a damaged file is read as empty", async (t) => {
 	const folder = appFolder(t);
 	const kept = keeping(folder);

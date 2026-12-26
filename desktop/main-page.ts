@@ -219,7 +219,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 					})
 				: refused("Deleting a class needs its name."),
 		[channels.deleteFile]: (_event, className, fileId) =>
-			isText(className) && isText(fileId) ? library.deleteFile(className, fileId) : refused("Deleting a file needs a class name and the file's ID."),
+			isText(className) && isText(fileId)
+				? library.deleteFile(className, fileId).then((view) => {
+						if (view.shown === "done") {
+							questions.fileGone(className, fileId);
+						}
+						return view;
+					})
+				: refused("Deleting a file needs a class name and the file's ID."),
 		[channels.renameFile]: (_event, className, fileId, name) =>
 			isText(className) && isText(fileId) && isText(name)
 				? library.renameFile(className, fileId, name)
