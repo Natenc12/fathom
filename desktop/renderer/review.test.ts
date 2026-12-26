@@ -1438,8 +1438,8 @@ test("screen reader: a Review question, quote and topic in Hebrew keep their own
 
 	const none = nothingAsked(tomorrow, null, { ...infiltration, title });
 	const name = { tag: "bdi", attrs: { dir: "rtl" }, children: [title] };
-	assert.deepEqual(only(withClass(only(withClass(view(none), "done")), "muted")).children, ["Nothing on ", name, " is due today, and no new question could be written from its pages."]);
-	assert.equal(spoken(none), `Nothing to review yet. Nothing on ${title} is due today, and no new question could be written from its pages.`);
+	assert.deepEqual(only(withClass(only(withClass(view(none), "done")), "muted")).children, ["Nothing on ", name, " is due today, and no new question could be written from its pages. Next review tomorrow, 4 questions."]);
+	assert.equal(spoken(none), `Done for today. Nothing on ${title} is due today, and no new question could be written from its pages. Next review tomorrow, 4 questions.`);
 });
 
 test("a Hebrew class is kept apart in what is said about an answer checked for it: stopped from elsewhere, a stop that was refused, and a grade that came late", () => {
