@@ -1050,6 +1050,7 @@ class Helper:
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             covers = library.document_covers()
+            unfinished = adding.unfinished()
             classes = library.list_classes()
             cited = library.cited_page_counts(covers)
         return _Reply(
@@ -1072,6 +1073,7 @@ class Helper:
                                 "length": cli._units(document.filename, document.page_count),
                             }
                             for document in covers.get(found.id, [])
+                            if document.id not in unfinished
                         ],
                     }
                     for found in classes
