@@ -10,8 +10,6 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypdf.errors import DependencyError
-
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
 from gct.library import pictures
@@ -300,16 +298,21 @@ def _working_copy(name: str) -> Iterator[None]:
 
 @contextmanager
 def _installed(name: str) -> Iterator[None]:
+    incomplete = _Refusal(
+        RefusalReason.INSTALL_INCOMPLETE,
+        f"Fathom cannot open {name} because part of its own installation is missing; "
+        "this is not a problem with the file. Put a fresh copy of "
+        "Fathom on this Mac (from the code, run uv sync --inexact in its folder), then add the "
+        "file again.",
+    )
+    try:
+        from pypdf.errors import DependencyError
+    except ImportError as exc:
+        raise incomplete from exc
     try:
         yield
     except DependencyError as exc:
-        raise _Refusal(
-            RefusalReason.INSTALL_INCOMPLETE,
-            f"Fathom cannot open {name} because part of its own installation is missing; "
-            "this is not a problem with the file. Put a fresh copy of "
-            "Fathom on this Mac (from the code, run uv sync --inexact in its folder), then add the "
-            "file again.",
-        ) from exc
+        raise incomplete from exc
 
 
 def _parse(
