@@ -7,6 +7,7 @@ import os
 import re
 import stat
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, wait
@@ -42,6 +43,8 @@ MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
 DRAWING_SHARE = 0.5
 UNSEARCHABLE_SHARE = 1 / 4
+STOP_CHECK_SECONDS = 0.05
+COMPARE_SECONDS = 20.0
 MOST_PAGES_NAMED = 5
 NEARLY_EVERY_PAGE = 4 / 5
 FEWEST_REPEATS = 3
@@ -49,7 +52,6 @@ LONGEST_REPEATED = 60
 
 _PAGE_NUMBER = re.compile(r"\W*(?:(?:page|pg|p)\W*)?(\d{1,6}|[ivxlc]+)(?:\W+\d+|\W*of\W*\d+)?\W*")
 _SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
-STOP_CHECK_SECONDS = 0.05
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
@@ -78,12 +80,20 @@ class Imported:
     unreadable: tuple[int, ...] = ()
     cut_short: tuple[int, ...] = ()
     unsearchable: int = 0
+    reads_differently_now: bool = False
 
     @property
     def message(self) -> str:
         name = self.document.filename
         if self.already_in_class:
-            return f"{name} is already in this class, so nothing was added."
+            already = f"{name} is already in this class, so nothing was added."
+            if not self.reads_differently_now:
+                return already
+            return (
+                f"{already} Fathom reads this file differently now. To use the new reading, delete "
+                "it and add it again: its Review questions go with it, and some old answers may no "
+                "longer open their source."
+            )
         kind = _KINDS[Path(name).suffix.lower()]
         imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
         if self.unreadable:
@@ -193,7 +203,12 @@ def import_file(
                 _drop(library, class_id, imported)
                 raise
 
-    check()
+    try:
+        check()
+    except Exception:
+        if imported.already_in_class:
+            return imported
+        raise
     _prepare_for_search_by_meaning(library, class_id, load_model, check, ready)
     return imported
 
@@ -245,7 +260,8 @@ def _import(
     original = _read(path, stop)
     already = in_class.get(hashlib.sha256(original).hexdigest())
     if already is not None:
-        return Imported(already, already_in_class=True)
+        differs = _reads_differently_now(library, already, FileSnapshot(name, original), read, stop)
+        return Imported(already, already_in_class=True, reads_differently_now=differs)
     with _working_copy(name), _installed(name):
         snapshot = FileSnapshot(name, original)
         count, units = _parse(snapshot, kind, read, stop)
@@ -280,6 +296,48 @@ def _import(
             _drop(library, class_id, imported)
             raise
     return imported
+
+
+def _reads_differently_now(
+    library: Library,
+    document: Document,
+    snapshot: FileSnapshot,
+    read: Read | None,
+    stop: Callable[[], None] | None,
+) -> bool:
+    ends = time.monotonic() + COMPARE_SECONDS
+
+    def check() -> None:
+        if stop is not None:
+            stop()
+        if time.monotonic() > ends:
+            raise TimeoutError(f"comparing {snapshot.name} took too long")
+
+    def read_in_time(number: int, total: int) -> None:
+        check()
+        if read is not None:
+            read(number, total)
+
+    kind = _KINDS[Path(snapshot.name).suffix.lower()]
+    try:
+        with _working_copy(snapshot.name), _installed(snapshot.name):
+            count, units = _parse(snapshot, kind, read_in_time, check)
+        texts = [unit for unit in units if not unit.unreadable]
+        if not _is_outdated(library, document, count, texts):
+            return False
+        _unsearchable(snapshot, count, units, check)
+        check()
+    except Exception:
+        return False
+    return True
+
+
+def _is_outdated(library: Library, document: Document, count: int, units: list[ParsedUnit]) -> bool:
+    now = {unit.page_or_slide: unit.text.split() for unit in units}
+    kept = library.document_pages(document.class_id, document.id)
+    return document.page_count != count or any(
+        page.text.split() != now.get(page.page_or_slide, []) for page in kept
+    )
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> None:
