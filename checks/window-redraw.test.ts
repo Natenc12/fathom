@@ -749,9 +749,10 @@ test("Enter pressed again after a new name, Delete or Move to does not send the 
 			await page.waitFor(`${rating} === undefined`);
 			await nothingSent(`Delete on a chat, right-clicked with the cursor ${where}`);
 			await page.click(q(".toast-undo"));
+			await page.evaluate(`window.__before = ${q(".toast")}`);
 			await rightClick(rating, cursorAt, "Move to another class");
 			await pressEnter(5);
-			await page.waitFor(byText(".toast-text", "Moved to Cell Biology"));
+			await page.waitFor(`${q(".toast")} !== window.__before && /^Moved .How is a rating curve built .+ to Cell Biology/.test(${q(".toast-text")}?.textContent)`);
 			await nothingSent(`Move to on a chat, right-clicked with the cursor ${where}`);
 		}
 
@@ -1241,15 +1242,50 @@ test("a notice that goes from under the cursor leaves it on what Undo brought ba
 		const files = q(".files-head h2");
 		await openFiles(page);
 		await chooseByKey(page, chatMore, "Delete");
-		await page.evaluate("(() => { const move = tutor.moveConversation; tutor.moveConversation = (...given) => new Promise((moved) => { window.__moved = () => { moved(move(...given)); }; }); })()");
-		await chooseByKey(page, chatMore, "Move to another class");
-		await enter(page);
 		await page.evaluate(`${undoButton}.focus()`);
 		await hideList();
-		await page.evaluate(`${undoButton}.focus()`);
-		await page.evaluate("window.__moved()");
-		await page.waitFor(cursorOn(files));
-		assert.deepEqual(await deletesSent(page), ["deleteConversation"], "the delete is final once another notice takes the place of its Undo");
+		await pressByKey(page, undoButton);
+		assert.equal(await page.evaluate(cursorOn(files)), true, "Undo on Files with the class list hidden");
+	}),
+);
+
+test("several Undo notices stand one above the other, the newest lowest, each with a name of its own and in reach of Tab, and undoing one leaves the others as they are", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await holdNoticeClock(page);
+		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.class[data-chosen] .chat-row')].map((each) => each.textContent)");
+		const [first = "", second = ""] = names;
+		const undoOf = (name: string): string => q(`[aria-label="Undo: Deleted “${name}”"]`);
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${undoOf(first)}.focus()`);
+		await page.evaluate(`(() => {
+			window.__first = ${undoOf(first)}.closest(".toast");
+			window.__said = [];
+			new MutationObserver((changes) => { for (const each of changes) window.__said.push(...[...each.addedNodes].map((node) => node.textContent), ...(each.type === "characterData" ? [each.target.data] : [])); }).observe(document.querySelector(".toasts"), { childList: true, subtree: true, characterData: true });
+		})()`);
+		await page.evaluate(`${chatMore}.click()`);
+		await page.waitFor(q(".popup"));
+		await page.evaluate(`${undoOf(first)}.focus()`);
+		await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+		await page.waitFor(undoOf(second));
+		assert.equal(await page.evaluate(`${undoOf(first)}.closest(".toast") === window.__first`), true, "the first is the same element");
+		assert.deepEqual(await page.evaluate("window.__said.length"), 1, "only the new notice is added to the page, so only it is read out");
+		assert.equal(await page.evaluate(`window.__said[0].includes(${JSON.stringify(second)})`), true);
+		assert.equal(await page.evaluate("document.querySelectorAll('.toast [role=status]').length === 2 && document.querySelector('.toasts').closest('[role=status], [aria-live]') === null"), true, "each notice is read by itself");
+		assert.equal(await page.evaluate(`${undoOf(first)}.getBoundingClientRect().bottom <= ${undoOf(second)}.closest(".toast").getBoundingClientRect().top`), true);
+
+		await page.evaluate(`${undoOf(second)}.focus()`);
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(undoOf(first))), true, "Tab goes on to the older one");
+		await noticeTimePasses(page, 3);
+		assert.equal(await page.evaluate("document.querySelectorAll('.toast').length"), 2, "the cursor on one holds both");
+		await enter(page);
+		await page.waitFor(cursorAt(".chat-item", first));
+		assert.equal(await page.evaluate(`${undoOf(second)} !== null`), true, "the other keeps its Undo");
+		assert.deepEqual(await deletesSent(page), []);
+		await noticeTimePasses(page);
+		await page.waitFor(`${q(".toast")} === null`);
+		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
 	}),
 );
 
@@ -1345,16 +1381,142 @@ test("taking a picked file off the question with its x leaves the cursor on the 
 	}),
 );
 
-test("after files were added from the Add files tile, the cursor is back on the tile", { skip }, (t: TestContext) =>
+test("after files were added from the Add files tile, the cursor is back on the tile, also when the class list was hidden meanwhile", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openFiles(page);
 		await page.evaluate("Object.assign(__harness, { importPagesPerFile: 3, chosen: ['/fictional/new-a.pdf', '/fictional/new-b.pdf'] })");
 		const tile = q(".add-tile");
 		await pressByKey(page, tile);
 		await page.waitFor(`${tile}.disabled`);
+		await page.waitFor("document.activeElement === document.body");
+		await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('toggle-sidebar'); })");
 		await page.waitFor(`!${tile}.disabled && ${byText(".file-card .file-name", "new-b.pdf")} !== undefined`);
 		await page.wait(100);
 		assert.equal(await page.evaluate(cursorOn(tile)), true);
+	}),
+);
+
+const sendCommand = (page: WindowPage, command: string): Promise<void> => page.evaluate(`__harness.listeners.command.forEach((listener) => { listener(${JSON.stringify(command)}); })`);
+const heading = (words: string): string => `(${q(".main h2")}.textContent === ${JSON.stringify(words)} && ${cursorOn(q(".main h2"))})`;
+
+test("Return on a Map topic takes the cursor into the topic's panel and Esc back to the topic, also from a linked topic, and a click on either leaves it on the topic in the list", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Map]"));
+		const row = (at: number): string => `document.querySelectorAll('.topic-row')[${String(at)}]`;
+		const close = q(".topic-panel .back");
+		const title = q(".topic-panel h2");
+		await page.waitFor(row(3));
+		await pressByKey(page, row(3));
+		await page.waitFor(cursorOn(title));
+		assert.equal(await page.evaluate(`${q(".topic-panel h2")}.textContent === ${row(3)}.querySelector(".label").textContent`), true);
+		await enter(page);
+		assert.equal(await page.evaluate(cursorOn(title)), true, "a second or held Return does not shut the topic");
+		await pressEsc(page);
+		await page.waitFor(`${close} === null && ${cursorOn(row(3))}`);
+
+		await pressByKey(page, row(3));
+		await page.waitFor(cursorOn(title));
+		const linked = await page.evaluate<string>(`${q(".link-row b")}.textContent`);
+		await pressByKey(page, q(".link-row"));
+		await page.waitFor(`${q(".topic-panel h2")}.textContent === ${JSON.stringify(linked)} && ${cursorOn(title)}`);
+		await pressEsc(page);
+		await page.waitFor(cursorOn(q(".topic-row[data-return]")));
+		assert.equal(await page.evaluate("document.activeElement.querySelector('.label').textContent"), linked);
+
+		await page.waitFor(sidebarsRest);
+		await page.click(row(1));
+		await page.waitFor(close);
+		assert.equal(await page.evaluate(cursorOn(row(1))), true, "a click leaves the cursor on the topic");
+		await page.click(row(3));
+		await page.waitFor(`${title}.textContent === ${row(3)}.querySelector(".label").textContent && ${sidebarsRest}`);
+		await page.click(q(".link-row"));
+		await page.waitFor(`${title}.textContent === ${JSON.stringify(linked)}`);
+		assert.equal(await page.evaluate(cursorOn(q(".topic-row[aria-current]"))), true, "a click on a linked topic puts it on that topic in the list");
+	}),
+);
+
+test("Files, Map and Review opened by shortcut from the message box put the cursor on their heading, or in the answer box of a review that is going on, and a cursor in the class list stays there", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openChat(page, 3);
+		for (const [command, words] of [["tab-files", "Files"], ["tab-map", "Map"]] as const) {
+			await page.evaluate(`${questionBox}.focus()`);
+			await sendCommand(page, command);
+			await page.waitFor(heading(words));
+			await sendCommand(page, "tab-ask");
+			await page.waitFor(cursorOn(questionBox));
+		}
+		await openQuestion(page);
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "tab-review");
+		await page.waitFor(cursorOn(answerBox));
+		await pressByKey(page, q("[aria-label='End review']"));
+		await sendCommand(page, "tab-ask");
+		await sendCommand(page, "tab-review");
+		await page.waitFor(heading("Today\u2019s review"));
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+
+		await sendCommand(page, "tab-ask");
+		const chat = q(".class[data-chosen] .chat-row");
+		await page.evaluate(`${chat}.focus()`);
+		await sendCommand(page, "tab-files");
+		await page.waitFor(q(".files-screen"));
+		assert.equal(await page.evaluate(cursorOn(chat)), true);
+
+		await sendCommand(page, "tab-ask");
+		await sendCommand(page, "search");
+		await page.waitFor(cursorOn(q("input[name=query]")));
+		await page.type("files");
+		await page.waitFor(`${q("#palette-results [aria-selected=true] .label")}?.textContent === "Files"`);
+		await enter(page);
+		await page.waitFor(heading("Files"));
+	}),
+);
+
+test("File > Add files leaves the cursor where it was when the chooser closes without files, and on Files' heading when files take the page there or its button away", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openChat(page, 3);
+		await page.evaluate("(() => { tutor.chooseFiles = () => new Promise((chosen) => { window.__choose = chosen; }); Object.assign(__harness, { importPagesPerFile: 3 }); })()");
+		const chooses = async (files: string[], from: string): Promise<void> => {
+			await sendCommand(page, "add-files");
+			assert.equal(await page.evaluate(cursorOn(from)), true, "while the chooser is open");
+			await page.evaluate(`window.__choose(${JSON.stringify(files)})`);
+		};
+		const chat = q(".class[data-chosen] .chat-row");
+		for (const from of [questionBox, chat]) {
+			await page.evaluate(`${from}.focus()`);
+			await chooses([], from);
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(from)), true);
+		}
+		const added = (name: string): Promise<void> => page.waitFor(`${byText(".file-card .file-name", name)} !== undefined && ${q(".add-tile")}.disabled === false`);
+		await page.evaluate(`${questionBox}.focus()`);
+		await chooses(["/fictional/new-a.pdf"], questionBox);
+		await page.waitFor(heading("Files"));
+		await added("new-a.pdf");
+		assert.equal(await page.evaluate(heading("Files")), true, "it stays there while the file is read");
+
+		const card = q(".file-card .file-open");
+		await page.evaluate(`${card}.focus()`);
+		await chooses(["/fictional/new-b.pdf"], card);
+		await added("new-b.pdf");
+		assert.equal(await page.evaluate(cursorOn(card)), true, "a cursor on a file stays on it");
+
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "add-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("window.__choose([])");
+
+		await pressByKey(page, q(".files-head .quiet-button"));
+		await page.evaluate("window.__choose(['/fictional/new-c.pdf'])");
+		await page.waitFor(heading("Files"));
+		await added("new-c.pdf");
 	}),
 );
 
