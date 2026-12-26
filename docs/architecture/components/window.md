@@ -79,6 +79,9 @@ it needs and draws what comes back.
   or more scrolls inside the box after three lines. Where the box still has no room to grow downward,
   as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
   (`desktop/renderer/style.css`)
+- **Clicking the chat already open keeps what is only in the window.** An answer that could not be
+  saved and the steps of Guide me are not in the library, so a chat that holds one is shown as it is,
+  also when it is clicked from Home, another class or another page. Any other chat is loaded again. (`desktop/renderer/workspace.ts`)
 - **A new chat searches all files.** Files picked in the message box limit the questions of that class
   until their × is pressed or a new chat takes the place of the open one: with New chat, or because the
   open chat is deleted or moved away. A new chat that has no question yet keeps the files picked for it.
