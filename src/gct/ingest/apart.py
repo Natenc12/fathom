@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import resource
@@ -17,10 +18,8 @@ from itertools import takewhile
 from pathlib import Path
 from typing import TypedDict
 
-from pypdf.errors import DependencyError
-
+from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
-from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
@@ -34,6 +33,7 @@ LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
 _MOST_DATA = 64 * 1024 * 1024
 _SIZES = struct.Struct(">II")
+_TASK_INFO = 4
 
 
 class _Asked(TypedDict):
@@ -229,6 +229,8 @@ def _theirs(told: _Read) -> Exception:
     if "refused" in told:
         return ParseError(told["refused"], told["why"])
     if "missing" in told:
+        from pypdf.errors import DependencyError
+
         return DependencyError(told["missing"])
     return OSError(told["errno"], told["why"])
 
@@ -296,16 +298,16 @@ class Drawer(_Apart):
                 at = int(told["finished"])
                 if at not in begun:
                     raise _Ended
-                begun.remove(at)
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
                     attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
                     attempt.drawn.marks.update(
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
+                begun.remove(at)
                 attempt.tried.append(at)
             raise _Ended
-        except _Ended, ValueError, KeyError:
+        except _Ended, ValueError, KeyError, TypeError:
             self.stop()
             if len(begun) == 1:
                 attempt.stopped_at = begun[0]
@@ -319,10 +321,19 @@ class Drawer(_Apart):
         self._holds = None
 
 
-def _memory() -> int:
+def _memory_now() -> int:
     if sys.platform == "linux":
         with open("/proc/self/statm") as sizes:
             return int(sizes.read().split()[1]) * resource.getpagesize()
+    figures = (ctypes.c_uint64 * 12)()
+    size = ctypes.sizeof(figures)
+    asked = os.getpid(), _TASK_INFO, ctypes.c_uint64(0), figures, size
+    return figures[1] if ctypes.CDLL(None).proc_pidinfo(*asked) == size else _memory()
+
+
+def _memory() -> int:
+    if sys.platform == "linux":
+        return _memory_now()
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
@@ -338,6 +349,8 @@ def _allow(seconds: float, stuck_seconds: float = 0) -> None:
 
 
 def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
+    from pypdf.errors import DependencyError
+
     from gct.ingest.parse import parse_file
     from gct.ingest.pictures import count_with_pictures
 
@@ -401,7 +414,7 @@ def main() -> None:
         if "read" in json.loads(text):
             _read_file(replies, json.loads(text), data)
             del data
-            if _memory() > MOST_KEPT_MEMORY:
+            if _memory_now() > MOST_KEPT_MEMORY:
                 return
             continue
         asked: _Asked = json.loads(text)
@@ -433,7 +446,7 @@ def main() -> None:
         else:
             _send(replies, {"done": done})
         _allow(0)
-        if _memory() > MOST_KEPT_MEMORY:
+        if _memory_now() > MOST_KEPT_MEMORY:
             original.close()
 
 
