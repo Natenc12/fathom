@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
-import { isDrafts, isGuideTurns, isKeptQuestion, type Keeping } from "./kept-question.ts";
-import type { KeepingImports } from "./kept-import.ts";
+import { isDrafts, isGuideTurns, isKeptQuestions, type Keeping } from "./kept-question.ts";
+import { isRefusedFiles, type KeepingImports } from "./kept-import.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
@@ -205,6 +205,13 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			imports.waiting(waiting);
 			return Promise.resolve();
 		},
+		[channels.noteRefused]: (_event, files) => {
+			if (!isRefusedFiles(files)) {
+				return refused("Noting the files that were not added needs a class name and, for each file, its name and the reason.");
+			}
+			imports.refused(files);
+			return Promise.resolve();
+		},
 		[channels.stopImport]: () => {
 			const goesOn = imports.stopping();
 			return library.stopImport().catch((error: unknown) => {
@@ -297,7 +304,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				: refused("A question needs a class name, the question, a chat number or null, and optionally the mode example or practice and a list of file IDs."),
 		[channels.stopAsk]: () => library.stopAsk(),
 		[channels.keepQuestion]: (_event, question) => {
-			if (question !== null && !isKeptQuestion(question)) {
+			if (question !== null && !isKeptQuestions(question)) {
 				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
 			}
 			return savedQuestion(() => {

@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, sameBox, goesFirst, guideHere, hearing, lastWordsDue, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
+import { boxOf, sameBox, goesFirst, guideHere, hearing, lastWordsDue, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, questionsToKeep, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -1834,9 +1834,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		};
 		paint();
 	};
-	let kept = JSON.stringify(unanswered(now));
+	let kept = JSON.stringify(questionsToKeep(now));
 	const keepUnanswered = (dispatch: Dispatch): void => {
-		const question = unanswered(now);
+		const question = questionsToKeep(now);
 		const words = JSON.stringify(question);
 		if (words !== kept) {
 			kept = words;

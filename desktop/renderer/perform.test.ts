@@ -50,6 +50,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		keepQuestion: answer("keepQuestion"),
 		leftImport: answer("leftImport"),
 		noteWaiting: answer("noteWaiting"),
+		noteRefused: answer("noteRefused"),
 		keptQuestion: answer("keptQuestion"),
 		keepDrafts: answer("keepDrafts"),
 		keptDrafts: answer("keptDrafts"),
@@ -213,6 +214,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
 	leftImport: { call: "leftImport" },
 	noteWaiting: { call: "noteWaiting", waiting: [{ className: "Geology", paths: ["/b.pdf"] }] },
+	noteRefused: { call: "noteRefused", refused: [{ className: "Geology", files: [{ file: "scan.pdf", message: "scan.pdf is a scan." }] }] },
 	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
@@ -300,7 +302,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "noteWaiting", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "noteWaiting", "noteRefused", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -346,7 +348,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
-	const neverAnswered = ["signInAgain", "leftImport", "noteWaiting", "cancelSignIn", "look", "setLook", "setFrame"];
+	const neverAnswered = ["signInAgain", "leftImport", "noteWaiting", "noteRefused", "cancelSignIn", "look", "setLook", "setFrame"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {

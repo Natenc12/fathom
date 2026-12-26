@@ -731,13 +731,14 @@ function exampleView(now: Workspace, className: string, reply: SavedReply, examp
 }
 
 function practiceRow(now: Workspace, className: string, reply: SavedReply, index: number): Child {
+	const unsaved = talkOf(now, className).conversation === null;
 	return (
 		reply.example?.kind === "example" &&
 		h(
 			"div",
 			{ class: "practice-row" },
-			press("Practice problem", { kind: "practice", reply: index }, { class: "outline-button practice-button", "aria-label": "Practice problem, made up by Claude", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("plus", 14), "Practice problem"),
-			h("span", { class: "practice-note" }, "Made up by Claude, no page to check it against"),
+			press("Practice problem", { kind: "practice", reply: index }, { class: "outline-button practice-button", "aria-label": "Practice problem, made up by Claude", ...(unsaved || cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("plus", 14), "Practice problem"),
+			h("span", { class: "practice-note" }, unsaved ? "Not saved, so it cannot have a practice problem" : "Made up by Claude, no page to check it against"),
 		)
 	);
 }

@@ -51,6 +51,12 @@ export interface LeftImport {
 	className: string;
 	files: string[];
 	waiting?: { className: string; files: string[] }[];
+	refused?: RefusedFiles[];
+}
+
+export interface RefusedFiles {
+	className: string;
+	files: { file: string; message: string }[];
 }
 
 export interface WaitingFiles {
@@ -413,6 +419,11 @@ export interface KeptQuestion {
 	stopped?: true;
 	chatGone?: true;
 	edited?: true;
+	newChat?: number;
+}
+
+export interface KeptQuestions extends KeptQuestion {
+	others?: KeptQuestion[];
 }
 
 export interface TutorBridge {
@@ -445,10 +456,11 @@ export interface TutorBridge {
 	askedQuestions: () => Promise<QuestionsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
-	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keepQuestion: (question: KeptQuestions | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
-	keptQuestion: () => Promise<KeptQuestion | null>;
+	noteRefused: (refused: RefusedFiles[]) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
