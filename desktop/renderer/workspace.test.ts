@@ -2214,6 +2214,7 @@ test("search: while a question cannot be asked, Enter on it opens no chat that o
 	const why: [Workspace, string][] = [
 		[waiting, "You can ask this once the current answer is in."],
 		[noFilesHere, "Medieval Trade has no files to ask about yet."],
+		[run(waiting, { kind: "pick", className: "Medieval Trade" }).workspace, "Medieval Trade has no files to ask about yet."],
 		[opening1, "You can ask this once the chat is open."],
 		[run(opening1, { kind: "shown", className: given.hydrology, ticket: opening1.ticket, view: { shown: "problem", message: "Could not open it." } }).workspace, "This chat did not open. Start a new chat to ask this."],
 		[run(opening, { kind: "classes", view: given.emptyLibrary }).workspace, "Add files to a class first, then ask about them."],

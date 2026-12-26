@@ -1274,14 +1274,14 @@ export function whyNotAsked(now: Workspace): string | undefined {
 	if (!question.endsWith("?") || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
 		return undefined;
 	}
+	if (now.chosen !== undefined && noFiles(now, now.chosen)) {
+		return `${now.chosen} has no files to ask about yet.`;
+	}
 	if (now.asking !== undefined) {
 		return "You can ask this once the current answer is in.";
 	}
 	if (now.chosen === undefined) {
 		return "Add files to a class first, then ask about them.";
-	}
-	if (noFiles(now, now.chosen)) {
-		return `${now.chosen} has no files to ask about yet.`;
 	}
 	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
 }
