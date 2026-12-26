@@ -353,6 +353,35 @@ test("an answer seen because the next question was asked from Search does not mo
 	}),
 );
 
+test("two new chats whose questions failed each come back where they were left", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate('tutor.ask = () => Promise.resolve({ shown: "problem", message: "Claude is busy." })');
+		const failLong = async (name: string): Promise<void> => {
+			await page.click(q('[aria-label="New chat in Hydrology"]'));
+			for (const [failed, part] of ["first", "second", "third"].entries()) {
+				await page.evaluate(`${questionBox}.select()`);
+				await page.type(`${name} ${part} `.repeat(200));
+				await enter(page);
+				await page.waitFor(`document.querySelectorAll(".chat .failed-acts").length === ${String(failed + 1)}`);
+			}
+		};
+		const open = async (name: string): Promise<void> => {
+			await page.click(byText(".draft-row", name));
+			await page.waitFor(`${q(".content .scroll")}?.textContent.includes(${JSON.stringify(`${name} first`)})`);
+		};
+		await failLong("Glacier");
+		await failLong("Volcano");
+		await page.evaluate(`${q(pageScroll)}.scrollTop = 120`);
+		await open("Glacier");
+		await page.evaluate(`${q(pageScroll)}.scrollTop = 300`);
+		await open("Volcano");
+		assert.equal(await page.evaluate(`${q(pageScroll)}.scrollTop`), 120);
+		await open("Glacier");
+		assert.equal(await page.evaluate(`${q(pageScroll)}.scrollTop`), 300);
+	}),
+);
+
 test("scrolling a chat while a side panel still slides is not undone", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		await openChat(page, 12);
