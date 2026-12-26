@@ -81,7 +81,7 @@ export interface Toast {
 	attended?: boolean;
 	holds?: number;
 	fromDrop?: string;
-	opens?: number;
+	opens?: number[];
 }
 
 interface ReadyChat {
@@ -879,7 +879,7 @@ function withReply(now: Workspace, className: string, conversation: number | nul
 	const chatSaved = <Held extends InChat>(held: Held): Held => (inSameChat(held, talk) ? { ...held, conversation: saved.conversation, newChat: saved.newChat } : held);
 	const addedHere = addedFrom !== undefined && classAddedTo(now, addedFrom.batch) === className;
 	const placed = away === undefined ? { hint: 0, talks: { ...now.talks, [className]: { ...saved, replies } } } : { asking: asking && { ...asking, away: { ...saved, replies } } };
-	return { ...now, ...placed, addedFrom: addedHere ? chatSaved(addedFrom) : addedFrom, choosing: choosing?.className === className && choosing.under !== undefined ? { ...choosing, under: chatSaved(choosing.under) } : choosing, failedAsks: now.failedAsks.map(inSaved), guides: now.guides.map(inSaved) };
+	return { ...now, ...placed, addedFrom: addedHere ? chatSaved(addedFrom) : addedFrom, choosing: choosing?.className === className && choosing.under !== undefined ? { ...choosing, under: chatSaved(choosing.under) } : choosing, failedAsks: now.failedAsks.map((held) => inSaved(held.className === className && inSameChat(held, talk) ? { ...held, after: Math.min(held.after, talk.replies.length) } : held)), guides: now.guides.map(inSaved) };
 }
 
 function classList(now: Workspace, changed: "library" | "progress" = "library"): Step {
@@ -1084,7 +1084,7 @@ function toldReady(step: Step, ready: Omit<Ready, "id" | "place">): Step {
 	const others = now.ready.filter((each) => what !== "files" || each.what !== what || each.className !== className);
 	const told = toasted({ ...now, ticket: id, ready: [...others, item] }, readyText(item), undefined, undoWindow);
 	const before = noticesOf(now);
-	const workspace = withNotices(told.workspace, noticesOf(told.workspace).map((each) => (before.includes(each) ? each : { ...each, opens: id })));
+	const workspace = withNotices(told.workspace, noticesOf(told.workspace).map((each) => (before.includes(each) ? each : { ...each, opens: [...(each.opens ?? []), id] })));
 	return joined(step, { ...told, workspace });
 }
 
@@ -1112,13 +1112,17 @@ function readyMoved(now: Workspace, change: (ready: Ready) => Ready): Workspace 
 	return now.ready.reduce((left, was) => {
 		const changed = change(was);
 		const is = was.place === apart(was.className) ? { ...changed, place: apart(changed.className) } : changed;
-		const notices = noticesOf(left).map((each) => (each.opens === was.id ? { ...each, text: each.text.replace(readyText(was), () => readyText(is)) } : each));
+		const notices = noticesOf(left).map((each) => (each.opens?.includes(was.id) === true ? { ...each, text: each.text.replace(readyText(was), () => readyText(is)) } : each));
 		return withNotices({ ...left, ready: left.ready.map((each) => (each === was ? is : each)) }, notices);
 	}, now);
 }
 
 export function opensReady(now: Workspace, { opens }: Toast): Ready | undefined {
-	return now.ready.find((each) => each.id === opens && !isGone(now, each.conversation === null ? { kind: "class", name: each.className } : { kind: "chat", className: each.className, conversation: each.conversation }));
+	return readyShown(now).findLast((each) => opens?.includes(each.id) === true);
+}
+
+export function readyShown(now: Workspace): Ready[] {
+	return now.ready.filter((each) => !isGone(now, each.conversation === null ? { kind: "class", name: each.className } : { kind: "chat", className: each.className, conversation: each.conversation }));
 }
 
 function awaitingAVisit(now: Workspace): (FailedAsk | Guided)[] {
@@ -3392,7 +3396,7 @@ function withWorked(now: Workspace, className: string, reply: number, progress: 
 
 function onNewChat(now: Workspace, className: string): Workspace {
 	const aimed = now.aimed[className] === undefined || nothingSaid(now, className) ? now.aimed : { ...now.aimed, [className]: [] };
-	return { ...withoutEnded(now, className), aimed, talks: { ...now.talks, [className]: newConversation } };
+	return { ...withoutEnded(leftAsking(now, className), className), aimed, talks: { ...now.talks, [className]: newConversation } };
 }
 
 function fresh(now: Workspace, className: string): Step {
@@ -4079,7 +4083,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "fresh": {
 			const className = message.className ?? chosen;
-			return className === undefined ? { workspace: now } : fresh(leftAsking(now, className), className);
+			return className === undefined ? { workspace: now } : fresh(now, className);
 		}
 		case "unsaved-chat": {
 			const { className, newChat } = message;

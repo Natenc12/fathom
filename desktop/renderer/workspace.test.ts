@@ -8210,6 +8210,7 @@ test("a new chat searches all files (the owner's choice): the picks go when you 
 	const ways: Record<string, Workspace> = {
 		"New chat": run(picked, { kind: "fresh" }).workspace,
 		"New chat, after a first question that failed": run(inHydrology, elsewhere, aim, { kind: "ask", question: "Why?" }, { kind: "asked", view: given.askProblem }, { kind: "fresh" }).workspace,
+		"New chat, while its first question is answered": run(inHydrology, elsewhere, aim, { kind: "ask", question: "Why?" }, { kind: "fresh" }, { kind: "asked", view: given.answered({ ...given.grounded, question: "Why?" }, 9) }).workspace,
 		"New chat, after an answer that could not be saved": run(inHydrology, elsewhere, aim, { kind: "ask", question: "Why?" }, { kind: "asked", view: given.notSaved }, { kind: "fresh" }).workspace,
 		"New chat, after Guide me": run(guided, { kind: "fresh" }, { kind: "mode", mode: "answer" }).workspace,
 		"the open chat deleted": run(picked, { kind: "remove", target: chat }).workspace,
@@ -11237,4 +11238,33 @@ test("ready elsewhere (issue 916): the notice stays while the cursor or the poin
 	const there = run(both, clicked(only(openButtons(both)))).workspace;
 	assert.equal(noticesOf(there).filter((each) => each.undo !== undefined).length, 1, "the Undo stays");
 	assert.ok(!toastWords(there).some((words) => words.includes("is ready")), toastWords(there).join());
+});
+
+test("ready elsewhere (issue 916): a question that failed or was stopped while another chat was open keeps its place above a newer answer", () => {
+	for (const end of [given.askProblem, { shown: "cancelled" as const }]) {
+		const back = run(run(openedChat(askingInConversation1(), 2), { kind: "asked", view: end }).workspace, { kind: "chat", className: given.hydrology, conversation: 1 });
+		const there = shownAgain(back, 1);
+		const later = run(ask(there, "And in spring?").workspace, { kind: "asked", view: given.answered({ ...given.grounded, question: "And in spring?" }, 1) }).workspace;
+		assert.deepEqual(questions(view(later)), [given.grounded.question, "And in winter?", "And in spring?"], end.shown);
+	}
+});
+
+test("ready elsewhere (issue 916): two answers told beside one Undo share its notice, and Open goes to the latest, then to the one left", () => {
+	const inWinter = { ...given.grounded, question: "And in winter?" };
+	const deleted = run(askingInConversation1(), { kind: "pick", className: given.cellBiology }, { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }, { kind: "asked", view: given.answered(inWinter, 1) }).workspace;
+	const asked = ask(deleted, "What is a cell wall?").workspace;
+	const both = run(asked, { kind: "home" }, { kind: "asked", view: { shown: "answered", className: given.cellBiology, conversation: 6, notice: null, reply: given.grounded } }).workspace;
+	assert.equal(noticesOf(both).length, 1);
+	const latest = run(both, clicked(only(openButtons(both)))).workspace;
+	assert.equal(latest.chosen, given.cellBiology);
+	assert.equal(only(openButtons(latest)).attrs["aria-label"], "Open: Your answer in Hydrology is ready.");
+	const left = run(latest, clicked(only(openButtons(latest)))).workspace;
+	assert.deepEqual([left.chosen, openButtons(left)], [given.hydrology, []]);
+});
+
+test("ready elsewhere (issue 916): a deleted chat takes the mark off its class at once, and Undo brings it back", () => {
+	const answered = run(askingInConversation1(), { kind: "pick", className: given.cellBiology }, { kind: "asked", view: given.answered({ ...given.grounded, question: "And in winter?" }, 1) }).workspace;
+	const removing = run(answered, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } }).workspace;
+	assert.deepEqual(markOf(removing, given.hydrology), [[], undefined]);
+	assert.deepEqual(markOf(run(removing, { kind: "undo" }).workspace, given.hydrology), [["New"], "Hydrology, new reply"]);
 });
