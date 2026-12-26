@@ -96,7 +96,7 @@ def clean_up(now: datetime, stop: Callable[[], bool]) -> bool:
     try:
         spent = _spent(library, now) if _is_an_ordinary_file(library) else []
         if spent and _sound(library, stop):
-            for copy in spent:
+            for copy in _spent(library, now):
                 with suppress(OSError):
                     copy.unlink()
     except _FAILURES as failure:
