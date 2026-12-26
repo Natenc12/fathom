@@ -875,7 +875,7 @@ function listing(now: Workspace, className: string, askedLast = now.lists[classN
 function closedGuide(now: Workspace, guide: Guided): Workspace {
 	const { className, typed, box } = guide;
 	const closed = { ...now, guides: now.guides.filter((each) => each.id !== guide.id) };
-	return withDraft(closed, className, together(draftOf(now, className), typed, box));
+	return withWords(closed, className, together(draftOf(now, className), typed, box));
 }
 
 function closedToCard(now: Workspace, guide: Guided): { closed: Workspace; box?: string } {
