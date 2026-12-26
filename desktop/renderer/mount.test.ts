@@ -2091,6 +2091,10 @@ test("files dropped on the window (issue 590) reach the bridge as a plain list, 
 	root.fire("drop", { dataTransfer: { types: ["Files"], files: fileList } });
 
 	assert.deepEqual(handed, [["notes.pdf", "slides.pptx"]]);
+
+	const [book, lecture, atlas, notes] = [9_000_000, 40, 30_000_000, 20].map((size) => ({ size }));
+	root.fire("drop", { dataTransfer: { types: ["Files"], files: [atlas, lecture, book, notes] } });
+	assert.deepEqual(handed[1], [lecture, notes, book, atlas], "a textbook does not keep the lectures waiting");
 });
 
 test("held presses (review): a progress message arriving between the press and the release of Undo does not replace the button, so the click lands", () => {

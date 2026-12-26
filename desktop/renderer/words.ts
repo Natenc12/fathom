@@ -21,3 +21,10 @@ export function followed<Value>(words: Readonly<Record<string, Value>>, from: st
 		Object.entries(words).flatMap(([key, value]) => (isOf(key, from) ? (to === undefined ? [] : [[`${to}${key.slice(from.length)}`, value]]) : isOf(key, to) ? [] : [[key, value]])),
 	);
 }
+
+const bigFrom = 8_000_000;
+
+export function bigFilesLast<File>(files: readonly File[], size: (file: File) => number): File[] {
+	const place = (file: File): number => (size(file) > bigFrom ? size(file) : 0);
+	return files.toSorted((a, b) => place(a) - place(b));
+}
