@@ -2,16 +2,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from functools import cache
-from itertools import batched
 from pathlib import Path
-from typing import Protocol
-
-import numpy as np
-import numpy.typing as npt
+from typing import TYPE_CHECKING, Protocol
 
 from gct.library.store import Library
 from gct.search import model
 from gct.search.passages import ClassPassage
+
+if TYPE_CHECKING:
+    import numpy as np
+    import numpy.typing as npt
 
 
 class Embeds(Protocol):
@@ -41,16 +41,22 @@ def prepare(
     class_id: str,
     embedder: Embeds,
     stop: Callable[[], None] | None = None,
+    done: Callable[[int, int], None] | None = None,
 ) -> int:
     missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
-    for step in batched(missing, PASSAGES_PER_STEP, strict=False):
+    for at in range(0, len(missing), PASSAGES_PER_STEP):
+        step = missing[at : at + PASSAGES_PER_STEP]
         _save(library, step, embedder)
+        if done is not None:
+            done(at + len(step), len(missing))
         if stop is not None:
             stop()
     return len(missing)
 
 
 def _save(library: Library, step: Sequence[tuple[int, str]], embedder: Embeds) -> None:
+    import numpy as np
+
     vectors = embedder.embed([text for _, text in step])
     library.save_vectors(
         model.NAME,
@@ -83,6 +89,8 @@ def read_some_further(library: Library, load_model: Callable[[], ReadsFurther] =
 def rank(
     passages: Sequence[ClassPassage], question: str, embedder: Embeds
 ) -> list[tuple[int, float]]:
+    import numpy as np
+
     numbered = [
         (number, passage.vector)
         for number, passage in enumerate(passages)
