@@ -391,7 +391,7 @@ test("a refused call that only refreshes takes nothing away: the chats and the m
 	const once = update(undoable, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
 	const twice = update(once, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
 	const deleted = undoable.toast?.text ?? "";
-	assert.deepEqual([once, twice].map(({ toast }) => [toast?.text, toast?.undo]), Array(2).fill([`${deleted} ${unfinished}`, undoable.toast?.undo]));
+	assert.deepEqual([once, twice].map(({ toast }) => [toast?.text, toast?.undo]), Array(2).fill([`${deleted}. ${unfinished}`, undoable.toast?.undo]));
 
 	const mapped = update(update(listed, { kind: "tab", tab: "map" }).workspace, { kind: "mapped", className: "Hydrology", ticket: 1, view: map }).workspace;
 	assert.equal(mapped.maps["Hydrology"]?.view, map);
