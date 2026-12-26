@@ -444,6 +444,12 @@ def test_an_empty_ending_stops_with_a_plain_message(fake, final, message):
     assert "success" not in str(caught.value)
 
 
+def test_half_a_character_in_a_reply_becomes_a_replacement_mark(fake):
+    fake(_init(), _result("Rain \ud83d and \U0001f30a."))
+
+    assert ClaudeGeneration().generate(MESSAGES) == "Rain \ufffd and \U0001f30a."
+
+
 def test_a_call_that_hangs_is_ended_at_the_time_limit_and_worth_the_one_retry(fake):
     stub = fake(_init(), HANG)
     started = time.monotonic()

@@ -43,7 +43,6 @@ from gct.providers.base import Generation, TransientGenerationError
 from gct.search import DEFAULT_K, meaning
 from gct.search.combined import Found, find
 from gct.search.meaning import ModelLoader
-from gct.text_forms import storable
 
 ERROR_KIND_UNKNOWN_CLASS: ErrorKind = "unknown_class"
 ERROR_KIND_UNKNOWN_DOCUMENT: ErrorKind = "unknown_document"
@@ -73,7 +72,7 @@ def ask(
     understood_as = full_question(question, earlier, generator, on_stage)
     if isinstance(understood_as, Failed):
         return AskResult(result=understood_as, retrieved=[], retrieval_ran=False)
-    searched = storable(understood_as or question)
+    searched = understood_as or question
     if on_stage is not None:
         on_stage("searching", None)
     try:
@@ -116,7 +115,7 @@ def ask_example(
     understood_as = full_question(topic, () if practice else earlier, generator, on_stage)
     if isinstance(understood_as, Failed):
         return ExampleAsked(result=understood_as, retrieved=[])
-    searched = storable(understood_as or topic)
+    searched = understood_as or topic
     if on_stage is not None:
         on_stage("searching", None)
     try:
