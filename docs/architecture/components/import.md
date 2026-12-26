@@ -101,6 +101,13 @@ pictures of pages and slides for the window.
   pypdf may need to scan the whole file. During that step the declared stream limit can grow
   to the size of the open file. Page extraction and progress callbacks use the usual limits
   again. The 16 MB stream limit also covers ASCII85 decoding.
+- **A file is never read again by itself.** It keeps the words and page numbers it was added with. When it
+  is added again and is now read with other words or page numbers, the message says that it is read
+  differently now, that deleting it and adding it again gives the new reading, and that its Review
+  questions and some old answers' sources are lost by it. A file that would now be refused gets no such
+  advice, and differences in spacing alone are not mentioned. The file is known by its contents, so it is
+  read only to compare it and never saved again. When that reading is stopped, fails or takes over
+  20 seconds, the message only says that the file is already in the class.
 - **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
   helper, so the window stays responsive and the helper can answer other requests.
 - **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
