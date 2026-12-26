@@ -35,6 +35,7 @@ MOVES: tuple[Move, ...] = ("next", "hint")
 MIN_CHOICES = 2
 MAX_CHOICES = 3
 MAX_QUESTION_CHARS = 160
+QUESTION_MARKS = ("?", "\u061f", "\uff1f")
 MAX_CHOICE_CHARS = 80
 MAX_REPLY_CHARS = 500
 
@@ -203,9 +204,10 @@ def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
         )
     if parsed.hint and not _ordinals(parsed.hint):
         reasons.append("the hint carries no citation label")
-    if not parsed.question or not parsed.question.endswith("?"):
+    marks = sum(parsed.question.count(mark) for mark in QUESTION_MARKS)
+    if not parsed.question.endswith(QUESTION_MARKS):
         reasons.append("the step needs one question ending in a question mark")
-    elif len(parsed.question) > MAX_QUESTION_CHARS or parsed.question.count("?") > 1:
+    elif len(parsed.question) > MAX_QUESTION_CHARS or marks > 1:
         reasons.append("the question must be one short question")
     if not MIN_CHOICES <= len(parsed.choices) <= MAX_CHOICES or any(
         not c or len(c) > MAX_CHOICE_CHARS for c in parsed.choices
