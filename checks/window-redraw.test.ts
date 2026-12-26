@@ -2167,6 +2167,27 @@ test("Cmd-Z takes back only what was typed in the box since Fathom last changed 
 	});
 });
 
+test("Cmd-Z brings back an answer that was wiped before a new one of 320 characters was typed", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		const byKeys = async (words: string): Promise<void> => {
+			for (const text of words) {
+				await page.send("Input.dispatchKeyEvent", { type: "char", text });
+			}
+		};
+		await byKeys("Rain that sinks in.");
+		await page.evaluate(`${questionBox}.select()`);
+		await page.key("Backspace", "Backspace", 8);
+		await byKeys("Water ends up in rivers. ".repeat(13).slice(0, 320));
+		const seen: string[] = [];
+		for (let press = 0; press < 2; press += 1) {
+			await commandZ(page);
+			seen.push(await page.evaluate<string>(typedIn(questionBox)));
+		}
+		assert.equal(seen.at(-1), "Rain that sinks in.", JSON.stringify(seen));
+	}));
+
 test("Cmd-Z still takes back what was typed in the message box after the open class was renamed", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await page.evaluate(`tutor.renameClass = async (from, to) => {
