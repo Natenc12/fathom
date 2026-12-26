@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { filesOf, parts } from "./parts.ts";
+import { partCalled, parts, windowChecks } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
+import { inShare } from "./window-browser/share.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -228,15 +229,32 @@ const filesNodeRunsAsTests = [
 	/[._-]test\.[cm]?[jt]s$/,
 ];
 
-test("every test file is in exactly one of CI's parts, and a part that does not exist is refused", () => {
+test("every test file is in one of CI's parts, and a part that does not exist is refused", () => {
 	const tracked = spawnSync("git", ["ls-files"], { cwd: repositoryRoot, encoding: "utf8" }).stdout.split("\n");
 	const tests = tracked.filter((file) => filesNodeRunsAsTests.some((each) => each.test(file)) && existsSync(path.join(repositoryRoot, file)));
 	assert.ok(tests.includes("checks/window-layout.test.ts") && tests.includes("desktop/renderer/workspace.test.ts"), "the test files are found");
 
-	const inParts = parts.flatMap((part) => filesOf(part, repositoryRoot));
-	assert.deepEqual(tests.filter((file) => !inParts.includes(file)), [], "in no part, so CI never runs them");
-	assert.equal(new Set(inParts).size, inParts.length, "no file is in two parts");
-	assert.throws(() => filesOf("window-layuot", repositoryRoot), /no part "window-layuot"/);
+	const rest = partCalled("rest", repositoryRoot).files;
+	assert.deepEqual([...rest, ...windowChecks].sort(), tests.sort(), "every test file is in the rest or among the window checks");
+	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
+});
+
+test("each window check runs in exactly one of the shares that CI's parts take", () => {
+	const shares = parts.map((part) => partCalled(part, repositoryRoot)).flatMap(({ files, share }) => (share === undefined ? [] : [{ files, share }]));
+	for (let nth = 0; nth < 100; nth += 1) {
+		assert.equal(shares.filter(({ share }) => inShare(share, nth)).length, 1, `check ${String(nth)}`);
+	}
+	for (const { files } of shares) {
+		assert.deepEqual(files, windowChecks);
+	}
+	for (const file of windowChecks) {
+		const code = readFileSync(path.join(repositoryRoot, file), "utf8");
+		assert.match(code, /^import \{ test \} from "\.\/window-browser\/share\.ts";$/m);
+		assert.match(code, /^import \{ type TestContext \} from "node:test";$/m, "every check goes through the share");
+	}
+	for (const wrong of ["", "0/2", "3/2", "1", "a/b"]) {
+		assert.throws(() => inShare(wrong, 0), /not a share/);
+	}
 });
 
 test("CI runs every part on a Mac, and its desktop check waits for all of them", () => {

@@ -1,6 +1,6 @@
 """Code from a pull request runs on GitHub's own machines, never on the owner's Mac.
 
-Every job in ci.yml checks out and runs a pull request's code. A self-hosted runner would run that
+The jobs in ci.yml check out and run a pull request's code. A self-hosted runner would run that
 code on the owner's Mac, which keeps files between jobs, so each job names a standard GitHub-hosted
 runner instead, a fresh machine for each job. `check` runs on Linux, `ubuntu-26.04`, and
 `desktop-parts` on Intel Macs, `macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs
@@ -144,3 +144,12 @@ def test_desktop_passes_only_when_every_part_on_the_macs_passed(result: str, pas
     script = "\n".join(line.strip() for line in job.split("        run: |\n", 1)[1].splitlines())
     done = subprocess.run(["bash", "-e", "-c", script], env={"PARTS": result}, check=False)
     assert (done.returncode == 0) is passes
+
+
+def test_no_part_on_the_macs_can_be_left_without_its_work():
+    """A step with a mistyped condition, or a part the matrix leaves out, is skipped and passes."""
+    parts = job_texts("ci.yml")["desktop-parts"]
+    assert set(re.findall(r"^\s+if: (.+)$", parts, re.MULTILINE)) == {"matrix.part == 'rest'"}
+    assert not re.search(r"^\s+(exclude|include):", parts, re.MULTILINE)
+    tests = parts.split("- run: node checks/run-tests.ts --part ${{ matrix.part }}\n", 1)[1]
+    assert "if:" not in tests.split("      - ", 1)[0]

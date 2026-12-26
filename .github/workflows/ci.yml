@@ -15,25 +15,168 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Each job below reports as its own check run, named after the job: `check` and `desktop`. A
-  # branch rule that requires checks names them, so renaming a job means changing that rule too.
-  # The Mac's checks, shared over three Macs that run side by side: each file of window checks is
-  # most of the work, so it gets a Mac of its own (checks/parts.ts), and `rest` does everything else.
+  # A branch rule requires two of the checks these jobs report, `check` and `desktop`, by name, so
+  # renaming either job means changing that rule too.
+  check:
+    name: check
+    # A standard GitHub-hosted Linux machine: a fresh one for each job, no charge for a public
+    # repository, and never the owner's Mac. Not a GitHub-hosted Mac: its Apple silicon Macs ran
+    # short, and GitHub dropped this job after 15 minutes without one, twice on one pull request.
+    # Not an Intel Mac either: uv.lock's onnxruntime has no wheel for one. The Python tests that
+    # only run on a Mac skip here and run in `desktop`, which needs a Mac anyway. The Ubuntu
+    # version is named, not ubuntu-latest, so it changes only by a reviewed edit; GitHub still
+    # updates the image's tools on its own schedule. tests/github/test_runner_pools.py holds each
+    # job to its runner.
+    runs-on: ubuntu-26.04
+    # State our own floor rather than inheriting the repo default, which is a setting someone can
+    # flip elsewhere: this job only ever reads code, so a write-scoped GITHUB_TOKEN here would be
+    # a standing offer to any dependency that runs in it.
+    permissions:
+      contents: read
+    # Pin the interpreter for every uv command below. Without this, `uv python
+    # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
+    # resolve a different Python, so the suite might not run on the 3.14 that
+    # `.python-version` pins locally.
+    # A hung job should fail in minutes, not burn the 360-minute default. On a hosted Mac the
+    # job took about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a
+    # 10-minute limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: "3.14"
+      # Applies --locked to EVERY uv command below, `uv run` included. Two things this buys:
+      # `uv run` re-locks and re-syncs by default, so without it a dep added to pyproject.toml
+      # but never `uv lock`ed gets resolved and installed mid-job — CI goes green against a
+      # dependency set uv.lock does not describe, while a teammate's `uv sync` gets a different
+      # environment. And --locked ASSERTS the lockfile is current (--frozen merely declines to
+      # touch it), so a stale uv.lock is itself a red. Same reproducibility argument as pinning
+      # the actions below to a commit.
+      # NB: --frozen and --locked are mutually exclusive — with this set, passing `--frozen` to
+      # any step below is a hard error ("the argument `--locked` cannot be used with UV_FROZEN").
+      UV_LOCKED: "1"
+      # The pinned search model (#281): fetched into this folder, kept between runs by the cache
+      # step below, and required, so its tests fail here instead of skipping when it is missing.
+      GCT_MODEL_DIR: ~/.cache/gct-models
+      GCT_REQUIRE_MODEL: "1"
+      # The free stand-in model, never Claude, and a library file of the job's own that no cache
+      # step saves. Tests and the drive make their own libraries; these keep anything that falls
+      # back on the tutor's settings away from Claude and from a default library.
+      GCT_PROVIDERS: standin
+      GCT_LIBRARY: ~/gct-scratch/lib.sqlite3
+    steps:
+      # First, before the pull request's code is on the machine: runs-on asks for a machine, and
+      # this checks the one that took the job, as the runner itself reports it. Anything but a
+      # GitHub-hosted Linux X64 runner fails the job. Failing, not skipping, matters: a skipped
+      # job reports success and would satisfy the branch rule that requires it.
+      - name: Require a GitHub-hosted Linux X64 runner
+        run: |
+          seen="$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH"
+          echo "Runner: $seen; image ${ImageOS:-unknown} ${ImageVersion:-unknown}; $(uname -sr)"
+          if [ "$seen" != "github-hosted/Linux/X64" ]; then
+            echo "::error::This job runs only on a GitHub-hosted Linux X64 runner, not $seen."
+            exit 1
+          fi
+
+      # Third-party actions are pinned to a commit SHA, not a tag, so the gate is reproducible:
+      # `@v4` is mutable and these run arbitrary code in a job holding GITHUB_TOKEN, so a
+      # republished tag would change what executes here with no diff to review. The trailing
+      # comment is the human-readable version — bumping means editing both, deliberately.
+      # (Note `refs/tags/v5` on setup-uv resolves to an annotated TAG object, which Actions will
+      # not accept; the SHA below is the commit that tag points at.)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Two commits, not the default one: a pull request is tested as GitHub's merge commit,
+          # and the escape-hatch guard below compares it with that commit's first parent, the
+          # base it would merge into. Without the parent, git cannot read it and the guard fails.
+          fetch-depth: 2
+          # No later step pushes or fetches, so the token is not left in .git/config, where the
+          # pull request's code run by the steps below could read it.
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: true
+
+      # Match local dev: 3.14 is the one supported Python (`.python-version`,
+      # requires-python >=3.14), so a green CI reproduces for Nate locally.
+      - name: Install Python 3.14
+        run: uv python install 3.14
+
+      # `--extra dev` is required: pytest/ruff live in [project.optional-dependencies].dev,
+      # which a bare `uv sync` does NOT install (it actively UNINSTALLS them).
+      # Pinning comes from UV_LOCKED above, not a --frozen flag here — the two conflict.
+      - name: Sync dependencies
+        run: uv sync --extra dev
+
+      # The key names the kind of machine and the file holding the pins, so a new pin or another
+      # kind of runner starts a new cache instead of reusing a copy saved elsewhere. The fetch step
+      # checks every file's fingerprint either way: a cached copy that fails is fetched again, and
+      # on a cache hit it prints that nothing was fetched.
+      - name: Restore the search model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/gct-models
+          key: search-model-${{ runner.environment }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/gct/search/model.py') }}
+
+      - name: Fetch and check the pinned search model
+        timeout-minutes: 3
+        run: uv run python -m gct.search.model
+
+      - name: Ruff
+        run: uv run ruff check
+
+      # Formatting is a separate gate from lint: `ruff check` never reformats, so before this
+      # step layout was whatever each PR happened to type, and review time went to it. `--check`
+      # only reports — it never writes — so a red here means "run `uv run ruff format`", not a
+      # mystery. The one-time flush that made this green is the commit before it.
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      # The type checker (#192): the type hints are checked against the code on every PR, and one
+      # error fails the job. What it checks and how strictly is [tool.mypy] in pyproject.toml.
+      - name: Mypy (zero errors in src/gct)
+        run: uv run mypy
+
+      # mypy cannot see past `Any`, `cast(` or `# type: ignore`, so their count in src/gct may not
+      # rise above the base the PR merges into (HEAD^1 of the merge commit; see fetch-depth above).
+      # Equal or lower passes. Ways to silence mypy without naming an error (a bare ignore, type
+      # comments, `# mypy:` comments, no_type_check, .pyi stubs) fail whatever the count. On a push
+      # to main there is no PR base and the step is skipped: main only moves by PRs that passed it.
+      # The exact rules: the docstring of tools/type_escapes.py.
+      - name: No new type escape hatches (vs. the PR's base)
+        if: github.event_name == 'pull_request'
+        run: uv run python tools/type_escapes.py --base HEAD^1
+
+      # The whole tutor, end to end, in one process: a throwaway library, two generated course
+      # files, a cited answer and a refusal. It always uses the free stand-in model, whatever the
+      # environment says, so it needs no database and no paid service (#188). Not retried: a
+      # flaky step gets fixed. It finishes in about a second; two minutes means it is stuck.
+      - name: Drive the whole tutor (free stand-in, throwaway library)
+        timeout-minutes: 2
+        run: uv run python tools/drive.py
+
+      - name: Tests (everything except paid-API `live`)
+        run: uv run pytest -m "not live"
+
+  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/ and
+  # desktop/, and the Python tests that only run on a Mac. Three Macs share them, side by side. The
+  # window checks are most of the work, so two Macs take half of them each, and `rest` does
+  # everything else (checks/parts.ts).
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:
       # A failure in one part leaves the others running, so one push shows every failure.
       fail-fast: false
       matrix:
-        part: [window-layout, window-redraw, rest]
+        part: [windows-1, windows-2, rest]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
     # targeting macOS arm64 runners may experience longer queue times", and a job with no machine
     # after 15 minutes was cancelled ("not acquired by Runner of type hosted"), as this job and
     # `check` were. Every Apple silicon label, macos-15 included, waits for the same machines; the
-    # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests at
-    # the end need one; nothing it runs depends on the processor. GitHub still updates the image's
+    # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests
+    # below need one; nothing it runs depends on the processor. GitHub still updates the image's
     # tools and point releases on its own schedule.
     # This is the last Intel label: macOS 26 is Apple's last release for Intel Macs, and GitHub has
     # said it stops offering Intel Macs after its macOS 15 image retires in fall 2027. When GitHub
