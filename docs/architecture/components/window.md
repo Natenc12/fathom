@@ -230,7 +230,8 @@ it needs and draws what comes back.
   leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
-  Only one question on a card is kept over a quit, so a second stopped one is lost then.
+  Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
+  stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and lets it go
