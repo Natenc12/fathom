@@ -233,7 +233,7 @@ test("a class the library refuses comes back with the helper's own words", async
 test("an import passes on each step the helper reports, refusals in the helper's own words, and only pages and slides as units", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
-	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then import that.";
+	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then add that copy.";
 
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf", "/notes.txt"], (step) => {
 		steps.push(step);
@@ -1054,6 +1054,19 @@ test("Review keeps the speaker notes label on the question and its result", asyn
 	const graded = await check;
 	assert.equal(graded.shown, "result");
 	assert.equal(graded.part, "notes");
+});
+
+test("a page read from a file comes with its picture when the helper sends one, and without it when there is none yet", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const page = { class: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, page_count: 4, text: "Base flow." };
+	const pictured = calls.readPage("Hydrology", "d1", 2);
+	const plain = calls.readPage("Hydrology", "d1", 2);
+	helper.answer(0, true, { ...page, picture: { mime: "image/webp", width: 1000, height: 1294, data: "UEFHRQ==", marks: [] } });
+	helper.answer(1, true, page);
+	const shown = { shown: "page", className: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, pageCount: 4, text: "Base flow." };
+	assert.deepEqual(await pictured, { ...shown, picture: { src: "data:image/webp;base64,UEFHRQ==", width: 1000, height: 1294, marks: [] } });
+	assert.deepEqual(await plain, shown);
 });
 
 test("an opened source comes back split around its passage; a missing one keeps the helper's words and a malformed one gets the unfinished wording", async () => {
