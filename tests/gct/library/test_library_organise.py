@@ -549,6 +549,39 @@ def test_a_new_chat_never_gets_the_number_of_one_that_was_deleted_or_moved_away(
         assert reopened.move_conversation(hydrology.id, 1, geology.id) == 2
 
 
+def test_a_deleted_chats_number_stays_taken_when_the_delete_has_to_be_done_again(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Rivers?"), conversation=None)
+    connection = library._connection
+    refused: list[str] = []
+
+    class NoRoomToClear:
+        in_transaction = property(lambda self: connection.in_transaction)
+
+        def execute(self, sql: str, *values: object):
+            clearing = connection.execute("PRAGMA secure_delete").fetchone() == (1,)
+            if sql == "COMMIT" and clearing:
+                refused.append(sql)
+                full = sqlite3.OperationalError("database or disk is full")
+                full.sqlite_errorcode = sqlite3.SQLITE_FULL
+                raise full
+            return connection.execute(sql, *values)
+
+    library._connection = NoRoomToClear()  # type: ignore[assignment]
+    try:
+        library.delete_conversation(hydrology.id, 2)
+    finally:
+        library._connection = connection
+
+    assert refused == ["COMMIT"]
+    assert [each.number for each in library.list_conversations(hydrology.id)] == [1]
+    assert library.save_exchange(hydrology.id, _asked("Lakes?"), conversation=None) == 3
+    assert library.save_exchange(hydrology.id, _asked("Snow?"), conversation=None) == 4
+
+
 def test_a_move_to_the_same_class_or_between_unknown_classes_changes_nothing(library: Library):
     hydrology = library.create_class("Hydrology")
     library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
