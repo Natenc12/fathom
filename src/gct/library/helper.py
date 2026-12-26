@@ -993,9 +993,7 @@ class Helper:
         class_name = request.text("class")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            files = [each.id for each in library.list_documents(target.id)]
             library.delete_class(target.id)
-        previews.clear_deleted(files)
         return _Reply(result={"class": target.name})
 
     def _delete_file(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -1004,7 +1002,6 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             library.delete_document(target.id, file)
-        previews.clear_deleted([file])
         return _Reply(result={"class": target.name, "file": file})
 
     def _delete_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -1266,7 +1263,7 @@ class Helper:
         in_preview = Path(file).suffix.lower() == ".pdf"
         try:
             with ExitStack() as on_failure:
-                folder = previews.new_folder(cited.document_id)
+                folder = previews.new_folder()
                 on_failure.callback(shutil.rmtree, folder, ignore_errors=True)
                 copy = folder / Path(file).name
                 copy.write_bytes(original)

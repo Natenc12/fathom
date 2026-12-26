@@ -91,9 +91,9 @@ shape.
   until that space is used again or the library is packed; a copy from before an upgrade keeps what it
   held until it is deleted. Clearing needs about as much free disk space as the text being deleted, so
   a delete that does not have it is done again without clearing: making room comes first.
-- **A copy opened in Preview does not stay.** Open in Preview hands the Mac a private copy in the
-  temporary folder. Deleting a file or its class deletes its copies too, and copies older than a day go
-  when Fathom next opens. A newer one stays, because Preview may still be showing it.
+- **A copy opened in Preview does not stay for good.** Open in Preview hands the Mac a private copy in
+  the temporary folder. Copies more than a day old are removed when Fathom next opens. A newer one
+  stays, also when its file is deleted, because Preview may still be showing it.
   (`src/gct/library/previews.py`)
 - **An upgrade cut off part way leaves one copy, not one for each try.** Before it changes anything, an
   upgrade looks for a copy beside the library that holds exactly the same bytes, and uses that one

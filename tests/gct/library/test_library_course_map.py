@@ -25,7 +25,7 @@ from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
-from gct.library import cli, course_map, pictures
+from gct.library import cli, course_map, pictures, previews
 from gct.library.course_map import CourseMap, MapFile, MapPage
 from gct.library.helper import Helper
 from gct.library.store import Exchange, Library, SavedCitation
@@ -769,53 +769,52 @@ def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
     assert copy.read_bytes() == opened[0].data
 
 
-def previews_in(folder: Path) -> list[str]:
-    return sorted(each.name for each in folder.glob("fathom-preview-*/*"))
-
-
-def test_a_deleted_file_takes_its_preview_copies_with_it_and_a_deleted_class_all_of_them(
-    helper: Callable[..., Reply], hydrology: Path
+def test_starting_clears_only_preview_copies_that_are_ones_own_and_over_a_day_old(
+    tmp_path: Path, monkeypatch
 ):
-    names = ["1-infiltration.pdf", "2-runoff-and-hydrographs.pdf"]
-    for name in (*names, names[0]):
-        cited = passage_on(hydrology, name, 1)
-        assert helper("preview", **{"class": "Hydrology"}, passage=cited, page=1)["ok"]
-    assert previews_in(hydrology.parent) == [names[0], *names]
-    with Library(hydrology) as library:
-        [found] = library.list_classes()
-        ids = {each.filename: each.id for each in library.list_documents(found.id)}
-
-    assert helper("delete-file", **{"class": "Hydrology"}, file=ids[names[0]])["ok"]
-    assert previews_in(hydrology.parent) == [names[1]]
-
-    assert helper("delete-class", **{"class": "Hydrology"})["ok"]
-    assert previews_in(hydrology.parent) == []
-
-
-def test_starting_clears_only_old_preview_copies_of_ones_own(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    kept, old = tmp_path / "fathom-preview-new", tmp_path / "fathom-preview-old"
-    elsewhere, other = tmp_path / "notes", tmp_path / "other-old"
-    for folder in (kept, old, elsewhere, other):
-        folder.mkdir()
-        (folder / "notes.pdf").write_bytes(b"%PDF")
-    (old / "notes.pdf").chmod(0o400)
-    link = tmp_path / "fathom-preview-link"
-    link.symlink_to(elsewhere)
-    two_days_ago = time.time() - 2 * 24 * 60 * 60
-    for folder in (old, other):
-        os.utime(folder, (two_days_ago, two_days_ago))
-    os.utime(link, (two_days_ago, two_days_ago), follow_symlinks=False)
+    hours = {
+        "fathom-preview-old_copy": 25,
+        "fathom-preview-new_copy": 23,
+        "fathom-preview-designs": 48,
+        "fathom-preview-shared00": 48,
+        "elsewhere": 48,
+    }
+    for name in hours:
+        (tmp_path / name).mkdir(mode=0o700)
+        (tmp_path / name / "notes.pdf").write_bytes(b"%PDF")
+        (tmp_path / name / "notes.pdf").chmod(0o400)
+    (tmp_path / "fathom-preview-shared00").chmod(0o755)
+    (tmp_path / "fathom-preview-linked00").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "fathom-preview-one_file").write_bytes(b"%PDF")
+    (tmp_path / "fathom-preview-one_file").chmod(0o700)
+    names = {each.name for each in tmp_path.iterdir()}
+    for name in names:
+        then = time.time() - hours.get(name, 48) * 60 * 60
+        os.utime(tmp_path / name, (then, then), follow_symlinks=False)
 
     Helper(cli._place(str(tmp_path / "x.sqlite3")), StandInGeneration, print).serve(io.BytesIO())
 
-    assert {each.name for each in tmp_path.iterdir()} == {
-        kept.name,
-        link.name,
-        elsewhere.name,
-        other.name,
-    }
-    assert (elsewhere / "notes.pdf").exists()
+    assert {each.name for each in tmp_path.iterdir()} == names - {"fathom-preview-old_copy"}
+    assert (tmp_path / "elsewhere" / "notes.pdf").exists()
+
+
+def test_preview_copies_of_another_account_are_left_and_a_missing_folder_stops_nothing(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    copy = previews.new_folder()
+    os.utime(copy, (0, 0))
+    with monkeypatch.context() as someone_else:
+        someone_else.setattr(os, "getuid", lambda: copy.stat().st_uid + 1)
+        previews.clear_old()
+    assert copy.exists()
+
+    previews.clear_old()
+    assert not copy.exists()
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "gone"))
+    previews.clear_old()
 
 
 def test_an_interrupted_preview_write_removes_the_partial_copy_and_keeps_the_original(
