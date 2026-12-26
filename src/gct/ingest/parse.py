@@ -859,10 +859,9 @@ def _series_values(series) -> list[float | None]:
         data = series._element.yVal
     if data is None:
         return []
-    values: dict[int, float] = {}
-    for point in data.iter(f"{_CHART}pt"):
-        values.setdefault(point.idx, point.value)
-    return [values.get(at) for at in range(min(data.ptCount_val, _MOST_ROWS_IN_A_SHEET))]
+    points = {point.get("idx"): point for point in reversed(list(data.iter(f"{_CHART}pt")))}
+    count = min(data.ptCount_val, _MOST_ROWS_IN_A_SHEET)
+    return [None if (point := points.get(str(at))) is None else point.value for at in range(count)]
 
 
 def _number(value) -> str:

@@ -824,6 +824,24 @@ class TestPptxGraphicFrames:
 
         assert unit.text.splitlines() == ["Categories: Mon, Tue, Wed", "Rain: 3, , 5"]
 
+    def test_a_point_past_a_charts_own_count_does_not_cost_it_its_words(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes).chart
+        cache = chart.plots[0].series[0]._element.val.numRef[-1]
+        for number in ("1", "2"):
+            stray = etree.fromstring(etree.tostring(cache[-1]))
+            stray.set("idx", number)
+            stray[0].text = "#N/A"
+            cache.append(stray)
+        path = tmp_path / "stray.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Categories: Africa, Asia", "Myths collected: 12, 30.5"]
+
     def test_chart_inside_a_group_is_extracted(self, tmp_path):
         from pptx import Presentation as PresentationBuilder
 
