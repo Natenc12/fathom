@@ -392,10 +392,10 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 			const seen = await page.evaluate(`(async () => {
 				const frames = async () => { for (let frame = 0; frame < 3; frame++) await new Promise((done) => { requestAnimationFrame(done); }); };
 				${byText(".nav-row", "Home")}.click();
-				await frames();
-				${byText(".class-toggle", "Hydrology")}.click();
 				const slides = ${q(".app")}.getAnimations();
 				for (const slide of slides) slide.pause();
+				await frames();
+				${byText(".class-toggle", "Hydrology")}.click();
 				await frames();
 				const chat = ${q("#scroll")};
 				chat.dispatchEvent(${input});
