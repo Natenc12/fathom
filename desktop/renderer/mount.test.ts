@@ -540,6 +540,17 @@ test("page keys: a held key turns a page only once the one before it is shown, a
 	assert.deepEqual(asked(), [1, 2, 3, 5]);
 });
 
+test("holding Enter on a button presses it once", () => {
+	const { root } = started();
+	const button = { closest: (selector: string) => (selector === "button" ? button : null) };
+	const enter = (repeat: boolean): boolean => {
+		let prevented = false;
+		root.fire("keydown", { key: "Enter", target: button, repeat, preventDefault: () => { prevented = true; } });
+		return prevented;
+	};
+	assert.deepEqual([enter(false), enter(true)], [false, true]);
+});
+
 test("page keys: in the source panel they turn pages too, and a held key waits for the picture of each page", () => {
 	const open = readingSource();
 	open.dispatch({ kind: "source", view: given.page3Pictured });

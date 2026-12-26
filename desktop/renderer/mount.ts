@@ -999,6 +999,11 @@ function pressOnce(root: PageRoot): void {
 	let first: PageElement | null = null;
 	let last = 0;
 	let ignored = false;
+	root.addEventListener("keydown", (event) => {
+		if (event.key === "Enter" && event.repeat === true && inside(event.target as PageElement | null, "button")) {
+			event.preventDefault();
+		}
+	});
 	root.addEventListener("mousedown", (event) => {
 		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
 		const time = event.timeStamp ?? 0;
