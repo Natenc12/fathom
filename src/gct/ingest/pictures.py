@@ -33,14 +33,13 @@ from gct.ingest.parse import (
     MOST_BOXES_PLACED,
     MOST_OPTIONS,
     MOST_TYPED,
-    Piece,
     Words,
     can_be_seen,
-    joined,
     paragraph_pieces,
     place_after,
     slide_shapes,
 )
+from gct.ingest.scripts import Piece, joined
 
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
