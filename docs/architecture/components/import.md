@@ -50,7 +50,9 @@ pictures of pages and slides for the window.
   slide's picture use the first version that holds a shape python-pptx can open, never two, so its
   words appear once. A newer chart opens but cannot be read, so it is drawn as the grey "Diagram" box,
   even when PowerPoint kept a picture of it. Ink itself is left out, because python-pptx fails on it.
-  An equation's own symbols are not read or drawn, so the words around it stand with a gap. A drawn
+  An equation is read as one line, `Q = −KA(dh/dl)`, and drawn as that line. Brackets are added wherever
+  the line could be read another way: a fraction goes without them only when it is alone on its line. An equation with a part Fathom does not know becomes
+  `[equation]`, whole, in both the text and the picture, so a formula is never half read. A drawn
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
@@ -129,6 +131,7 @@ pictures of pages and slides for the window.
 - `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits, and splits a
   slide's stored text at its notes heading.
 - `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
+- `src/gct/ingest/equations.py`: reads a PowerPoint equation as one line.
 - `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
@@ -138,6 +141,7 @@ pictures of pages and slides for the window.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pdf_text.py`,
+  `tests/gct/ingest/test_equations.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.

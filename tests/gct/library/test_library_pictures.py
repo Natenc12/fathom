@@ -738,6 +738,34 @@ def test_a_slide_draws_raised_and_lowered_characters_smaller_and_off_the_line(tm
     assert raised_bottom - raised_top == pytest.approx(0.65 * (bottom - top), abs=2)
 
 
+def test_a_slide_draws_an_equation_among_its_words(tmp_path: Path):
+    def drawn(name: str, *pieces: str) -> bytes:
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+        paragraph = box.text_frame.paragraphs[0]
+        for piece in pieces:
+            if piece.startswith("<"):
+                paragraph._p.append(etree.fromstring(piece))
+            else:
+                paragraph.add_run().text = piece
+        deck.save(tmp_path / name)
+        return drawn_slide(tmp_path / name).tobytes()
+
+    equation = (
+        '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:oMath>{}</m:oMath></a14:m>"
+    )
+    known = equation.format("<m:r><m:t>Q=KiA</m:t></m:r>")
+    strange = equation.format("<m:new/>")
+
+    assert drawn("known.pptx", "Flow ", known, " here") == drawn("a.pptx", "Flow Q = KiA here")
+    assert drawn("strange.pptx", "Flow ", strange, " here") == drawn(
+        "b.pptx", "Flow [equation] here"
+    )
+
+
 def test_a_raised_number_costs_a_pdf_passage_none_of_its_marks(tmp_path: Path):
     path = write_lines(tmp_path / "plain.pdf", "about 10-15 m wide")
 

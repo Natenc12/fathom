@@ -207,9 +207,9 @@ class TestPptxHappyPath:
         [unit] = parse_file(path)
 
         assert unit.text.splitlines() == [
-            "Discharge  follows the gradient",
+            "Discharge Q follows the gradient",
             "Where K is conductivity",
-            "Row 1: Flux",
+            "Row 1: FluxQ",
         ]
 
     @pytest.mark.parametrize("wrapped", [False, True], ids=["bare", "as PowerPoint saves it"])

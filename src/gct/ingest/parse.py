@@ -4,7 +4,7 @@ import io
 import posixpath
 import tempfile
 import zipfile
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,8 +14,9 @@ if TYPE_CHECKING:
     import pypdfium2 as pdfium
     from pypdf import PdfReader
 
+from gct.ingest.equations import EQUATION, equation_pieces
 from gct.ingest.pdf_text import with_raised_numbers
-from gct.ingest.scripts import scripted
+from gct.ingest.scripts import Piece, joined, written
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
 
@@ -413,20 +414,29 @@ _DGM_LAYOUT_POINTS = {"parTrans", "sibTrans", "pres", "doc"}
 _SHAPE_TAGS = {f"{_P}{name}" for name in ("sp", "grpSp", "graphicFrame", "cxnSp", "pic")}
 
 
-type Piece = tuple[str, int]
-
-
 def paragraph_pieces(paragraph, *, line_break: str = " ", fields: bool = False) -> list[Piece]:
-    tags = [f"{_A}r", f"{_A}br"] + ([f"{_A}fld"] if fields else [])
-    pieces = [
-        (line_break, 0)
-        if part.tag == f"{_A}br"
-        else (part.findtext(f"{_A}t") or "", _script_level(part))
-        for part in paragraph.iterchildren(*tags)
-    ]
+    tags = [f"{_A}r", f"{_A}br", EQUATION] + ([f"{_A}fld"] if fields else [])
+    pieces: list[Piece] = []
+    for part in paragraph.iterchildren(*tags):
+        if part.tag == EQUATION:
+            beside = part.getprevious()
+            pieces += [("; ", 0)] if beside is not None and beside.tag == EQUATION else []
+            pieces += equation_pieces(part, alone=_is_alone(part, paragraph))
+        elif part.tag == f"{_A}br":
+            pieces.append((line_break, 0))
+        else:
+            pieces.append((part.findtext(f"{_A}t") or "", _script_level(part)))
     if not any(text.strip() for text, level in pieces if level == 0):
         pieces = [(text, 0) for text, _ in pieces]
     return joined(pieces)
+
+
+def _is_alone(equation, paragraph) -> bool:
+    others = (each for each in paragraph if each is not equation)
+    return not any(
+        each.tag in (EQUATION, f"{_A}br") or (each.findtext(f"{_A}t") or "").strip()
+        for each in others
+    )
 
 
 def _script_level(run) -> int:
@@ -437,23 +447,6 @@ def _script_level(run) -> int:
     except ValueError:
         return 0
     return (height > 0) - (height < 0)
-
-
-def joined(pieces: Iterable[Piece]) -> list[Piece]:
-    together: list[Piece] = []
-    for text, level in pieces:
-        if together and together[-1][1] == level:
-            together[-1] = (together[-1][0] + text, level)
-        elif text:
-            together.append((text, level))
-    return together
-
-
-def written(pieces: Iterable[Piece]) -> str:
-    line = ""
-    for text, level in pieces:
-        line += scripted(text, level, line)
-    return line
 
 
 def _frame_lines(text_frame) -> list[str]:

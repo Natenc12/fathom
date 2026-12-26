@@ -29,7 +29,8 @@ from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.picture import Picture
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
-from gct.ingest.parse import Piece, joined, paragraph_pieces, slide_shapes
+from gct.ingest.parse import paragraph_pieces, slide_shapes
+from gct.ingest.scripts import Piece, joined
 
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000

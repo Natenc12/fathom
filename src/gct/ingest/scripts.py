@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+
+type Piece = tuple[str, int]
 
 _MARKED = "0123456789+-\u2212\u2013=()"
 _RAISED = dict(
@@ -40,3 +43,20 @@ def _reads_plainly(words: str, level: int, before: str) -> bool:
     return before[-1:].isdigit() or (
         words.casefold() == "th" and _AFTER_ONE_LETTER.search(before) is not None
     )
+
+
+def joined(pieces: Iterable[Piece]) -> list[Piece]:
+    together: list[Piece] = []
+    for text, level in pieces:
+        if together and together[-1][1] == level:
+            together[-1] = (together[-1][0] + text, level)
+        elif text:
+            together.append((text, level))
+    return together
+
+
+def written(pieces: Iterable[Piece]) -> str:
+    line = ""
+    for text, level in pieces:
+        line += scripted(text, level, line)
+    return line
