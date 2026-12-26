@@ -10,9 +10,14 @@ export interface Clipboard {
 export function performOne(request: Request, reply: (message: Message) => void, tutor: TutorBridge, clipboard: Clipboard, timers: Timers = realTimers()): void {
 	switch (request.call) {
 		case "status":
-			void orUnfinished(tutor.status()).then((view) => {
-				reply({ kind: "status", view: "claude" in view ? view : { ...view, claude: { state: "unknown" } } });
-			});
+			tutor.status().then(
+				(view) => {
+					reply({ kind: "status", view });
+				},
+				() => {
+					reply({ kind: "status", view: { shown: "ready", claude: { state: "unknown" } } });
+				},
+			);
 			return;
 		case "signIn":
 			tutor.signIn().then(
@@ -69,7 +74,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "stopListening":
-			void tutor.stopListening();
+			void tutor.stopListening().catch(() => {
+				reply({ kind: "heard", heard: { heard: "stopped" } });
+			});
 			return;
 		case "courseMap":
 			void orUnfinished(tutor.courseMap(request.className)).then((view) => {
@@ -95,9 +102,14 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "chooseFiles":
-			void orUnfinished(tutor.chooseFiles()).then((chosen) => {
-				reply("shown" in chosen ? { kind: "imported", view: chosen } : { kind: "chose", paths: chosen });
-			});
+			tutor.chooseFiles().then(
+				(paths) => {
+					reply({ kind: "chose", paths });
+				},
+				() => {
+					reply({ kind: "chooserFailed" });
+				},
+			);
 			return;
 		case "importFiles":
 			void orUnfinished(tutor.importFiles(request.className, request.paths, request.batch)).then((view) => {

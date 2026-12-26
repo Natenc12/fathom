@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { TutorBridge } from "./contract.ts";
+import type { ConversationsView, MapView, TutorBridge } from "./contract.ts";
 import { performOne } from "./perform.ts";
 import { stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
 import { opening, unfinished as unfinishedImport, update } from "./workspace.ts";
@@ -282,11 +282,12 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refused = trouble(unfinished);
 	const refusals: Partial<Record<Request["call"], Message>> = {
 		listClasses: { kind: "classes", ticket: 0, view: refused },
-		status: { kind: "status", view: { ...refused, claude: { state: "unknown" } } },
+		status: { kind: "status", view: { shown: "ready", claude: { state: "unknown" } } },
 		addClass: { kind: "made", view: refused },
 		renameClass: { kind: "renamed-class", name: "Hydrology", view: refused },
 		deleteClass: { kind: "removed", id: 11, view: refused },
-		chooseFiles: { kind: "imported", view: refused },
+		chooseFiles: { kind: "chooserFailed" },
+		stopListening: { kind: "heard", heard: { heard: "stopped" } },
 		importFiles: { kind: "imported", view: refused },
 		renameFile: { kind: "renamed-file", className: "Hydrology", id: "d-1c0a", view: refused },
 		deleteFile: { kind: "removed", id: 12, view: refused },
@@ -314,7 +315,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "copy", "startListening"];
-	const nothingWaits = ["signInAgain", "cancelSignIn", "stopImport", "look", "setLook", "setFrame", "stopListening"];
+	const nothingWaits = ["signInAgain", "cancelSignIn", "stopImport", "look", "setLook", "setFrame"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...nothingWaits, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
@@ -350,7 +351,9 @@ test("the window goes on after a refused call: Review asks again with the typed 
 
 	const choosing = update(inClass, { kind: "add" });
 	assert.equal(unfinishedImport(choosing.workspace), true);
-	assert.equal(unfinishedImport(await answeredBy(choosing.workspace, choosing.requests?.[0])), false);
+	const notChosen = await answeredBy(choosing.workspace, choosing.requests?.[0]);
+	assert.equal(unfinishedImport(notChosen), false);
+	assert.match(notChosen.toast?.text ?? "", /couldn’t open the file picker/);
 	const adding = update(choosing.workspace, { kind: "chose", paths: ["/scratch/b.pdf"] });
 	assert.equal(unfinishedImport(await answeredBy(adding.workspace, adding.requests?.find((each) => each.call === "importFiles"))), false);
 
@@ -359,6 +362,28 @@ test("the window goes on after a refused call: Review asks again with the typed 
 	assert.equal(committed.workspace.pending.length, 1);
 	const kept = await answeredBy(committed.workspace, committed.requests?.find((each) => each.call === "deleteClass"));
 	assert.deepEqual([kept.pending, kept.toast?.text], [[], unfinished]);
+});
+
+test("a refused call that only refreshes takes nothing away: the chats and the map stay with a passing notice, and a refused status check leaves no lasting one", async () => {
+	const chats: ConversationsView = { shown: "conversations", className: "Hydrology", conversations: [] };
+	const map: MapView = { shown: "map", className: "Hydrology", files: [], links: [] };
+	const listing = update(opening, { kind: "pick", className: "Hydrology" });
+	const listed = update(listing.workspace, { kind: "listed", className: "Hydrology", ticket: 1, view: chats }).workspace;
+	assert.equal(listed.lists["Hydrology"]?.view, chats);
+	const relisted = update(listed, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	assert.deepEqual([relisted.lists["Hydrology"]?.view, relisted.toast?.text], [chats, unfinished]);
+
+	const mapped = update(update(listed, { kind: "tab", tab: "map" }).workspace, { kind: "mapped", className: "Hydrology", ticket: 1, view: map }).workspace;
+	assert.equal(mapped.maps["Hydrology"]?.view, map);
+	const remapped = update(mapped, { kind: "mapped", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	assert.deepEqual([remapped.maps["Hydrology"]?.view, remapped.toast?.text], [map, unfinished]);
+
+	const checking = update(listed, { kind: "recheck" });
+	const messages: Message[] = [];
+	performOne({ call: "status" }, (message) => messages.push(message), { ...standIn([]), status: () => Promise.reject(new Error("refused")) }, clipboard, immediate);
+	await new Promise((resolve) => setImmediate(resolve));
+	const checked = messages.reduce((now, message) => update(now, message).workspace, checking.workspace);
+	assert.deepEqual([checking.workspace.checking, checked.checking, checked.trouble], [true, false, undefined]);
 });
 
 test("sign-in to Claude (issue #418's plan): Sign in waits for the sign-in to end and passes on how it ended, and Open the page again and Cancel only reach the bridge", async () => {
