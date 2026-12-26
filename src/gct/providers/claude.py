@@ -96,7 +96,8 @@ MISSING_PROGRAM = (
     "folder run `uv sync --extra claude --reinstall-package claude-agent-sdk`, then try again."
 )
 PART_MISSING = (
-    "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try again."
+    "Part of Fathom is missing, so it could not ask Claude. Put a fresh copy of Fathom on this "
+    "Mac, then try again."
 )
 NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
@@ -113,8 +114,8 @@ NO_ANSWER = "Claude finished without writing an answer."
 STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
-    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so the tutor "
-    "did not read it. This SDK version does not work with the tutor."
+    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
+    "did not read it. This SDK version does not work with Fathom."
 )
 
 _SDK_START_TIMEOUT = "Control request timeout"
