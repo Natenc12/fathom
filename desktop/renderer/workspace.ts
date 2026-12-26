@@ -205,6 +205,7 @@ export type Message =
 	| { kind: "status"; view: StatusView }
 	| { kind: "recheck" }
 	| { kind: "focused" }
+	| { kind: "openAgain" }
 	| { kind: "signIn" }
 	| { kind: "signInAgain" }
 	| { kind: "cancelSignIn" }
@@ -389,6 +390,7 @@ export interface Workspace {
 	look: LookChoice;
 	shown: Look;
 	clock: Clock | undefined;
+	begun: boolean;
 	launched: boolean;
 	menu: Menu | undefined;
 	renaming: { target: Target; refused: string | undefined; sendable?: true } | undefined;
@@ -453,6 +455,7 @@ export const opening: Workspace = {
 	look: "system",
 	shown: "light",
 	clock: undefined,
+	begun: false,
 	launched: false,
 	menu: undefined,
 	renaming: undefined,
@@ -1262,6 +1265,10 @@ function listFailed(now: Workspace, view: Trouble): Step {
 		return { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${view.message}` } } };
 	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
+}
+
+function openedAgain(now: Workspace): Step {
+	return now.classes?.shown === "problem" ? classList({ ...now, classes: undefined }, "progress") : { workspace: now };
 }
 
 function joined(first: Step, then: Step): Step {
@@ -2425,8 +2432,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return checked(now, message.view);
 		case "recheck":
 			return now.checking ? { workspace: now } : { workspace: { ...now, checking: true }, requests: [{ call: "status" }] };
-		case "focused":
-			return now.claude === undefined || now.claude.state === "unused" || now.checking || signingIn(now) ? { workspace: now } : { workspace: { ...now, checking: true }, requests: [{ call: "status" }] };
+		case "openAgain":
+			return openedAgain(now);
+		case "focused": {
+			const step = openedAgain(now);
+			return now.claude === undefined || now.claude.state === "unused" || now.checking || signingIn(now) ? step : joined(step, { workspace: { ...step.workspace, checking: true }, requests: [{ call: "status" }] });
+		}
 		case "signIn":
 			return signingIn(now) ? { workspace: now } : { workspace: { ...now, signIn: "running" }, requests: [{ call: "signIn" }] };
 		case "signInAgain":
@@ -2459,7 +2470,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.classes === undefined ? { workspace, requests: [{ call: "reviewOverview" }] } : { workspace };
 		}
 		case "launch": {
-			const step = listMissing(now);
+			if (now.begun || now.classes?.shown !== "classes") {
+				return { workspace: now };
+			}
+			const step = listMissing({ ...now, begun: true });
 			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, ...(step.requests ?? [])] };
 		}
 		case "made": {

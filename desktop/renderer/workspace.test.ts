@@ -496,6 +496,26 @@ test("class list problem (old intent): a library that cannot list its classes sh
 	assert.deepEqual(withClass(view(withSearch), "banner").map(texts), ["Search is not ready."]);
 });
 
+test("a library that is busy when Fathom opens: what was left from last time is asked for once its classes are shown, and only once", () => {
+	const busy = run(opening, { kind: "classes", ticket: opening.classTicket, view: { shown: "problem", message: "Another window is using the library." } }, { kind: "launch" });
+	assert.deepEqual(busy.requests, []);
+	assert.deepEqual(withClass(view(busy.workspace), "trouble").map(texts), ["Another window is using the library."]);
+
+	const again = run(busy.workspace, clicked(button(view(busy.workspace), "Try again")));
+	assert.deepEqual(again.requests, [{ call: "listClasses", ticket: again.workspace.classTicket }]);
+	assert.match(texts(only(withClass(view(again.workspace), "home"))), /Opening your library…/);
+	assert.deepEqual(run(busy.workspace, { kind: "focused" }).requests, again.requests, "coming back to the window tries again too");
+	assert.deepEqual(run(again.workspace, { kind: "focused" }).requests, [], "it is already trying");
+
+	const open = run(again.workspace, { kind: "classes", ticket: again.workspace.classTicket, view: given.library });
+	const begun = run(open.workspace, { kind: "launch" });
+	assert.deepEqual(begun.requests[0], { call: "keptQuestion" });
+	assert.deepEqual(run(begun.workspace, { kind: "launch" }).requests, []);
+	assert.deepEqual(run(open.workspace, { kind: "focused" }).requests, []);
+	const stopped = run(opening, { kind: "classes", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace;
+	assert.equal(texts(view(stopped)).includes("Try again"), false, "trying again cannot help once the helper has stopped");
+});
+
 test("class list refresh: when a later list fails, the classes and files stay on show, and a passing notice says why, or the banner when the tutor stopped", () => {
 	const before = run(inHydrology, { kind: "tab", tab: "files" }).workspace;
 	const onShow = (now: Workspace): string[] => [texts(only(withClass(view(now), "tree"))), ...withClass(view(now), "file-name").map(texts)];

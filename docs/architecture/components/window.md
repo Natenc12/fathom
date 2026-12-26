@@ -163,6 +163,9 @@ it needs and draws what comes back.
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. The window asks one question at a time, so
   at most one waits. A Guide me question starts again from the first step.
+- **A library that is busy at the start can be tried again.** Home says why it could not be opened and
+  offers Try again, and coming back to the window tries again too. What Fathom kept from last time is
+  asked for only once the classes are shown. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure

@@ -47,13 +47,10 @@ function keepScrollBarRoomOnThePage(): void {
 
 const clockNow = (): Message => ({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
 
-let opened = false;
-
 const perform: Send = (requests, reply) => {
 	const launching = (message: Message): void => {
 		reply(message);
-		if (message.kind === "classes" && !opened) {
-			opened = true;
+		if (message.kind === "classes") {
 			reply({ kind: "launch" });
 		}
 	};
