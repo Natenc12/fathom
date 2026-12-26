@@ -844,7 +844,8 @@ function askAgain(now: Workspace, className: string, message: Message): Node {
 }
 
 function askAll(now: Workspace, className: string, message: Message): Node {
-	const words = `Ask all ${counted(filesOf(now, className).length, "file")}`;
+	const { length } = filesOf(now, className);
+	const words = length === 1 ? "Ask your other file" : `Ask all ${counted(length, "file")}`;
 	return press(words, message, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("files", 14), words);
 }
 

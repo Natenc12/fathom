@@ -2744,6 +2744,13 @@ test("the list of files to pick (issue 967): letters and spaces typed on a file 
 		await page.waitFor(q(".file-rows .none"));
 		assert.deepEqual(await page.evaluate(`[${rows}, ${ticked}]`), [[last], [last]], "what is picked stays in sight");
 		await page.evaluate(`${q(".also .menu-item")}.focus()`);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${cursorOn(field)}, ${rows}.length > 6]`), ["", true, true], "Escape on a picked file clears the words and leaves the cursor in the field");
+		await page.type("zzz");
+		await page.waitFor(q(".file-rows .none"));
+		const composing = `${field}.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true, isComposing: true }))`;
+		assert.deepEqual(await page.evaluate(`[${composing}, ${cursorOn(field)}]`), [true, true], "an input method keeps its arrows");
+		await page.evaluate(`${q(".also .menu-item")}.focus()`);
 		await press(page, " ", "Space", " ");
 		await page.waitFor(`${rows}.length === 0`);
 		assert.equal(await page.evaluate(cursorOn(field)), true, "the row that went leaves the cursor in the field");

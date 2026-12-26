@@ -53,7 +53,8 @@ it needs and draws what comes back.
   class. When the question was limited to picked files, "Ask all 36 files" stands there too, with the
   class's own number. It asks the same question of the whole class, in the mode it was asked in, and
   takes the picked files off that chat. The box of a partly answered reply and a guide that the picked
-  files did not cover have it as well. In a chat opened again it stands instead of "Ask again", unless
+  files did not cover have it as well. It is offered only while the class has a file that was not
+  searched, also after a rename, and reads "Ask your other file" when that is the only file left. In a chat opened again it stands instead of "Ask again", unless
   a file was added since. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
@@ -163,9 +164,14 @@ it needs and draws what comes back.
   answered or failed, and the next new chat searches all files. They follow a renamed class. A chat
   moved to another class loses them, because the files stay behind, and the notice says so. Undoing the
   move or the delete of a chat brings them back.
-  Files picked for words not sent yet come back with the words after a quit: on the new chat the class
-  opens on, and in the chat they were picked in. Once that chat is opened they are off the new one.
-  Other picks are not kept, but a guide keeps the files it is on.
+  Words not sent yet show in every chat of the class, so files picked for them show there with them,
+  before the chat's own, and go along to the chat the words are sent in. That holds for a question that
+  waited too, and after a quit. Once the words are gone each chat has its own files again. Words put
+  back by a question that failed leave its files with its card, in its own chat, until they are changed.
+  A new chat whose only question was taken off gives its files back to the next new chat. Picks without
+  words are not kept over a quit, but a guide keeps the files it is on.
+  Only the box and the buttons in a chat use its picks. A question asked from Search, or asked or
+  guided from the Map, searches all files. The new chat's own picks then wait for the next new chat.
   A question limited to picked files says so in a small line under it, "Asked only about" and their
   names, also in a chat opened again: the library keeps the names with the answer.
   (`desktop/renderer/workspace.ts`)

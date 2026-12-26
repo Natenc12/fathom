@@ -1087,9 +1087,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "aim": {
 			const field = message.fromFilter === true ? fileFilter(root) : null;
 			field?.setSelectionRange?.(0, field.value?.length ?? 0, "none");
-			if (now.adding === "files" && root.ownerDocument.activeElement === root.ownerDocument.body) {
-				(fileFilter(root) ?? root.querySelector(".file-rows .menu-item"))?.focus({ preventScroll: true });
-			}
+			backToFiles(root, now);
 			return;
 		}
 		case "filter": {
@@ -1097,6 +1095,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			if (field !== null && field.value !== message.words) {
 				field.value = message.words;
 			}
+			backToFiles(root, now);
 			root.querySelector(".file-rows .menu-item")?.scrollIntoView({ block: "nearest" });
 			return;
 		}
@@ -1623,10 +1622,16 @@ function fileFilter(root: PageRoot): PageElement | null {
 	return root.querySelector('[name="filter"]');
 }
 
+function backToFiles(root: PageRoot, now: Workspace): void {
+	if (now.adding === "files" && root.ownerDocument.activeElement === root.ownerDocument.body) {
+		(fileFilter(root) ?? root.querySelector(".file-rows .menu-item"))?.focus({ preventScroll: true });
+	}
+}
+
 function typeToFindFile(root: PageRoot, dispatch: Dispatch): void {
 	root.addEventListener("keydown", (event) => {
 		const at = event.target as PageElement | null;
-		if (event.key === undefined || event.metaKey === true || event.ctrlKey === true || event.altKey === true || !inside(at, ".menu.files")) {
+		if (event.key === undefined || event.isComposing === true || event.metaKey === true || event.ctrlKey === true || event.altKey === true || !inside(at, ".menu.files")) {
 			return;
 		}
 		const rows = [...root.querySelectorAll(".file-rows .menu-item")];
