@@ -238,6 +238,7 @@ export type Message =
 	| { kind: "listen" }
 	| { kind: "unlisten" }
 	| { kind: "heard"; heard: Heard }
+	| { kind: "listeningEnded" }
 	| { kind: "launch" }
 	| { kind: "clock"; clock: Clock }
 	| { kind: "menu"; target: Target; x: number; y: number }
@@ -2800,6 +2801,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return listeningNow(now) ? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] } : { workspace: now };
 		case "heard":
 			return { workspace: heard(now, message.heard) };
+		case "listeningEnded":
+			return { workspace: now.voice?.phase === "finishing" ? { ...now, voice: undefined } : now };
 		case "clock": {
 			const ticked = { ...now, clock: message.clock };
 			const newDay = now.clock !== undefined && new Date(now.clock.at).toDateString() !== new Date(message.clock.at).toDateString();
@@ -2914,8 +2917,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: { ...cleared, pending: now.pending.filter((held) => held.id !== toast.id || held.committing) } };
 			}
 			const { from, to, conversation, number } = toast.undo;
-			if (changing(now, from) || changing(now, to)) {
-				return { workspace: { ...now, toast: { ...toast, text: "Wait for this class to finish what it is doing, then press Undo again." } } };
+			if ([from, to].some((each) => changing(now, each) || askingIn(now, each))) {
+				return toasted(now, "Wait for this class to finish what it is doing, then press Undo again.", toast.undo);
 			}
 			const sent = changeSent(cleared, { moved: conversation, from: to, to: from }, "This chat moves back as soon as Fathom finishes what it is doing.");
 			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
