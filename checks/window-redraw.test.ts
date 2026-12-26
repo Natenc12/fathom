@@ -2018,7 +2018,7 @@ test("while a guide runs the mode menu says by keyboard why it is locked, and St
 		await openChat(page, 2);
 		await page.evaluate(`${guideMeThrough}.click()`);
 		await page.waitFor(onStep(1));
-		assert.deepEqual(await page.evaluate(`[${button}.textContent, ${button}.getAttribute("aria-label")]`), ["Guide me", "Guide me, locked while you are being guided"]);
+		assert.deepEqual(await page.evaluate(`[${button}.textContent, ${button}.getAttribute("aria-label")]`), ["Guide me", "Mode: Guide me, locked while you are being guided"]);
 
 		await page.click(button);
 		await page.waitFor(menu);
