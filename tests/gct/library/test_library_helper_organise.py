@@ -641,11 +641,20 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         return str(reply["error"])
 
     assert attempt("   ") == "Give the file a name with at least one visible character."
-    assert "Keep the file's ending, .pdf" in attempt("notes.pptx")
-    assert "Keep the file's ending, .pdf" in attempt("notes")
+    assert attempt("notes.pptx") == (
+        "Keep the file's ending, .pdf, so Fathom still knows what kind of file it is."
+    )
+    for only_dots in (".pdf", ".", "..pdf", ". .", ". ..PDF"):
+        assert attempt(only_dots) == (
+            "Give the file a name before its ending, .pdf, with more than dots and spaces."
+        )
     assert (
         attempt("Other.PDF")
         == "A file called 'Other.PDF' is already in this class; choose another name."
+    )
+    assert (
+        attempt("Other")
+        == "A file called 'Other.pdf' is already in this class; choose another name."
     )
     assert "slashes" in attempt("a/b.pdf")
     assert attempt("x.pdf", "Geology") == FILE_GONE
@@ -654,6 +663,46 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "notes.pdf"})
     )
     assert same["name"] == "notes.pdf"
+
+
+@pytest.mark.parametrize(
+    ("typed", "saved"),
+    [
+        ("Lecture 1", "Lecture 1.pdf"),
+        ("Lecture 1.5", "Lecture 1.5.pdf"),
+        ("notes", "notes.pdf"),
+        ("Lecture 1.PDF", "Lecture 1.PDF"),
+    ],
+)
+def test_a_file_renamed_without_its_ending_keeps_it(
+    request_: Callable[..., Reply], path: Path, typed: str, saved: str
+):
+    notes, _ = _citing_the_file(path)
+
+    renamed = _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": typed}))
+
+    assert renamed["name"] == saved
+    [_, hydrology] = _ok(request_("list"))["classes"]
+    assert saved in [each["filename"] for each in hydrology["files"]]
+
+
+def test_a_slide_deck_renamed_without_its_ending_keeps_it_and_cannot_become_a_pdf(
+    request_: Callable[..., Reply], path: Path
+):
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+        units = [ParsedUnit("Rivers carry water.", "slides.pptx", 1)]
+        deck = library.save_document(hydrology.id, "slides.pptx", b"deck", 1, units).document.id
+
+    def rename(name: str) -> Reply:
+        return request_("rename-file", **{"class": "Hydrology", "file": deck, "name": name})
+
+    assert _ok(rename("Lecture 1"))["name"] == "Lecture 1.pptx"
+    refused = rename("Lecture 1.pdf")
+    assert (refused["ok"], refused["error"]) == (
+        False,
+        "Keep the file's ending, .pptx, so Fathom still knows what kind of file it is.",
+    )
 
 
 def test_a_moved_chat_can_still_open_its_sources_from_the_file_left_behind(
