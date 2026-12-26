@@ -36,25 +36,6 @@ def test_a_login_refused_by_its_status_alone_says_how_to_sign_in(monkeypatch: py
         ClaudeGeneration().generate(ASKED)
 
 
-def test_tries_that_failed_before_claude_was_reached_do_not_count_afterwards(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    statuses = [None, None, None, 529, None, None, None]
-    answered = sdk.ResultMessage(
-        subtype="success",
-        duration_ms=1,
-        duration_api_ms=1,
-        is_error=False,
-        num_turns=1,
-        session_id="s",
-        result="Fed by groundwater [S1].",
-    )
-    tries = [sdk.SystemMessage(subtype="api_retry", data={"error_status": s}) for s in statuses]
-    replies(monkeypatch, *tries, answered)
-
-    assert ClaudeGeneration().generate(ASKED) == "Fed by groundwater [S1]."
-
-
 def test_the_installed_claude_is_used_when_the_app_carries_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):

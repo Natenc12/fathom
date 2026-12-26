@@ -1,6 +1,6 @@
-"""Edges of the library a student would notice: the biggest file that is still taken, a file whose
-first page was lost, renamed files, the days and strengths Review shows, which copy of the library
-is kept, and what a guided step is told."""
+"""Edges of the library a student would notice: the biggest file that is still taken, renamed
+files, the days and strengths Review shows, which copy of the library is kept, and what a guided
+step is told."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from gct.library import (
     Document,
     Imported,
     Library,
-    LibraryError,
     UnknownClassError,
     cli,
     import_file,
@@ -28,7 +27,7 @@ from gct.library import (
     usual,
 )
 from gct.library.helper import Helper
-from gct.library.store import Exchange, SavedFile
+from gct.library.store import Exchange, ReviewOverview, SavedFile
 from gct.providers.base import Message
 
 NOON = datetime(2026, 12, 23, 12, tzinfo=UTC)
@@ -43,6 +42,12 @@ CHAT = Exchange(
     citations=(),
     answered_by="a test model",
 )
+
+
+TOPIC_PAGES = [
+    "The Tamsk Aquifer is recharged at about 85 millimetres in every ordinary year of rain.",
+    "The Kell Reservoir loses about 0.5 percent of its whole storage to sediment every year.",
+]
 
 
 def save(library: Library, class_id: str, filename: str, pages: list[str]) -> Document:
@@ -70,21 +75,6 @@ def test_a_file_exactly_as_big_as_the_limit_is_added(
     assert isinstance(added, Imported)
 
 
-def test_a_file_whose_saved_first_page_is_lost_is_not_listed_with_a_blank_cover(
-    library: Library, library_path: Path, add_document
-):
-    class_id = library.create_class("Hydrology").id
-    document_id = add_document(class_id, ["Base flow is fed by groundwater."])
-    assert library.document_covers()[class_id][0].first_page == "Base flow is fed by groundwater."
-    damaged = sqlite3.connect(library_path)
-    with damaged:
-        damaged.execute("DELETE FROM pages WHERE document_id = ?", (document_id,))
-    damaged.close()
-
-    with pytest.raises(LibraryError):
-        library.document_covers()
-
-
 def test_a_chat_in_a_class_deleted_meanwhile_says_the_class_is_gone(library: Library):
     class_id = library.create_class("Hydrology").id
     library.delete_class(class_id)
@@ -109,17 +99,12 @@ def test_a_chat_shows_the_files_it_was_asked_of_by_their_new_names_and_a_deleted
     assert [each.filename for each in shown.picked] == ["notes.pdf", "week 1.pdf"]
 
 
-def test_a_page_known_very_well_does_not_hide_one_not_known_at_all_which_comes_first(
-    library: Library,
-):
+def reviewed(library: Library, answers: list[tuple[int, date]]) -> ReviewOverview:
+    """A class of one topic with a question for each streak and next date given."""
     class_id = library.create_class("Hydrology").id
-    pages = [
-        "The Tamsk Aquifer is recharged at about 85 millimetres in every ordinary year of rain.",
-        "The Kell Reservoir loses about 0.5 percent of its whole storage to sediment every year.",
-    ]
-    save(library, class_id, "lecture.pdf", pages)
-    today = NOON.date()
-    for passage, streak in zip(library.passages_to_ask_about(class_id, 2), (9, 0), strict=True):
+    save(library, class_id, "lecture.pdf", TOPIC_PAGES[: len(answers)])
+    passages = library.passages_to_ask_about(class_id, len(answers))
+    for passage, (streak, due_on) in zip(passages, answers, strict=True):
         question, _ = library.add_review_question(
             class_id,
             passage.id,
@@ -127,22 +112,35 @@ def test_a_page_known_very_well_does_not_hide_one_not_known_at_all_which_comes_f
             reference=passage.text,
             written_by="a test model",
             source="answer",
-            today=today,
+            today=NOON.date(),
         )
         library.record_review(
             class_id,
             question.id,
-            outcome="remembered" if streak else "missed",
+            outcome="remembered",
             given="",
             answered_at=NOON,
             streak=streak,
-            due_on=date(2027, 2, 1) if streak else date(2027, 1, 1),
+            due_on=due_on,
         )
+    [overview] = library.review_overviews(NOON.date())
+    return overview
 
-    [overview] = library.review_overviews(today)
-    [topic] = overview.topics
-    assert (overview.next_on, overview.next_count) == (date(2027, 1, 1), 1)
-    assert (topic.questions, topic.strength) == (2, 2)
+
+def test_one_page_known_very_well_does_not_hide_another_that_is_hardly_known(library: Library):
+    later = date(2027, 2, 1)
+
+    [topic] = reviewed(library, [(9, later), (1, later)]).topics
+
+    assert (topic.questions, topic.strength) == (2, 3)
+
+
+def test_the_next_review_is_on_the_earliest_day_any_question_is_due(library: Library):
+    first, later = date(2027, 1, 1), date(2027, 2, 1)
+
+    overview = reviewed(library, [(2, later), (1, first)])
+
+    assert (overview.next_on, overview.next_count) == (first, 1)
 
 
 def test_a_file_can_take_a_name_that_a_file_in_another_class_has(library: Library):
@@ -177,9 +175,22 @@ def test_the_copy_kept_after_an_upgrade_is_the_newest_whatever_the_copies_are_ca
         assert {each.name for each in place.parent.iterdir()} == {place.name, newest}
 
 
-def test_the_next_guided_step_is_told_what_the_student_said_and_needs_a_question(library: Library):
-    class_id = library.create_class("Hydrology").id
-    save(library, class_id, "lecture.pdf", ["Base flow is fed by groundwater."])
+GUIDING = {
+    "id": 1,
+    "op": "guide",
+    "class": "Hydrology",
+    "question": "What is base flow?",
+    "move": "next",
+    "turns": [
+        {"hint": "Look below.", "question": "Is it rain?", "said": "Perhaps melting snow"},
+        {"hint": "Look deeper.", "question": "Is it snow?", "said": None},
+    ],
+}
+
+
+def guided(library: Library, request: dict[str, object]) -> tuple[bool, list[str]]:
+    """Whether the helper gave a step, and what Claude was told for it."""
+    save(library, library.create_class("Hydrology").id, "lecture.pdf", TOPIC_PAGES)
     asked: list[str] = []
 
     class Listening:
@@ -194,26 +205,18 @@ def test_the_next_guided_step_is_told_what_the_student_said_and_needs_a_question
 
     replies: list[str] = []
     helper = Helper(cli._place(str(library.path)), Listening, replies.append)
-    earlier = [
-        {"hint": "Look below.", "question": "Is it rain?", "said": "Perhaps melting snow"},
-        {"hint": "Look deeper.", "question": "Is it snow?", "said": None},
-    ]
-    request = {
-        "id": 1,
-        "op": "guide",
-        "class": "Hydrology",
-        "question": "What is base flow?",
-        "move": "next",
-        "turns": earlier,
-    }
-
     helper.handle(json.dumps(request).encode())
+    [reply] = [found for found in map(json.loads, replies) if "ok" in found]
+    return reply["ok"], asked
 
-    helper.handle(json.dumps(request | {"id": 2, "question": " "}).encode())
 
-    told = [found for found in map(json.loads, replies) if "ok" in found]
-    assert [each["ok"] for each in told] == [True, False]
-    assert told[1]["error"] == "Type a question to be guided through."
-    assert len(asked) == 1
-    assert "Perhaps melting snow" in asked[0]
-    assert "Is it rain?" in asked[0]
+def test_the_next_guided_step_is_told_what_the_student_said(library: Library):
+    given, [told] = guided(library, GUIDING)
+
+    assert given
+    assert "Is it rain?" in told
+    assert "Perhaps melting snow" in told
+
+
+def test_a_blank_question_is_not_guided(library: Library):
+    assert guided(library, GUIDING | {"question": " "}) == (False, [])

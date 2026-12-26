@@ -9,7 +9,6 @@ from gct.grounder.answer import IntegrityFlagged, Refusal, answer
 from gct.grounder.example import (
     MAX_STEPS,
     Judged,
-    Practice,
     Worked,
     check_answer,
     practice_problem,
@@ -89,7 +88,6 @@ def test_a_practice_problem_is_not_made_up_when_no_page_was_found(scripted):
 
     found = practice_problem("reservoirs", [], generator=model)
 
-    assert not isinstance(found, Practice)
     assert isinstance(found, Refusal)
     assert model.call_count == 0
 
