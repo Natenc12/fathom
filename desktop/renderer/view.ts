@@ -1963,12 +1963,12 @@ function headline(citation: Citation, source: SourceView | undefined): string {
 	return source.part === "notes" ? `${place} · ${speakerNotes}` : place;
 }
 
-function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number, cited: boolean): Node {
+function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number): Node {
 	const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
 	return h(
 		"figure",
 		{ class: "page-picture", style: `aspect-ratio: ${String(picture.width)} / ${String(picture.height)}` },
-		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: cited ? `The ${unit} that ${file} cites, ${unit} ${String(page)}` : `${unit[0]?.toUpperCase() ?? ""}${unit.slice(1)} ${String(page)} of ${file}`, decoding: "sync" }),
+		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: `${unit[0]?.toUpperCase() ?? ""}${unit.slice(1)} ${String(page)} of ${file}`, decoding: "sync" }),
 		...picture.marks.map((mark) =>
 			h("span", { class: "passage-mark", style: `left: ${percent(mark.left)}; top: ${percent(mark.top)}; width: ${percent(mark.right - mark.left)}; height: ${percent(mark.bottom - mark.top)}`, "aria-hidden": "true" }),
 		),
@@ -2023,7 +2023,7 @@ function pictureOf(reading: NonNullable<Workspace["reading"]>, source: Extract<S
 	const cited = page === source.pageOrSlide;
 	const shown = cited ? source.picture : (reading.drawn[page] ?? null);
 	if (typeof shown === "object" && shown !== null) {
-		return pagePicture(shown, source.file, source.unit, page, cited);
+		return pagePicture(shown, source.file, source.unit, page);
 	}
 	const size = source.picture === null ? "" : `aspect-ratio: ${String(source.picture.width)} / ${String(source.picture.height)}`;
 	return h("div", { class: "picture-wait", role: "status", style: size }, shown ?? `Drawing ${source.unit} ${String(page)}…`);
@@ -2079,8 +2079,8 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title", ...headingAt(2), dir: direction(file) }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place" }, headline(citation, source))),
-				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
+				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(file) }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place", id: "beside-page" }, headline(citation, source))),
+				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "aria-describedby": page === citation.pageOrSlide ? "beside-name beside-page" : "beside-name", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
 			h("div", pageArea(file), source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
 		),
@@ -2178,7 +2178,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 				: h(
 						"div",
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
-						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide, false),
+						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide),
 						...pageWords(loaded.unit, loaded.text, loaded.picture !== undefined),
 					);
 	return withBehaviour(
@@ -2188,10 +2188,10 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title", ...headingAt(2), dir: direction(viewing.file) }, viewing.file), h("div", { class: "where" }, h("span", { class: "sr-only", "aria-live": "polite" }, where), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${apart(viewing.className)}`))),
+				h("div", { class: "source-name" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(viewing.file) }, viewing.file), h("div", { class: "where" }, h("span", { class: "sr-only", id: "beside-page", "aria-live": "polite" }, where), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${apart(viewing.className)}`))),
 				step(-1, `Previous ${unit}`, "prev"),
 				step(1, `Next ${unit}`, "next"),
-				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "data-tip": "Close  Esc" }, icon("close", 16)),
+				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "aria-describedby": "beside-name beside-page", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
 			h("div", pageArea(viewing.file), body),
 		),

@@ -4417,6 +4417,40 @@ const focusedInTree = async (page: WindowPage): Promise<{ role: unknown; name: u
 	return found && { role: found.role?.value, name: found.name?.value, description: found.description?.value };
 };
 
+test("screen reader: in Chrome's accessibility tree the mode button, Where this sits on the Map, a topic, and the button a source or a file opens on say what they are", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&pictures=1", async (page) => {
+		const focus = async (selector: string): Promise<string[]> => {
+			await page.evaluate(`${selector}.focus()`);
+			return heard();
+		};
+		const heard = async (): Promise<string[]> => {
+			const { name, description } = (await focusedInTree(page)) ?? assert.fail("the cursor is on nothing");
+			return [name, description].map((each) => (typeof each === "string" ? each : ""));
+		};
+		await openChat(page, 1);
+		assert.deepEqual(await focus(q(".mode-button")), ["Mode: Answer now", ""]);
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor("document.querySelector('.page-picture img') !== null");
+		const [close, about = ""] = await heard();
+		assert.equal(close, "Close source");
+		assert.match(about, /^hydrology-week-\d+\.\w+ (Page|Slide) \d+ of \d+$/);
+		await page.key("Escape", "Escape", 27);
+		const sits = q('[aria-label="Where this sits on the Map"]');
+		await page.waitFor(sits);
+		assert.deepEqual(await focus(sits), ["Where this sits on the Map", ""]);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(q(".topic-row"));
+		const [topic = ""] = await focus(q(".topic-row"));
+		assert.match(topic, /, (page|slide)s? \d+(\u2013\d+)?, (asked about|not asked yet)(, linked to another file)?$/);
+		await openFiles(page);
+		await page.click(q(".file-card"));
+		await page.waitFor(q(".source-panel .source-body"));
+		assert.deepEqual(await heard(), ["Close file", "hydrology-week-01.pdf Page 1 of 12"]);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor("document.querySelector('.source-panel') === null");
+	}),
+);
+
 test("screen reader: in Chrome's accessibility tree the cursor lands in a box that carries the question, and the result, the end, a step and a notice are each said once", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await page.evaluate(recordLiveRegions);

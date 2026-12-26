@@ -96,6 +96,11 @@ it needs and draws what comes back.
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
   the next time it is opened or turned to.
+- **A control says what it is by name alone.** The mode button is "Mode: Guide me", the message box
+  is "Your try" while a guide's step waits for one, a topic on the Map says whether it was asked
+  about, and Where this sits says that it goes to the Map. Opening a source or a file puts the
+  cursor on its close button, which a screen reader describes with the file's name and page. A page's
+  picture is called by its page and file. (`desktop/renderer/view.ts`)
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked

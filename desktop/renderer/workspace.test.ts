@@ -4985,6 +4985,44 @@ test("Map updates only the renamed document when the two topics used to have the
 	assert.equal(selected.workspace.review.session?.topic?.scope.file, infiltrationPages.file);
 });
 
+test("the Map says by name whether each topic was asked about, once", () => {
+	const names = withClass(only(withClass(view(onMap().workspace), "map-screen")), "topic-row").map((each) => each.attrs["aria-label"]);
+	assert.deepEqual(names.slice(0, 2), ["Watershed basics, pages 1\u20134, asked about", "Infiltration, pages 5\u20138, not asked yet"]);
+});
+
+test("the message box is called Your try while a Guide me step waits for one, and Your question otherwise", () => {
+	const name = (now: Workspace): string | undefined => only(nodes(view(now), (each) => each.tag === "textarea" && each.attrs["name"] === "question")).attrs["aria-label"];
+	const choosing = run(inHydrology, { kind: "mode", mode: "guide" }).workspace;
+	const guiding = run(choosing, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
+	const stopped = run(guiding, { kind: "stopGuide" }).workspace;
+	assert.deepEqual([choosing, guiding, stopped].map(name), ["Your question", "Your try", "Your question"]);
+});
+
+test("a page's picture is called by its page and file, in an answer's source, in Review and in a file", () => {
+	const alt = (now: Workspace): string | undefined => only(nodes(only(withClass(view(now), "page-picture")), (each) => each.tag === "img")).attrs["alt"];
+	const inReview = run(inHydrology, { kind: "showPage", citation: { ...given.notesPage3, number: 0 } }, { kind: "source", view: given.page3Pictured }).workspace;
+	for (const [now, words] of [[readingPictured().workspace, "Page 3 of watershed-notes.pdf"], [inReview, "Page 3 of watershed-notes.pdf"], [readingPictured(given.slide7Pictured, "2").workspace, "Slide 7 of groundwater-week-5.pptx"]] as const) {
+		assert.equal(alt(now), words);
+	}
+});
+
+test("the button that closes a source or a file is described by the file's name and its page, and by the name alone once a source is turned to another page", () => {
+	const described = (now: Workspace): [string | undefined, string] => {
+		const panel = only(withClass(view(now), "source-panel"));
+		const close = only(withClass(panel, "back"));
+		const ids = (close.attrs["aria-describedby"] ?? "").split(" ").filter((each) => each !== "");
+		return [close.attrs["aria-label"], ids.map((id) => texts(only(nodes(panel, (each) => each.attrs["id"] === id)))).join(" ")];
+	};
+	const answered = afterAnswers(given.grounded);
+	const opening = run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === "1")))).workspace;
+	assert.deepEqual(described(opening), ["Close source", "watershed-notes.pdf page 3"]);
+	const reading = readingPictured().workspace;
+	assert.deepEqual(described(reading), ["Close source", "watershed-notes.pdf Page 3 of 12"]);
+	assert.deepEqual(described(run(reading, { kind: "stepPage", by: 1 }).workspace), ["Close source", "watershed-notes.pdf"]);
+	const file = filesOf(inHydrology, given.hydrology)[0] ?? assert.fail("the class has no files");
+	assert.deepEqual(described(run(inHydrology, { kind: "open-file", id: file.id }).workspace), ["Close file", `${file.filename} Page 1 of ${String(file.pageCount)}`]);
+});
+
 test("Where this sits uses a known passage to distinguish same-name topics and skips an ambiguous page", () => {
 	const map = sameNameTopics();
 	const fromChat = (passageId: string): Workspace => run(map, { kind: "tab", tab: "ask" }, { kind: "asked", view: given.answered({ ...given.grounded, citations: [{ ...given.notesPage3, pageOrSlide: 6, passageId }] }) }).workspace;
