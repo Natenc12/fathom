@@ -214,18 +214,31 @@ export type Direction = "ltr" | "rtl" | "auto";
 const isolated = /[\u2066-\u2068]([^\u2066-\u2069]*)\u2069/;
 const allIsolated = new RegExp(isolated, "g");
 
+const nameEnding = /\.\w{1,5}$/;
+const quoted = /(?<!\p{L})(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d|«[^»\n]*»|\([^()\n]*\))(?!\p{L})/gu;
+const asks = /^\P{L}*(?:what|how|why|when|where|which|who|explain|describe|define|compare|translate|summari[sz]e|ما|ماذا|كيف|لماذا|هل|متى|أين|اين|كم|اشرح|عرف|قارن|ترجم|لخص|מה|מהו|מהי|מהם|איך|כיצד|למה|מדוע|האם|מתי|איפה|היכן|מי|כמה|הסבר|תסביר|תרגם)(?!\p{L})/iu;
+const englishSentence = /(?<!\p{L})(?:is|are|was|were|be|means?|called|has|have|does|do|did|can|its|it|this|that|which|they|we|you)(?!\p{L})/iu;
+const smallEnglish = /(?<!\p{L})(?:a|an|the|of|in|on|to|for|from|with|by|at|as|and|or|not|is|are|was|were|be|means?|called|has|have|does|do|did|can|its|it|this|that|which|they|we|you)(?!\p{L})/iu;
+const smallRightToLeft = /(?<!\p{L})(?:و|في|من|على|إلى|الى|عن|هو|هي|ثم|أو|او|مع|بين|هذا|هذه|الذي|التي|ال|לפי|של|על|את|זה|זו|זאת|הוא|היא|הם|הן|עם|גם|או|אל|בין|כי|לא)ـ*(?![\u05d0-\u06ff])|(?<!\p{L})[\u05d0-\u05ea]{1,3}-?(?=\p{Script=Latin})/u;
+
 export function direction(text: string): Direction {
 	if (!hasRightToLeft(text)) {
 		return "auto";
 	}
-	const own = text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "");
-	const words = own.match(wordOfLetters) ?? [];
-	const rightToLeft = words.filter((each) => hasRightToLeft(each.charAt(0))).length;
-	const first = /\p{L}/u.exec(own)?.[0];
+	const own = text.replace(allIsolated, "").replace(nameEnding, "");
+	const told = own.replace(quoted, " ");
+	const said = /\p{L}/u.test(told) ? told : own;
+	const first = /\p{L}/u.exec(said)?.[0];
 	if (first === undefined) {
 		return "auto";
 	}
-	return rightToLeft * 2 === words.length ? (hasRightToLeft(first) ? "rtl" : "ltr") : rightToLeft * 2 > words.length ? "rtl" : "ltr";
+	const words = said.match(wordOfLetters) ?? [];
+	const rightToLeft = words.filter((each) => hasRightToLeft(each.charAt(0))).length;
+	const leftToRight = words.length - rightToLeft;
+	if (hasRightToLeft(first)) {
+		return leftToRight > rightToLeft && englishSentence.test(said) && !asks.test(said) ? "ltr" : "rtl";
+	}
+	return !asks.test(said) && (rightToLeft > leftToRight || (smallRightToLeft.test(said) && !smallEnglish.test(said))) ? "rtl" : "ltr";
 }
 
 const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };

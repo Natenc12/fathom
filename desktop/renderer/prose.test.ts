@@ -201,6 +201,52 @@ test("the script with more words gives a text its direction, however long the wo
 	}
 });
 
+test("a text runs the way its own sentence does, whatever terms, names or quoted words of the other direction it holds", () => {
+	const directions: Record<string, string> = {
+		"ما هو ATP و NADH في mitochondria؟": "rtl",
+		"ما هو ATP و NADH و FADH2 في glycolysis و Krebs cycle؟": "rtl",
+		"اشرح theory of evolution by natural selection": "rtl",
+		"الفرق بين light reactions و Calvin cycle في chloroplasts": "rtl",
+		"ATP و NADH في mitochondria و cytoplasm": "rtl",
+		"mRNA و tRNA و rRNA": "rtl",
+		"DNA polymerase هو إنزيم يبني strand جديد من nucleotides": "rtl",
+		"ما معنى the cell is the basic unit of life؟": "rtl",
+		"المراحل الأربع هي: glycolysis ثم link reaction ثم Krebs cycle ثم oxidative phosphorylation.": "rtl",
+		"בגליקוליזה glucose הופך ל-pyruvate ונוצרים ATP ו-NADH": "rtl",
+		"מה זה NADH ו-FADH2 ב-electron transport chain?": "rtl",
+		"NADH ו-FADH2 ב-mitochondria": "rtl",
+		"תרגם: the powerhouse of the cell": "rtl",
+		"چرخه Krebs cycle در mitochondria": "rtl",
+		"The word كتاب means book.": "ltr",
+		"What does «الكتاب على الطاولة في الغرفة» mean?": "ltr",
+		"What does הספר על השולחן של המורה mean?": "ltr",
+		"Translate: الكتاب على الطاولة الكبيرة": "ltr",
+		"كتاب means book in Arabic, and its plural is kutub.": "ltr",
+		"The sentence «ذهب الولد إلى المدرسة في الصباح» is in the past tense.": "ltr",
+		"Osmosis (انتشار الماء عبر الغشاء) moves water.": "ltr",
+		"Arabic roots: كتب، درس and قرأ": "ltr",
+		"Lecture 3 - Cell membranes (الغشاء الخلوي).pdf": "ltr",
+		"Arabic 101 - كتاب.pdf": "ltr",
+		"المحاضرة 3 - Krebs Cycle and Link Reaction.pptx": "rtl",
+		"الغشاء الخلوي.pdf": "rtl",
+		"علم المياه (Hydrology) - ملخص.pdf": "rtl",
+		"دورة كريبس Krebs cycle": "rtl",
+		"مثال: Michaelis-Menten equation": "rtl",
+		"Krebs cycle (دورة حمض الستريك)": "ltr",
+		"glycolysis\nدورة كريبس\nالفسفرة التأكسدية": "rtl",
+		"glycolysis\nKrebs cycle\nالفسفرة": "ltr",
+		"דו\"ח על base flow ו-runoff": "rtl",
+		"Lecture 3 - التنفس الخلوي (Respiration) v2.pptx": "rtl",
+		"Overview نظرة عامة": "rtl",
+		"BIO 101 / الأحياء 101": "ltr",
+		"الـ ATP molecule": "rtl",
+		"Summary of glycolysis and the Krebs cycle from كتاب في الأحياء": "ltr",
+	};
+	for (const [text, expected] of Object.entries(directions)) {
+		assert.equal(direction(text), expected, text);
+	}
+});
+
 test("a name kept apart comes back as a piece of its own, with its direction and without the marks", () => {
 	assert.deepEqual(inPieces(`Ask ${apart("מים")}: “${apart("pH הוא מדד")}”`), ["Ask ", { name: "מים", dir: "rtl" }, ": “", { name: "pH הוא מדד", dir: "rtl" }, "”"]);
 	assert.deepEqual(inPieces("Ask Hydrology"), ["Ask Hydrology"]);
