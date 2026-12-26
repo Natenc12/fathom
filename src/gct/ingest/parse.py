@@ -14,6 +14,7 @@ from pptx import Presentation
 from pptx.oxml import parse_xml
 from pptx.shapes.group import GroupShape
 from pypdf import PdfReader, apply_configuration, get_configuration
+from pypdf.generic import ArrayObject, DictionaryObject
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
 
@@ -131,6 +132,31 @@ def _opens_without_password(reader: PdfReader) -> bool:
         return False
 
 
+def _page_numbers(reader: PdfReader) -> list[int]:
+    given = len(reader.pages)
+    number = 0
+    found: list[int] = []
+    levels = [iter([reader.root_object["/Pages"]])]
+    while levels:
+        entry = next(levels[-1], None)
+        if entry is None:
+            levels.pop()
+            continue
+        node = entry.get_object()
+        if not isinstance(node, DictionaryObject) or not node:
+            number += 1
+            continue
+        kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
+        if kind == "/Pages" and "/Kids" in node:
+            kids = node["/Kids"]
+            levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
+            continue
+        number += 1
+        if kind == "/Page":
+            found.append(number)
+    return found if len(found) == given else list(range(1, given + 1))
+
+
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     try:
         size = source.seek(0, io.SEEK_END)
@@ -140,7 +166,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             reader = PdfReader(source)
             if reader.is_encrypted and not _opens_without_password(reader):
                 raise ParseError("protected", f"{path.name} is password-protected")
-            total = len(reader.pages)
+            numbers = _page_numbers(reader)
     except (
         ParseError,
         pypdf.errors.LimitReachedError,
@@ -152,8 +178,9 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     except Exception as exc:
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
+    total = max(numbers, default=0)
     units: list[ParsedUnit] = []
-    for i, page in enumerate(reader.pages, start=1):
+    for i, page in zip(numbers, reader.pages, strict=True):
         try:
             text = page.extract_text() or ""
         except pypdf.errors.LimitReachedError:
