@@ -230,7 +230,6 @@ test("Stop leaves nothing to say about the files that waited, also when nothing 
 	imports.stopping();
 	assert.equal(existsSync(importFile(folder)), false);
 	imports.waiting([lot("Geology", 3, "/b/rocks.pdf")]);
-	assert.equal(await imports.left(classes("Geology")), null, "files that still wait were called left behind");
 	assert.deepEqual(await keepingImportsIn(folder, "").left(classes("Geology")), [{ className: "Geology", files: ["rocks.pdf"] }]);
 	imports.waiting([]);
 	assert.equal(existsSync(importFile(folder)), false);
@@ -240,6 +239,7 @@ test("files that wait follow a renamed class and go with a deleted one, also whe
 	const folder = appFolder(t);
 	const imports = keepingImportsIn(folder, "");
 	imports.waiting([lot("Hydrology", 1, "/a/one.pdf"), lot("Geology", 2, "/b/rocks.pdf")]);
+	assert.equal(await imports.left(classes("Geology")), null, "files that still wait were called left behind");
 	imports.classGone("Hydrology", "Rivers");
 	imports.classGone("Geology");
 	assert.deepEqual(await keepingImportsIn(folder, "").left(classes("Hydrology", "Rivers", "Geology")), [{ className: "Rivers", files: ["one.pdf"] }]);
