@@ -2016,3 +2016,13 @@ print(*sorted(heavy & sys.modules.keys()))
     )
     assert '"name": "Hydrology"' in done.stderr
     assert (done.returncode, done.stdout) == (0, "\n"), "these were loaded before they were needed"
+
+
+def test_the_first_class_of_a_library(start):
+    helper = start()
+    assert helper.request("add-class", name=" ")[1]["ok"] is False
+
+    first = result(helper.request("add-class", name="Hydrology")[1])
+    second = result(helper.request("add-class", name="Geology")[1])
+
+    assert (first["new_library"], second["new_library"]) == (True, False)
