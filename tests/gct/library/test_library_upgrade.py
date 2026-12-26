@@ -170,6 +170,7 @@ def test_the_copy_beside_the_library_is_the_file_from_before_the_upgrade(old_lib
 
     assert copy == old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
     assert copy.read_bytes() == before
+    assert copy.stat().st_mode & 0o777 == 0o600
     assert old_library.read_bytes() != before
     assert _siblings(old_library) == sorted([old_library.name, copy.name])
 

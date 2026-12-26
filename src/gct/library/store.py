@@ -7,10 +7,11 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -421,12 +422,23 @@ def _unused_copy_path(library: Path, version: int) -> Path:
     return candidate
 
 
+def _only_for_me(path: str, flags: int) -> int:
+    return os.open(path, flags, 0o600)
+
+
+def _keep_private(library: Path) -> None:
+    with suppress(OSError):
+        mode = library.stat().st_mode
+        if stat.S_ISREG(mode) and mode & 0o077:
+            library.chmod(mode & 0o700)
+
+
 def _save_copy(library: Path, version: int, closed_after_the_transaction: ExitStack) -> Path:
     copy = _unused_copy_path(library, version)
     partial = copy.with_name(f"{copy.name}.partial")
     try:
         source = closed_after_the_transaction.enter_context(library.open("rb"))
-        with partial.open("wb") as target:
+        with open(partial, "wb", opener=_only_for_me) as target:
             shutil.copyfileobj(source, target)
             target.flush()
             os.fsync(target.fileno())
@@ -680,6 +692,8 @@ class Library:
         try:
             self._enforce_foreign_keys()
             self._prepare()
+            _keep_private(self.path)
+            self._connection.execute("PRAGMA secure_delete = ON")
         except BaseException:
             self._connection.close()
             raise
