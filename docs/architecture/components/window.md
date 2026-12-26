@@ -152,6 +152,21 @@ it needs and draws what comes back.
   chat that is opening or could not be opened, a first question that failed, Guide me, and a
   question that came back after Fathom was closed all have the box at the bottom.
   (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **A question that failed stays until it is asked again or removed.** Its card keeps its place in
+  its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
+  same chat, limited to the picked files the class still has. Once it has none of them, the card
+  says that Ask again searches all its files. If Claude is signed out it offers the sign-in first.
+  Remove takes the question away for good, also from the next start, and empties the message box if
+  that still holds just its words. The words also go back in the message box when that class is open
+  and the box is empty. Sending them from the box in the same chat takes the card away, so one press
+  never sends them twice. The failure is still there after another chat or class was opened. A new
+  chat whose first question failed has no saved chat to come back to, so it keeps a row above the
+  class's saved chats until it is answered or removed. A failure that arrives while another class,
+  Home or another tab is open is told in a notice that names the class. Failed questions follow a
+  moved chat and a renamed class, go with a deleted one, and are not kept after Fathom is quit,
+  apart from the one described next. A later Guide me step that failed is not such a question: its
+  try stays in the guide, ready to send.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
   the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -163,6 +178,11 @@ it needs and draws what comes back.
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. The window asks one question at a time, so
   at most one waits. A Guide me question starts again from the first step.
+- **A library that is busy at the start can be tried again.** Home says why it could not be opened and
+  offers Try again, and coming back to the window tries again too. So does New class, which
+  still opens, because it is how a library that is not there yet is started. What Fathom kept from
+  last time is asked for once, when the classes are first shown, and a class just made does not keep
+  it away. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure

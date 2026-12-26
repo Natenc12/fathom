@@ -1306,6 +1306,11 @@ kbd {
 	cursor: default;
 }
 
+.failed-acts {
+	display: flex;
+	gap: 8px;
+}
+
 .state-error {
 	padding: 8px 12px;
 	border-radius: 8px;
@@ -4054,6 +4059,10 @@ button.page-tile:hover {
 	font-size: 12.5px;
 	font-weight: 500;
 	transition: filter var(--fast) ease;
+}
+
+.home .trouble + .primary-small {
+	margin: 12px 0;
 }
 
 .primary-small:hover:not(:disabled) {

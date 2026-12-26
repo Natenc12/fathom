@@ -1075,6 +1075,19 @@ test("quit while Claude answered: the question that came back is in the box with
 	assert.deepEqual(keptCalls(emptied.sent).at(-1), null);
 });
 
+test("quit while Claude answered: a class name being typed when the question comes back keeps its words and the keyboard", () => {
+	const open = started();
+	open.dispatch({ kind: "home" });
+	open.dispatch({ kind: "making", open: true });
+	const name = focused(open.root);
+	assert.equal(name?.getAttribute("name"), "name");
+	name.value = "Chem";
+	open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } });
+	assert.equal(questionField(open.root)?.value, "What is base flow?");
+	assert.equal(focused(open.root), name);
+	assert.equal(name.value, "Chem");
+});
+
 test("quit while Claude answered: a question typed over while another class is open is still let go when the box is emptied back in its own class", () => {
 	const open = started();
 	open.dispatch({ kind: "home" });
@@ -1185,6 +1198,19 @@ function pressAskAgain(root: FakeElement): void {
 	assert.ok(button, "no Ask again button is drawn");
 	button.fire("click");
 }
+
+test("failed ask: Ask again and Remove leave the cursor in the message box, not nowhere", () => {
+	for (const words of ["Ask again", "Remove"]) {
+		const open = started();
+		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
+		open.dispatch({ kind: "asked", view: given.askProblem });
+		const pressed = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+		assert.ok(pressed, words);
+		pressed.focus();
+		pressed.fire("click");
+		assert.equal(focused(open.root), questionField(open.root), words);
+	}
+});
 
 test("question box (review): Ask again, after signing in, takes the failed question out of the box, also with the microphone on, and keeps words spoken or typed there", () => {
 	const askedAgain = (typed: string, meanwhile: Message[] = []): Opened => {
