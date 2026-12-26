@@ -62,12 +62,12 @@ import type {
 } from "./preload-bridge.ts";
 
 export const couldNotStart =
-	"The tutor could not start properly. Quit the app and open it again.";
+	"Fathom could not start properly. Quit Fathom and open it again.";
 export const stoppedWorking =
-	"The tutor lost touch with your library. Quit the app and open it again.";
+	"Fathom lost touch with your library. Quit Fathom and open it again.";
 
 export const unfinished =
-	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
+	"Something went wrong and this was not finished. Try again, and if it keeps happening, quit Fathom and open it again.";
 
 export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
 
@@ -304,7 +304,11 @@ function savedReply(found: unknown): SavedReply | undefined {
 export function isNewUserWithNoLibrary(): boolean {
 	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
 	const usualPlaces = [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
-	return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+	try {
+		return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+	} catch {
+		return false;
+	}
 }
 
 export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
@@ -323,7 +327,7 @@ export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUs
 		shown: "problem",
 		message:
 			reply.error ??
-			"Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again.",
+			"Something went wrong and your classes could not be listed. Quit Fathom and open it again.",
 	};
 }
 
@@ -395,8 +399,9 @@ function pageView(outcome: Outcome): PageView {
 		return failed(outcome);
 	}
 	const { class: className, id, file, unit, page_or_slide: pageOrSlide, page_count: pageCount, text } = result;
+	const picture = sourcePicture(result["picture"]);
 	return isText(className) && isText(id) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isWholeNumber(pageCount) && isText(text)
-		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text }
+		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text, ...(picture === null ? {} : { picture }) }
 		: failed(outcome);
 }
 
@@ -754,7 +759,7 @@ function askStage(progress: Progress): AskStage | undefined {
 }
 
 function importStep(progress: Progress): ImportStep | undefined {
-	const { step, file, unit, number, of, imported, message, length } = progress;
+	const { step, file, unit, number, of, percent, imported, message, length } = progress;
 	if (!isText(file)) {
 		return undefined;
 	}
@@ -763,6 +768,9 @@ function importStep(progress: Progress): ImportStep | undefined {
 	}
 	if (step === "read" && isUnit(unit) && isWholeNumber(number) && isWholeNumber(of)) {
 		return { step, file, unit, number, of };
+	}
+	if (step === "ready" && isWholeNumber(percent)) {
+		return { step, file, percent };
 	}
 	const ended = typeof imported === "boolean" && isText(message);
 	if (step === "finished" && ended && isTextOrNull(length)) {
@@ -795,7 +803,9 @@ export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>
 		event.preventDefault();
 		void stop().then(() => {
 			stopped = true;
-			app.quit();
+			setImmediate(() => {
+				app.quit();
+			});
 		});
 	});
 }
@@ -842,7 +852,8 @@ export class LibraryCalls {
 		} else if (result?.["exists"] === true) {
 			show(file);
 		} else {
-			tell(this.#isNewUser() ? noLibraryYet : `There is no library at ${file}.`);
+			const missing = result?.["missing"];
+			tell(!this.#isNewUser() && isText(missing) ? missing : noLibraryYet);
 		}
 	}
 

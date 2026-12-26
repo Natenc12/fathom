@@ -34,6 +34,7 @@ export type AddClassView = { shown: "made"; name: string; pair: number; classes:
 export type ImportStep =
 	| { step: "started"; file: string }
 	| { step: "read"; file: string; unit: Unit; number: number; of: number }
+	| { step: "ready"; file: string; percent: number }
 	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; partlyRead?: string };
 
 export type ImportProgress = ImportStep & { batch: number };
@@ -46,6 +47,11 @@ export interface ImportedFile {
 
 export type ImportView = { shown: "done"; className: string; files: ImportedFile[]; stopped: boolean } | Trouble;
 
+export interface LeftImport {
+	className: string;
+	files: string[];
+}
+
 export type RenamedView = { shown: "renamed"; name: string } | Trouble;
 
 export type DoneView = { shown: "done" } | Trouble;
@@ -53,7 +59,7 @@ export type DoneView = { shown: "done" } | Trouble;
 export type MovedView = { shown: "moved"; className: string; conversation: number } | Trouble;
 
 export type PageView =
-	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string }
+	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string; picture?: SourcePicture }
 	| Trouble;
 
 export interface ConversationSummary {
@@ -372,6 +378,7 @@ export interface KeptQuestion {
 	files: string[];
 	stopped?: true;
 	chatGone?: true;
+	edited?: true;
 }
 
 export interface TutorBridge {
@@ -404,6 +411,7 @@ export interface TutorBridge {
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	leftImport: () => Promise<LeftImport | null>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
 	keepDrafts: (drafts: Drafts) => Promise<void>;
 	keptDrafts: () => Promise<Drafts>;

@@ -9,6 +9,7 @@ nothing signs in.
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -117,6 +118,43 @@ def test_without_the_claude_agent_sdk_there_is_no_program_to_run(monkeypatch):
     assert claude.claude_program() is None
 
 
+def test_finding_the_claude_program_does_not_load_the_whole_sdk():
+    """The window asks for this at launch, together with the list of classes. Loading the SDK
+    there kept the list waiting for most of a second."""
+    code = (
+        "import sys\n"
+        "from gct.providers.claude import claude_program\n"
+        "print(claude_program(), 'claude_agent_sdk' in sys.modules)"
+    )
+    said = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert said.stdout.split() == [claude.claude_program(), "False"]
+
+
+@pytest.mark.parametrize("bundled", [True, False], ids=["bundled", "on the path"])
+def test_the_program_that_is_checked_is_the_one_the_sdk_runs(tmp_path, monkeypatch, bundled: bool):
+    """Else an update of the SDK could sign one program in and ask another."""
+    package = tmp_path / "claude_agent_sdk"
+    ours = Path(claude.importlib.util.find_spec("claude_agent_sdk").origin).parent
+    shutil.copytree(ours, package, ignore=shutil.ignore_patterns("_bundled", "__pycache__"))
+    if bundled:
+        (package / "_bundled").mkdir()
+        shutil.copy(stand_in(tmp_path, "exit 0"), package / "_bundled" / "claude")
+    on_the_path = tmp_path / "bin"
+    on_the_path.mkdir()
+    shutil.copy(stand_in(tmp_path, "exit 0"), on_the_path / "claude")
+    monkeypatch.setenv("PATH", str(on_the_path), prepend=os.pathsep)
+    code = (
+        f"import sys; sys.path.insert(0, {str(tmp_path)!r})\n"
+        "from gct.providers.claude import claude_program\n"
+        "print(claude_program())\n"
+        "from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport\n"
+        "print(SubprocessCLITransport._find_cli(object.__new__(SubprocessCLITransport)))"
+    )
+    said = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    expected = package / "_bundled" / "claude" if bundled else on_the_path / "claude"
+    assert said.stdout.splitlines() == [str(expected)] * 2
+
+
 def recording(folder: Path, code: int) -> str:
     return stand_in(
         folder,
@@ -198,6 +236,28 @@ from gct.providers import sign_in
 sign_in.claude_program = lambda: sys.argv[1]
 raise SystemExit(sign_in.main(sys.stdin.buffer))
 """
+
+
+@pytest.mark.parametrize("code", [0, 3])
+def test_a_login_that_ends_while_fathom_is_open_gives_its_own_exit_code(tmp_path: Path, code: int):
+    """#593: Python was aborted on its way out, so a sign-in that worked read as unfinished."""
+    # The login takes a moment, so the helper is already waiting on the input Fathom holds open.
+    program = stand_in(tmp_path, f"sleep 0.5\nexit {code}")
+    running = subprocess.Popen(
+        [sys.executable, "-I", "-B", "-c", POINTED, program],
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert running.stdin is not None and running.stderr is not None
+    try:
+        ended = running.wait(timeout=20)
+        assert (ended, running.stderr.read()) == (code, "")
+    finally:
+        running.kill()
+        running.wait()
+        running.stdin.close()
+        running.stderr.close()
 
 
 def test_when_fathom_goes_away_the_sign_in_it_started_ends_too(tmp_path: Path):

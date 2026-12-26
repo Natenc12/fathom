@@ -16,7 +16,8 @@ Two front doors to the same library code.
 ## How it connects
 
 - The bridge starts the helper and sends it operations. Everything that changes the library or draws
-  a page runs on one worker, one at a time, in the order it was sent.
+  a page runs on one worker, one at a time, in the order it was sent. Files are read and
+  pages drawn in separate processes, which that worker waits for.
 - What asks Claude (a question, an example, Guide me, an answer check, a review question) has a worker
   of its own, so it starts while files are being added. The review overview runs there too, after the
   review question whose result it counts. A question waits there for the last change sent before it, and
@@ -45,12 +46,14 @@ Two front doors to the same library code.
 - Quitting is the one time a change does not wait its turn. The bridge's last line is `quit`. The
   helper then drops the questions, imports and lookups still waiting for their turn, and does
   the waiting changes on the second, in order, after any lookups already there, while the first
-  finishes what it is doing. An import finishes the file it is adding and starts none after it. A
-  change refused on the second, as when the library is locked, is tried once more when the import
-  and the question under way are done. From `quit` on, Python's threads also take turns far more often than usual:
-  reading a PDF keeps Python busy, and one change beside it could otherwise take all of the three
-  seconds there are. Input that closes without that line is not a quit: everything sent is still
-  done, in order.
+  finishes what it is doing. An import finishes the file it is adding, if it can in the three
+  seconds there are, and starts none after it. A change refused on the second, as when the library
+  is locked, is tried once more when the import and the question under way are done. A later change that names a class of a
+  refused change, or of the change still running on the first, waits with it, so a class is not
+  deleted while a chat is on its way out. Changes to other classes do not wait. From `quit` on,
+  Python's threads also take turns far more often than usual, so work that keeps Python busy on the
+  first worker does not hold up the changes on the second. Input that closes without that line is not
+  a quit: everything sent is still done, in order.
 - Packing the library file after a large delete takes its turn on the first worker too, so it never
   runs while Claude answers or files are being added. It is put off if anything the person asked for
   is waiting when its turn comes, or arrives while SQLite gathers what is kept. Writing that back
@@ -59,8 +62,7 @@ Two front doors to the same library code.
   off as well. Quitting is treated like something the person asked for. The Terminal command deletes
   nothing, so it never packs.
 - Four operations never wait: stopping an import, stopping a question, saying which library file is in use, and the
-  status, which has its own worker because its Claude sign-in check can take up to 20 seconds. Reading a PDF happens in a separate process, so no worker here touches the PDF
-  reader's log.
+  status, which has its own worker because its Claude sign-in check can take up to 20 seconds.
 - After its first request, the helper deletes upgrade copies the usual library no longer needs. This
   runs on the first worker, so never during an answer or an import. It stops as soon as the person
   asks for something or the app quits, and starts again behind that request. The Terminal command
@@ -103,8 +105,8 @@ Two front doors to the same library code.
   git worktree, where anything that needs Claude or the stand-in is refused until the setting
   names one of them. The full rule is on the [Claude link](claude-link.md) page.
 - **The window's words name no command.** The window has no Terminal (issue #418), so a refusal
-  or notice the helper sends it says what to do in the app instead: build the app again, sign in
-  to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
+  or notice the helper sends it says what to do in the app instead: put a fresh copy of Fathom on
+  this Mac, sign in to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
   own words, with the command to type. `tests/gct/library/test_window_words.py` reads every error
   and notice for a command.
 - **Both source lists use the same numbers.** The helper and Terminal number passages in

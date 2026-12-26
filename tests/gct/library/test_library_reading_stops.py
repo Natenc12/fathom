@@ -124,8 +124,8 @@ def test_a_file_that_stops_the_reading_is_refused_and_the_next_one_is_read(
 
     assert refused == Refused(
         RefusalReason.TOO_LONG,
-        "wells.pptx took too much time or memory to read, so the tutor stopped. "
-        "Split it into smaller decks and import each one. "
+        "wells.pptx took too much time or memory to read, so Fathom stopped. "
+        "Split it into smaller decks and add each one. "
         "Saving a fresh copy first may also help.",
     )
     assert seen == list(range(1, at))
@@ -214,9 +214,52 @@ def test_a_reading_process_that_cannot_start_is_a_plain_refusal(
 
     assert importer.import_file(library, class_id, deck) == Refused(
         RefusalReason.NO_WORKING_COPY,
-        "The tutor could not start reading wells.pptx. "
+        "Fathom could not start reading wells.pptx. "
         "Try again; if it keeps happening, restart the Mac.",
     )
+
+
+@pytest.mark.parametrize(
+    "library_name", ["pypdfium2", "lxml.etree", "PIL._imaging", "pptx", "pypdf._reader"]
+)
+@pytest.mark.parametrize("error", ["ImportError", "OSError", "SyntaxError"])
+def test_with_a_damaged_install_every_file_is_refused_as_that_and_not_as_too_much(
+    library: Library,
+    class_id: str,
+    deck: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    library_name: str,
+    error: str,
+):
+    """A library that is gone raises ImportError; one that is cut short can raise anything."""
+    damaged = Reader(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            f"""
+import sys
+
+class Damaged:
+    def find_spec(self, name, path=None, target=None):
+        if name == {library_name!r}:
+            raise {error}("it will not load")
+
+sys.meta_path.insert(0, Damaged())
+from gct.ingest import apart
+apart.main()
+""",
+        ]
+    )
+    monkeypatch.setattr(importer, "_reader", damaged)
+
+    refused = [importer.import_file(library, class_id, deck) for _ in range(2)]
+    damaged.stop()
+    for each in refused:
+        assert isinstance(each, Refused)
+        assert each.reason is RefusalReason.INSTALL_INCOMPLETE
+        assert "part of its own installation is missing" in each.message
+    assert library.list_documents(class_id) == []
 
 
 @pytest.mark.parametrize(

@@ -46,6 +46,23 @@ test("a question kept while Claude answers comes back at the next start with its
 	assert.equal(await keeping(folder).unanswered(chats({})), null);
 });
 
+test("a question edited in the message box comes back at the next start with the edited words, its mode and picked files, unless its answer was saved after it was asked", async (t) => {
+	const folder = appFolder(t);
+	const words = { Hydrology: "What is base flow in winter?" };
+	const edited: KeptQuestion = { ...inChat4, mode: "example", edited: true };
+	const before = keeping(folder);
+	before.keep({ ...inChat4, mode: "example" });
+	const later = keepingIn(folder, "", () => new Date("2026-12-22T09:20:00.000Z"));
+	later.keep(edited);
+	void later.keepDrafts(words);
+	later.saveDrafts();
+	const next = keeping(folder);
+	assert.deepEqual(await next.unanswered(chats({})), edited);
+	assert.deepEqual(next.drafts(), words);
+	assert.equal(await next.unanswered(chats(repliedWith("What is base flow?", "2026-12-22T09:15:32.000Z"))), null);
+	assert.deepEqual(next.drafts(), words);
+});
+
 test("the file with the question can be read by this user only, and is gone once no question waits", (t) => {
 	const folder = appFolder(t);
 	keeping(folder).keep(inNewChat);
@@ -105,6 +122,44 @@ test("closing Fathom saves the last words at once, and the file is gone when not
 	kept.saveDrafts();
 	assert.deepEqual(fs.readdirSync(folder), []);
 	kept.saveDrafts();
+});
+
+test("a class that is deleted takes its question and typed words with it, and one that is renamed takes them along, in this library only", async (t) => {
+	const folder = appFolder(t);
+	const [here, other] = [keeping(folder), keeping(folder, "/scratch/other.sqlite3")];
+	for (const each of [here, other]) {
+		each.keep(inNewChat);
+		void each.keepDrafts({ Hydrology: "What is ba", Biology: "What is a cell" });
+		each.saveDrafts();
+	}
+	here.classGone("Biology", "Cells");
+	assert.deepEqual(await here.unanswered(chats({})), inNewChat);
+	assert.deepEqual(here.drafts(), { Hydrology: "What is ba", Cells: "What is a cell" });
+	here.classGone("Hydrology", "Rivers");
+	assert.deepEqual(await here.unanswered(chats({})), { ...inNewChat, className: "Rivers" });
+	assert.deepEqual(here.drafts(), { Rivers: "What is ba", Cells: "What is a cell" });
+
+	void here.keepDrafts({ Rivers: "What is base", Cells: "What is a cell" });
+	here.classGone("Rivers");
+	assert.equal(await here.unanswered(chats({})), null);
+	assert.deepEqual(here.drafts(), { Cells: "What is a cell" });
+	assert.deepEqual(await other.unanswered(chats({})), inNewChat);
+	assert.deepEqual(other.drafts(), { Hydrology: "What is ba", Biology: "What is a cell" });
+
+	const lost = here.keepDrafts({ Cells: "What is a cell", Rocks: "What is basalt" });
+	const refused = t.mock.method(fs, "renameSync", () => {
+		throw new Error("ENOSPC");
+	});
+	here.classGone("Rocks");
+	await assert.rejects(lost);
+	refused.mock.restore();
+	here.saveDrafts();
+	assert.deepEqual(here.drafts(), { Cells: "What is a cell" }, "a save that failed does not bring a deleted class's words back");
+
+	other.classGone("Hydrology");
+	here.classGone("Cells");
+	other.classGone("Biology");
+	assert.deepEqual(fs.readdirSync(folder), []);
 });
 
 test("typed words that cannot be saved are refused, leave the file as it was and are saved on close, and a damaged file is read as empty", async (t) => {

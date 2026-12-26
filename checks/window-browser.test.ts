@@ -6,7 +6,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { scratchFolder } from "./scratch.ts";
-import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter, withWindow, type WindowPage } from "./window-browser/browser.ts";
+import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter, type WindowPage } from "./window-browser/browser.ts";
+import { runningChromes, withWindow } from "./window-browser/one-chrome.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
 const browserHelper = pathToFileURL(path.join(import.meta.dirname, "window-browser", "browser.ts")).href;
@@ -141,3 +142,50 @@ test("a press on a control that goes away while it is waited for fails at once",
 		await assert.rejects(page.click(`${button}.closest("button")`), /null/);
 	}),
 );
+
+test("windows opened one after another carry nothing over to the next", { skip }, async (t: TestContext) => {
+	const kept = `JSON.stringify([
+		Object.keys(localStorage).filter((key) => key.startsWith("left-")), Object.keys(sessionStorage).filter((key) => key.startsWith("left-")), document.cookie,
+		matchMedia("(prefers-color-scheme: dark)").matches, matchMedia("(prefers-reduced-motion: reduce)").matches,
+		innerWidth, innerHeight, devicePixelRatio, visualViewport.scale, document.visibilityState, document.hasFocus(), window.leftHere ?? null,
+	])`;
+	const before = await withWindow(t, "set=small", async (page) => {
+		const fresh = await page.evaluate<string>(kept);
+		await page.evaluate(`localStorage.setItem("left-1", "x"), sessionStorage.setItem("left-2", "x"), (document.cookie = "left=x"), (window.leftHere = true)`);
+		await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+		await page.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 500, deviceScaleFactor: 1, mobile: false });
+		await page.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+		assert.notEqual(await page.evaluate<string>(kept), fresh, "the first window was changed");
+		return fresh;
+	});
+	assert.equal(await withWindow(t, "set=small", (page) => page.evaluate<string>(kept)), before);
+});
+
+test("a check whose Chrome crashes fails by itself, and the next one gets a Chrome of its own", { skip }, async (t: TestContext) => {
+	const first = await withWindow(t, "set=small", () => Promise.resolve(runningChromes()));
+	assert.equal(first.length, 1);
+	assert.deepEqual(await withWindow(t, "set=small", () => Promise.resolve(runningChromes())), first, "windows share one Chrome");
+	await assert.rejects(
+		withWindow(t, "set=small", async (page) => {
+			assert.ok(first[0] !== undefined);
+			killOutright({ pid: first[0], isBrowser: true });
+			await page.evaluate("new Promise(() => {})");
+		}),
+		/Chrome closed the debugging connection/,
+	);
+	const next = await withWindow(t, "set=small", () => Promise.resolve(runningChromes()));
+	assert.equal(next.length, 1);
+	assert.notDeepEqual(next, first);
+});
+
+test("a check whose window hangs fails by itself, and the next one still opens", { skip }, async (t: TestContext) => {
+	await assert.rejects(
+		withWindow(t, "set=small", async (page) => {
+			void page.evaluate("(() => { for (;;); })()").catch(() => undefined);
+			await page.wait(200);
+			throw new Error("this check gave up");
+		}),
+		/this check gave up/,
+	);
+	assert.equal(await withWindow(t, "set=small", (page) => page.evaluate<number>("1 + 1")), 2);
+});
