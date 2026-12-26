@@ -631,6 +631,10 @@ test("page box: pressing a source's number again puts its page back in the box, 
 	assert.equal(box().value, "5");
 	open.dispatch({ kind: "open", reply: 0, citation: given.notesPage3 });
 	assert.equal(box().value, "3");
+	open.dispatch({ kind: "stepPage", by: 1 });
+	box().value = "1";
+	open.dispatch({ kind: "open", reply: 0, citation: given.notesPage3 });
+	assert.equal(box().value, "1");
 
 	const reader = readingFile();
 	reader.press("ArrowRight");
