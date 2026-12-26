@@ -133,12 +133,7 @@ def _opens_without_password(reader: PdfReader) -> bool:
 
 
 def _page_numbers(reader: PdfReader) -> list[int]:
-    """The number of each page the reader gives.
-
-    The reader leaves out a page it cannot find in a damaged file. That page still has its
-    number, so that the ones after it are called what they are called where pages are drawn.
-    """
-    given = len(reader.pages)  # also refuses a list of pages that never ends
+    given = len(reader.pages)
     number = 0
     found: list[int] = []
     levels = [iter([reader.root_object["/Pages"]])]
