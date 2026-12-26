@@ -251,3 +251,19 @@ export function inPieces(text: string): (string | { name: string; dir: Direction
 	}
 	return [...pieces, text.slice(from)].filter((piece) => piece !== "");
 }
+
+const startsAnItem = /^(?:[\u2022\u25aa\u25cf\u25e6*\u2013\u2014-]|\(?\d{1,3}[.)]|\(?[a-z][.)])\s/i;
+
+export function quoteParts(text: string, unit: "page" | "slide"): string[] {
+	const lines = text
+		.split("\n")
+		.map((line) => line.replace(/\s+/g, " ").trim())
+		.filter((line) => line !== "");
+	const full = Math.max(0, ...lines.map((line) => line.length)) * 0.75;
+	return lines.reduce<string[]>((parts, line, at) => {
+		const before = lines[at - 1];
+		const last = parts.at(-1);
+		const wrapped = before !== undefined && (unit === "slide" ? before.endsWith(",") && /^\p{Ll}/u.test(line) : before.length >= full && !startsAnItem.test(line));
+		return wrapped && last !== undefined ? [...parts.slice(0, -1), `${last} ${line}`] : [...parts, line];
+	}, []);
+}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { apart, blocksOf, direction, inPieces } from "./prose.ts";
+import { apart, blocksOf, direction, inPieces, quoteParts } from "./prose.ts";
 import type { Block } from "./prose.ts";
 
 type Drawn = string | { code: string } | { bullets: Drawn[][] } | { numbered: [number, ...Drawn[]][] };
@@ -204,4 +204,17 @@ test("the script with more words gives a text its direction, however long the wo
 test("a name kept apart comes back as a piece of its own, with its direction and without the marks", () => {
 	assert.deepEqual(inPieces(`Ask ${apart("מים")}: “${apart("pH הוא מדד")}”`), ["Ask ", { name: "מים", dir: "rtl" }, ": “", { name: "pH הוא מדד", dir: "rtl" }, "”"]);
 	assert.deepEqual(inPieces("Ask Hydrology"), ["Ask Hydrology"]);
+});
+
+test("the cited words keep a slide's own lines, and a page's title and list items, while lines a page only wrapped are joined", () => {
+	const slide = "Osmosis\nWater moves\tto a low water potential.\n\nA plant cell becomes plasmolysed";
+	assert.deepEqual(quoteParts(slide, "slide"), ["Osmosis", "Water moves to a low water potential.", "A plant cell becomes plasmolysed"]);
+	const page = "Active transport\nActive transport moves solutes against their gradient and needs\nATP. The pump moves three sodium ions out for each ATP used, and\ntwo in.\n1. Name the ions that the sodium-potassium pump moves out of a cell\n2. Name the ions it moves in";
+	assert.deepEqual(quoteParts(page, "page"), [
+		"Active transport",
+		"Active transport moves solutes against their gradient and needs ATP. The pump moves three sodium ions out for each ATP used, and two in.",
+		"1. Name the ions that the sodium-potassium pump moves out of a cell",
+		"2. Name the ions it moves in",
+	]);
+	assert.deepEqual(quoteParts(" \n", "page"), []);
 });
