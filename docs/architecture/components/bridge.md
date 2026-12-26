@@ -34,6 +34,11 @@ closed on.
   itself and its content policy does not cover every kind of connection.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
+- **One copy of Fathom at a time.** A second copy, also one in another folder, closes itself and
+  brings the open window forward, so two never write the same kept words. If the first is already
+  quitting, it opens again once it has ended. When Fathom's own folder cannot be written, it says
+  so, because that also looks like a second copy. A copy run from a worktree has a folder of its
+  own and opens beside the installed app.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
   it started has stopped. The helper gets three seconds to finish. Deletes still being
   saved, and the library file being packed, are waited for first, up to a minute: clearing the
@@ -150,7 +155,7 @@ closed on.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
 - `desktop/saved-files.ts`: writes a small file whole or not at all.
-- `desktop/opening.ts`: says in plain words why the app cannot open.
+- `desktop/opening.ts`: says in plain words why the app cannot open, and keeps one copy open.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
