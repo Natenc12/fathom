@@ -7468,7 +7468,7 @@ test("quit while Claude answered: at the next start the kept question is asked f
 test("quit while files were being added: the next start asks which were left, says so once, and lists them under Files, where they can be added again", () => {
 	assert.ok(run(loaded, { kind: "launch" }).requests.some((each) => each.call === "leftImport"));
 	const left = { className: given.hydrology, files: ["week-6.pdf", "week-7.pptx"] };
-	const back = run(loaded, { kind: "leftImport", left }).workspace;
+	const back = run(loaded, { kind: "leftImport", left: [left] }).workspace;
 	assert.deepEqual(withClass(view(back), "toast").map(texts), [`Fathom closed before it added 2 files to ${given.hydrology}. See Files in that class.`]);
 	assert.equal(back.chosen, undefined, "the notice took the person away from where they were");
 	const files = texts(view(run(pick(back, given.hydrology).workspace, { kind: "tab", tab: "files" }).workspace));
@@ -7479,16 +7479,27 @@ test("quit while files were being added: the next start asks which were left, sa
 	assert.match(files, /Not added: Fathom closed before this file was finished\. Add it again\./);
 	assert.ok(addFiles(pick(back, given.hydrology).workspace).requests.some((each) => each.call === "chooseFiles"));
 
-	const empty = pick(run(loaded, { kind: "leftImport", left: { ...left, className: "Medieval Trade" } }).workspace, "Medieval Trade").workspace;
+	const empty = pick(run(loaded, { kind: "leftImport", left: [{ ...left, className: "Medieval Trade" }] }).workspace, "Medieval Trade").workspace;
 	assert.doesNotMatch(texts(view(empty)), /Adding files/, "a class without files waits for an import that is over");
 	assert.match(texts(view(empty)), /has no files yet/);
 
-	const one = run(loaded, { kind: "leftImport", left: { ...left, files: ["week-6.pdf"] } }).workspace;
+	const one = run(loaded, { kind: "leftImport", left: [{ ...left, files: ["week-6.pdf"] }] }).workspace;
 	assert.equal(one.toast?.text, `Fathom closed before it added \u201cweek-6.pdf\u201d to ${given.hydrology}. See Files in that class.`);
 	assert.equal(run(loaded, { kind: "leftImport", left: null }).workspace, loaded);
-	assert.equal(run(loaded, { kind: "leftImport", left: { ...left, className: "Gone" } }).workspace, loaded);
+	assert.equal(run(loaded, { kind: "leftImport", left: [{ ...left, className: "Gone" }] }).workspace, loaded);
 	const adding = run(inHydrology, { kind: "drop", paths: ["/a/new.pdf"] }).workspace;
-	assert.equal(run(adding, { kind: "leftImport", left }).workspace, adding, "the notice took the place of an import that is running");
+	assert.equal(run(adding, { kind: "leftImport", left: [left] }).workspace, adding, "the notice took the place of an import that is running");
+});
+
+test("quit while files of several classes were still to be added: one notice counts the files and names the classes, and each class lists its own", () => {
+	const left = [{ className: given.hydrology, files: ["week-6.pdf"] }, { className: "Gone", files: ["lost.pdf"] }, { className: "Medieval Trade", files: ["week-6.pdf", "guilds.pdf"] }];
+	const two = run(loaded, { kind: "leftImport", left }).workspace;
+	assert.deepEqual(withClass(view(two), "toast").map(texts), [`Fathom closed before it added 3 files to ${given.hydrology} and Medieval Trade. See Files in each class.`]);
+	const filesIn = (className: string): string => texts(view(run(pick(two, className).workspace, { kind: "tab", tab: "files" }).workspace));
+	assert.match(filesIn(given.hydrology), /Stopped\. 0 of 1 file added\..*week-6\.pdf/);
+	assert.match(filesIn("Medieval Trade"), /Stopped\. 0 of 2 files added\..*week-6\.pdf.*guilds\.pdf/);
+	const three = run(loaded, { kind: "leftImport", left: [{ className: given.cellBiology, files: ["cells.pdf"] }, ...left] }).workspace;
+	assert.equal(three.toast?.text, `Fathom closed before it added 4 files to ${given.cellBiology}, ${given.hydrology} and Medieval Trade. See Files in each class.`);
 });
 
 test("quit while Claude answered: a question from an old chat opens that chat, with the mode and the picked files it was asked with", () => {

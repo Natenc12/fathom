@@ -2,6 +2,7 @@ import type {
 	AddClassView,
 	AskStage,
 	AskView,
+	Batch,
 	CheckView,
 	Citation,
 	ClassesView,
@@ -125,6 +126,7 @@ export type Request =
 	| { call: "keptQuestion" }
 	| { call: "keepDrafts"; drafts: Drafts }
 	| { call: "leftImport" }
+	| { call: "keepWaiting"; lots: readonly Batch[] }
 	| { call: "checkAnswer"; className: string; conversation: number; reply: number; answer: string }
 	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[]; files?: string[]; conversation?: number }
 	| { call: "openSource"; className: string; passageId: string }
@@ -231,7 +233,7 @@ export type Message =
 	| { kind: "cancelSignIn" }
 	| { kind: "signInEnded"; end: SignInEnd }
 	| { kind: "askAgain"; id?: number }
-	| { kind: "leftImport"; left: LeftImport | null }
+	| { kind: "leftImport"; left: LeftImport[] | null }
 	| { kind: "removeFailed"; id: number }
 	| { kind: "unsaved-chat"; className: string; newChat: number }
 	| { kind: "kept"; question: KeptQuestion | null }
@@ -404,12 +406,6 @@ export interface Copied {
 	className: string;
 	conversation: number | null;
 	reply: number;
-}
-
-export interface Batch {
-	className: string;
-	batch: number;
-	paths: string[];
 }
 
 export interface Importing extends Batch {
@@ -2494,22 +2490,23 @@ const commandMessages: Record<Command, Message | undefined> = {
 
 const notAddedByQuit = "Not added: Fathom closed before this file was finished. Add it again.";
 
-function leftByQuit(now: Workspace, left: LeftImport | null): Step {
-	if (left === null || now.importing !== undefined || !classNamed(now).includes(left.className)) {
+function leftByQuit(now: Workspace, left: LeftImport[] | null): Step {
+	const imports = (left ?? [])
+		.filter(({ className }) => classNamed(now).includes(className))
+		.map(({ className, files: names }): Importing => {
+			const files = names.map((file) => ({ file, imported: false, message: notAddedByQuit }));
+			return { className, batch: now.batch, paths: names, steps: files.map((each) => ({ step: "finished", length: null, ...each })), result: { shown: "done", className, files, stopped: true } };
+		});
+	const importing = imports.at(-1);
+	if (importing === undefined || now.importing !== undefined) {
 		return { workspace: now };
 	}
-	const { className } = left;
-	const files = left.files.map((file) => ({ file, imported: false, message: notAddedByQuit }));
-	const importing: Importing = {
-		className,
-		batch: now.batch,
-		paths: left.files,
-		steps: files.map((each) => ({ step: "finished", length: null, ...each }) as const),
-		result: { shown: "done", className, files, stopped: true } as const,
-	};
-	const [only] = left.files;
-	const what = files.length === 1 && only !== undefined ? `\u201c${only}\u201d` : `${String(files.length)} files`;
-	return toasted({ ...now, importing }, `Fathom closed before it added ${what} to ${className}. See Files in that class.`, undefined, undoWindow);
+	const names = imports.flatMap((each) => each.paths);
+	const [only] = names;
+	const what = names.length === 1 && only !== undefined ? `\u201c${only}\u201d` : `${String(names.length)} files`;
+	const others = imports.slice(0, -1);
+	const to = others.length === 0 ? importing.className : `${others.map((each) => each.className).join(", ")} and ${importing.className}`;
+	return toasted({ ...now, importing, imported: others }, `Fathom closed before it added ${what} to ${to}. See Files in ${others.length === 0 ? "that" : "each"} class.`, undefined, undoWindow);
 }
 
 function commandMessage(command: string): Message | undefined {

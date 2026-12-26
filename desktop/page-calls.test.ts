@@ -38,7 +38,7 @@ function wired(): { calls: ReturnType<typeof pageCalls>; library: Collaborators[
 	const voice = recorder(reached, {} as Collaborators[3], "voice.");
 	const signIn = recorder(reached, {} as Collaborators[4], "signIn.");
 	const questions = recorder(reached, {} as Collaborators[5]);
-	const imports = { begin: () => ({ step: () => undefined, ended: () => undefined }), stopping: () => undefined, closing: () => undefined, left: (...sent: unknown[]) => { reached.push(["imports.left", ...sent]); return Promise.resolve(null); } };
+	const imports = { begin: () => ({ step: () => undefined, ended: () => undefined }), stopping: () => undefined, closing: () => undefined, waiting: (...sent: unknown[]) => { reached.push(["imports.waiting", ...sent]); }, classGone: () => undefined, left: (...sent: unknown[]) => { reached.push(["imports.left", ...sent]); return Promise.resolve(null); } };
 	const calls = pageCalls(library, chooseFiles, appearance, voice, signIn, questions, imports);
 	return { calls, library, reached };
 }
@@ -120,6 +120,7 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 	keepQuestion: { arguments: [{ good: [...kept.good, null], bad: [...kept.bad, undefined, "What is base flow?", []] }], reaches: "keep" },
 	keptQuestion: { arguments: [], reaches: "unanswered", with: () => [library] },
 	leftImport: { arguments: [], reaches: "imports.left", with: () => [library] },
+	keepWaiting: { arguments: [{ good: [[], [{ className: "Hydrology", batch: 8, paths: ["/b.pdf"] }]], bad: [null, undefined, "/b.pdf", [null], [{ className: 7, batch: 8, paths: [] }], [{ className: "Hydrology", batch: "8", paths: [] }], [{ className: "Hydrology", batch: 8, paths: [7] }]] }], reaches: "imports.waiting" },
 	keepDrafts: { arguments: [{ good: [{}, { Hydrology: "What is ba" }], bad: [null, undefined, "What", { Hydrology: 7 }] }] },
 	keptDrafts: { arguments: [], reaches: "drafts" },
 	checkAnswer: { arguments: [className, wholeNumber, { good: [2], bad: notWhole }, text("0.2 million")] },

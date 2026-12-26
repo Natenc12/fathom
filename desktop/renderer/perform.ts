@@ -150,6 +150,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "leftImport", left });
 			});
 			return;
+		case "keepWaiting":
+			void tutor.keepWaiting(request.lots);
+			return;
 		case "checkAnswer":
 			void orUnfinished(tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer)).then((view) => {
 				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view });

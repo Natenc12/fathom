@@ -46,6 +46,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		stopReview: answer("stopReview"),
 		keepQuestion: answer("keepQuestion"),
 		leftImport: answer("leftImport"),
+		keepWaiting: answer("keepWaiting"),
 		keptQuestion: answer("keptQuestion"),
 		keepDrafts: answer("keepDrafts"),
 		keptDrafts: answer("keptDrafts"),
@@ -203,6 +204,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	keptQuestion: { call: "keptQuestion" },
 	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
 	leftImport: { call: "leftImport" },
+	keepWaiting: { call: "keepWaiting", lots: [{ className: "Hydrology", batch: 8, paths: ["/b.pdf"] }] },
 	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
@@ -286,7 +288,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "keepQuestion", "keepDrafts", "keepWaiting", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -325,7 +327,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
-	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "look", "setLook", "setFrame"];
+	const neverAnswered = ["signInAgain", "leftImport", "keepWaiting", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "look", "setLook", "setFrame"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
@@ -431,6 +433,8 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 	const question = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] } as const;
 	const kept = await perform({ call: "keepQuestion", question: { ...question, files: [] } });
 	assert.deepEqual(kept, { seen: [{ method: "keepQuestion", args: [question] }], messages: [] });
+	const lots = [{ className: "Hydrology", batch: 8, paths: ["/b.pdf"] }];
+	assert.deepEqual(await perform({ call: "keepWaiting", lots }), { seen: [{ method: "keepWaiting", args: [lots] }], messages: [] });
 	assert.deepEqual((await perform({ call: "keepQuestion", question: null })).seen, [{ method: "keepQuestion", args: [null] }]);
 	const messages: Message[] = [];
 	performOne({ call: "keptQuestion" }, (message) => messages.push(message), { ...standIn([]), keptQuestion: () => Promise.resolve({ ...question, files: [] }) }, clipboard, immediate);
