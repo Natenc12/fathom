@@ -244,7 +244,7 @@ test("home (brief): with no class chosen the window is Home, which lists the cla
 	assert.match(texts(view(opening)), /Opening your library…/);
 	const home = view(loaded);
 	assert.equal(only(withClass(home, "nav-row")).attrs["aria-current"], "page");
-	assert.deepEqual(withClass(home, "class-card").map(texts), ["Hydrology2 files · 30 pages", "Medieval Trade0 files · 0 pages", "Cell Biology1 file · 20 pages", "New class"]);
+	assert.deepEqual(withClass(home, "class-card").map(texts), ["Hydrology2 files · 12 pages · 18 slides", "Medieval TradeNo files yet", "Cell Biology1 file · 20 pages", "New class"]);
 	const card = only(withClass(home, "class-card").filter((each) => texts(each).startsWith("Cell Biology")));
 	assert.equal(run(loaded, clicked(only(withClass(card, "card-open")))).workspace.chosen, given.cellBiology);
 
