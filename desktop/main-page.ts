@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
-import { isDrafts, isKeptQuestion, type Keeping } from "./kept-question.ts";
+import { isDrafts, isGuideTurns, isKeptQuestion, type Keeping } from "./kept-question.ts";
 import type { KeepingImports } from "./kept-import.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
@@ -11,7 +11,6 @@ import {
 	type AskStage,
 	type Frame,
 	type GuideMove,
-	type GuideTurn,
 	type ImportProgress,
 	type LookChoice,
 	type LookView,
@@ -119,19 +118,6 @@ function isGuideMove(value: unknown): value is GuideMove {
 	return value === "next" || value === "hint";
 }
 
-function isGuideTurns(value: unknown): value is GuideTurn[] {
-	return (
-		Array.isArray(value) &&
-		value.every((each: unknown) => {
-			if (typeof each !== "object" || each === null) {
-				return false;
-			}
-			const { hint, question, said } = each as Record<string, unknown>;
-			return isText(hint) && isText(question) && (said === null || isText(said));
-		})
-	);
-}
-
 function isConversation(value: unknown): value is number {
 	return Number.isInteger(value);
 }
@@ -183,7 +169,15 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
-			isText(name) ? library.addClass(name) : refused("A new class needs its name as text."),
+			isText(name)
+				? library.addClass(name).then((view) => {
+						if (view.shown === "made" && view.newLibrary === true) {
+							questions.libraryStarted();
+							imports.libraryStarted();
+						}
+						return view;
+					})
+				: refused("A new class needs its name as text."),
 		[channels.chooseFiles]: () => chooseFiles(),
 		[channels.importFiles]: (event, className, paths, batch) => {
 			if (!isText(className) || !isTextList(paths) || typeof batch !== "number") {
