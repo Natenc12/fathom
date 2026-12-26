@@ -4360,7 +4360,9 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	const status = (now: Workspace): unknown => only(withClass(view(now), "toast")).attrs["role"];
 	const alreadySaid = { ...both, toast: deleted.toast && { ...deleted.toast, told: "Your question was not answered." } };
 	assert.equal(status(alreadySaid), undefined);
-	assert.equal(status(run(alreadySaid, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace), "status", "the added words are read aloud");
+	const added = run({ ...alreadySaid, toast: alreadySaid.toast && { ...alreadySaid.toast, attended: true, holds: 2 } }, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace;
+	assert.equal(status(added), "status", "the added words are read aloud");
+	assert.deepEqual([added.toast?.attended, added.toast?.holds], [true, 2], "the notice stays as long as before");
 
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
 	assert.equal(run({ ...done, importing: adding.importing }, { kind: "undo" }).workspace.toast?.text, "This chat moves back as soon as Fathom finishes what it is doing.");
