@@ -3054,7 +3054,7 @@ kbd {
 	}
 }
 
-/* With Increase contrast on, the edges of fields, buttons and cards stand out 3 to 1 from the page, and what is selected
+/* With Increase contrast on, the edges of fields and buttons stand out 3 to 1 from the page, and what is selected
    gets an edge too. The tracks behind progress stay as they are, so the progress on them stands out as before. */
 @media (prefers-contrast: more) {
 	:root {
