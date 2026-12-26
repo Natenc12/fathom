@@ -24,7 +24,9 @@ import {
 	pressEsc,
 	q,
 	questionBox,
+	recordLiveRegions,
 	releaseReply,
+	saidSince,
 	scrollChatTo,
 	scrollOf,
 	settledUnderPointer,
@@ -97,7 +99,7 @@ test("the Map's first visit shows its marked topic as soon as the topics arrive,
 const fadeHeight = 24;
 const atChatTop = (selector: string): string => `Math.abs(${q(selector)}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top - ${String(fadeHeight)}) < 1`;
 
-test("a long chat opens at the start of its last answer, then shows a sent question's waiting line above the message box and the start of its answer", { skip }, (t: TestContext) =>
+test("a long chat opens at the start of its last answer, then shows a sent question's waiting line above the message box, and the start of its answer at once or, after scrolling up, at a press of the button", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
 		"set=small&replies=6",
@@ -108,7 +110,8 @@ test("a long chat opens at the start of its last answer, then shows a sent quest
 			await holdReplies(page);
 			await scrollChatTo(page, 100_000);
 			await page.click(q("textarea[name=question]"));
-			await page.type("What drives base flow in late summer? ".repeat(24));
+			const longQuestion = "What drives base flow in late summer? ".repeat(24);
+			await page.type(longQuestion);
 			await page.key("Enter", "Enter", 13);
 			await page.waitFor(q(".pending .waiting"));
 			assert.equal(await page.evaluate<boolean>(inChat(q(".pending .waiting"))), true, "the waiting line is on screen once a question taller than the chat is sent");
@@ -118,7 +121,24 @@ test("a long chat opens at the start of its last answer, then shows a sent quest
 			assert.equal(await scrollOf(page, "#scroll"), 100, "a progress update while waiting leaves the chat where the reader scrolled it");
 			await releaseReply(page);
 			await page.waitFor(`document.querySelectorAll('.replies > li').length === 7 && ${q(".pending")} === null`);
-			assert.equal(await page.evaluate<boolean>(atChatTop(".replies > li:last-child")), true, "the answer that arrives shows its start");
+			assert.deepEqual(
+				[await scrollOf(page, "#scroll"), await page.evaluate(`${q(".to-answer")}.checkVisibility() && ${q(".to-answer")}.textContent`)],
+				[100, "Answer ready"],
+				"the answer that arrives leaves it there too, and a button says it is ready",
+			);
+			await page.click(q(".to-answer"));
+			assert.equal(await page.evaluate<boolean>(atChatTop(".replies > li:last-child .answer")), true, "the button shows its start, also under a question taller than the chat");
+			assert.equal(await page.evaluate(`${q(".to-answer")}.checkVisibility()`), false, "the button goes once its answer is shown");
+
+			await page.type(longQuestion);
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".pending .waiting"));
+			await releaseReply(page);
+			await page.waitFor(`document.querySelectorAll('.replies > li').length === 8 && ${q(".pending")} === null`);
+			await page.waitFor("document.getAnimations().every((each) => each.playState !== 'running')");
+			const fromTop = await page.evaluate<number>(`${q(".replies > li:last-child .answer")}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top - ${String(fadeHeight)}`);
+			assert.ok(Math.abs(fromTop) < 7, `the answer starts at the top of the chat, give or take the 6px it rises as it appears, not ${String(fromTop)}px from it`);
+			assert.equal(await page.evaluate(`${q(".to-answer")}.checkVisibility()`), false, "a student who stayed at the end is shown the start of the answer without a press");
 
 			await page.click(q("[role=tab][aria-label=Map]"));
 			await page.waitFor(q(".topic-row"));
@@ -384,6 +404,109 @@ test("many quick deletes: the notices stay inside the window and off the message
 			},
 			{ width: 1280, height: 800 },
 		);
+	}
+});
+
+test("in a small window the newest notice stands alone and says how many are under it, opens to the rest under the pointer or the cursor, leaves the whole of Search, a refusal, Review and Files reachable, and going does not move the page", { skip }, async (t: TestContext) => {
+	for (const size of [{ width: 400, height: 640 }, { width: 760, height: 520 }, { width: 640, height: 360 }]) {
+		await withWindow(t, "set=big&replies=3", async (page) => {
+			const inWindow = `at ${String(size.width)}x${String(size.height)}`;
+			const newestOnly = [true, false, false, false, false];
+			const inSight = "(e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }";
+			const undosInSight = (): Promise<boolean[]> => page.evaluate(`[...document.querySelectorAll(".toast-undo")].map(${inSight})`);
+			const clears = async (selector: string, what: string): Promise<void> => {
+				const { bottom, top } = await page.evaluate<{ bottom: number; top: number }>(`(() => { const last = [...document.querySelectorAll(${JSON.stringify(selector)})].at(-1); last.scrollIntoView({ block: "nearest" }); return { bottom: last.getBoundingClientRect().bottom, top: ${q(".toast")}.getBoundingClientRect().top }; })()`);
+				assert.ok(bottom <= top, `${what} can be scrolled clear of the notice ${inWindow}: ${String(bottom)} over ${String(top)}`);
+			};
+			await page.evaluate(recordLiveRegions);
+			await page.evaluate(oneReviewCard);
+			await openHydrology(page);
+			await page.evaluate("(() => { const wait = setTimeout; window.__due = []; window.setTimeout = (run, ms) => (ms === 7000 ? window.__due.push(run) : wait(run, ms)); })()");
+			for (let at = 0; at < 5; at++) {
+				await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-item .more')].at(-1).click()");
+				await page.waitFor(q(".popup"));
+				await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+			}
+			if (size.width === 640) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width: 640, height: 400, deviceScaleFactor: 1, mobile: false });
+				await page.evaluate("document.querySelector('.class[data-chosen] [aria-label^=\"New chat\"]').click()");
+				await page.waitFor(q(".begin"));
+				await page.evaluate("document.querySelector('.toast-undo').focus()");
+				await page.wait(100);
+				assert.deepEqual((await undosInSight()).slice(0, 3), [true, true, true], "in a new chat the others come up over the message box");
+				await page.evaluate(`${questionBox}.focus()`);
+			}
+			await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
+			await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
+			await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+			await page.wait(400);
+			await saidSince(page);
+			assert.deepEqual(await undosInSight(), newestOnly, `only the newest shows ${inWindow}`);
+			assert.equal(await page.evaluate(`${q(".toast-more")}.checkVisibility() && ${q(".toast-more")}.textContent`), "4 more");
+			await clears(".replies > li:last-child button", "the last answer's buttons");
+
+			const { x, y } = await page.centreOf(q(".toast-text"));
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+			await page.tick();
+			assert.deepEqual((await undosInSight()).slice(0, 2), [true, true], `the pointer brings the others up ${inWindow}`);
+			for (const step of [4, 5, 6, 7]) {
+				for (const older of [1, 2]) {
+					await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+					await page.wait(50);
+					const from = await page.centreOf(q(".toast-undo"));
+					await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...from });
+					await page.tick();
+					const to = await page.centreOf(`document.querySelectorAll(".toast-undo")[${String(older)}]`);
+					const steps = Math.ceil((from.y - to.y) / step);
+					for (let at = 1; at <= steps; at++) {
+						await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from.x + ((to.x - from.x) * at) / steps, y: Math.max(to.y, from.y - step * at) });
+						await page.tick();
+					}
+					assert.ok(await page.evaluate(`document.querySelectorAll(".toast-undo")[${String(older)}].matches(":hover")`), `the pointer reaches older Undo ${String(older)}, ${String(step)}px at a time ${inWindow}`);
+				}
+			}
+			await page.evaluate(`${q(".toasts")}.scrollTop = -1000`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+			await page.wait(100);
+			assert.deepEqual(await undosInSight(), newestOnly, `the newest is back when the pointer leaves ${inWindow}`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+			await page.evaluate("[...document.querySelectorAll('.toast-undo')].at(-1).focus()");
+			assert.equal((await undosInSight()).at(-1), true, `the cursor brings the oldest up ${inWindow}`);
+			await page.evaluate(`${questionBox}.focus()`);
+			await page.wait(100);
+			assert.deepEqual(await undosInSight(), newestOnly, `the newest is back when the cursor leaves ${inWindow}`);
+			assert.deepEqual(await saidSince(page), [], `folding and unfolding say nothing ${inWindow}`);
+
+			await page.evaluate(`${q(".search")}.click()`);
+			await page.wait(100);
+			const search = await page.evaluate<{ ends: number; top: number }>(`({ ends: ${q(".palette")}.getBoundingClientRect().bottom, top: ${q(".toast")}.getBoundingClientRect().top })`);
+			assert.ok(search.ends <= search.top, `Search ends above the notice ${inWindow}: ${JSON.stringify(search)}`);
+			assert.deepEqual(await undosInSight(), newestOnly);
+			await page.key("Escape", "Escape", 27);
+
+			await page.evaluate(`${q("[role=tab][aria-label=Review]")}.click()`);
+			await page.waitFor(byText(".review-screen .big-button", "Start review"));
+			await page.evaluate(`${byText(".review-screen .big-button", "Start review")}.click()`);
+			await page.waitFor(q(".q-card .big-button kbd"));
+			await clears(".review-screen .scroll button", "the last button of Review");
+			await page.evaluate(`${q("[role=tab][aria-label=Files]")}.click()`);
+			await page.waitFor(q(".files-screen .scroll"));
+			await clears(".files-screen .scroll button", "the last button of Files");
+
+			await page.evaluate(`${q(".files-screen .scroll")}.scrollTop = 1e6`);
+			const reading = (): Promise<number> => page.evaluate("Math.round([...document.querySelectorAll('.files-screen .scroll button')].at(-1).getBoundingClientRect().top)");
+			const before = await reading();
+			for (let round = 0; round < 5; round++) {
+				await page.evaluate("window.__due.splice(0).forEach((run) => run())");
+				await page.tick();
+			}
+			await page.waitFor(`${q(".toast")} === null`);
+			assert.equal(await reading(), before, `the page stays where it was when the notices go ${inWindow}`);
+			await page.evaluate(`${q(".files-screen .scroll")}.scrollTop = 0`);
+			await page.evaluate(`${q("[role=tab][aria-label=Ask]")}.click()`);
+			await page.waitFor(q(".replies"));
+		}, { width: 1280, height: 800 });
 	}
 });
 
