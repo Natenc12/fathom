@@ -2072,17 +2072,14 @@ test("unsaved answers (plan for vision 6): an answer the library could not save 
 	assert.deepEqual(replies.map((each) => withClass(each, "unsaved").map(texts)), [[message], []]);
 });
 
-test("clicking the chat already open keeps all of it on screen: an answer that could not be saved, a running guide, an error, an open source and the words in the box", () => {
+test("clicking the chat already open keeps all of it on screen while it holds an answer that could not be saved or a guide", () => {
 	const opened = inConversation1();
 	const unsaved = run(ask(opened, "How is it measured?").workspace, { kind: "asked", view: given.notSaved }).workspace;
 	const guiding = run(unsaved, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
-	const cite = cites(view(opened))[0];
-	assert.ok(cite);
 	const cases: [string, Workspace][] = [
 		["an unsaved answer", unsaved],
 		["a guide", run(guiding, clicked(choiceAt(guiding, 0)), { kind: "guided", view: nextStep }).workspace],
-		["a failed question", run(ask(opened, "And in winter?").workspace, { kind: "asked", view: given.askProblem }).workspace],
-		["an open source and a draft", run(opened, clicked(cite), { kind: "draft", question: "And in w" }).workspace],
+		["an unsaved answer and a draft", run(unsaved, { kind: "draft", question: "And in w" }).workspace],
 	];
 	for (const [name, before] of cases) {
 		const after = run(before, clicked(past(view(before), 1)));
@@ -2103,7 +2100,7 @@ test("clicking the chat already open keeps all of it on screen: an answer that c
 	}
 });
 
-test("clicking a chat loads it when it is still opening, could not be opened or is another chat", () => {
+test("clicking a chat loads it when it is still opening, could not be opened, is another chat or holds nothing that is only in the window", () => {
 	const loads = (from: Workspace, number = 1): void => {
 		const step = run(from, { kind: "chat", className: given.hydrology, conversation: number });
 		assert.deepEqual(step.requests.map((each) => (each.call === "showConversation" ? each.conversation : each.call)), [number]);
@@ -2113,7 +2110,9 @@ test("clicking a chat loads it when it is still opening, could not be opened or 
 	loads(opening.workspace);
 	loads(run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: given.noConversation }).workspace);
 	const opened = inConversation1();
+	loads(opened);
 	loads(opened, 2);
+	loads(run(ask(opened, "How is it measured?").workspace, { kind: "asked", view: given.notSaved }).workspace, 2);
 });
 
 test("source and back in a reopened chat (vision 4 and 6): Back returns to the citation, and choosing another chat closes the source and ignores its late page", () => {

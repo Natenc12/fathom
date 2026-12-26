@@ -884,9 +884,10 @@ function loadConversation(now: Workspace, className: string, conversation: numbe
 	};
 }
 
-function hasOpen(now: Workspace, className: string, conversation: number): boolean {
+function holdsUnsaved(now: Workspace, className: string, conversation: number): boolean {
 	const talk = talkOf(now, className);
-	return talk.conversation === conversation && talk.opening === undefined && talk.failed === undefined;
+	const onlyHere = now.guides[className] !== undefined || talk.replies.some((each) => each.unsaved !== null);
+	return onlyHere && talk.conversation === conversation && talk.opening === undefined && talk.failed === undefined;
 }
 
 function readFilePage(now: Workspace, { className, id, file, page }: Omit<Viewing, "ticket" | "view">): Step {
@@ -1961,7 +1962,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (askingIn(now, message.className)) {
 				return { workspace: now };
 			}
-			if (hasOpen(now, message.className, message.conversation)) {
+			if (holdsUnsaved(now, message.className, message.conversation)) {
 				return message.className === chosen ? { workspace: { ...now, tab: "ask", palette: undefined, menu: undefined, modes: false, adding: undefined, making: false } } : picked(now, message.className);
 			}
 			const into = { ...now, chosen: message.className, tab: "ask" as const, palette: undefined, modes: false, adding: undefined, making: false, expanded: message.className === chosen ? now.expanded : { ...now.expanded, [message.className]: true } };
