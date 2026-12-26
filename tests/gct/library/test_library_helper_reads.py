@@ -2,8 +2,9 @@
 
 The window asks for a chat, a source, the files or the map with short reads, and one slow request
 can hold the helper for minutes. Reads get a thread of their own, so they are answered at once.
-Everything that changes the library or draws a picture stays on one thread, in the order it was
-sent. What asks Claude has a thread of its own too. It waits there for the last change sent before
+Everything that changes the library stays on one thread, in the order it was sent. Adding files and
+drawing have a thread of their own, and a change goes past them unless it touches what is being
+added. What asks Claude has a thread of its own too. It waits there for the last change sent before
 it, and its place in the order is kept, so a change sent after a question waits for the answer.
 A read keeps its place in that order when it cannot be answered at once, and a read and a change
 are always answered in the order they were sent. When the app quits, the changes that still wait
