@@ -137,7 +137,7 @@ flowchart TD
     L[("Library file<br/>~/Library/Application Support/Fathom/tutor.sqlite3<br/>classes, files, passages, conversations, review")]
     U["Upgrade copy<br/>made beside the library before any upgrade"]
     M["Search model folder<br/>~/Library/Application Support/Fathom/models"]
-    A["Window position and sidebar widths,<br/>and a question<br/>still waiting for its answer<br/>in the app's own data folder"]
+    A["Window position and sidebar widths,<br/>a question<br/>still waiting for its answer<br/>and unsent words in the message box<br/>in the app's own data folder"]
   end
   C["Claude, when the Claude link is used"]
   L -->|"the question and chosen passages, plus earlier turns, hints or a typed answer, or one passage for a review question"| C
@@ -155,6 +155,9 @@ flowchart TD
 - **A question still waiting for its answer** is kept in `question.json` in the app's own data folder,
   readable only by the person's account, until its answer is in. It is there so that closing Fathom
   mid-answer does not lose the question.
+- **Words typed in the message box but not sent** are kept in `drafts.json` in the same folder, for each
+  class of each library, readable only by the person's account, until they are sent or erased or their
+  class is deleted. They are nowhere else and leave the Mac only when the person sends them.
 - **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
   stand-in model is free, local and sends nothing.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
