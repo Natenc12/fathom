@@ -5916,6 +5916,10 @@ test("quit while files were being added: the next start asks which were left, sa
 	assert.match(files, /Not added: Fathom closed before this file was finished\. Add it again\./);
 	assert.ok(addFiles(pick(back, given.hydrology).workspace).requests.some((each) => each.call === "chooseFiles"));
 
+	const empty = pick(run(loaded, { kind: "leftImport", left: { ...left, className: "Medieval Trade" } }).workspace, "Medieval Trade").workspace;
+	assert.doesNotMatch(texts(view(empty)), /Adding files/, "a class without files waits for an import that is over");
+	assert.match(texts(view(empty)), /has no files yet/);
+
 	const one = run(loaded, { kind: "leftImport", left: { ...left, files: ["week-6.pdf"] } }).workspace;
 	assert.equal(one.toast?.text, `Fathom closed before it added \u201cweek-6.pdf\u201d to ${given.hydrology}. See Files in that class.`);
 	assert.equal(run(loaded, { kind: "leftImport", left: null }).workspace, loaded);
