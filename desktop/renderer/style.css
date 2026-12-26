@@ -2089,7 +2089,7 @@ kbd {
 	}
 
 	.aim:not(:only-child) {
-		max-width: min(260px, 100% - 48px);
+		max-width: calc(100% - 28px);
 	}
 
 	.begin .aims:has(> :nth-child(2)) + .field textarea {

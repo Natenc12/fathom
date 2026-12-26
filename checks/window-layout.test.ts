@@ -1712,6 +1712,9 @@ test("in a low window the picked files stand in one row, each comes into view wh
 				assert.equal(await page.evaluate(rows), low ? 1 : 3, `the rows of files ${inWindow}`);
 				assert.ok(low ? taken <= 50 : taken === 98, `the files take ${String(taken)}px from the chat ${inWindow}`);
 				assert.equal(await page.evaluate(wholeInView(q(".aim"))), true);
+				assert.equal(await page.evaluate("[...document.querySelectorAll('.aim-name')].every((each) => each.title === each.textContent && each.title !== '')"), true, "the pointer on a name shows all of it");
+				const alike = await page.evaluate<boolean[]>(`[1, 2].map((part) => { const name = document.querySelectorAll(".aim-name")[part - 1]; const was = name.textContent; name.textContent = "Lecture 07 - Groundwater and aquifers part " + part + ".pdf"; const whole = name.scrollWidth <= name.clientWidth; name.textContent = was; return whole; })`);
+				if (size.width >= smallest.width) assert.deepEqual(alike, [true, true], `two names that differ only at their end can be told apart ${inWindow}`);
 
 				for (const [shift, order] of [[false, [0, 1, 2, 3, 4, 5]], [true, [4, 3, 2, 1, 0]]] as const) {
 					if (!shift) await page.evaluate(`${q(".aim-x")}.focus()`);
@@ -1745,6 +1748,7 @@ test("in the smallest window a long question on a new chat scrolls inside the me
 			`set=big${query}`,
 			async (page) => {
 				await openHydrology(page);
+				let withoutFiles = 0;
 				for (const files of [0, 1, 4, 14]) {
 					if (files > 0) {
 						await page.click(q(".plus-button"));
@@ -1756,6 +1760,9 @@ test("in the smallest window a long question on a new chat scrolls inside the me
 					}
 					await page.evaluate(`(() => { ${questionBox}.focus(); ${questionBox}.select(); })()`);
 					await page.type(Array.from({ length: 12 }, (_, line) => `line ${String(line + 1)}`).join("\n"));
+					const shown = await page.evaluate<number>(`${questionBox}.clientHeight`);
+					withoutFiles = files === 0 ? shown : withoutFiles;
+					assert.equal(shown, withoutFiles, `the picked files take no lines from the question, ${String(files)} files picked, ${place}`);
 					const seen = await page.evaluate<{ box: number; send: number; hiddenBelow: number; bar: number; heading: number }>(
 						`(() => { const typed = ${questionBox}; return { box: ${q(".composer .box")}.getBoundingClientRect().top, send: ${q(".composer .send")}.getBoundingClientRect().bottom, hiddenBelow: typed.scrollHeight - typed.scrollTop - typed.clientHeight, bar: ${q(".head")}.getBoundingClientRect().bottom, heading: ${q(".empty .holds")}.getBoundingClientRect().bottom }; })()`,
 					);
