@@ -1544,8 +1544,9 @@ function besideUndo(now: Workspace, words: string): Step {
 	if (toast?.undo === undefined) {
 		return toasted(now, words);
 	}
+	const { told: _told, ...rest } = toast;
 	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
-	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...toast, text: `${said} ${words}` } } };
+	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...rest, text: `${said} ${words}` } } };
 }
 
 function attended(now: Workspace, on: boolean): Step {
@@ -2059,9 +2060,6 @@ function dropMessageGone(now: Workspace): Workspace {
 }
 
 function dropSays(now: Workspace, message: string): Step {
-	if (now.toast?.undo !== undefined) {
-		return { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${message}`, fromDrop: message } } };
-	}
 	const { workspace, requests } = toasted(now, message);
 	return { workspace: { ...workspace, toast: workspace.toast && { ...workspace.toast, fromDrop: message } }, requests: requests ?? [] };
 }
@@ -3214,8 +3212,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return withTopicPages({ workspace: { ...cleared, pending: now.pending.filter((held) => held.id !== toast.id || held.committing) } });
 			}
 			const { from, to, conversation, number } = toast.undo;
-			if (changing(now, from) || changing(now, to)) {
-				return { workspace: { ...now, toast: { id: toast.id, undo: toast.undo, text: "Wait for this class to finish what it is doing, then press Undo again." } } };
+			if ([from, to].some((each) => changing(now, each) || askingIn(now, each))) {
+				return toasted(now, "Wait for this class to finish what it is doing, then press Undo again.", toast.undo);
 			}
 			const sent = changeSent(cleared, { moved: conversation, from: to, to: from }, "This chat moves back as soon as Fathom finishes what it is doing.");
 			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });

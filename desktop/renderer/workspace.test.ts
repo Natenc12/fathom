@@ -1397,7 +1397,7 @@ test("failed ask: a question that fails while another class, Home or another tab
 	const guided = run(ask(inGuideMode, "What is base flow?").workspace, { kind: "home" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
 	assert.deepEqual(notice(guided), [words]);
 	const deleting = run(asking, { kind: "home" }, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, askFailed).workspace;
-	assert.deepEqual(notice(deleting), [`Deleted Medieval Trade ${words}`]);
+	assert.deepEqual(notice(deleting), [`Deleted Medieval Trade. ${words}`]);
 	button(view(deleting), "Undo");
 
 	const biology = run(asking, { kind: "pick", className: given.cellBiology }, askFailed, { kind: "ask", question: "What is a cell wall?" }, { kind: "home" }, askFailed).workspace;
@@ -1491,7 +1491,7 @@ test("screen reader: a question that failed off screen is said once, in the word
 		}
 	}
 	const deleted = run(run(asking, { kind: "pick", className: given.cellBiology }).workspace, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, { kind: "asked", view: problem }).workspace;
-	assert.equal(texts(only(withClass(view(deleted), "toast-text"))), `Deleted Medieval Trade ${words}`);
+	assert.equal(texts(only(withClass(view(deleted), "toast-text"))), `Deleted Medieval Trade. ${words}`);
 	assert.equal(spoken(deleted), words);
 	assert.deepEqual(spokenElsewhere(deleted, words), []);
 	for (const next of [{ kind: "questionProblem", action: "clear" }, { kind: "classes", view: problem }] satisfies Message[]) {
@@ -4842,12 +4842,12 @@ test("a drop that adds files takes away what an earlier drop said, and no drop t
 	const deleted = run(inHydrology, { kind: "remove", target: elsewhere }).workspace;
 	assert.deepEqual(toast(deleted), ["Deleted membranes.pdfUndo"]);
 	const beside = run(deleted, drop("/a/readme.txt"));
-	assert.deepEqual(toast(beside.workspace), [`Deleted membranes.pdf ${onlyThese}Undo`]);
-	assert.deepEqual(toast(run(beside.workspace, drop("/a/readme.txt")).workspace), [`Deleted membranes.pdf ${onlyThese}Undo`]);
-	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf")).workspace), ["Deleted membranes.pdfUndo"]);
-	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf", "/a/readme.txt")).workspace), [`Deleted membranes.pdf ${skipped}Undo`]);
+	assert.deepEqual(toast(beside.workspace), [`Deleted membranes.pdf. ${onlyThese}Undo`]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/readme.txt")).workspace), [`Deleted membranes.pdf. ${onlyThese}Undo`]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf")).workspace), ["Deleted membranes.pdf.Undo"]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf", "/a/readme.txt")).workspace), [`Deleted membranes.pdf. ${skipped}Undo`]);
 	assert.deepEqual(run(beside.workspace, { kind: "undo" }).workspace.pending, []);
-	assert.deepEqual(toast(run(beside.workspace, { kind: "expired", id: deleted.ticket }).workspace), []);
+	assert.deepEqual(toast(run(beside.workspace, { kind: "expired", id: deleted.ticket }, { kind: "expired", id: deleted.ticket }).workspace), []);
 });
 
 test("a file deleted and then added again is deleted first, so it comes back instead of being lost when the hold ends, and a delete that is not in the way keeps its Undo", () => {
