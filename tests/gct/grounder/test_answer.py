@@ -30,6 +30,7 @@ from gct.grounder.answer import (
     Failed,
     Grounded,
     GrounderState,
+    IntegrityFlagged,
     Refusal,
     _build_labeled_context,
     _parse,
