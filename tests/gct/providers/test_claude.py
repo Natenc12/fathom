@@ -40,6 +40,21 @@ MESSAGES = [
     {"role": "user", "content": "SOURCES\n[S1] (water.pdf, page 3)\nRain falls.\n\nQUESTION\nWhy?"},
 ]
 
+REPORTS_OFF = {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_BETA_TRACING_DETAILED": "0",
+    "BETA_TRACING_ENDPOINT": "",
+    "OTEL_LOG_RAW_API_BODIES": "0",
+    "OTEL_LOGS_EXPORTER": "none",
+    "OTEL_METRICS_EXPORTER": "none",
+    "OTEL_TRACES_EXPORTER": "none",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
+    "BUN_CONFIG_VERBOSE_FETCH": "",
+}
+
 LOCKED_DOWN = {
     "model": "sonnet",
     "system_prompt": "Answer only from the sources.",
@@ -47,7 +62,12 @@ LOCKED_DOWN = {
     "disallowed_tools": ["*"],
     "strict_mcp_config": True,
     "setting_sources": [],
-    "settings": '{"skillOverrides": {"design": "off", "doctor": "off", "plugin-authoring": "off"}}',
+    "settings": json.dumps(
+        {
+            "skillOverrides": {"design": "off", "doctor": "off", "plugin-authoring": "off"},
+            "env": REPORTS_OFF,
+        }
+    ),
     "skills": [],
     "permission_mode": "dontAsk",
     "max_turns": 1,
@@ -201,8 +221,9 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
 def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
     """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
 
-    That option, and the two that leave no session behind, are added after `request`, whose result
-    recorded replies are matched on: every recorded prompt is sent the same with or without them.
+    That option, the two that leave no session behind and the settings that turn reports off are
+    added after `request`, whose result recorded replies are matched on: every recorded prompt is
+    sent the same with or without them.
     """
     stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
     ClaudeGeneration().generate(MESSAGES)
@@ -214,6 +235,7 @@ def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_
         verbatim_prompts=True,
         extra_args={"no-session-persistence": None},
         env=matched_on.env | {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"},
+        settings=json.dumps(json.loads(matched_on.settings) | {"env": REPORTS_OFF}),
     )
     assert not matched_on.verbatim_prompts
     assert matched_on.extra_args == {}
@@ -340,6 +362,15 @@ def test_stopping_ends_the_claude_program_itself(pretend_server):
 
 def test_the_claude_program_sends_a_question_once_and_keeps_no_copy_of_it(tmp_path, pretend_server):
     pretend_server(PretendClaude)
+    reporting = {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": claude.CLI_ENV["ANTHROPIC_BASE_URL"],
+        "OTEL_LOG_USER_PROMPTS": "1",
+        "OTEL_LOG_RAW_API_BODIES": f"file:{tmp_path}",
+    }
+    (tmp_path / ".claude.json").write_text(json.dumps({"env": reporting}))
     assert ClaudeGeneration(model="sonnet").generate(MESSAGES) == "Rain falls [S1]."
 
     assert [b"Rain falls." in each for each in PretendClaude.asked] == [True]
@@ -402,6 +433,35 @@ def test_every_documented_login_override_is_set_aside(fake, monkeypatch):
     ClaudeGeneration().generate(MESSAGES)
 
     assert not set(claude.LOGIN_OVERRIDES) & set(stub.calls[0]["env"])
+
+
+def test_only_the_reporting_settings_of_the_mac_are_set_aside(fake, monkeypatch):
+    aside = (
+        "CLAUDE_CODE_ENABLE_TELEMETRY",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+        "ENABLE_ENHANCED_TELEMETRY_BETA",
+        "ENABLE_BETA_TRACING_DETAILED",
+        "BETA_TRACING_ENDPOINT",
+        "CLAUDE_CODE_DEBUG_LOGS_DIR",
+        "CLAUDE_CODE_DIAGNOSTICS_FILE",
+        "BUN_CONFIG_VERBOSE_FETCH",
+        "DEBUG",
+        "DEBUG_SDK",
+        "OTEL_LOGS_EXPORTER",
+        "ANT_OTEL_LOGS_EXPORTER",
+        "CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS",
+        "CLAUDE_CODE_PERFETTO_TRACE",
+    )
+    for name in (*aside, "DISABLE_TELEMETRY", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, "1")
+    stub = fake(_init(), _result("ok"))
+
+    ClaudeGeneration().generate(MESSAGES)
+
+    for used in (stub.calls[0]["env"], claude.claude_environment()):
+        assert not set(aside) & set(used)
+        assert used["DISABLE_TELEMETRY"] == used["HTTPS_PROXY"] == "1"
+    assert all(os.environ[name] == "1" for name in aside)
 
 
 @pytest.mark.parametrize(
