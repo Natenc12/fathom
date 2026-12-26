@@ -13,6 +13,7 @@ interface PageEvent {
 	readonly metaKey?: boolean;
 	readonly ctrlKey?: boolean;
 	readonly isComposing?: boolean;
+	readonly inputType?: string;
 	readonly clientX?: number;
 	readonly clientY?: number;
 	readonly pointerId?: number;
@@ -1052,7 +1053,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let owed: PageElement | undefined;
 	let places: (() => PageElement[]) | undefined;
 	let landedOn: PageElement | null = null;
-	const typedOver = new WeakMap<object, Map<number, string>>();
+	const typedSince = new WeakMap<object, Map<number, string[]>>();
+	let edits = 0;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
@@ -1168,11 +1170,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const page = root.ownerDocument;
 		const at = page.activeElement;
 		const notice = offeredLast(now);
-		const words = at?.value;
-		const before = notice === undefined || at === null ? undefined : typedOver.get(at)?.get(notice.id);
-		if (notice === undefined || (before !== undefined && before !== words)) {
+		const typed = notice === undefined || at === null ? undefined : typedSince.get(at)?.get(notice.id);
+		if (notice === undefined || (typed !== undefined && typed.length > 1 && typed.at(-1) === at?.value)) {
+			const before = edits;
 			page.execCommand?.("undo");
-			if (notice === undefined || at?.value !== words) {
+			if (notice === undefined || edits !== before) {
 				return;
 			}
 		}
@@ -1309,12 +1311,29 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (field?.value === undefined) {
 			return;
 		}
-		const over = typedOver.get(field) ?? new Map<number, string>();
+		const since = typedSince.get(field) ?? new Map<number, string[]>();
 		for (const { id } of noticesOf(now)) {
-			over.set(id, over.get(id) ?? field.value);
+			if (since.get(id)?.at(-1) !== field.value) {
+				since.set(id, [field.value]);
+			}
 		}
-		typedOver.set(field, over);
+		typedSince.set(field, since);
 	});
+	root.addEventListener("input", (event) => {
+		const field = event.target as PageElement | null;
+		const { value } = field ?? {};
+		edits += 1;
+		if (field === null || value === undefined) {
+			return;
+		}
+		for (const { id } of noticesOf(now)) {
+			const typed = typedSince.get(field)?.get(id);
+			if (event.inputType === "historyUndo") {
+				typed?.splice(Math.max(typed.lastIndexOf(value, -2), 0));
+			}
+			typed?.push(value);
+		}
+	}, true);
 	root.addEventListener("pointerdown", (event) => {
 		places = undefined;
 		if (!inside(event.target as PageElement | null, ".mode, .plus")) {

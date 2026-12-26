@@ -1337,6 +1337,42 @@ test("Cmd-Z takes back what came last: words typed after a delete before the del
 	}),
 );
 
+test("Cmd-Z goes through words typed and deleted after a delete before it brings the chat back, and a press that changes another field leaves the Undo", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const box = typedIn(questionBox);
+		const state = async (): Promise<unknown> => [await undosShown(page), await page.evaluate(box)];
+		const afterZ = async (): Promise<unknown> => {
+			await commandZ(page);
+			return state();
+		};
+		const clear = async (): Promise<void> => {
+			await page.evaluate(`${questionBox}.select()`);
+			await page.key("Backspace", "Backspace", 8);
+		};
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is");
+		await clear();
+		await page.type("How");
+		await clear();
+		assert.deepEqual(await state(), [1, ""]);
+		assert.deepEqual([await afterZ(), await afterZ(), await afterZ()], [[1, "How"], [1, "What is"], [1, ""]]);
+		assert.deepEqual(await afterZ(), [0, ""], "then the chat");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("Why");
+		await page.click(q("[aria-label='New class']"));
+		const name = q("input[name=name]");
+		await page.waitFor(cursorOn(name));
+		await page.type("Soil");
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.deepEqual(await afterZ(), [1, "Why"]);
+		assert.equal(await page.evaluate(typedIn(name)), "", "one press undoes one thing");
+	}),
+);
+
 test("Cmd-Z after a question was sent brings back the class deleted before, not the words that were sent, and moves a chat back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
