@@ -32,6 +32,7 @@ from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -230,6 +231,12 @@ class _Request:
             raise _BadRequest(f"This request needs {name!r} as a whole number from 1 up.")
         return value
 
+    def classes_named(self) -> set[str]:
+        given = [self.fields.get("class"), self.fields.get("to")]
+        if self.fields.get("op") in ("add-class", "rename-class"):
+            given.append(self.fields.get("name"))
+        return {name.strip().casefold() for name in given if isinstance(name, str)}
+
 
 def _next_label(day: date, today: date) -> str:
     ahead = (day - today).days
@@ -294,6 +301,13 @@ class Helper:
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
         self._ending = False
+        self._outline: (
+            tuple[
+                tuple[list[tuple[str, str]], dict[str, dict[int, str]]],
+                course_map.CourseMap,
+            ]
+            | None
+        ) = None
 
     def serve(self, lines: BinaryIO) -> None:
         with (
@@ -402,10 +416,26 @@ class Helper:
         sys.setswitchinterval(THREAD_SWITCH_SECONDS_AT_QUIT)
         worker.shutdown(wait=False, cancel_futures=True)
         waiting = [line for sent, line in changes if sent.cancelled()]
-        tried = [(reader.submit(self._read, _parsed(line)), line) for line in waiting]
+        held: list[bytes] = []
+        held_classes: set[str] = set()
+        for sent, line in changes:
+            if not sent.done():
+                held_classes |= _parsed(line).classes_named()
+        for line in waiting:
+            reader.submit(self._save_or_hold, line, held, held_classes)
         reader.submit(worker.shutdown)
-        for saved, line in tried:
-            reader.submit(self._finish_read, saved, line)
+        reader.submit(self._save_held, held)
+
+    def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
+        request = _parsed(line)
+        classes = request.classes_named()
+        if classes & held_classes or not self._read(request):
+            held.append(line)
+            held_classes |= classes
+
+    def _save_held(self, held: Sequence[bytes]) -> None:
+        for line in held:
+            self.handle(line)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
@@ -1173,24 +1203,9 @@ class Helper:
                 library.list_documents(target.id),
                 key=lambda document: course_map.natural_key(document.filename),
             )
-            passages = library.page_passages(target.id)
-            files = [
-                course_map.MapFile(
-                    document.filename,
-                    [
-                        course_map.MapPage(
-                            page.page_or_slide,
-                            page.text,
-                            passages.get(document.id, {}).get(page.page_or_slide),
-                        )
-                        for page in library.document_pages(target.id, document.id)
-                    ],
-                    document_id=document.id,
-                )
-                for document in documents
-            ]
+            outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
-        built = course_map.build(files, cited)
+        built = course_map.counted(outline, [document.id for document in documents], cited)
         return _Reply(
             result={
                 "class": target.name,
@@ -1224,6 +1239,31 @@ class Helper:
                 ],
             }
         )
+
+    def _map_outline(
+        self, library: Library, class_id: str, documents: Sequence[Document]
+    ) -> course_map.CourseMap:
+        passages = library.page_passages(class_id)
+        made_of = [(document.id, document.filename) for document in documents], passages
+        kept = self._outline
+        if kept is None or kept[0] != made_of:
+            files = [
+                course_map.MapFile(
+                    document.filename,
+                    [
+                        course_map.MapPage(
+                            page.page_or_slide,
+                            page.text,
+                            passages.get(document.id, {}).get(page.page_or_slide),
+                        )
+                        for page in library.document_pages(class_id, document.id)
+                    ],
+                    document_id=document.id,
+                )
+                for document in documents
+            ]
+            self._outline = kept = made_of, course_map.outline(files)
+        return kept[1]
 
     def _thumbnails(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
