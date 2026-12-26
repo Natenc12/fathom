@@ -462,6 +462,7 @@ export interface TutorBridge {
 	keptQuestion: () => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;
+	heldWords: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,

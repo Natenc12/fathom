@@ -73,6 +73,7 @@ const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
 const keptQuestion: Channels["keptQuestion"] = "tutor:kept-question";
 const keepDrafts: Channels["keepDrafts"] = "tutor:keep-drafts";
 const keptDrafts: Channels["keptDrafts"] = "tutor:kept-drafts";
+const heldWords: Channels["heldWords"] = "tutor:held-words";
 const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
@@ -176,6 +177,7 @@ const bridge: TutorBridge = {
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestions | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
 	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
+	heldWords: () => ipcRenderer.invoke(heldWords) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>

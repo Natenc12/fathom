@@ -98,6 +98,12 @@ function lotsOf<Lot extends { className: string }>(lots: readonly Lot[], classNa
 	return lots.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }]));
 }
 
+function followed(saved: Saved, className: string, newName: string | undefined): Saved {
+	const { files, waiting } = saved;
+	const mine = saved.className === className;
+	return { ...saved, className: mine ? (newName ?? "") : saved.className, files: mine && newName === undefined ? [] : files, ...(waiting === undefined ? {} : { waiting: lotsOf(waiting, className, newName) }) };
+}
+
 function newSince(held: string[] | undefined, files: readonly ShownFile[]): number {
 	return held === undefined ? 0 : files.filter(({ id }) => !held.includes(id)).length;
 }
@@ -115,7 +121,11 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 	const save = (): void => {
 		const noted = current === null || current.stopped || current.files.length === 0 ? null : { className: current.className, files: current.files, added: current.added, ...(current.held === undefined ? {} : { held: current.held }) };
 		const notAdded = [...refusedBefore, ...refused];
-		const left: Saved | null = noted === null && waiting.length === 0 && notAdded.length === 0 ? null : { ...(noted ?? { className: "", files: [], added: 0 }), waiting, ...(notAdded.length === 0 ? {} : { refused: notAdded }) };
+		const nothing: Saved = { className: "", files: [], added: 0 };
+		const { className, files, added, held, waiting: later } = before ?? nothing;
+		const untold: Saved = { className, files, added, ...(held === undefined ? {} : { held }), ...(later === undefined ? {} : { waiting: later }) };
+		const adding: Saved = noted === null && waiting.length === 0 ? untold : { ...(noted ?? nothing), waiting };
+		const left: Saved | null = adding.files.length === 0 && (adding.waiting ?? []).length === 0 && notAdded.length === 0 ? null : { ...adding, ...(notAdded.length === 0 ? {} : { refused: notAdded }) };
 		const others = Object.entries(savedIn(file)).filter(([each]) => each !== library);
 		const all = left === null ? others : [...others, [library, left]];
 		try {
@@ -192,7 +202,8 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			save();
 		},
 		classGone: (className, newName) => {
-			if ([...waiting, ...refusedBefore, ...refused].some((each) => each.className === className)) {
+			if ([...(before === undefined ? [] : [before, ...(before.waiting ?? [])]), ...waiting, ...refusedBefore, ...refused].some((each) => each.className === className)) {
+				before &&= followed(before, className, newName);
 				waiting = lotsOf(waiting, className, newName);
 				refusedBefore = lotsOf(refusedBefore, className, newName);
 				refused = lotsOf(refused, className, newName);

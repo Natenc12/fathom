@@ -3,7 +3,7 @@ import fs, { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { draftsFile, isDrafts, keepingIn, questionFile, type Keeping } from "./kept-question.ts";
+import { draftsFile, isDrafts, keepingIn, leavingFile, questionFile, type Keeping } from "./kept-question.ts";
 import type { ConversationsView, ConversationView, GuideHint, KeptDrafts, KeptQuestion, KeptQuestions } from "./preload-bridge.ts";
 import { guideKey } from "./renderer/words.ts";
 import { fromKept } from "./renderer/workspace.ts";
@@ -695,4 +695,85 @@ test("several questions: keeping one more does not make the others look newly as
 	keeping(folder).keep(inChat4);
 	keepingIn(folder, "", () => new Date("2026-12-23T09:00:00.000Z")).keep({ ...inGeology, others: [inChat4] });
 	assert.deepEqual(await keeping(folder).unanswered(chats(repliedWith(inChat4.question, "2026-12-22T09:15:40+00:00"))), inGeology);
+});
+
+const chat4 = "Hydrology\u00004";
+const inChat4Words = { [`${chat4}\u00000`]: "rain", [`${chat4}\u0000box`]: "It seeps", [`${chat4}\u0000guide`]: guide } satisfies KeptDrafts;
+const chat40Words = { Hydrology: "What is ba", "Hydrology\u000040\u00000": "snow" };
+
+function leftUnsure(folder: string): Keeping {
+	const before = keeping(folder);
+	before.keep({ ...inNewChat, others: [inChat4] });
+	void before.keepDrafts({ ...chat40Words, ...inChat4Words });
+	before.saveDrafts();
+	before.chatLeaving(chat4);
+	assert.equal((statSync(leavingFile(folder)).mode & 0o777).toString(8), "600");
+	return keeping(folder);
+}
+
+test("a chat whose delete was not answered: its words and question wait until the library can be read, whatever is typed or asked meanwhile", async (t) => {
+	const folder = appFolder(t);
+	let next = leftUnsure(folder);
+	const unread = chats({ listed: busy, shown: busy });
+	for (let start = 0; start < 2; start += 1) {
+		assert.deepEqual(next.drafts(), chat40Words);
+		assert.deepEqual(await next.unanswered(unread), inNewChat);
+		assert.deepEqual(await next.heldWords(unread), {});
+		void next.keepDrafts(chat40Words);
+		next.saveDrafts();
+		next.keep(inNewChat);
+		next = keeping(folder);
+	}
+	const [question, words] = await Promise.all([next.unanswered(chats({ listed: withChat4 })), next.heldWords(chats({ listed: withChat4 }))]);
+	assert.deepEqual(question, { ...inNewChat, others: [inChat4] });
+	assert.deepEqual(words, inChat4Words);
+	assert.deepEqual(await next.heldWords(chats({ listed: withChat4 })), {});
+	assert.equal(existsSync(leavingFile(folder)), false);
+});
+
+test("a chat whose delete was not answered and that is gone leaves nothing, also when its class is gone", async (t) => {
+	const noClasses = { ...chats({ listed: busy, shown: busy }), listClasses: () => Promise.resolve({ shown: "classes" as const, classes: [] }) };
+	for (const library of [chats({}), noClasses]) {
+		const folder = appFolder(t);
+		const next = leftUnsure(folder);
+		assert.deepEqual(await next.heldWords(library), {});
+		assert.deepEqual(await next.unanswered(chats({})), inNewChat);
+		assert.deepEqual(keeping(folder).drafts(), chat40Words);
+		assert.doesNotMatch(readFileSync(draftsFile(folder), "utf8"), /It seeps|rain/);
+		assert.equal(existsSync(leavingFile(folder)), false);
+	}
+});
+
+test("a chat whose delete was not answered: a new chat that gets its number does not get its words, and they follow a renamed class and a moved chat", async (t) => {
+	const reused = appFolder(t);
+	const next = leftUnsure(reused);
+	next.chatMade("Hydrology\u000040");
+	next.chatMade(chat4);
+	assert.deepEqual(await next.heldWords(chats({ listed: withChat4 })), {});
+	assert.deepEqual(keeping(reused).drafts(), chat40Words);
+
+	const taken = leftUnsure(appFolder(t));
+	taken.wordsGone("Biology\u00007", chat4);
+	assert.deepEqual(await taken.heldWords(chats({ listed: withChat4 })), {});
+
+	const followed = leftUnsure(appFolder(t));
+	followed.classGone("Hydrology", "Rivers");
+	followed.wordsGone("Rivers\u00004", "Biology\u00004");
+	const words = await followed.heldWords(chats({ listed: { ...withChat4, className: "Biology" } }));
+	assert.deepEqual(Object.keys(words).sort(), ["Biology\u00004\u00000", "Biology\u00004\u0000box", "Biology\u00004\u0000guide"]);
+});
+
+test("a chat the library said it could not delete keeps its words at once, unless an earlier delete of it was not answered", (t) => {
+	const folder = appFolder(t);
+	const kept = keeping(folder);
+	void kept.keepDrafts(inChat4Words);
+	kept.saveDrafts();
+	const refused = kept.chatLeaving(chat4);
+	refused();
+	assert.deepEqual(keeping(folder).drafts(), inChat4Words);
+	kept.chatLeaving(chat4);
+	kept.chatLeaving(chat4)();
+	assert.deepEqual(keeping(folder).drafts(), {});
+	writeFileSync(leavingFile(folder), "{not json");
+	assert.deepEqual(keeping(folder).drafts(), inChat4Words);
 });

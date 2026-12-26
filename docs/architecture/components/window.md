@@ -401,7 +401,8 @@ it needs and draws what comes back.
   with Ask again, as one that failed. If the person has already opened a class when the question comes
   back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
   practice problem then waits for the next start.) A
-  class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
+  class that is deleted takes its question along, also when Fathom is quit before Undo runs out. One
+  that the library could not delete keeps it.
 - **A refused file is not passed over.** If an import ends while its list of files is not on screen,
   a notice names what was not added and to which class. A screen reader hears it with
   how many were added, once the class lists them. Cancelling the file picker keeps the list of

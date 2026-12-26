@@ -160,6 +160,8 @@ flowchart TD
   class of each library, readable only by the person's account, until they are sent or erased or their
   class is deleted. A Guide me under way is kept there too, with its hints and tries, until it ends, is stopped or its chat or class is
   deleted. They are nowhere else and leave the Mac only when the person sends them.
+- **A chat whose delete has not been answered yet** is noted by its class and number in `leaving.json` in the same
+  folder, readable only by the person's account, until the library has said whether the chat is gone.
 - **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
   stand-in model is free, local and sends nothing.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
