@@ -689,6 +689,7 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
                 round(source.width * (1 - shape.crop_right)),
                 round(source.height * (1 - shape.crop_bottom)),
             )
+            source.load()
             covers = min(kept[:2]) >= 0 and kept[2] <= source.width and kept[3] <= source.height
             see_through = source.has_transparency_data or not covers
             cropped = source.convert("RGBA" if see_through else "RGB").crop(kept)
