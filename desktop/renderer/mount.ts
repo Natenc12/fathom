@@ -1051,6 +1051,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let owed: PageElement | undefined;
 	let places: (() => PageElement[]) | undefined;
 	let onSignIn = false;
+	let waitsInReview = false;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
@@ -1073,7 +1074,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			const held = page.activeElement;
 			const hadBox = questionField() !== null;
-			onSignIn ||= message?.kind === "signIn" && inside(held, signInButtons);
+			onSignIn ||= (message?.kind === "signIn" || message?.kind === "status") && inside(held, signInButtons);
+			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
+				waitsInReview = inside(held, ".review-screen");
+			}
 			const reply = held?.closest?.(".reply") ?? null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
@@ -1129,8 +1133,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && phase !== now.review.session?.phase;
 			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
 				const current = cursor();
-				if (current === null ? now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
-					root.querySelector(".review-session")?.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+				if (current === null ? waitsInReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
+					const session = root.querySelector(".review-session");
+					((current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]"))?.focus({ preventScroll: true });
 				}
 			}
 			land();
@@ -1284,6 +1289,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	root.addEventListener("pointerdown", (event) => {
+		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
 		onSignIn &&= inside(event.target as PageElement | null, signInButtons);
 		if (!inside(event.target as PageElement | null, ".mode, .plus")) {
@@ -1320,6 +1326,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	root.addEventListener("focusin", (event) => {
 		owed = undefined;
+		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
 		onSignIn &&= inside(event.target as PageElement | null, signInButtons);
 		placePreview(event.target);

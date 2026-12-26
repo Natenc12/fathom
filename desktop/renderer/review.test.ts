@@ -931,3 +931,28 @@ test("sign-in to Claude: a review that ends early because Claude is signed out o
 	assert.equal(withClass(view(stillGraded), "banner").length, 1, "the banner says it meanwhile");
 	assert.ok(signInButton(run(stillGraded, { kind: "review", message: { kind: "next" } }).workspace));
 });
+
+const banners = (now: Workspace): string[] => withClass(view(now), "banner").map(texts);
+
+test("sign-in to Claude: only the Review that failed hides the banner: it is there on another tab, in another class and on Home, and stays hidden while the answer is checked again", () => {
+	const typed = run(started(onReview.workspace), claudeReady).workspace;
+	const checked = (from: Workspace, view: ReviewResultView): Workspace => {
+		const checking = run(from, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+		return run(checking, { kind: "review", message: { kind: "graded", ticket: checking.review.ticket, view } }).workspace;
+	};
+	const failed = checked(typed, signedOutReply);
+	assert.deepEqual(banners(failed), []);
+	for (const away of [{ kind: "tab", tab: "files" }, { kind: "tab", tab: "ask" }, { kind: "home" }, { kind: "reviewTab", className: given.cellBiology }] satisfies Message[]) {
+		const left = run(failed, away).workspace;
+		assert.ok(left.review.session, "the review is still there");
+		assert.deepEqual(banners(left), ["Fathom can’t answer yet: Claude isn’t signed in on this Mac.Sign in to Claude"], JSON.stringify(away));
+	}
+	const again = run(failed, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	assert.deepEqual(banners(again), [], "the banner flashes while the answer is checked again");
+	assert.deepEqual(banners(checked(failed, signedOutReply)), []);
+	const other = checked(failed, { shown: "problem", message: "Claude is busy." });
+	assert.equal(banners(other).length, 1, "another failure offers no sign-in of its own");
+	const unfinished = run(failed, { kind: "signIn" }, { kind: "signInEnded", end: "not-finished" }).workspace;
+	assert.deepEqual(banners(unfinished), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish."], "a second offer beside the one in Review");
+	assert.deepEqual(banners(run(unfinished, { kind: "home" }).workspace), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again"]);
+});

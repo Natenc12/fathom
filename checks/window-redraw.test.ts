@@ -2147,3 +2147,46 @@ test("sign-in to Claude: with the keyboard, a chat question ends on Ask again, a
 		assert.equal(await cursorWords(page), "nowhere", "a student who pressed elsewhere meanwhile is not moved");
 	});
 });
+
+test("sign-in to Claude: with the source page open and slow replies, a signed-out check ends on Sign in to Claude and Try again ends on Next question", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&claude=ready", async (page) => {
+		await page.evaluate(signedOutReview);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label^=Review]"));
+		await page.waitFor(byText(".review-screen .big-button", "Start review"));
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(cursorOn(answerBox));
+		await page.type("rain");
+		await page.click(byText(".q-card .quiet-button", "Show the page"));
+		await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+		await page.evaluate("(() => { __harness.askSignedOut = true; const check = tutor.checkReview; tutor.checkReview = (...given) => new Promise((done) => { setTimeout(() => done(check(...given)), 150); }); })()");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(q(".q-card [data-sign-in]"));
+		await page.wait(60);
+		assert.equal(await cursorWords(page), "Sign in to Claude");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "Try again");
+		await pressEnter(page);
+		await page.waitFor(q(".feedback"));
+		await page.wait(60);
+		assert.match(await cursorWords(page), /^(?:Next question|See how it went)/);
+	}),
+);
+
+test("sign-in to Claude: signing in outside Fathom with the cursor on Sign in to Claude moves it to the message box, or to the heading on Home", { skip }, async (t: TestContext) => {
+	for (const [open, ends] of [[true, "question"], [false, "Home"]] as const) {
+		await withWindow(t, "set=small&replies=1&claude=signed-out", async (page) => {
+			if (open) {
+				await openHydrology(page);
+			}
+			await page.evaluate(`${q(".banner.sign-in .primary-small")}.focus()`);
+			await page.evaluate("(() => { __harness.finishSignIn('signed-in'); window.dispatchEvent(new Event('focus')); })()");
+			await page.waitFor(`${q(".claude-foot.ready")} !== null`);
+			await page.wait(60);
+			assert.equal(await page.evaluate(open ? cursorOn(questionBox) : cursorOn(q(".main h2"))), true, `${ends}: the cursor is on ${await cursorWords(page)}`);
+		});
+	}
+});
