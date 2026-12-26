@@ -812,6 +812,14 @@ test("a finished review is still there after a look at another class that has it
 	assert.equal(back.review.session?.message, "Claude is busy.");
 });
 
+test("a finished review of another class is gone too once the day changes, and one being answered stays", () => {
+	const ended = run(toCellBiology(started(onReview.workspace)), { kind: "review", message: { kind: "begin", className: given.cellBiology } }, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.cellBiology, cards: [], total: 0, trouble: null } } }, { kind: "pick", className: given.hydrology }).workspace;
+	assert.deepEqual([ended.review.session?.phase, ended.review.aside.map((each) => each.phase)], ["asking", ["done"]]);
+	const at = new Date(2026, 8, 21, 23, 0).getTime();
+	const nextDay = run(ended, { kind: "clock", clock: { at, hour: 12 } }, { kind: "clock", clock: { at: at + 2 * 3_600_000, hour: 12 } }).workspace;
+	assert.deepEqual([nextDay.review.session?.phase, nextDay.review.aside], ["asking", []]);
+});
+
 test("an answer still being checked when a class with its own review is opened is graded in its own class", () => {
 	const there = toCellBiology(started(onReview.workspace));
 	const begun = run(there, clicked(button(view(there), "Start review")), { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.cellBiology, cards: [second], total: 1, trouble: null } } }, { kind: "reviewTab", className: given.hydrology }).workspace;
