@@ -222,9 +222,10 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
 
-  # What needs a Mac: the window checks that measure the layout, with the Mac's own fonts, and
+  # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
   # `rest`, which is every other node test in checks/ and desktop/ and the Python tests that only
-  # run on a Mac.
+  # run on a Mac. Most of the node tests in `rest` would pass on Linux too; they stay with the few
+  # that need a Mac, such as the speech helper's build, because they add little time.
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:

@@ -5,9 +5,11 @@ code on the owner's Mac, which keeps files between jobs, so each job names a sta
 runner instead, a fresh machine for each job. `check`, `desktop-lint` and a pull request's
 `desktop-windows` run on Linux, `ubuntu-26.04`, and `desktop-parts` on Intel Macs,
 `macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs waiting for one were cancelled
-after 15 minutes with no machine. They stay on Macs for the Python tests that only run on one:
-tests/gct/library/test_library_open.py checks two macOS ways of writing the owner's home folder,
-other capitals and the firmlink, and skips each one the disk does not have. `desktop` only says
+after 15 minutes with no machine. A push to main runs `desktop-windows` on those Macs too.
+`desktop-parts` stays on Macs for the layout, which is measured with the Mac's own fonts, for the
+speech helper, and for the Python tests that only run on one: tests/gct/library/test_library_open.py
+checks two macOS ways of writing the owner's home folder, other capitals and the firmlink, and skips
+each one the disk does not have. `desktop` only says
 whether every job behind it passed. `check` and `desktop` are the check names main's branch rule
 requires, so both jobs have to stay.
 """
@@ -121,6 +123,20 @@ def test_ci_runs_every_job_on_its_github_hosted_runner():
     assert {key: runner for key, (_, runner) in jobs.items()} == HOSTED_RUNNERS
     windows = job_texts("ci.yml")["desktop-windows"]
     assert re.findall(r"^        runner: (.+)$", windows, re.MULTILINE) == [WINDOW_RUNNERS]
+
+
+def test_every_job_checks_its_runner_before_the_code_is_on_the_machine():
+    jobs = job_texts("ci.yml")
+    for key in jobs.keys() - {"desktop"}:
+        steps = re.split(r"^      - ", jobs[key], flags=re.MULTILINE)[1:]
+        checkout = next(
+            at for at, step in enumerate(steps) if step.startswith("uses: actions/checkout")
+        )
+        assert checkout == 1, (
+            f"ci.yml: {key} has to check its runner in the step before the checkout"
+        )
+        assert '"$RUNNER_ENVIRONMENT/' in steps[0] and "github-hosted/" in steps[0], key
+    assert "uses:" not in jobs["desktop"]
 
 
 def test_the_desktop_job_leaves_out_only_the_packages_an_intel_mac_has_no_build_for():
