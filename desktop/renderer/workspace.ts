@@ -437,7 +437,7 @@ export interface Workspace {
 	topicShut: Readonly<Record<string, boolean>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
-	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; stopping?: true; guide?: number; mode?: ExampleMode; picked?: string[] } | undefined;
+	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; stopping?: true; guide?: number; mode?: ExampleMode; picked?: string[]; pickedIds?: string[] } | undefined;
 	failedAsks: readonly FailedAsk[];
 	leftByQuit: { className: string; question: string; message: string; withoutFiles: string } | undefined;
 	waiting: KeptQuestion | undefined;
@@ -1186,24 +1186,18 @@ function aimedAsAsked(now: Workspace, className: string, said: Said): Workspace 
 	return { ...now, aimed: { ...now.aimed, [className]: searched.map((file) => file.id) } };
 }
 
-function pickedNow(now: Workspace): string[] {
-	const { className, picked = [] } = now.asking ?? { className: "" };
-	return filesOf(now, className).filter((file) => picked.includes(file.filename)).map((file) => file.id);
-}
-
 export function filesToAnswerFrom(now: Workspace, className: string, said: Said): ShownFile[] | undefined {
 	const files = filesAsked(now, className, said);
 	return files.length === 0 && (said.reply.pickedFiles?.length ?? 0) > 0 ? undefined : files;
 }
 
 function answered(now: Workspace, asked: AskView): Step {
-	const picked = now.asking?.picked;
+	const { picked, pickedIds } = now.asking ?? {};
 	const view: AskView =
 		picked !== undefined && (asked.shown === "answered" || asked.shown === "unsaved") ? { ...asked, reply: { ...asked.reply, pickedFiles: picked } } : asked;
 	if (view.shown === "problem" || view.shown === "stopped" || view.shown === "cancelled") {
 		if (now.asking !== undefined) {
-			const { className, question, mode = "answer" } = now.asking;
-			const files = pickedNow(now);
+			const { className, question, mode = "answer", pickedIds: files = [] } = now.asking;
 			const ended = { ...now, asking: undefined };
 			if (view.shown === "cancelled") {
 				return mode === "practice" ? toasted(ended, "Stopped. No practice problem was made.") : cancelledQuestion(ended, className, { question, mode, files });
@@ -1215,7 +1209,7 @@ function answered(now: Workspace, asked: AskView): Step {
 	}
 	const note = view.notice === null ? undefined : { className: view.className, text: view.notice };
 	const mode = now.asking?.mode ?? "answer";
-	const askedAs: { mode: "answer" | ExampleMode; pickedIds?: string[] } = { mode, ...(picked === undefined ? {} : { pickedIds: pickedNow(now) }) };
+	const askedAs: { mode: "answer" | ExampleMode; pickedIds?: string[] } = { mode, ...(pickedIds === undefined ? {} : { pickedIds }) };
 	if (view.shown === "unsaved") {
 		const said: Said = { reply: view.reply, unsaved: view.message, ...askedAs };
 		return {
@@ -2125,9 +2119,10 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	if (from === undefined) {
 		return { ...now, review };
 	}
+	const asking = now.asking?.className === className && now.asking.picked !== undefined ? { ...now.asking, picked: now.asking.picked.map((name, at) => (now.asking?.pickedIds?.[at] === id ? to : name)) } : now.asking;
 	const picksRenamed = (names: string[]): string[] => names.map((file) => (file === from ? to : file));
 	const waiting = now.waiting?.className === className ? { ...now.waiting, files: picksRenamed(now.waiting.files) } : now.waiting;
-	const failedAsks = now.failedAsks.map((each) => (each.className === className ? { ...each, picked: picksRenamed(each.picked) } : each));
+	const failedAsks = now.failedAsks.map((each) => (each.className === className && each.files.includes(id) ? { ...each, picked: each.picked.map((name, at) => (at === each.picked.indexOf(from) ? to : name)) } : each));
 	const shared = duplicate || listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
 	const cited = shared ? now : renamedCitations(now, className, from, to);
 	const talk = cited.talks[className];
@@ -2141,6 +2136,7 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	return {
 		...withoutPages(cited, className, from, id),
 		talks,
+		asking,
 		waiting,
 		failedAsks,
 		review,
@@ -2467,7 +2463,7 @@ function fresh(now: Workspace, className: string): Step {
 
 function asks(now: Workspace, className: string, question: string, mode: ExampleMode | undefined, files = aimedFiles(now, className)): Step {
 	const { conversation } = talkOf(now, className);
-	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { picked: files.map((file) => file.filename) }) };
+	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { picked: files.map((file) => file.filename), pickedIds: files.map((file) => file.id) }) };
 	return {
 		workspace: { ...withoutFailed(now, className, question, mode ?? "answer"), lists: usedNow(now, className, conversation), asking, leftByQuit: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined },
 		requests: [

@@ -245,8 +245,9 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
   its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
-  same chat, limited to the picked files the class still has. Once it has none of them, the card
-  says that Ask again searches all its files. If Claude is signed out it offers the sign-in first.
+  same chat, limited to the picked files the class still has, also under a new name. Once it
+  has none of them, the card says that Ask again searches all its files. If Claude is signed out it
+  offers the sign-in first.
   Remove takes the question away for good, also from the next start, and empties the message box if
   that still holds just its words. The words also go back in the message box when that class is open
   and the box is empty. Sending them from the box in the same chat takes the card away, so one press
