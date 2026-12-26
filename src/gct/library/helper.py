@@ -43,6 +43,7 @@ from gct.library.store import (
     ReviewScope,
     SavedCitation,
     SavedFile,
+    UnknownClassError,
     UnknownDocumentError,
     UnknownPassageError,
 )
@@ -345,8 +346,14 @@ def _answers_before(
     return [
         answered
         for answered, request in answers
-        if not named or not request.classes_named() or named & request.classes_named()
+        if request.classes_named() and (not named or named & request.classes_named())
     ]
+
+
+def _wait_even_if_cancelled(answers: Sequence[Future[None]]) -> None:
+    for each in answers:
+        with suppress(CancelledError):
+            each.result()
 
 
 def _imports_before(
@@ -625,7 +632,7 @@ class Helper:
 
     def _long_work(self, turn: Future[None], answers: Sequence[Future[None]], line: bytes) -> None:
         turn.result()
-        wait(answers)
+        _wait_even_if_cancelled(answers)
         if self._quitting:
             return
         with self._drawing:
@@ -660,7 +667,7 @@ class Helper:
         adder: ThreadPoolExecutor,
     ) -> None:
         turn.result()
-        wait(answers)
+        _wait_even_if_cancelled(answers)
         with self._tidying:
             finished = usual.clean_up(self._clock(), self._someone_waits)
         if not finished:
@@ -878,10 +885,11 @@ class Helper:
     def _review(self, request: _Request, notices: io.StringIO) -> _Reply:
         today = self._today()
         with self._beside_an_import(notices) as library:
-            overviews = [
-                (each, session.size(library, each.class_id, each.due, self._declined))
-                for each in library.review_overviews(today)
-            ]
+            overviews = []
+            for each in library.review_overviews(today):
+                with suppress(UnknownClassError):
+                    total = session.size(library, each.class_id, each.due, self._declined)
+                    overviews.append((each, total))
         return _Reply(
             result={
                 "classes": [
