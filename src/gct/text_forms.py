@@ -8,3 +8,7 @@ _NOTE_MARK = re.compile(r"([⁰¹²³⁴-⁹ᵃᵇᶜᵈ])(?<=[^\W\d_⁰¹²³�
 
 def comparable(text: str) -> str:
     return unicodedata.normalize("NFKC", _NOTE_MARK.sub(r" \1", text))
+
+
+def as_read(name: str) -> str:
+    return unicodedata.normalize("NFC", name.lower())

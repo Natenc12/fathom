@@ -121,7 +121,9 @@ pictures of pages and slides for the window.
   is added again and is now read with other words or page numbers, the message says that it is read
   differently now, that deleting it and adding it again gives the new reading, and that its Review
   questions and some old answers' sources are lost by it. A file that would now be refused gets no such
-  advice, and differences in spacing alone are not mentioned.
+  advice, and differences in spacing alone are not mentioned. The file is known by its contents, so it is
+  read only to compare it and never saved again. When that reading is stopped, fails or takes over
+  20 seconds, the message only says that the file is already in the class.
 - **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
   helper, so the window stays responsive and the helper can answer other requests.
 - **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
@@ -152,10 +154,10 @@ pictures of pages and slides for the window.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
-  window find a file by its name, so a different file with a taken name, whatever its capitals, is
-  saved with the next free number: `Lecture 5 (2).pdf`, then `(3)`. The same file added again is
-  recognised by its contents and adds nothing. A class that already holds two files of one name keeps
-  both names until one is renamed.
+  window find a file by its name, so a different file with a taken name, whatever its capitals or
+  the way its accents are stored, is saved with the next free number: `Lecture 5 (2).pdf`, then
+  `(3)`. The same file added again is recognised by its contents and adds nothing. A class that
+  already holds two files of one name keeps both names until one is renamed.
 
 ## Code files
 
