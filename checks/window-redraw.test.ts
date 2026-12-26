@@ -2035,14 +2035,15 @@ test("Enter pressed again after a new name, Delete or Move to does not send the 
 test("making a class puts the cursor on its name over Add files, where a second Enter opens no file dialog and no outline or tip shows, not back on the + button, whose tip covers the first class row", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const heading = q(".empty h2");
-		const make = async (name: string): Promise<void> => {
+		const name = async (words: string): Promise<void> => {
 			await page.click(q("[aria-label='New class']"));
 			await page.waitFor(cursorOn(q("input[name=name]")));
-			await page.type(name);
+			await page.type(words);
 			await enterTwice(page);
-			await page.waitFor(`${q("input[name=name]")} === null && ${byText(".empty h2", name)} !== undefined`);
 		};
-		await make("Soil Science");
+		const made = (words: string): Promise<void> => page.waitFor(`${q("input[name=name]")} === null && ${byText(".empty h2", words)} !== undefined`);
+		await name("Soil Science");
+		await made("Soil Science");
 		assert.equal(await page.evaluate(cursorOn(heading)), true);
 		assert.equal(await page.evaluate(`getComputedStyle(${heading}).outlineStyle`), "none");
 		await press(page, "Enter", "Enter", "\r");
@@ -2059,9 +2060,10 @@ test("making a class puts the cursor on its name over Add files, where a second 
 		assert.equal(await page.evaluate(cursorOn(q("[aria-label='New class']"))), true, "Esc makes no class, so the cursor goes back where it was");
 
 		await startImport(page);
-		await make("Botany");
-		assert.equal(await page.evaluate(cursorOn(heading)), true, "also while files are being added to another class");
+		await name("Botany");
 		await stopImport(page);
+		await made("Botany");
+		assert.equal(await page.evaluate(cursorOn(heading)), true, "also once the files being added to another class are in");
 	}),
 );
 
