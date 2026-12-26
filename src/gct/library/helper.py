@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
@@ -29,10 +28,11 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.library import cli, course_map, pictures, usual
+from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -301,6 +301,13 @@ class Helper:
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
         self._ending = False
+        self._outline: (
+            tuple[
+                tuple[list[tuple[str, str]], dict[str, dict[int, str]]],
+                course_map.CourseMap,
+            ]
+            | None
+        ) = None
 
     def serve(self, lines: BinaryIO) -> None:
         with (
@@ -308,6 +315,7 @@ class Helper:
             ThreadPoolExecutor(max_workers=1) as checker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
+            checker.submit(previews.clear_old)
             asked: queue.SimpleQueue[bool] = queue.SimpleQueue()
             threading.Thread(
                 target=self._load_claude_when_quiet, args=(asked,), daemon=True
@@ -1195,24 +1203,9 @@ class Helper:
                 library.list_documents(target.id),
                 key=lambda document: course_map.natural_key(document.filename),
             )
-            passages = library.page_passages(target.id)
-            files = [
-                course_map.MapFile(
-                    document.filename,
-                    [
-                        course_map.MapPage(
-                            page.page_or_slide,
-                            page.text,
-                            passages.get(document.id, {}).get(page.page_or_slide),
-                        )
-                        for page in library.document_pages(target.id, document.id)
-                    ],
-                    document_id=document.id,
-                )
-                for document in documents
-            ]
+            outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
-        built = course_map.build(files, cited)
+        built = course_map.counted(outline, [document.id for document in documents], cited)
         return _Reply(
             result={
                 "class": target.name,
@@ -1246,6 +1239,31 @@ class Helper:
                 ],
             }
         )
+
+    def _map_outline(
+        self, library: Library, class_id: str, documents: Sequence[Document]
+    ) -> course_map.CourseMap:
+        passages = library.page_passages(class_id)
+        made_of = [(document.id, document.filename) for document in documents], passages
+        kept = self._outline
+        if kept is None or kept[0] != made_of:
+            files = [
+                course_map.MapFile(
+                    document.filename,
+                    [
+                        course_map.MapPage(
+                            page.page_or_slide,
+                            page.text,
+                            passages.get(document.id, {}).get(page.page_or_slide),
+                        )
+                        for page in library.document_pages(class_id, document.id)
+                    ],
+                    document_id=document.id,
+                )
+                for document in documents
+            ]
+            self._outline = kept = made_of, course_map.outline(files)
+        return kept[1]
 
     def _thumbnails(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -1312,7 +1330,7 @@ class Helper:
         in_preview = Path(file).suffix.lower() == ".pdf"
         try:
             with ExitStack() as on_failure:
-                folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
+                folder = previews.new_folder()
                 on_failure.callback(shutil.rmtree, folder, ignore_errors=True)
                 copy = folder / Path(file).name
                 copy.write_bytes(original)
