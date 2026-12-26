@@ -20,19 +20,18 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
-from PIL import Image
-
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
+from gct.ingest.drawn import PagePicture
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.ingest.pictures import PagePicture
 from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
+    FILE_GONE,
     Document,
     Exchange,
     Library,
@@ -70,8 +69,8 @@ STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved
 ASKS = ("ask", "guide", "review-check")
 QUIET_SECONDS = 3.0
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. "
-    "Try again, and if it keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. "
+    "Try again, and if it keeps happening, quit Fathom and open it again."
 )
 READS = (
     "list",
@@ -383,6 +382,8 @@ class Helper:
                     worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
                     continue
                 sent = worker.submit(self.handle, line)
+                if is_change:
+                    changes.append((sent, line))
                 if reads_wait_for is None and self._place.chosen is None:
                     worker.submit(self._clean_up, worker)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
@@ -551,8 +552,7 @@ class Helper:
             request = parsed.id
             if not self._begins(request):
                 return
-            with cli._pdf_reader_quiet():
-                reply = self._reply(parsed, notices)
+            reply = self._reply(parsed, notices)
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -874,6 +874,14 @@ class Helper:
             check()
             report("read", unit=unit, number=number, of=total)
 
+        shown = -1
+
+        def ready(share: float) -> None:
+            nonlocal shown
+            if (percent := int(share * 100)) > shown:
+                shown = percent
+                report("ready", percent=percent)
+
         report("started")
         length = None
         partly: dict[str, str] = {}
@@ -885,6 +893,7 @@ class Helper:
                 read=read,
                 missing=_no_chosen_file,
                 stop=check,
+                ready=ready,
                 incomplete=_cannot_open,
                 partly_read=lambda document_id: partly.update(partly_read=document_id),
             )
@@ -1283,10 +1292,7 @@ class Helper:
         class_name = request.text("class")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            documents = sorted(
-                library.list_documents(target.id),
-                key=lambda document: course_map.natural_key(document.filename),
-            )
+            documents = library.list_documents(target.id)
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)
@@ -1362,7 +1368,7 @@ class Helper:
             else:
                 document = next((each for each in documents if each.id == document_id), None)
             if document is None:
-                raise UnknownDocumentError("That file is not in this class; refresh the list.")
+                raise UnknownDocumentError(FILE_GONE)
             drawn: list[Message] = []
             for page in dict.fromkeys(wanted):
                 try:
@@ -1452,7 +1458,10 @@ class Helper:
 
     def _library_file(self, request: _Request, notices: io.StringIO) -> _Reply:
         file = self._place.path.absolute()
-        return _Reply(result={"file": str(file), "exists": file.exists()})
+        if file.exists():
+            return _Reply(result={"file": str(file), "exists": True})
+        missing = cli._no_library(self._place)
+        return _Reply(result={"file": str(file), "exists": False, "missing": missing})
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
@@ -1501,6 +1510,8 @@ def _picture(picture: PagePicture) -> Message:
 
 
 def _thumbnail(image: bytes) -> Message:
+    from PIL import Image
+
     with Image.open(io.BytesIO(image)) as full:
         width = min(full.width, THUMBNAIL_WIDTH)
         height = max(1, round(full.height * width / full.width))
@@ -1544,7 +1555,7 @@ def _said(failure: Exception) -> str:
 def _cannot_open(name: str) -> str:
     return (
         f"Fathom could not open {name} because part of Fathom is missing; the file itself is "
-        "fine. Build the app again, then add the file."
+        "fine. Put a fresh copy of Fathom on this Mac, then add the file again."
     )
 
 

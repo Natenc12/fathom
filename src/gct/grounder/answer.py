@@ -130,8 +130,7 @@ Rules:
 
 _EMPH = r"(?:\*\*|__|\*|_)"
 _COVERAGE_RE = re.compile(
-    rf"^[ \t]*{_EMPH}?[ \t]*COVERAGE[ \t]*{_EMPH}?[ \t]*:[ \t]*{_EMPH}?[ \t]*"
-    rf"(?P<body>.*?)[ \t]*{_EMPH}?[ \t]*$",
+    rf"^[ \t]*+{_EMPH}?[ \t]*+COVERAGE[ \t]*+{_EMPH}?[ \t]*+:[ \t]*+{_EMPH}?[ \t]*+(?P<body>.*)$",
     re.IGNORECASE | re.M,
 )
 _GAPS_PREFIX_RE = re.compile(r"^gaps\s*:\s*(?P<gaps>.+)$", re.IGNORECASE | re.S)
@@ -169,7 +168,9 @@ def _build_messages(question: str, context: str) -> list[Message]:
 
 
 def _parse_coverage(body: str) -> Coverage | None:
-    body = body.strip()
+    body = body.rstrip(" \t")
+    emphasis = next((mark for mark in ("**", "__", "*", "_") if body.endswith(mark)), "")
+    body = body.removesuffix(emphasis).strip()
     if body.lower() == "complete":
         return Coverage(complete=True, gaps=[])
     match = _GAPS_PREFIX_RE.match(body)
