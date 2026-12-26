@@ -11,6 +11,7 @@ import errno
 import io
 import os
 import sqlite3
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -21,7 +22,7 @@ from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter, apply_configuration
 from pypdf.generic import NameObject, NullObject, NumberObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
@@ -271,7 +272,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
     path = write_restricted_pdf(
         files / "Reading.pdf", ["Stomata open in light", None, "Guard cells swell"], algorithm
     )
-    assert parse.PdfReader(path).is_encrypted
+    assert PdfReader(path).is_encrypted
 
     result = import_file(library, biology, path)
 
@@ -484,12 +485,24 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
     assert library.check() == []
 
 
+def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkeypatch):
+    """It is loaded with the first file, so its absence no longer shows when Fathom opens."""
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+    monkeypatch.setitem(sys.modules, "pypdf.errors", None)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Refused)
+    assert result.reason is RefusalReason.INSTALL_INCOMPLETE
+    assert library.list_documents(biology) == []
+
+
 def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, files):
     path = write_pdf(files / "Slides.pdf", ["Stomata open in light", None, "Guard cells swell"])
     path.write_bytes(b"junk\n" + path.read_bytes())
     assert path.stat().st_size > 1000
 
-    with parse.apply_configuration(maximum_declared_stream_length=1000):
+    with apply_configuration(maximum_declared_stream_length=1000):
         result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
@@ -542,6 +555,31 @@ def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     assert library.check() == []
 
 
+def test_names_that_read_the_same_get_a_number_however_their_accents_are_stored(
+    library, biology, files
+):
+    names = ["R\u00e9sum\u00e9.pdf", "Re\u0301sume\u0301.pdf", "R\u00c9SUM\u00c9.pdf"]
+    folders = [files / str(each) for each in range(3)]
+    for folder in folders:
+        folder.mkdir()
+
+    read_apart = {"CO\u2082.pdf", "CO2.pdf"}
+    for name in read_apart:
+        import_file(library, biology, write_pdf(files / name, [f"Page about {name}"]))
+    assert {each.filename for each in library.list_documents(biology)} == read_apart
+
+    results = [
+        import_file(library, biology, write_pdf(folder / name, [f"Page about {name}"]))
+        for folder, name in zip(folders, names, strict=True)
+    ]
+
+    assert [result.document.filename for result in results] == [
+        "R\u00e9sum\u00e9.pdf",
+        "Re\u0301sume\u0301 (2).pdf",
+        "R\u00c9SUM\u00c9 (3).pdf",
+    ]
+
+
 def test_the_same_file_can_go_into_two_classes(library, biology, files):
     chemistry = library.create_class("Chemistry").id
     path = write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
@@ -583,17 +621,28 @@ def test_import_leaves_no_named_copy_to_survive_a_quit_while_reading(
     assert list(scratch.iterdir()) == []
 
 
-def test_the_working_copy_is_removed(library, biology, files, tmp_path, monkeypatch):
+def test_reading_a_file_and_drawing_its_pages_leaves_no_copy_of_it(
+    library, biology, files, seen_apart, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    write_pptx(files / "Tissues.pptx", ["Osmosis"])
     write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
+    write_part_scanned_pdf(files / "Reader.pdf", ["Mitochondria make ATP", SCAN, SCAN])
     write_pdf(files / "Broken.pdf", ["Mitochondria make ATP", "More"])
     cut_in_half(files / "Broken.pdf")
 
-    assert isinstance(import_file(library, biology, files / "Cells.pdf"), Imported)
+    for name in ("Cells.pdf", "Tissues.pptx", "Reader.pdf"):
+        added = import_file(library, biology, files / name)
+        assert isinstance(added, Imported)
+        assert library.picture_state(added.document.id) == "drawn"
+    assert added.unsearchable == 2
     assert isinstance(import_file(library, biology, files / "Broken.pdf"), Refused)
 
+    seen = seen_apart()
+    assert [path for path in seen.files if path.is_file()] == []
+    assert seen.programs == []
     assert list(scratch.iterdir()) == []
 
 
@@ -1005,7 +1054,9 @@ def test_a_class_that_has_gone_is_a_plain_refusal(library, biology, files):
     result = import_file(library, biology, path)
 
     assert result == Refused(
-        RefusalReason.CLASS_MISSING, "That class is not in this library; refresh the list."
+        RefusalReason.CLASS_MISSING,
+        "That class is no longer in your library. If you still see it, quit Fathom and open it "
+        "again.",
     )
     assert library.check() == []
 

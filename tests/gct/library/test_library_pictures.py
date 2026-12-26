@@ -752,12 +752,14 @@ def seconds_waiting_for_a_processor() -> float:
     macOS counts the time a process is runnable, which includes the time it runs, so the time it
     ran is taken off. Its counters are in Mach ticks, not nanoseconds. It brings a thread's
     runnable time up to date only when the thread is switched in, wakes or ends its 10 ms time
-    slice, while the time run is current, so a reading can fall short by up to one slice. Off
-    macOS this reads zero and a test timed with it keeps the plain wall clock: CI's Linux check
-    runs on a machine of its own.
+    slice, while the time run is current, so a reading can fall short by up to one slice.
+
+    Linux counts the wait itself, in nanoseconds, for each thread: CI's Linux check runs several
+    tests at once, so this one can wait there too.
     """
     if sys.platform != "darwin":
-        return 0.0
+        threads = Path("/proc/self/task").glob("*/schedstat")
+        return sum(int(each.read_text().split()[1]) for each in threads) / 1e9
     system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
     usage, timebase = _UsageV4(), _Timebase()
     if system.proc_pid_rusage(os.getpid(), RUSAGE_INFO_V4, ctypes.byref(usage)) != 0:
@@ -1106,8 +1108,8 @@ def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents
     assert remaining == [2, 1, 1, 0], "the last 1 is for passages not ready to search yet"
 
 
-def test_drawing_and_reading_pictures_uses_no_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_reading_a_file_and_drawing_its_pages_uses_no_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen_apart
 ):
     def forbidden(*_: object, **__: object):
         raise AssertionError("the picture code reached for the network")
@@ -1121,7 +1123,12 @@ def test_drawing_and_reading_pictures_uses_no_network(
         import_into(library, hydrology.id, write_deck(tmp_path / "d.pptx"))
         cited = passages_of(library, hydrology.id, "gauge-log.pdf")[0]
 
-    assert asker(path)("source", **{"class": "Hydrology"}, passage=cited)["ok"]
+    shown = asker(path)("source", **{"class": "Hydrology"}, passage=cited)
+
+    assert shown["result"]["picture"] is not None
+    seen = seen_apart()
+    assert seen.network == []
+    assert seen.programs == []
 
 
 def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(course, tmp_path: Path):
