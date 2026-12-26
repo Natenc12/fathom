@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -467,3 +469,105 @@ def test_quiz_me_on_a_map_topic_ends_when_its_pages_are_used_up_though_other_pag
     ]
     assert (finished.question, finished.trouble) == (None, None)
     assert session.more(library, class_id, StandInGeneration(), "stand-in", TODAY).question
+
+
+class AnsweredMeanwhile:
+    model_id = "answered-meanwhile"
+
+    def __init__(self, verdict: str, meanwhile: Callable[[], object]) -> None:
+        self.verdict = verdict
+        self.meanwhile = meanwhile
+
+    def generate(self, messages: list[Message]) -> str:
+        self.meanwhile()
+        return f"VERDICT: {self.verdict}\nQUOTE: none"
+
+
+def attempts(library: Library) -> list[tuple[str, str]]:
+    with closing(sqlite3.connect(library.path)) as connection:
+        return connection.execute(
+            "SELECT outcome, given FROM review_attempts ORDER BY id"
+        ).fetchall()
+
+
+@pytest.mark.parametrize(
+    ("first", "late", "streak", "days"),
+    [
+        ("remembered", "missed", 1, 3),
+        ("missed", "remembered", 0, 1),
+        ("missed", "missed", 0, 1),
+    ],
+)
+def test_two_checks_at_once_count_once_and_both_tell_the_grade_saved_first(
+    hydrology: tuple[Library, str], first: str, late: str, streak: int, days: int
+):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    shown: list[object] = []
+
+    def reopened() -> None:
+        with Library(library.path) as other:
+            quick = Scripted(f"VERDICT: {first}\nQUOTE: none")
+            shown.append(session.answer(other, class_id, only.id, "sand", quick, NOON))
+
+    before_the_quit = AnsweredMeanwhile(late, reopened)
+    told = session.answer(library, class_id, only.id, "sand", before_the_quit, NOON)
+
+    assert shown == [told]
+    assert isinstance(told, session.Result)
+    due_on = TODAY + timedelta(days=days)
+    assert (told.outcome, told.streak, told.due_on) == (first, streak, due_on)
+    saved = library.review_question(class_id, only.id)
+    assert (saved.streak, saved.due_on) == (streak, due_on)
+    assert attempts(library) == [(first, "sand")]
+
+
+@pytest.mark.parametrize(
+    ("first", "again"),
+    [("missed", " sand "), ("missed", ""), ("remembered", "sand"), ("remembered", "sandstone")],
+)
+def test_an_answer_whose_check_finished_after_the_quit_is_not_checked_again(
+    hydrology: tuple[Library, str], first: str, again: str
+):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    given = again.strip() if first == "missed" else "sand"
+    saved = session.answer(
+        library, class_id, only.id, given, Scripted(f"VERDICT: {first}\nQUOTE: none"), NOON
+    )
+    unasked = Scripted()
+
+    told = session.answer(library, class_id, only.id, again, unasked, NOON + timedelta(minutes=1))
+
+    assert unasked.asked == 0
+    assert told == saved
+    assert attempts(library) == [(first, given)]
+
+
+def test_a_new_try_after_a_miss_and_the_same_answer_on_another_day_each_count(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    missed, remembered = "VERDICT: missed\nQUOTE: none", "VERDICT: remembered\nQUOTE: none"
+    tries = [
+        ("clay", missed, 0),
+        ("silt", missed, 0),
+        ("silt", missed, 1),
+        ("sand", remembered, 1),
+        ("sand", remembered, 4),
+    ]
+
+    for given, verdict, days in tries:
+        now = NOON + timedelta(days=days)
+        session.answer(library, class_id, only.id, given, Scripted(verdict), now)
+
+    assert attempts(library) == [
+        ("missed", "clay"),
+        ("missed", "silt"),
+        ("missed", "silt"),
+        ("remembered", "sand"),
+        ("remembered", "sand"),
+    ]
+    saved = library.review_question(class_id, only.id)
+    assert (saved.streak, saved.due_on) == (2, TODAY + timedelta(days=11))
