@@ -60,6 +60,23 @@ def test_an_existing_library_becomes_its_owners_only_when_it_opens(
         assert _permissions(library_path) == after
 
 
+def test_copies_kept_by_earlier_upgrades_become_their_owners_only_when_the_library_opens(
+    library_path: Path,
+):
+    copies = [
+        library_path.with_name(f"course.before-upgrade-to-v{name}.sqlite3") for name in ("7", "8-2")
+    ]
+    notes = library_path.with_name("notes.sqlite3")
+    for path in (*copies, notes):
+        path.write_bytes(b"an earlier library")
+        path.chmod(0o644)
+
+    with Library(library_path):
+        pass
+
+    assert [_permissions(path) for path in (*copies, notes)] == [0o600, 0o600, 0o644]
+
+
 def test_a_file_that_is_not_a_library_keeps_its_permissions(library_path: Path):
     library_path.write_text("notes, not a library " * 100)
     library_path.chmod(0o644)

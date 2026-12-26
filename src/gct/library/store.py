@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import errno
+import glob
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -17,6 +19,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache
 from pathlib import Path
+from typing import BinaryIO
 
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES, Part
 from gct.grounder.answer import GrounderState
@@ -412,34 +415,57 @@ def _library_error(failure: str, exc: sqlite3.Error) -> LibraryError:
     return kind(f"{failure}: {_cause(exc)}.")
 
 
-def _unused_copy_path(library: Path, version: int) -> Path:
+def _copy_names(library: Path, version: int) -> Iterator[Path]:
     stem = f"{library.stem}.before-upgrade-to-v{version}"
-    candidate = library.with_name(f"{stem}{library.suffix}")
-    number = 2
-    while candidate.exists():
-        candidate = library.with_name(f"{stem}-{number}{library.suffix}")
-        number += 1
-    return candidate
+    yield library.with_name(f"{stem}{library.suffix}")
+    for number in itertools.count(2):
+        yield library.with_name(f"{stem}-{number}{library.suffix}")
 
 
 def _only_for_me(path: str, flags: int) -> int:
     file = os.open(path, flags, 0o600)
-    os.fchmod(file, 0o600)
+    with suppress(OSError):
+        os.fchmod(file, 0o600)
     return file
 
 
 def _keep_private(library: Path) -> None:
-    with suppress(OSError):
-        mode = library.stat().st_mode
-        if stat.S_ISREG(mode) and mode & 0o077:
-            library.chmod(mode & 0o700)
+    copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}"
+    for path in (library, *library.parent.glob(copies)):
+        with suppress(OSError):
+            mode = (path.stat() if path == library else path.lstat()).st_mode
+            if stat.S_ISREG(mode) and mode & 0o077:
+                path.chmod(mode & 0o700)
 
 
-def _save_copy(library: Path, version: int, closed_after_the_transaction: ExitStack) -> Path:
-    copy = _unused_copy_path(library, version)
+def _same_bytes(copy: Path, source: BinaryIO) -> bool:
+    if not stat.S_ISREG(copy.lstat().st_mode):
+        return False
+    source.seek(0)
+    with copy.open("rb") as kept:
+        if os.fstat(kept.fileno()).st_size != os.fstat(source.fileno()).st_size:
+            return False
+        while part := kept.read(1024 * 1024):
+            if part != source.read(len(part)):
+                return False
+    return True
+
+
+def _save_copy(
+    library: Path, version: int, closed_after_the_transaction: ExitStack
+) -> tuple[Path, bool]:
+    source = closed_after_the_transaction.enter_context(library.open("rb"))
+    for copy in _copy_names(library, version):
+        if not os.path.lexists(copy):
+            break
+        with suppress(OSError):
+            if _same_bytes(copy, source):
+                copy.chmod(0o600)
+                os.utime(copy)
+                return copy, False
+    source.seek(0)
     partial = copy.with_name(f"{copy.name}.partial")
     try:
-        source = closed_after_the_transaction.enter_context(library.open("rb"))
         with open(partial, "wb", opener=_only_for_me) as target:
             shutil.copyfileobj(source, target)
             target.flush()
@@ -448,7 +474,7 @@ def _save_copy(library: Path, version: int, closed_after_the_transaction: ExitSt
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    return copy
+    return copy, True
 
 
 def _checked_name(name: object) -> str:
@@ -765,6 +791,7 @@ class Library:
     def _upgrade(self, version: int) -> None:
         unchanged = "The library is unchanged."
         copy: Path | None = None
+        made = False
         upgraded: Upgrade | None = None
         try:
             self._connection.execute("PRAGMA foreign_keys = OFF")
@@ -774,7 +801,9 @@ class Library:
             ):
                 if self._stamp()[1] == version:
                     try:
-                        copy = _save_copy(self.path, schema.VERSION, closed_after_the_transaction)
+                        copy, made = _save_copy(
+                            self.path, schema.VERSION, closed_after_the_transaction
+                        )
                     except OSError as exc:
                         raise UpgradeError(
                             f"{self.path} was not upgraded, because a copy of it could not be "
@@ -799,7 +828,7 @@ class Library:
                     self._connection.execute(f"PRAGMA user_version = {schema.VERSION}")
                     upgraded = Upgrade(version, schema.VERSION, copy)
         except BaseException as exc:
-            if copy is not None and not self._connection.in_transaction:
+            if copy is not None and made and not self._connection.in_transaction:
                 copy.unlink(missing_ok=True)
                 copy = None
             if isinstance(exc, LibraryError) and not isinstance(exc, UpgradeError):
