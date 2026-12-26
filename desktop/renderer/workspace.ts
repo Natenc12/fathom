@@ -2816,8 +2816,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: { ...cleared, pending: now.pending.filter((held) => held.id !== toast.id || held.committing) } };
 			}
 			const { from, to, conversation, number } = toast.undo;
-			if (changing(now, from) || changing(now, to)) {
-				return { workspace: { ...now, toast: { ...toast, text: "Wait for this class to finish what it is doing, then press Undo again." } } };
+			if ([from, to].some((each) => changing(now, each) || askingIn(now, each))) {
+				return toasted(now, "Wait for this class to finish what it is doing, then press Undo again.", toast.undo);
 			}
 			const sent = changeSent(cleared, { moved: conversation, from: to, to: from }, "This chat moves back as soon as Fathom finishes what it is doing.");
 			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
