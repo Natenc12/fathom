@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { mount, placePreview, sourcesGatherFor } from "./mount.ts";
+import { mount, placePreview, gatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
 import { opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
@@ -874,7 +874,7 @@ function startedListening(typed: string): { dispatch: (message: Message) => void
 	const document = new FakeDocument();
 	const root = new FakeElement(document, "div");
 	const sent: string[] = [];
-	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests.map((request) => request.call)), {});
+	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests.map((request) => request.call).filter((call) => call !== "keepDrafts")), {});
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
 	const box = root.querySelector('[name="question"]');
@@ -956,7 +956,7 @@ test("voice input (review): words from a stopped session never reach another cla
 	left.dispatch({ kind: "home" });
 	left.dispatch({ kind: "pick", className: given.hydrology });
 	left.dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionBox(left.root), "");
+	assert.equal(questionBox(left.root), "what is");
 
 	const quick = startedListening("");
 	quick.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
@@ -1037,7 +1037,7 @@ test("voice input: typing while the microphone is starting or on stops it once, 
 		const typed = `${questionBox(root)} in week 2`;
 		typeQuestion(root, typed);
 		typeQuestion(root, `${typed}?`);
-		assert.deepEqual(sent, [{ call: "stopListening" }]);
+		assert.deepEqual(sent.filter((each) => each.call !== "keepDrafts"), [{ call: "stopListening" }]);
 		assert.equal(root.querySelector("[data-meter]"), null);
 
 		dispatch({ kind: "heard", heard: { heard: "listening" } });
@@ -1197,6 +1197,59 @@ test("quit while Claude answers: a question is kept before it is sent, once, and
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
 	open.dispatch({ kind: "tab", tab: "files" });
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
+});
+
+test("quit while Claude answered: a question on its own card stays saved while other words are changed, erased or sent, until Ask again or Remove", () => {
+	for (const conversation of [1, null]) {
+		const reopened = (): ReturnType<typeof started> => {
+			const open = started(false, { ...opening, drafts: { [given.hydrology]: "And quick flow?" } });
+			open.dispatch({ kind: "home" });
+			open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation, question: "What is base flow?", mode: "answer", files: [] } });
+			const chat = open.sent.find((each) => each.call === "showConversation");
+			if (chat !== undefined) {
+				open.dispatch({ kind: "shown", className: given.hydrology, ticket: chat.ticket, view: given.hydrologyConversation1 });
+			}
+			typeQuestion(open.root, "How do dams work?");
+			typeQuestion(open.root, "");
+			assert.deepEqual(keptCalls(open.sent), ["What is base flow?"]);
+			return open;
+		};
+		const press = (open: ReturnType<typeof started>, words: string): void => {
+			const button = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+			assert.ok(button, words);
+			button.fire("click");
+		};
+
+		const removed = reopened();
+		press(removed, "Remove");
+		assert.deepEqual(keptCalls(removed.sent), ["What is base flow?", null]);
+
+		const again = reopened();
+		press(again, "Ask again");
+		again.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+		assert.equal(keptCalls(again.sent).at(-1), null);
+
+		const other = reopened();
+		typeQuestion(other.root, "How do dams work?").fire("keydown", { key: "Enter" });
+		other.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+		assert.deepEqual(keptCalls(other.sent), ["What is base flow?", "How do dams work?", "What is base flow?"]);
+	}
+});
+
+test("quit while Claude answered: a question that came back is saved once more when it is first edited, typed or dictated, not at each letter", () => {
+	const kept = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer" as const, files: [] };
+	const typed = started();
+	const spokenTo = started();
+	for (const open of [typed, spokenTo]) {
+		open.dispatch({ kind: "home" });
+		open.dispatch({ kind: "kept", question: kept });
+	}
+	typeQuestion(typed.root, "What is base flow i");
+	typeQuestion(typed.root, "What is base flow in");
+	[...micOn, spoken(false), spoken(true)].forEach(spokenTo.dispatch);
+	for (const { sent } of [typed, spokenTo]) {
+		assert.deepEqual(sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question] : [])), [kept, { ...kept, edited: true }]);
+	}
 });
 
 test("practice recovery clears the saved question only after its chat opens and leaves a newer question alone", () => {
@@ -1440,7 +1493,7 @@ test("question box (review): asking the failed question again from search takes 
 	assert.equal(questionField(practising.root)?.value, given.solvedExample.question);
 });
 
-test("question box (review): deleting a class takes its failed question with it, but never out of a box already open in another class, and leaves other words there", () => {
+test("question box (review): deleting a class takes the words in its box with it, a failed question or not, and Undo brings them back", () => {
 	const remove = (name: string): Message => ({ kind: "remove", target: { kind: "class", name } });
 	const leftAfterDelete = (typed: string, meanwhile: Message[], failed: Message = { kind: "asked", view: given.askProblem }): string | undefined => {
 		const { dispatch, root, sent } = started();
@@ -1461,13 +1514,88 @@ test("question box (review): deleting a class takes its failed question with it,
 
 	assert.equal(leftAfterDelete("What is base flow?", []), "");
 	assert.equal(leftAfterDelete("What is base flow? ", []), "");
-	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "pick", className: given.cellBiology }]), "What is base flow?");
-	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "undo" }, remove(given.cellBiology)]), "What is base flow?");
-	assert.equal(leftAfterDelete("And quick flow?", []), "And quick flow?");
+	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "pick", className: given.cellBiology }]), "");
+	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "undo" }, { kind: "pick", className: given.hydrology }, remove(given.cellBiology)]), "What is base flow?");
+	assert.equal(leftAfterDelete("And quick flow?", []), "");
 	assert.equal(leftAfterDelete("What is base flow?", [], guideBusy), "");
-	assert.equal(leftAfterDelete("And quick flow?", [], guideBusy), "And quick flow?");
+	assert.equal(leftAfterDelete("And quick flow?", [], guideBusy), "");
 	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
-	assert.equal(leftAfterDelete("What is base flow?", [], hint), "What is base flow?", "words typed under a hint are not a failed question");
+	assert.equal(leftAfterDelete("What is base flow?", [], hint), "");
+});
+
+const drafts = (sent: Request[]): Record<string, string>[] => sent.flatMap((each) => (each.call === "keepDrafts" ? [each.drafts] : []));
+
+test("question box: each class has its own words, there after another class, chat, tab or Home, and Enter sends only the words of the class that is open", () => {
+	const { dispatch, root, sent } = started();
+	typeQuestion(root, "What is base fl");
+	dispatch({ kind: "pick", className: given.cellBiology });
+	assert.equal(questionField(root)?.value, "");
+	questionField(root)?.fire("keydown", { key: "Enter" });
+	assert.deepEqual(askCalls(sent), []);
+	typeQuestion(root, "What is a cell wall?");
+	for (const away of [{ kind: "pick", className: given.cellBiology }, { kind: "home" }, { kind: "tab", tab: "files" }] satisfies Message[]) {
+		dispatch(away);
+		dispatch({ kind: "pick", className: given.hydrology });
+		assert.equal(questionField(root)?.value, "What is base fl", away.kind);
+	}
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	dispatch({ kind: "fresh" });
+	assert.equal(questionField(root)?.value, "What is base fl");
+	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "What is base fl", [given.cellBiology]: "What is a cell wall?" });
+
+	dispatch({ kind: "pick", className: given.cellBiology });
+	questionField(root)?.fire("keydown", { key: "Enter" });
+	assert.deepEqual(askCalls(sent), ["What is a cell wall?"]);
+	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "What is base fl" });
+});
+
+test("question box: the words saved from last time are in their class's box, and only changed words are saved again", () => {
+	const { dispatch, root, sent } = started(false, { ...opening, drafts: { [given.hydrology]: "What is base fl", Geology: "Words of a class that is gone" } });
+	assert.equal(questionField(root)?.value, "What is base fl");
+	assert.deepEqual(drafts(sent), [{ [given.hydrology]: "What is base fl" }]);
+	dispatch({ kind: "pick", className: given.cellBiology });
+	assert.equal(questionField(root)?.value, "");
+	assert.equal(drafts(sent).length, 1);
+	assert.deepEqual(drafts(started(false, { ...opening, drafts: { [given.hydrology]: "What is base fl" } }).sent), []);
+});
+
+test("question box: dictated words are saved in the class they were spoken in, and a dictation left by opening another class keeps the words heard so far there", () => {
+	const spokenThere = started();
+	typeQuestion(spokenThere.root, "Explain");
+	[...micOn, spoken(true)].forEach(spokenThere.dispatch);
+	assert.deepEqual(drafts(spokenThere.sent).at(-1), { [given.hydrology]: "Explain In rivers" });
+
+	const left = started(false, { ...opening, drafts: { [given.cellBiology]: "What is a cell wall?" } });
+	typeQuestion(left.root, "Explain");
+	[...micOn, spoken(false), { kind: "pick", className: given.cellBiology } as const].forEach(left.dispatch);
+	assert.equal(questionField(left.root)?.value, "What is a cell wall?");
+	left.dispatch(spoken(true));
+	assert.deepEqual(drafts(left.sent).at(-1), { [given.cellBiology]: "What is a cell wall?", [given.hydrology]: "Explain In rivers" });
+	left.dispatch({ kind: "pick", className: given.hydrology });
+	assert.equal(questionField(left.root)?.value, "Explain In rivers");
+});
+
+test("question box: words heard so far are saved while the dictation still runs, so quitting then keeps them", () => {
+	const { dispatch, root, sent } = started();
+	typeQuestion(root, "Explain");
+	[...micOn, spoken(false)].forEach(dispatch);
+	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "Explain In rivers" });
+});
+
+test("question box: closing Fathom drops the words of a class whose delete is still held or being sent", () => {
+	for (const expired of [false, true]) {
+		const { dispatch, root, sent } = started(false, { ...opening, drafts: { [given.cellBiology]: "What is a cell wall?" } });
+		typeQuestion(root, "What is base fl");
+		dispatch({ kind: "remove", target: { kind: "class", name: given.hydrology } });
+		if (expired) {
+			const held = sent.find((each) => each.call === "hold");
+			assert.ok(held);
+			dispatch({ kind: "expired", id: held.id });
+			assert.equal(sent.at(-1)?.call, "deleteClass");
+		}
+		dispatch({ kind: "closing" });
+		assert.deepEqual(drafts(sent).at(-1), { [given.cellBiology]: "What is a cell wall?" });
+	}
 });
 
 test("first files on Ask: the message box that comes with a class's first file takes the cursor, but not from the name of a new class, a search or selected text", () => {
@@ -1543,7 +1671,7 @@ test("question box (goal): a typed question is still in the box after going Home
 	assert.equal(questionField(open.root)?.value, "What is base flow?");
 });
 
-test("voice input (goal): a finished dictation stays in the box after another tab and back, and leaving mid-dictation keeps only what was typed before it", () => {
+test("voice input (goal): a finished dictation stays in the box after another tab and back, and leaving mid-dictation keeps the words heard so far", () => {
 	const finished = started();
 	typeQuestion(finished.root, "Explain");
 	finished.dispatch({ kind: "listen" });
@@ -1561,7 +1689,7 @@ test("voice input (goal): a finished dictation stays in the box after another ta
 	interrupted.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
 	awayAndBack(interrupted, "map");
 	interrupted.dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionField(interrupted.root)?.value, "Explain");
+	assert.equal(questionField(interrupted.root)?.value, "Explain what is");
 });
 
 test("voice input (review fix): a dictation that ends with no last words, the helper stopping by itself or Stop with no reply, keeps the words shown in the box after another tab and back", () => {
@@ -1863,13 +1991,14 @@ test("held presses (review): a progress message arriving between the press and t
 	const document = new FakeDocument();
 	const root = new FakeElement(document, "div");
 	let listing = 0;
+	const waiting: (() => void)[] = [];
 	const dispatch = mount(root as unknown as PageRoot, (requests) => {
 		for (const request of requests) {
 			if (request.call === "listConversations" && request.className === given.hydrology) {
 				listing = request.ticket;
 			}
 		}
-	});
+	}, { later: (_ms, run) => waiting.push(run) });
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
 	dispatch({ kind: "listed", className: given.hydrology, ticket: listing, view: given.hydrologyConversations });
@@ -1880,6 +2009,8 @@ test("held presses (review): a progress message arriving between the press and t
 
 	root.fire("mousedown");
 	dispatch({ kind: "progress", progress: { step: "read", file: "/files/big.pdf", unit: "page", number: 4, of: 400, batch: 1 } });
+	waiting.at(-1)?.();
+	assert.match(root.textContent, /4 of 400/, "the page count is drawn while the mouse is down");
 	const underPointer = root.querySelectorAll("button").find((each) => each.getAttribute("class") === "toast-undo");
 	assert.equal(underPointer, undo, "a progress message replaced the button while the mouse was down");
 	root.fire("mouseup");
@@ -1927,6 +2058,34 @@ test("worked example (AS-16): pressing Work it out yourself puts the cursor in t
 	dispatch({ kind: "workOut", reply: 1 });
 
 	assert.equal(focused(root)?.getAttribute("name"), "answer-1");
+});
+
+test("worked example: an answer being typed is still in its box after another tab, chat or class, until Fathom is quit", () => {
+	const { dispatch, root, sent } = started();
+	const chat = (): void => {
+		dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+		const ticket = sent.flatMap((each) => (each.call === "showConversation" ? [each.ticket] : [])).at(-1);
+		assert.ok(ticket !== undefined);
+		dispatch({ kind: "shown", className: given.hydrology, ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample, given.solvedExample] } });
+	};
+	const box = (index: number): FakeElement | null => root.querySelector(`[name="answer-${String(index)}"]`);
+	chat();
+	dispatch({ kind: "workOut", reply: 0 });
+	dispatch({ kind: "workOut", reply: 1 });
+	const field = box(0);
+	assert.ok(field);
+	field.value = "20 minus 12";
+	field.fire("input");
+	assert.equal(box(0), field);
+	for (const away of [{ kind: "tab", tab: "files" }, { kind: "fresh" }, { kind: "pick", className: given.cellBiology }] satisfies Message[]) {
+		dispatch(away);
+		if (away.kind === "tab") {
+			dispatch({ kind: "tab", tab: "ask" });
+		} else {
+			chat();
+		}
+		assert.deepEqual([box(0)?.getAttribute("value"), box(1)?.getAttribute("value")], ["20 minus 12", ""], away.kind);
+	}
 });
 
 test("the second press of a double click leaves the cursor in the message box and presses nothing that came up where the first button was, while two clicks on two buttons both count", () => {
@@ -2070,6 +2229,32 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy(reordered), []);
 });
 
+test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
+	const { root } = quizAsking([baseFlowQuestion]);
+	const endTip = (): string | null | undefined => root.querySelector('[aria-label="End review"]')?.getAttribute("data-tip");
+	assert.match(endTip() ?? "", /Esc/);
+	typeAnswer(root, "ground");
+	assert.doesNotMatch(endTip() ?? "", /Esc/);
+	let left = false;
+	root.querySelector(".review-session")?.fire("keydown", { key: "Escape", target: { blur: () => (left = true) }, preventDefault: () => undefined });
+	assert.equal(left, true);
+	assert.equal(answerBox(root)?.value, "ground");
+});
+
+test("a double click on End review ends only the quiz on top, and the cursor is in the answer that comes back", () => {
+	const open = quizAsking([baseFlowQuestion]);
+	typeAnswer(open.root, "ground");
+	open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 7, lastPage: 7 } } } });
+	const ticket = ticketOf(open.sent, "startReview");
+	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [{ ...baseFlowQuestion, id: 77 }], total: 1, trouble: null } } });
+	open.root.querySelector('[aria-label="End review"]')?.focus();
+	for (const detail of [1, 2]) {
+		open.root.querySelector('[aria-label="End review"]')?.fire("click", { detail });
+	}
+	assert.equal(answerBox(open.root)?.getAttribute("value") ?? answerBox(open.root)?.value, "ground");
+	assert.equal(focused(open.root)?.getAttribute("name"), "answer");
+});
+
 function sourceArrives(passageId: string): Message {
 	assert.ok(given.page3.shown === "source");
 	return { kind: "peeked", view: { ...given.page3, passageId } };
@@ -2091,7 +2276,7 @@ test("a long chat's sources are drawn together, not with one redraw each", () =>
 	}
 	dispatch(sourceArrives(given.page3.passageId));
 	const waiting = timers.slice(before);
-	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [sourcesGatherFor]], "nothing is drawn yet, and one redraw is on its way");
+	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [gatherFor]], "nothing is drawn yet, and one redraw is on its way");
 
 	waiting[0]?.run();
 	assert.notEqual(words(), "");
@@ -2104,6 +2289,34 @@ test("a long chat's sources are drawn together, not with one redraw each", () =>
 	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
 	timers.at(-1)?.run();
 	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "sources that another redraw already drew are not drawn again");
+});
+
+test("the pages of files being added are drawn together, so typing does not wait behind them, while a file's last page and its end show at once", () => {
+	const { dispatch, root, timers } = started();
+	dispatch({ kind: "drop", paths: ["/files/big.pdf"] });
+	const before = timers.length;
+	const read = (number: number): void => {
+		dispatch({ kind: "progress", progress: { step: "read", file: "/files/big.pdf", unit: "page", number, of: 400, batch: 1 } });
+	};
+	for (let number = 1; number <= 300; number++) {
+		read(number);
+	}
+	const waiting = timers.slice(before);
+	assert.doesNotMatch(root.textContent, /of 400/, "nothing is drawn yet");
+	assert.deepEqual(waiting.map(({ ms }) => ms), [gatherFor], "one redraw is on its way");
+	waiting[0]?.run();
+	assert.match(root.textContent, /300 of 400/, "it shows the newest page");
+
+	read(301);
+	assert.equal(timers.length, before + 2, "a page read later is drawn too");
+	read(400);
+	assert.doesNotMatch(root.textContent, /of 400/);
+	assert.match(root.textContent, /Getting it ready/);
+	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
+	timers.at(-1)?.run();
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "pages that another redraw already drew are not drawn again");
+	dispatch({ kind: "progress", progress: { step: "finished", file: "/files/big.pdf", imported: false, message: "big.pdf could not be read.", length: null, batch: 1 } });
+	assert.match(root.textContent, /big\.pdf could not be read/);
 });
 
 test("a source that came but is not drawn yet opens without being asked for again", () => {
