@@ -69,16 +69,17 @@ def size(
     return min(daily, due + left)
 
 
-def files_left(library: Library, overview: ReviewOverview, declined: set[str]) -> set[str]:
+def files_left(
+    library: Library, overview: ReviewOverview, declined: set[str], daily: int = DAILY_QUESTIONS
+) -> dict[str, int]:
     return {
-        topic.document_id
-        for topic in overview.topics
-        if library.passages_left_to_ask_about(
+        topic.document_id: library.passages_left_to_ask_about(
             overview.class_id,
-            1,
+            daily,
             declined,
             ReviewScope(topic.file, 1, topic.pages, topic.document_id),
         )
+        for topic in overview.topics
     }
 
 

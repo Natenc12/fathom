@@ -382,7 +382,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: true });
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: false });
 	const due = present(as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology"));
-	assert.deepEqual([due.due, due.week.length, due.topics.map(({ file, questions, due: dueHere, left }) => [file, questions, dueHere, left])], [1, 7, [["notes.pdf", 1, 1, true], ["rivers.pdf", 0, 0, false]]]);
+	assert.deepEqual([due.due, due.week.length, due.topics.map(({ file, questions, due: dueHere, left }) => [file, questions, dueHere, left])], [1, 7, [["notes.pdf", 1, 1, 2], ["rivers.pdf", 0, 0, 0]]]);
 	const notes = present(due.topics[0]);
 	const alone = as(await calls.startReview("Hydrology", { file: notes.file, firstPage: 1, lastPage: notes.pages, documentId: notes.documentId }), "started");
 	assert.deepEqual(alone.cards.map((each) => each.file), ["notes.pdf"]);

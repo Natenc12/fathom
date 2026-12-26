@@ -126,10 +126,6 @@ export const addingLine = "Adding to Review…";
 export const addedLine = "Added to Review";
 export const alreadyLine = "Already in Review";
 
-export function dueIn(review: ReviewState, className: string): number {
-	return review.overviews[className]?.due ?? 0;
-}
-
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
 }

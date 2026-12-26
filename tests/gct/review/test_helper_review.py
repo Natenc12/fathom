@@ -111,7 +111,7 @@ def test_a_library_with_no_questions_shows_nothing_due_and_each_file_as_an_empty
     found = overview(start_helper(), "Hydrology")
 
     assert (found["due"], found["daily"], found["minutes"], found["next"]) == (0, 6, 0, None)
-    empty = {"questions": 0, "strength": 0, "due": 0, "left": True}
+    empty = {"questions": 0, "strength": 0, "due": 0, "week": [0] * 7, "next": None}
     assert [{key: topic[key] for key in ("file", *empty)} for topic in found["topics"]] == [  # type: ignore[attr-defined]
         {"file": "HYD210 Syllabus.pdf", **empty},
         {"file": "Lecture 07 Groundwater.pdf", **empty},
@@ -261,11 +261,15 @@ def test_a_review_of_one_file_asks_its_due_questions_then_new_ones_and_says_when
             "last_page": topic["pages"],
         }
 
+    assert overview(request, "Geology")["minutes_for"] == [0, 1, 2, 2, 3, 4, 5]
     [only] = result(request("review-start", **scope(1)))["questions"]  # type: ignore[misc]
     assert only["document_id"] == of(1)["document_id"]
-    assert (of(1)["due"], of(1)["left"], of(9)["due"], of(9)["left"]) == (1, False, 0, True)
+    assert (of(1)["due"], of(1)["left"], of(9)["due"], of(9)["left"]) == (1, 0, 0, 6)
     result(request("review-check", **GEOLOGY, question=only["id"], answer=None))
-    assert (of(1)["due"], of(1)["left"]) == (0, False)
+    assert (of(1)["due"], of(1)["left"]) == (0, 0)
+    tomorrow = {"date": "2026-12-19", "label": "tomorrow", "count": 1}
+    assert (of(1)["week"], of(1)["next"]) == ([0, 1, 0, 0, 0, 0, 0], tomorrow)
+    assert (of(9)["week"], of(9)["next"]) == ([0] * 7, None)
     nothing = result(request("review-start", **scope(1)))
     assert (nothing["questions"], nothing["again"]) == ([], False)
 
@@ -303,7 +307,10 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert missed["passage_id"] == first["passage_id"]
     assert first["part"] is None and missed["part"] is None
     found = overview(request, "Hydrology")
-    assert (found["due"], found["next"]) == (4, {"label": "tomorrow", "count": 2})
+    assert (found["due"], found["next"]) == (
+        4,
+        {"date": "2026-12-19", "label": "tomorrow", "count": 2},
+    )
 
     clock.now = START + timedelta(days=1)
     assert overview(request, "Hydrology")["due"] == 6

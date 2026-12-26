@@ -39,6 +39,7 @@ from gct.library.store import (
     LibraryError,
     Passage,
     ReviewQuestion,
+    ReviewsComing,
     ReviewScope,
     SavedCitation,
     SavedFile,
@@ -265,6 +266,16 @@ class _Request:
         if self.fields.get("op") in ("add-class", "rename-class"):
             given.append(self.fields.get("name"))
         return {name.strip().casefold() for name in given if isinstance(name, str)}
+
+
+def _next(coming: ReviewsComing, today: date) -> Message | None:
+    if coming.next_on is None:
+        return None
+    return {
+        "date": coming.next_on.isoformat(),
+        "label": _next_label(coming.next_on, today),
+        "count": coming.next_count,
+    }
 
 
 def _next_label(day: date, today: date) -> str:
@@ -688,12 +699,10 @@ class Helper:
                             {"date": day.isoformat(), "label": day.strftime("%a"), "count": count}
                             for day, count in each.week
                         ],
-                        "next": None
-                        if each.next_on is None
-                        else {
-                            "label": _next_label(each.next_on, today),
-                            "count": each.next_count,
-                        },
+                        "next": _next(each.coming, today),
+                        "minutes_for": [
+                            estimated_minutes(count) for count in range(DAILY_QUESTIONS + 1)
+                        ],
                         "topics": [
                             {
                                 "document_id": topic.document_id,
@@ -701,8 +710,10 @@ class Helper:
                                 "pages": topic.pages,
                                 "questions": topic.questions,
                                 "strength": topic.strength,
-                                "due": topic.due,
-                                "left": topic.document_id in left,
+                                "due": topic.coming.due,
+                                "left": left[topic.document_id],
+                                "week": [count for _, count in topic.coming.week],
+                                "next": _next(topic.coming, today),
                             }
                             for topic in each.topics
                         ],

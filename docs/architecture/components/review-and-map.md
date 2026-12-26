@@ -59,14 +59,22 @@ Two study aids built from one class's files.
   the start of Review says "Nothing due today", how many of the class's files have questions so far,
   and when the next review is. Its button is New questions, also after a quiz from the Map. "All
   caught up" stands only when nothing is due and nothing is left to write questions from; then there
-  is no button. The end of a round gives the same count, and says "Done for now" while more is due or
-  left and "Done for today" when nothing is. The helper says of each file how many questions are due
-  and whether a new one can still be written.
+  is no button. A class whose files hold nothing to write questions from says so, also with no
+  button. A file that can never have a question is not counted. The end of a round says "Done for
+  now" while more is due or left and "Done for today" when nothing is. When more is due it says how
+  many; otherwise it gives the count of files, while some text has no questions yet. The words never
+  promise that a new question can be written: pages Claude found nothing worth asking on are
+  forgotten when the app quits, and count as left again.
+- **A file being deleted is in none of the numbers.** The helper says of each file how many questions
+  are due, today and in the week ahead, when its next review is and how many new questions could still
+  be written, up to six. While Undo is there the window works out the class's numbers from the files
+  that stay, in Review, the class list and Home.
 - **One file can be reviewed alone.** A file's row under "Review one file" in Review, or Review this file in its
   ⋯ menu in Files, starts a review of all its pages: its due questions first, then new ones, in the
   same rounds of six. It is the Map's quiz with every page of the file as its range, so grading and
-  the gaps are the same. The end says whether the file has more to ask. A file with nothing to ask
-  says so by name. A file being deleted has no row and is not counted.
+  the gaps are the same. The end says whether the file has more due or text without questions, and
+  then offers another round on it. A row with nothing to ask today is plain text; the others carry a
+  chevron. Asked from the ⋯ menu, a file with nothing to ask says so by name.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
   question. A passage with nothing worth asking is not sent to Claude again until the app restarts. A
   passage for which Claude's replies could not be used stays available, but goes to the back: it is

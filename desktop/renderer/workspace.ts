@@ -666,7 +666,24 @@ export function talkOf(now: Workspace, className: string): Talk {
 }
 
 export function overviewOf(now: Workspace, className: string): ReviewClass | undefined {
-	return namedIn(now.review.overviews, className);
+	const info = namedIn(now.review.overviews, className);
+	const topics = info?.topics.filter((topic) => !isGone(now, { kind: "file", className, id: topic.documentId, filename: topic.file }));
+	return info === undefined || topics === undefined || topics.length === info.topics.length ? info : overviewWith(info, topics);
+}
+
+function overviewWith(info: ReviewClass, topics: ReviewTopic[]): ReviewClass {
+	const sum = (count: (topic: ReviewTopic) => number): number => topics.reduce((all, topic) => all + count(topic), 0);
+	const due = sum((topic) => topic.due);
+	const total = Math.min(info.daily, due + sum((topic) => topic.left));
+	const [soonest] = topics.flatMap(({ next }) => next ?? []).sort((a, b) => (a.date < b.date ? -1 : 1));
+	const next = soonest === undefined ? null : { ...soonest, count: sum((topic) => (topic.next?.date === soonest.date ? topic.next.count : 0)) };
+	const week = info.week.map((day, at) => ({ ...day, count: sum((topic) => topic.week[at] ?? 0) }));
+	const minutes = (count: number): number => info.minutesFor[count] ?? 0;
+	return { ...info, topics, due, total, next, week, minutes: minutes(Math.min(due, info.daily)), totalMinutes: minutes(total) };
+}
+
+export function dueIn(now: Workspace, className: string): number {
+	return overviewOf(now, className)?.due ?? 0;
 }
 
 export function draftOf(now: Workspace, className: string | undefined): string {
@@ -5039,60 +5056,64 @@ export function nextLine(info: ReviewClass): string {
 	return info.next === null ? "Nothing else is scheduled yet." : `Next review ${info.next.label} · ${plural(info.next.count, "question")}`;
 }
 
-export function reviewFiles(now: Workspace, info: ReviewClass): ReviewTopic[] {
-	return info.topics.filter((topic) => !isGone(now, { kind: "file", className: info.name, id: topic.documentId, filename: topic.file }));
-}
-
 export function hasQuestions(info: ReviewClass): boolean {
 	return info.topics.some((topic) => topic.questions > 0);
 }
 
-export function hasMore(now: Workspace, info: ReviewClass): boolean {
-	return reviewFiles(now, info).some((topic) => topic.left);
+function hasMore(info: ReviewClass): boolean {
+	return info.topics.some((topic) => topic.left > 0);
 }
 
-export function filesCovered(now: Workspace, info: ReviewClass): string | undefined {
-	const files = reviewFiles(now, info);
+export function filesCovered(info: ReviewClass): string | undefined {
+	const files = info.topics.filter((topic) => topic.questions > 0 || topic.left > 0);
 	const asked = files.filter((topic) => topic.questions > 0).length;
-	if (!hasMore(now, info)) {
+	if (!hasMore(info)) {
 		return undefined;
 	}
 	if (asked < files.length) {
 		return `${String(asked)} of ${plural(files.length, "file")} ${asked === 1 ? "has" : "have"} questions so far.`;
 	}
-	return files.length === 1 ? "There are more pages to ask about." : `All ${plural(files.length, "file")} have questions, and there are more pages to ask about.`;
+	return files.length === 1 ? "Some parts of your file have no questions yet." : `All ${plural(files.length, "file")} have questions, but some parts have none yet.`;
 }
 
-function moreInTopic(info: ReviewClass, { title, scope }: QuizTopic): string[] {
-	const file = title === undefined ? info.topics.find((each) => each.documentId === scope.documentId) : undefined;
-	return file === undefined ? [] : [file.due > 0 || file.left ? `There is more to ask on ${apart(scope.file)}.` : `That is all on ${apart(scope.file)} for today.`];
+function freshOverview(now: Workspace, session: ReviewSession): ReviewClass | undefined {
+	return namedIn(now.review.overviews, session.className) === session.outdated ? undefined : overviewOf(now, session.className);
+}
+
+function fileUnderReview(now: Workspace, { className, topic }: ReviewSession): ReviewTopic | undefined {
+	return topic === undefined || topic.title !== undefined ? undefined : overviewOf(now, className)?.topics.find((each) => each.documentId === topic.scope.documentId);
+}
+
+export function anotherRound(now: Workspace, session: ReviewSession): QuizTopic | undefined {
+	const file = freshOverview(now, session) === undefined || session.cards.length === 0 || session.message === noMoreLine ? undefined : fileUnderReview(now, session);
+	return file !== undefined && (file.due > 0 || file.left > 0) ? wholeFile(file.file, file.documentId, file.pages) : undefined;
 }
 
 export function reviewEnd(now: Workspace, session: ReviewSession): { heading: string; summary: string } {
-	const latest = now.review.overviews[session.className];
-	const info = latest === session.outdated ? undefined : latest;
+	const latest = overviewOf(now, session.className);
+	const info = freshOverview(now, session);
 	const next = info === undefined ? [] : [sentence(nextLine(info).replace(" \u00b7 ", ", "))];
-	const { topic } = session;
-	const nothingLeft = session.message === noMoreLine;
-	const more = latest !== undefined && !(topic === undefined && nothingLeft) && hasMore(now, latest);
+	const { topic, message } = session;
+	const nothingLeft = message === noMoreLine;
+	const more = latest !== undefined && !(topic === undefined && nothingLeft) && hasMore(latest);
 	const done = more || (info !== undefined && info.due > 0) ? "Done for now" : "Done for today";
+	const name = topic === undefined ? "" : apart(topic.title ?? topic.scope.file);
 	if (session.cards.length === 0) {
-		if (topic === undefined && session.message === undefined && info?.due === 0 && hasQuestions(info)) {
+		if (topic === undefined && message === undefined && info?.due === 0 && hasQuestions(info)) {
 			return { heading: "All caught up", summary: sentence(nextLine(info)) };
 		}
-		const nothing = topic !== undefined
-			? `Nothing on ${apart(topic.title ?? topic.scope.file)} is due today, and no new question could be written from its pages.`
-			: sentence(session.message ?? "There is nothing to review in this class yet.");
+		const nothing = topic !== undefined ? `Nothing on ${name} is due today, and no new question could be written from its pages.` : sentence(message ?? "There is nothing to review in this class yet.");
 		const reviewedBefore = info !== undefined && (info.due > 0 || info.next !== null || hasQuestions(info));
 		return reviewedBefore ? { heading: topic === undefined ? done : "Nothing to ask here", summary: [nothing, ...next].join(" ") } : { heading: "Nothing to review yet", summary: nothing };
 	}
 	const good = remembered(session);
 	const back = session.cards.length - good;
 	const score = `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.`;
-	const covered = info === undefined || info.due > 0 || !more ? [] : [filesCovered(now, info) ?? ""];
-	const left = topic === undefined ? covered : info === undefined || nothingLeft ? [] : moreInTopic(info, topic);
-	const why = session.message === undefined ? [] : [nothingLeft && topic !== undefined ? `No more questions could be written on ${apart(topic.title ?? topic.scope.file)} today.` : sentence(session.message)];
-	return { heading: done, summary: [score, ...left, ...next, ...why].join(" ") };
+	const file = info === undefined || message !== undefined ? undefined : fileUnderReview(now, session);
+	const covered = topic !== undefined || info === undefined || info.due > 0 || !more ? undefined : filesCovered(info);
+	const ofFile = file === undefined || (file.due > 0 && file.due === info?.due) ? undefined : file.due > 0 ? `${String(file.due)} more on ${name} ${file.due === 1 ? "is" : "are"} due today.` : file.left > 0 ? `Some parts of ${name} have no questions yet.` : `That is all on ${name} for today.`;
+	const why = message === undefined ? undefined : nothingLeft && topic !== undefined ? `No more questions could be written on ${name} today.` : sentence(message);
+	return { heading: done, summary: [score, covered, ofFile, ...next, why].filter((part) => part !== undefined).join(" ") };
 }
 
 function guideWords(now: Workspace, guided: Guided): string {

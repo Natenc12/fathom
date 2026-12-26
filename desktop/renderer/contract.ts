@@ -279,7 +279,15 @@ export interface ReviewTopic {
 	questions: number;
 	strength: number;
 	due: number;
-	left: boolean;
+	left: number;
+	week: number[];
+	next: ReviewNext | null;
+}
+
+export interface ReviewNext {
+	date: string;
+	label: string;
+	count: number;
 }
 
 export interface ReviewClass {
@@ -290,7 +298,8 @@ export interface ReviewClass {
 	totalMinutes: number;
 	daily: number;
 	week: ReviewDay[];
-	next: { label: string; count: number } | null;
+	next: ReviewNext | null;
+	minutesFor: number[];
 	topics: ReviewTopic[];
 }
 
