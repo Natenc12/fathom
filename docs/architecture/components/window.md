@@ -152,16 +152,20 @@ it needs and draws what comes back.
   chat that is opening or could not be opened, a first question that failed, Guide me, and a
   question that came back after Fathom was closed all have the box at the bottom.
   (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
-- **A question that failed stays until it is asked again.** Its card keeps its place in its chat, with
-  the reason and Ask again, which sends the same words, mode and picked files in the same chat. If
-  Claude is signed out it offers the sign-in first. The words also go back in the message box when
-  that class is open and the box is empty. Sending them from the box takes the card away, so one
-  question is never on both. The failure is still there after another chat or class was opened. A new
+- **A question that failed stays until it is asked again or removed.** Its card keeps its place in
+  its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
+  same chat, limited to the picked files the class still has. Once it has none of them, the card
+  says that Ask again searches all its files. If Claude is signed out it offers the sign-in first.
+  Remove takes the question away for good, also from the next start, and empties the message box if
+  that still holds just its words. The words also go back in the message box when that class is open
+  and the box is empty. Sending them from the box in the same chat takes the card away, so one press
+  never sends them twice. The failure is still there after another chat or class was opened. A new
   chat whose first question failed has no saved chat to come back to, so it keeps a row above the
-  class's saved chats. A failure that arrives while another class, Home or another tab is open is told
-  in a notice that names the class. Failed questions follow a moved chat and a renamed class, go with a
-  deleted one, and are not kept after Fathom is quit, apart from the one described next. A later Guide
-  me step that failed is not such a question: its try stays in the guide, ready to send.
+  class's saved chats until it is answered or removed. A failure that arrives while another class,
+  Home or another tab is open is told in a notice that names the class. Failed questions follow a
+  moved chat and a renamed class, go with a deleted one, and are not kept after Fathom is quit,
+  apart from the one described next. A later Guide me step that failed is not such a question: its
+  try stays in the guide, ready to send.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
@@ -280,7 +284,8 @@ it needs and draws what comes back.
   emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
   the line says only that it was not answered. A question that failed off screen is said in the words
-  of its notice, which is then not a status itself.
+  of its notice, which is then not a status itself. How many files were added is said only once the
+  class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **Questions are headings.** A screen reader can go from question to question in a chat, and to the
   name of an open source or file and of each file on the Map. A practice problem shows no question,
