@@ -55,13 +55,13 @@ Claude answers for the eval.
   way. A test runs the real program against a pretend server on the same machine, so an update that
   brings either back fails there.
 - **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors,
-  overload and a Claude program that is too slow to start are transient and retried by the Grounder; a sign-in failure is an error at once, never a
-  refusal, and the helper marks it with its own kind so the window can offer to sign in. The Claude
-  program keeps trying by itself and reports each failed try. Four in a row with no reply from any
-  server end the request with an error about the connection, which is not retried, so asking offline
-  does not wait out the limit. If the limit passes and the last failed try found Claude busy, the
-  error says that instead. A provider's batch and token limits belong inside this layer, not in the
-  pipeline above it.
+  overload and a Claude program that is too slow to start are transient and retried by the Grounder;
+  a sign-in failure is an error at once, never a refusal, and the helper marks it with its own kind
+  so the window can offer to sign in. The Claude program keeps trying by itself and reports each
+  failed try. Four in a row with no reply from any server end the request with an error about the
+  connection, which is not retried, so asking offline does not wait out the limit. If the limit
+  passes and the last failed try found Claude busy, the error says that instead. A provider's batch
+  and token limits belong inside this layer, not in the pipeline above it.
 - **The stand-in is for tests and the free path.** It answers by quoting sentences from the top
   passages that share words with the question. It does not understand them. Tests use it by default.
 - **Recorded replies are the owner's.** The eval replays recorded Claude answers. Only the owner
