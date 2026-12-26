@@ -6825,6 +6825,8 @@ test("quit while Claude answered: an edited question comes back once also when a
 		assert.equal(unanswered(run(there, { kind: "draft", question: "" }).workspace), null);
 	}
 	assert.equal(broughtBack({ ...kept, mode: "example" }, pick({ ...loaded, drafts: { [given.hydrology]: edit } }, given.hydrology).workspace).workspace.mode, "example");
+	const pickedSince = { ...loaded, drafts: { [given.hydrology]: edit }, aimed: { [given.hydrology]: [slidesId] } };
+	assert.deepEqual(broughtBack(kept, pick(pickedSince, given.cellBiology).workspace).workspace.aimed[given.hydrology], [slidesId], "files picked since are kept");
 	const emptied = broughtBack(kept, pick(loaded, given.cellBiology).workspace).workspace;
 	assert.equal(emptied.failedAsks.length, 1, "without its edit the question is on its card");
 });
