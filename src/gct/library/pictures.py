@@ -6,8 +6,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from gct.ingest.apart import Drawer
-from gct.ingest.pictures import Drawn, PagePicture
+from gct.ingest.apart import Attempt, Drawer, DrawingNotStartedError
+from gct.ingest.pictures import PagePicture
 from gct.library.store import Library, LibraryError, LibraryUnavailableError
 
 PAGES_PER_STEP = 12
@@ -35,9 +35,7 @@ def stopped_by(stop: Callable[[], None] | None) -> Iterator[None]:
         _stop.reset(before)
 
 
-def _draw(
-    library: Library, document_id: str, filename: str, pages: list[int]
-) -> tuple[Drawn, int | None]:
+def _draw(library: Library, document_id: str, filename: str, pages: list[int]) -> Attempt:
     wanted = library.passages_to_place(document_id, pages)
     return _drawer.draw(
         document_id,
@@ -52,22 +50,23 @@ def _draw(
 def _step(library: Library, document_id: str, filename: str, pages: list[int]) -> bool:
     try:
         try:
-            drawn, stopped_at = _draw(library, document_id, filename, pages)
+            attempt = _draw(library, document_id, filename, pages)
         except LibraryError:
             raise
+        except DrawingNotStartedError as exc:
+            raise LibraryUnavailableError(str(exc)) from exc
         except Exception:
             library.save_pictures(document_id, [], {}, state="unavailable")
             return False
-        tried = pages if stopped_at is None else pages[: pages.index(stopped_at) + 1]
-        got = {each.page_or_slide for each in drawn.pictures}
+        got = {each.page_or_slide for each in attempt.drawn.pictures}
         library.save_pictures(
             document_id,
-            drawn.pictures,
-            drawn.marks,
+            attempt.drawn.pictures,
+            attempt.drawn.marks,
             state="drawing",
-            skipped=[page for page in tried if page not in got],
+            skipped=[page for page in attempt.tried if page not in got],
         )
-        if stopped_at is not None:
+        if attempt.stopped_at is not None:
             _stops[document_id] += 1
             if _stops[document_id] >= MOST_STOPS:
                 library.save_pictures(document_id, [], {}, state="unavailable")

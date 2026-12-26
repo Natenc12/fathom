@@ -21,7 +21,13 @@ SLIDES = 5
 
 
 def drawer(
-    *, stops_at: tuple[int, ...] = (), how: str = "pass", idle: float = 20, seconds: float = 1
+    *,
+    stops_at: tuple[int, ...] = (),
+    how: str = "pass",
+    ends_after: int = 0,
+    idle: float = 20,
+    seconds: float = 1,
+    step: float = 3,
 ) -> Drawer:
     """The real drawing process, with low limits and slides that go wrong once drawing begins."""
     return Drawer(
@@ -41,11 +47,14 @@ def draw_each(original, suffix, pages, passages, starting):
             starting(page)
             {how}
         yield from real(original, suffix, [page], passages, starting)
+        if page == {ends_after}:
+            os.abort()
 
 pictures.draw_each = draw_each
 apart.PAGE_SECONDS = {seconds}
 apart.MOST_MEMORY = 500_000_000
 apart.IDLE_SECONDS = {idle}
+apart.STEP_SECONDS = {step}
 apart.main()
 """,
         ]
@@ -102,6 +111,49 @@ def test_a_file_that_keeps_stopping_the_drawing_is_left_without_the_rest_of_its_
     assert drawn(library, document_id) == [1]
     assert library.picture_state(document_id) == "unavailable"
     assert pictures.fill_some(library) == 0
+
+
+def test_a_process_that_ends_between_two_slides_costs_no_slide_its_picture(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "_drawer", drawer(ends_after=2))
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
+    assert library.picture_state(document_id) == "drawn"
+
+
+def test_slow_slides_are_saved_every_few_seconds(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "_drawer", drawer(step=0))
+    left: list[int] = []
+    real = pictures.draw_step
+
+    def draw_step(library: Library, document_id: str, filename: str) -> bool:
+        left.append(len(library.pages_without_pictures(document_id)))
+        return real(library, document_id, filename)
+
+    monkeypatch.setattr(pictures, "draw_step", draw_step)
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert left == [5, 4, 3, 2, 1, 0]
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
+
+
+def test_a_drawing_process_that_cannot_start_is_tried_again_later(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "_drawer", Drawer([str(tmp_path / "no-such-program")]))
+    document_id = add_deck(library, class_id, tmp_path)
+    assert drawn(library, document_id) == []
+
+    monkeypatch.setattr(pictures, "_drawer", drawer())
+
+    assert pictures.fill_some(library) == 0
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
 
 
 def test_stop_ends_an_import_while_one_slide_is_being_drawn(
@@ -172,7 +224,7 @@ def test_a_file_that_will_not_open_never_lends_its_pages_to_another(tmp_path: Pa
     deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = "The first file"
     deck.save(str(tmp_path / "first.pptx"))
     first = (tmp_path / "first.pptx").read_bytes()
-    before, _ = used.draw("first", lambda: first, ".pptx", [1])
+    before = used.draw("first", lambda: first, ".pptx", [1])
 
     with pytest.raises(Exception, match="opening the file"):
         used.draw("damaged", lambda: b"not a deck", ".pptx", [1])
@@ -182,8 +234,10 @@ def test_a_file_that_will_not_open_never_lends_its_pages_to_another(tmp_path: Pa
         sent.append(first)
         return first
 
-    after, _ = used.draw("first", again, ".pptx", [1])
+    after = used.draw("first", again, ".pptx", [1])
 
     assert sent == [first]
-    assert [each.image for each in after.pictures] == [each.image for each in before.pictures]
+    assert [each.image for each in after.drawn.pictures] == [
+        each.image for each in before.drawn.pictures
+    ]
     used.stop()

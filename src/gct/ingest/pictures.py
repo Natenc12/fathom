@@ -4,7 +4,7 @@ import ctypes
 import gc
 import io
 import unicodedata
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -130,13 +130,15 @@ def draw_each(
     pages: Sequence[int],
     passages: Sequence[WantedPassage] = (),
     starting: Callable[[int], None] = _not_told,
-) -> Iterator[_DrawnPage]:
+) -> Generator[_DrawnPage]:
     suffix = suffix.lower()
     if suffix == ".pdf":
         yield from _draw_pdf(original, pages, passages, starting)
     elif suffix == ".pptx":
-        yield from _draw_slides(original, pages, starting)
-        gc.collect()
+        try:
+            yield from _draw_slides(original, pages, starting)
+        finally:
+            gc.collect()
     else:
         raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
 

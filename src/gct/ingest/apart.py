@@ -11,6 +11,8 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
+from dataclasses import dataclass, field
 from typing import TypedDict
 
 from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
@@ -19,6 +21,7 @@ PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
 MOST_MEMORY = 3 * 1024**3
 IDLE_SECONDS = 20.0
+STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
 _LARGEST_PICTURE = 64 * 1024 * 1024
@@ -45,12 +48,23 @@ class DrawingStoppedError(Exception):
     pass
 
 
+class DrawingNotStartedError(Exception):
+    pass
+
+
 class DrawingInterrupted(BaseException):
     pass
 
 
 class _Ended(Exception):
     pass
+
+
+@dataclass
+class Attempt:
+    drawn: Drawn = field(default_factory=lambda: Drawn([], {}))
+    tried: list[int] = field(default_factory=list)
+    stopped_at: int | None = None
 
 
 def _read_exactly(file: int, count: int) -> bytes:
@@ -95,7 +109,7 @@ class Drawer:
         pages: Sequence[int],
         passages: Sequence[WantedPassage] = (),
         stop: Callable[[], None] | None = None,
-    ) -> tuple[Drawn, int | None]:
+    ) -> Attempt:
         with self._alone:
             for reused in (self._process is not None, False):
                 same = reused and self._holds == document_id
@@ -107,14 +121,12 @@ class Drawer:
                     "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
                 }
                 self._holds = None
-                drawn, at = self._ask(note, data, stop)
-                if at is None:
+                attempt = self._ask(note, data, stop)
+                if self._process is not None:
                     self._holds = document_id
-                    return drawn, None
-                if at in pages:
-                    return drawn, at
-                if drawn.pictures:
-                    return drawn, None
+                    return attempt
+                if attempt.tried:
+                    return attempt
                 if not reused:
                     break
             raise DrawingStoppedError("Drawing this file was stopped before its first page.")
@@ -127,11 +139,9 @@ class Drawer:
                 self.stop()
                 raise DrawingInterrupted from exc
 
-    def _ask(
-        self, note: _Asked, data: bytes, stop: Callable[[], None] | None
-    ) -> tuple[Drawn, int | None]:
-        drawn = Drawn([], {})
-        at = 0
+    def _ask(self, note: _Asked, data: bytes, stop: Callable[[], None] | None) -> Attempt:
+        attempt = Attempt()
+        at: int | None = None
         process = self._process or self._start()
         assert process.stdin is not None and process.stdout is not None
         try:
@@ -148,30 +158,41 @@ class Drawer:
                 if "failed" in told:
                     raise DrawingStoppedError(told["failed"])
                 if "done" in told:
-                    return drawn, None
+                    if told["done"]:
+                        attempt.tried = note["pages"]
+                    return attempt
                 if "page" in told:
                     at = int(told["page"])
                     continue
+                if at is None:
+                    raise _Ended
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
-                    drawn.pictures.append(PagePicture(at, width, height, picture))
-                    drawn.marks.update(
+                    attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
+                    attempt.drawn.marks.update(
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
-                at = 0
+                attempt.tried.append(at)
+                at = None
         except _Ended, OSError, ValueError:
             self.stop()
-            return drawn, at
+            if at is not None:
+                attempt.tried.append(at)
+                attempt.stopped_at = at
+            return attempt
 
     def _start(self) -> subprocess.Popen[bytes]:
-        self._process = subprocess.Popen(
-            self._command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env={},
-            bufsize=0,
-        )
+        try:
+            self._process = subprocess.Popen(
+                self._command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env={},
+                bufsize=0,
+            )
+        except OSError as exc:
+            raise DrawingNotStartedError("The drawing process could not be started.") from exc
         return self._process
 
     def stop(self) -> None:
@@ -211,7 +232,11 @@ def main() -> None:
     threading.Thread(target=_keep_within, args=(MOST_MEMORY, os.getppid()), daemon=True).start()
     original = b""
 
+    first_page_at: float | None = None
+
     def starting(page: int) -> None:
+        nonlocal first_page_at
+        first_page_at = first_page_at or time.monotonic()
         _allow(PAGE_SECONDS)
         _send(replies, {"page": page})
 
@@ -222,21 +247,30 @@ def main() -> None:
         del data
         passages = [WantedPassage(*each) for each in asked["passages"]]
         _allow(PAGE_SECONDS)
+        first_page_at = None
+        done = True
         try:
             each_page = draw_each(original, asked["suffix"], asked["pages"], passages, starting)
-            for picture, marks in each_page:
-                if picture is None:
-                    _send(replies, {})
-                    continue
-                boxes = [
-                    [key, [[b.x0, b.y0, b.x1, b.y1] for b in found]] for key, found in marks.items()
-                ]
-                size = {"width": picture.width, "height": picture.height}
-                _send(replies, {**size, "marks": boxes}, picture.image)
+            with closing(each_page):
+                for picture, marks in each_page:
+                    if picture is None:
+                        _send(replies, {})
+                    else:
+                        boxes = [
+                            [key, [[b.x0, b.y0, b.x1, b.y1] for b in found]]
+                            for key, found in marks.items()
+                        ]
+                        size = {"width": picture.width, "height": picture.height}
+                        _send(replies, {**size, "marks": boxes}, picture.image)
+                    if _memory() > MOST_MEMORY:
+                        return
+                    if first_page_at and time.monotonic() - first_page_at > STEP_SECONDS:
+                        done = False
+                        break
         except Exception as exc:
             _send(replies, {"failed": f"{type(exc).__name__} while opening the file"})
         else:
-            _send(replies, {"done": True})
+            _send(replies, {"done": done})
         _allow(0)
 
 

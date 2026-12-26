@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from gct.ingest import pictures as drawing
+from gct.ingest.apart import Attempt
 from gct.library import Library, pictures, usual
 
 
@@ -48,7 +49,7 @@ class DrawsHere:
     """Draws in this process, not in the separate one, so a test can replace how a page is drawn."""
 
     def draw(self, document_id, original, suffix, pages, passages=(), stop=None):
-        return drawing.draw_pages(original(), suffix, pages, passages), None
+        return Attempt(drawing.draw_pages(original(), suffix, pages, passages), list(pages))
 
 
 @pytest.fixture

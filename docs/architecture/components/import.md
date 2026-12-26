@@ -82,7 +82,8 @@ pictures of pages and slides for the window.
   files, so one page can crash it, never end or ask for all the Mac's memory. The helper sends the file
   to a small Python process and gets pictures back; that process ends itself when a page takes over 20
   seconds of work or two minutes in all, or when it holds over 3 GB. The page it was on is recorded as one without a picture, so no
-  later start tries it again, and the rest are drawn by a new process. After three such pages the file
+  later start tries it again, and the rest are drawn by a new process. Finished pictures are saved
+  every few seconds, so slow pages are not drawn from the beginning again after quitting. After three such pages the file
   is left without its remaining pictures. The process gets none of the helper's settings, answers in
   plain data, ends after 20 seconds without work, and ends when the helper does.
 - **The parser reads the bytes the library will save.** The importer reads the original once into
