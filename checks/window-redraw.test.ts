@@ -1412,6 +1412,70 @@ test("after a double click on Ask, a chat or New chat, what is typed lands in th
 	),
 );
 
+test("a double click on Send sends once and stops nothing, also when the hand is unsteady or the answer is already in, and what is typed next lands in the message box", { skip }, async (t: TestContext) => {
+	const send = q(".composer .send");
+	const calls = (page: WindowPage): Promise<{ asks: number; stops: number }> =>
+		page.evaluate("Object.fromEntries([['asks', 'ask'], ['stops', 'stopAsk']].map(([name, call]) => [name, __harness.calls.filter((each) => each.call === call).length]))");
+	const sentOnce = { asks: 1, stops: 0 };
+	for (const [askDelay, inNewChat] of [[60_000, false], [60_000, true], [0, false], [0, true]] as const) {
+		for (const secondCounts of [2, 1]) {
+			await withWindow(t, `set=small&replies=2&askDelay=${String(askDelay)}`, async (page) => {
+				const what = `${inNewChat ? "a new chat" : "an open chat"}, ${askDelay === 0 ? "answered at once" : "still answering"}, the second press counts as ${String(secondCounts)}`;
+				await (inNewChat ? openHydrology(page) : openChat(page, 2));
+				await page.click(questionBox);
+				await page.type("What is base flow?");
+				const { x, y } = await page.centreOf(send);
+				await page.pressAt(x, y);
+				await page.pressAt(x + 2, y + 1, secondCounts);
+				await page.type("How is it measured?");
+				assert.deepEqual(await calls(page), sentOnce, what);
+				assert.equal(await page.evaluate<string>(`${questionBox}.value`), "How is it measured?", what);
+			});
+		}
+	}
+});
+
+test("Stop counts a press right after Return, right after a click on another part of Send, and on the same spot once a double click is over; pressed twice it stops once, does not send again and keeps the cursor in the message box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=60000", async (page) => {
+		const [send, stop] = [q(".composer .send"), q(".composer .stop-answer")];
+		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
+		const asks = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'ask').length");
+		const isBack = `${send} !== null && ${questionBox}.value === "What is base flow?"`;
+		await openChat(page, 2);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		const { x, y } = await page.centreOf(send);
+
+		await page.key("Enter", "Enter", 13);
+		await page.pressAt(x, y);
+		await page.waitFor(isBack);
+		assert.equal(await stops(), 1, "after Return");
+
+		await page.wait(800);
+		await page.pressAt(x, y);
+		await page.pressAt(x - 11, y);
+		await page.waitFor(isBack);
+		assert.equal(await stops(), 2, "a press elsewhere on the button is a press of its own");
+
+		await page.wait(800);
+		await page.pressAt(x, y);
+		await page.wait(800);
+		await page.pressAt(x, y);
+		await page.pressAt(x, y);
+		await page.waitFor(isBack);
+		assert.deepEqual([await stops(), await asks()], [3, 3], "a second press on Stop does not send the question again");
+
+		await page.evaluate("(() => { const ask = tutor.stopAsk; tutor.stopAsk = () => { setTimeout(ask, 800); return Promise.resolve(); }; })()");
+		await page.wait(800);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${stop} !== null`);
+		await page.pressAt(x, y);
+		assert.equal(await page.evaluate<boolean>(`${stop}.disabled`), true, "stopping takes a while");
+		await page.pressAt(x, y, 2);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true, "a double click on Stop leaves the cursor in the message box");
+	}),
+);
+
 test("each of several quick presses on the × of a picked file removes one file, also when the next file's × has slid under the pointer", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const picked = (): Promise<number> => page.evaluate<number>("document.querySelectorAll('.composer .aim').length");

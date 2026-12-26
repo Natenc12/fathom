@@ -904,23 +904,32 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 }
 
 const longestDoubleClick = 2000;
+const unsteadyDoubleClick = { ms: 700, px: 5 };
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
 	return first === button || (repeats !== null && repeats === button?.getAttribute("data-repeats"));
 }
 
+function sendsOrStops(button: PageElement | null): boolean {
+	return ["send", "stop-answer"].includes(button?.getAttribute("class") ?? "");
+}
+
 function pressOnce(root: PageRoot): void {
 	let first: PageElement | null = null;
+	let began = { time: 0, x: 0, y: 0 };
 	let last = 0;
 	let ignored = false;
 	root.addEventListener("mousedown", (event) => {
 		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
 		const time = event.timeStamp ?? 0;
-		const again = (event.detail ?? 0) > 1 && time - last <= longestDoubleClick;
+		const { clientX: x = 0, clientY: y = 0 } = event;
+		const unsteady = sendsOrStops(first) && time - began.time <= unsteadyDoubleClick.ms && Math.max(Math.abs(x - began.x), Math.abs(y - began.y)) <= unsteadyDoubleClick.px;
+		const again = unsteady || ((event.detail ?? 0) > 1 && time - last <= longestDoubleClick);
 		last = time;
 		if (!again) {
 			first = button;
+			began = { time, x, y };
 			if (button !== null) {
 				pressedAfresh.add(button);
 			}
@@ -931,7 +940,7 @@ function pressOnce(root: PageRoot): void {
 		}
 	});
 	root.addEventListener("click", (event) => {
-		if (ignored && (event.detail ?? 0) > 1) {
+		if (ignored && (event.detail ?? 0) > 0) {
 			event.preventDefault();
 			event.stopPropagation?.();
 		}

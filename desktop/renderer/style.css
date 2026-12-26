@@ -2262,6 +2262,11 @@ kbd {
 	opacity: 0.5;
 }
 
+.send:disabled,
+.stop-answer:disabled {
+	pointer-events: none;
+}
+
 .mic.on {
 	background: var(--ac-fill);
 	color: var(--on-ac);
