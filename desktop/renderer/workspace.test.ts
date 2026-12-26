@@ -976,7 +976,7 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 		{ batch: 1, step: "started", file: notes },
 		{ batch: 1, step: "finished", file: notes, imported: true, message: alreadyIn, length: null },
 		{ batch: 1, step: "started", file: lab },
-		{ batch: 1, step: "finished", file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages).", length: "6 pages" },
+		{ batch: 1, step: "finished", file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages).", length: "6 pages" },
 	];
 	const ended = run(asked, ...progress.map((each): Message => ({ kind: "progress", progress: each }))).workspace;
 	assert.deepEqual(withClass(view(ended), "added").map(texts), ["rivers-lab.pdfAdded"]);
@@ -990,7 +990,7 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 			className: given.hydrology,
 			files: [
 				{ file: notes, imported: true, message: alreadyIn },
-				{ file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." },
+				{ file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages)." },
 			],
 		},
 	}).workspace;
@@ -1000,13 +1000,13 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 test("partly scanned file: the tutor's words about the pages it cannot search show under the name the file has in the class, above the class's files and under the refusal the files were added from, until the file is deleted", () => {
 	const reader = "/Users/student/Course files/course-reader.pdf";
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
-	const partly = "Imported course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text Fathom can search.";
+	const partly = "Added course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text Fathom can search.";
 	const saved = { id: "d-77e1", filename: "course-reader (2).pdf", length: "41 pages", unit: "page", pageCount: 41, addedAt: null, firstPage: "Course reader" } as const;
 	const withSaved = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, saved] } : each)) : [];
 	const ends = (batch: number): Message[] => [
 		{ kind: "progress", progress: { batch, step: "finished", file: reader, imported: true, message: partly, length: "41 pages", partlyRead: saved.id } },
-		{ kind: "progress", progress: { batch, step: "finished", file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages).", length: "6 pages" } },
-		{ kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [{ file: reader, imported: true, message: partly }, { file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." }] } },
+		{ kind: "progress", progress: { batch, step: "finished", file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages).", length: "6 pages" } },
+		{ kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [{ file: reader, imported: true, message: partly }, { file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages)." }] } },
 		{ kind: "classes", view: { shown: "classes", classes: withSaved } },
 	];
 	const row = `PDFcourse-reader (2).pdf${partly}`;
@@ -4618,7 +4618,7 @@ test("Guide me: a Stop of files added on a guide's card says how it ended in a n
 test("Guide me (issue 846): Ask again once the files are added leaves the line that they were added with the guide that ended", () => {
 	const refused = run(started().workspace, notCoveredGuide).workspace;
 	const file = "/Users/student/field-notes.pdf";
-	const ended = { file, imported: true, message: "Imported field-notes.pdf (6 pages)." };
+	const ended = { file, imported: true, message: "Added field-notes.pdf (6 pages)." };
 	const adding = run(refused, clicked(button(guideCard(refused), "Add files that cover it")), { kind: "chose", paths: [file] }).workspace;
 	const done = withNewFile(run(adding, { kind: "progress", progress: { batch: adding.batch, step: "finished", length: "6 pages", ...ended } }, { kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [ended] } }).workspace);
 	assert.match(texts(guideCard(done)), /1 of 1 file added\./);
@@ -10739,13 +10739,13 @@ test("a file added under another name, because its class has one with that name,
 		return run(addFiles(inHydrology).workspace, { kind: "chose", paths: files.map(([file]) => `/a/${file}`) }, ...steps, { kind: "imported", view }, inTheList, { kind: "tab", tab: "files" }).workspace;
 	};
 	const note = (now: Workspace): string => texts(only(withClass(view(now), "note")));
-	const one = added(["Week 1 (a+b).pdf", "Imported Week 1 (a+b) (2).pdf (4 pages)."]);
+	const one = added(["Week 1 (a+b).pdf", "Added Week 1 (a+b) (2).pdf (4 pages)."]);
 	const words = "1 of 1 file added. Added as \u201cWeek 1 (a+b) (2).pdf\u201d: its name was taken.";
 	assert.equal(note(one), words);
-	assert.deepEqual(said(run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["/a/n.pdf"] }, { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/n.pdf", imported: true, message: "Imported n (3).pdf (1 page).", length: "1 page" } }, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "/a/n.pdf", imported: true, message: "" }] } }, inTheList).workspace).filter((each) => each.includes("Added as")), ["1 of 1 file added. Added as \u201cn (3).pdf\u201d: its name was taken."]);
-	assert.equal(note(added(["a.pdf", "Imported a (2).pdf (4 pages)."], ["b.pdf", "Imported b.pdf (4 pages)."], ["c.pptx", "Imported c (2).pptx (4 slides)."])), "3 of 3 files added. Added as \u201ca (2).pdf\u201d and \u201cc (2).pptx\u201d: their names were taken.");
-	assert.equal(note(added(["notes (2).pdf", "Imported notes (2).pdf (4 pages)."])), "1 of 1 file added.");
-	assert.equal(note(added(...["a", "b", "c", "d"].map((each): [string, string] => [`${each}.pdf`, `Imported ${each} (2).pdf (4 pages).`]))), "4 of 4 files added. 4 were given a number: their names were taken.");
+	assert.deepEqual(said(run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["/a/n.pdf"] }, { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/n.pdf", imported: true, message: "Added n (3).pdf (1 page).", length: "1 page" } }, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "/a/n.pdf", imported: true, message: "" }] } }, inTheList).workspace).filter((each) => each.includes("Added as")), ["1 of 1 file added. Added as \u201cn (3).pdf\u201d: its name was taken."]);
+	assert.equal(note(added(["a.pdf", "Added a (2).pdf (4 pages)."], ["b.pdf", "Added b.pdf (4 pages)."], ["c.pptx", "Added c (2).pptx (4 slides)."])), "3 of 3 files added. Added as \u201ca (2).pdf\u201d and \u201cc (2).pptx\u201d: their names were taken.");
+	assert.equal(note(added(["notes (2).pdf", "Added notes (2).pdf (4 pages)."])), "1 of 1 file added.");
+	assert.equal(note(added(...["a", "b", "c", "d"].map((each): [string, string] => [`${each}.pdf`, `Added ${each} (2).pdf (4 pages).`]))), "4 of 4 files added. 4 were given a number: their names were taken.");
 });
 
 test("screen reader: files refused in a class that is not on screen are named in a notice, and said once, with how many were added, when the class lists them", () => {

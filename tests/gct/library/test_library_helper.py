@@ -249,8 +249,8 @@ def test_every_step_through_the_helper_matches_the_tutor_command(
     assert [each["imported"] for each in files] == [True, True]
     assert out.splitlines()[:2] == [each["message"] for each in files]
     assert out.splitlines()[:2] == [
-        "Imported hydrology-notes.pdf (4 pages).",
-        "Imported groundwater-slides.pptx (2 slides).",
+        "Added hydrology-notes.pdf (4 pages).",
+        "Added groundwater-slides.pptx (2 slides).",
     ]
 
     listed = result(helper.request("list")[1])
@@ -353,21 +353,21 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
         ]
 
     assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
-        *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
+        *steps(pdf, "page", len(PDF_PAGES), "Added hydrology-notes.pdf (4 pages).", "4 pages"),
         *steps(
             pptx,
             "slide",
             len(PPTX_SLIDES),
-            "Imported groundwater-slides.pptx (2 slides).",
+            "Added groundwater-slides.pptx (2 slides).",
             "2 slides",
         ),
     ]
     assert result(reply)["files"] == [
-        {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."},
+        {"file": str(pdf), "imported": True, "message": "Added hydrology-notes.pdf (4 pages)."},
         {
             "file": str(pptx),
             "imported": True,
-            "message": "Imported groundwater-slides.pptx (2 slides).",
+            "message": "Added groundwater-slides.pptx (2 slides).",
         },
     ]
 
@@ -383,7 +383,7 @@ def test_a_file_added_under_a_new_name_is_reported_with_that_name(start, tmp_pat
 
     progress, reply = helper.request("import", **HYDROLOGY, files=[str(each) for each in files])
 
-    messages = ["Imported Week 1.pdf (1 page).", "Imported Week 1 (2).pdf (2 pages)."]
+    messages = ["Added Week 1.pdf (1 page).", "Added Week 1 (2).pdf (2 pages)."]
     assert [each["message"] for each in progress if each["step"] == "finished"] == messages
     assert result(reply)["files"] == [
         {"file": str(file), "imported": True, "message": message}
@@ -412,9 +412,9 @@ def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tm
     assert reply["result"] == {
         "class": "Hydrology",
         "files": [
-            {"file": str(before), "imported": True, "message": "Imported Before.pdf (1 page)."},
+            {"file": str(before), "imported": True, "message": "Added Before.pdf (1 page)."},
             {"file": str(broken), "imported": False, "message": refused},
-            {"file": str(after), "imported": True, "message": "Imported After.pdf (1 page)."},
+            {"file": str(after), "imported": True, "message": "Added After.pdf (1 page)."},
         ],
     }
 
@@ -450,7 +450,7 @@ def test_a_failed_request_gets_the_windows_words_and_the_helper_answers_the_next
 
     imported = result(helper.request("import", **HYDROLOGY, files=[str(pdf)])[1])
     assert imported["files"] == [
-        {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."}
+        {"file": str(pdf), "imported": True, "message": "Added hydrology-notes.pdf (4 pages)."}
     ]
     asked = result(helper.request("ask", **HYDROLOGY, question="What is base flow?")[1])
     assert asked["state"] == "GROUNDED"
@@ -487,7 +487,7 @@ def test_a_missing_file_is_refused_in_the_windows_words_while_the_terminal_keeps
             {
                 "file": str(pdf),
                 "imported": True,
-                "message": "Imported hydrology-notes.pdf (4 pages).",
+                "message": "Added hydrology-notes.pdf (4 pages).",
             },
             {"file": str(missing), "imported": False, "message": in_the_window},
         ],
@@ -562,7 +562,7 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert "partly_read" not in plain
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]
-    assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
+    assert str(second["message"]).startswith(f"Added {names[second['partly_read']]} (")
 
 
 UNREADABLE = {

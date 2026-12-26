@@ -471,7 +471,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         imported.append(file.name)
         first_running.set()
         release.wait(30)
-        return True, f"Imported {file.name} (1 page).", "1 page"
+        return True, f"Added {file.name} (1 page).", "1 page"
 
     monkeypatch.setattr(cli, "_import_one", import_a_file)
 
@@ -496,7 +496,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         "class": "Hydrology",
         "stopped": True,
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf (1 page)."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf (1 page)."},
             {"file": "b.pdf", "imported": False, "message": NOT_STARTED},
             {"file": "c.pdf", "imported": False, "message": NOT_STARTED},
         ],
@@ -515,7 +515,7 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     monkeypatch.setattr(
         cli,
         "_import_one",
-        lambda library, target, file, **_: (True, f"Imported {file.name}.", "1 page"),
+        lambda library, target, file, **_: (True, f"Added {file.name}.", "1 page"),
     )
 
     lines.put(_line(7, "import", **{"class": "Hydrology", "files": ["a.pdf", "b.pdf"]}))
@@ -527,8 +527,8 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     assert reply["result"] == {
         "class": "Hydrology",
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf."},
-            {"file": "b.pdf", "imported": True, "message": "Imported b.pdf."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf."},
+            {"file": "b.pdf", "imported": True, "message": "Added b.pdf."},
         ],
     }
 

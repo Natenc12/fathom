@@ -253,7 +253,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 	sent.progress({ ...progress, step: "started", file: "/a.pdf" });
 	sent.progress({ ...progress, step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 });
 	sent.progress({ ...progress, step: "read", file: "/a.pdf", unit: "chapter", number: 2, of: 4 });
-	sent.progress({ ...progress, step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" });
+	sent.progress({ ...progress, step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (4 pages).", length: "4 pages" });
 	sent.progress({ ...progress, step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null });
 	helper.answer(
 		0,
@@ -261,7 +261,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 		{
 			class: "Hydrology",
 			files: [
-				{ file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages)." },
+				{ file: "/a.pdf", imported: true, message: "Added a.pdf (4 pages)." },
 				{ file: "/notes.txt", imported: false, message: refusal },
 			],
 		},
@@ -272,7 +272,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 	assert.deepEqual(steps, [
 		{ step: "started", file: "/a.pdf" },
 		{ step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 },
-		{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" },
+		{ step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (4 pages).", length: "4 pages" },
 		{ step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null },
 	]);
 });
@@ -280,7 +280,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 test("an import passes on which saved file was only partly read, and nothing else in that field", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
-	const message = "Imported reader (2).pdf (41 pages). Answers cannot use 40 of its pages.";
+	const message = "Added reader (2).pdf (41 pages). Answers cannot use 40 of its pages.";
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/reader.pdf"], (step) => {
 		steps.push(step);
 	});
@@ -402,8 +402,8 @@ test("an import with a refused file comes back done with each file's outcome, no
 		{
 			class: "Hydrology",
 			files: [
-				{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Imported hydrology-notes.pdf (4 pages)." },
-				{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Imported field-trip.pptx (2 slides)." },
+				{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Added hydrology-notes.pdf (4 pages)." },
+				{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Added field-trip.pptx (2 slides)." },
 				{ file: missing, imported: false, message: refusal },
 			],
 		},
@@ -415,8 +415,8 @@ test("an import with a refused file comes back done with each file's outcome, no
 		className: "Hydrology",
 		stopped: false,
 		files: [
-			{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Imported hydrology-notes.pdf (4 pages)." },
-			{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Imported field-trip.pptx (2 slides)." },
+			{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Added hydrology-notes.pdf (4 pages)." },
+			{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Added field-trip.pptx (2 slides)." },
 			{ file: missing, imported: false, message: refusal },
 		],
 	});
@@ -443,23 +443,23 @@ test("a second import, in any class, waits until the first ends, and nothing sli
 	assert.deepEqual(helper.ops(), ["import"]);
 
 	void calls.addClass("Botany");
-	helper.answer(0, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }] });
+	helper.answer(0, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }] });
 	assert.deepEqual(await first, {
 		shown: "done",
 		className: "Hydrology",
 		stopped: false,
-		files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
+		files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }],
 	});
 	await settled();
 
 	assert.deepEqual(helper.ops(), ["import", "add-class", "list", "import"]);
 	assert.equal(helper.sent[3]?.fields["class"], "Geology");
-	helper.answer(3, true, { class: "Geology", files: [{ file: "/b.pdf", imported: true, message: "Imported b.pdf (1 page)." }] });
+	helper.answer(3, true, { class: "Geology", files: [{ file: "/b.pdf", imported: true, message: "Added b.pdf (1 page)." }] });
 	assert.deepEqual(await second, {
 		shown: "done",
 		className: "Geology",
 		stopped: false,
-		files: [{ file: "/b.pdf", imported: true, message: "Imported b.pdf (1 page)." }],
+		files: [{ file: "/b.pdf", imported: true, message: "Added b.pdf (1 page)." }],
 	});
 });
 
@@ -470,8 +470,8 @@ test("the helper process's progress lines reach the request they belong to, befo
 			const { id } = JSON.parse(line);
 			const say = (message) => process.stdout.write(JSON.stringify({ id, ...message }) + "\\n");
 			say({ type: "progress", step: "started", file: "/a.pdf" });
-			say({ type: "progress", step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page).", length: "1 page" });
-			say({ type: "reply", ok: true, result: { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }] }, error: null });
+			say({ type: "progress", step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (1 page).", length: "1 page" });
+			say({ type: "reply", ok: true, result: { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }] }, error: null });
 		});
 	`;
 	const helper = new Helper(
@@ -487,11 +487,11 @@ test("the helper process's progress lines reach the request they belong to, befo
 			shown: "done",
 			className: "Hydrology",
 			stopped: false,
-			files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
+			files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }],
 		});
 		assert.deepEqual(steps, [
 			{ step: "started", file: "/a.pdf" },
-			{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page).", length: "1 page" },
+			{ step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (1 page).", length: "1 page" },
 		]);
 	} finally {
 		await helper.stop();
