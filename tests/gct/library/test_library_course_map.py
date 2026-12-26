@@ -565,6 +565,9 @@ def test_the_map_reads_the_pages_again_only_when_the_files_of_the_class_change(
     }
     assert reads() == 2
 
+    monkeypatch.setattr(Library, "page_passages", lambda *_: {})
+    assert reads() == 2, "the passage behind each page is part of what is kept"
+
 
 def test_a_class_with_no_files_has_an_empty_map_and_an_unknown_class_is_refused(
     helper: Callable[..., Reply],
