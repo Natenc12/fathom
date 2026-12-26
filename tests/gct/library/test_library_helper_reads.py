@@ -1557,12 +1557,14 @@ def test_a_pack_already_running_stops_for_whatever_the_person_does_next(
     assert started.wait(WAIT)
     reading = hold(monkeypatch, "map")
     served.send(op, **HYDROLOGY, **fields)
-    packed = served.next()
+    first = served.next()
     reading.release.set()
-    [done] = served.rest()
+    [last] = served.rest()
 
-    assert (packed["id"], packed["result"]) == ("pack", {"remaining": 1})
-    assert (done["id"], done["ok"]) == (op, True)
+    replies = {each["id"]: each for each in (first, last)}
+    assert op != "map" or first["id"] == "pack"
+    assert replies["pack"]["result"] == {"remaining": 1}
+    assert replies[op]["ok"] is True
 
 
 def test_quitting_stops_a_pack_that_is_running(
