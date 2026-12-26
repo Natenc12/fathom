@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, nothingSaid, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding } from "./workspace.ts";
+import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -67,7 +67,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 		capture?: boolean,
 	) => void;
@@ -141,7 +141,7 @@ function clearedBy(message: Message): string | undefined {
 }
 
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.failedAsk === now.failedAsk) || (message.kind === "review" && message.message.kind === "typed");
+	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit) || (message.kind === "review" && message.message.kind === "typed");
 }
 
 interface Around {
@@ -674,7 +674,7 @@ function inside(place: PageElement | null, selector: string): boolean {
 }
 
 function opensPage(before: Workspace, now: Workspace): boolean {
-	return now.reading !== undefined && now.reading !== before.reading;
+	return (now.reading !== undefined && now.reading !== before.reading) || (now.viewing !== undefined && now.viewing !== before.viewing);
 }
 
 function changesChatOrClass(message: Message | undefined): boolean {
@@ -727,8 +727,13 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	}
 	switch (message?.kind) {
 		case "undo": {
-			const restored = before.pending.find((held) => held.id === before.toast?.id)?.target;
-			return restored === undefined ? undefined : () => [...rowOf(root, restored, now.chosen === undefined), ...ownerAndHeading(root, restored)];
+			const pressed = noticesOf(before).find((each) => each.id === (message.id ?? before.toast?.id));
+			const restored = before.pending.find((held) => held.id === pressed?.id)?.target;
+			if (restored !== undefined) {
+				return () => [...rowOf(root, restored, now.chosen === undefined), ...ownerAndHeading(root, restored)];
+			}
+			const undone = pressed?.undo;
+			return undone?.kind === "unmove" ? () => rowOf(root, { kind: "chat", className: undone.to, conversation: undone.conversation }, false) : undefined;
 		}
 		case "moved": {
 			const { view } = message;
@@ -743,9 +748,14 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	}
 }
 
+function neighbours(places: PageElement[], from: PageElement | null): PageElement[] {
+	const at = places.findIndex((each) => each === from);
+	return at === -1 ? [] : [...places.slice(at + 1), ...places.slice(0, at).reverse()];
+}
+
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
-	if (nodeOf(spot)?.tag !== "button") {
+	if (!["button", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
 		spot.setAttribute("tabindex", "-1");
 	}
 	spot.focus({ preventScroll: true });
@@ -892,6 +902,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			}
 			return;
 		}
+		case "removeFailed":
+			(root.querySelector('[name="question"]') ?? root.querySelector(".empty h2"))?.focus({ preventScroll: true });
+			return;
 		case "workOut":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
@@ -912,6 +925,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
+		case "failed-chat":
+		case "askAgain":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -928,7 +943,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		}
 		case "shown":
 			if (message.className === now.chosen) {
-				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.failedAsk?.leftByQuit !== undefined ? "end" : "nearest" });
+				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.leftByQuit !== undefined ? "end" : "nearest" });
 			}
 			return;
 		case "topic-shut":
@@ -963,17 +978,20 @@ function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Worksp
 	if (answered && !guiding && questionStarts < chatStarts - 1) {
 		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
 	}
+	if (answered) {
+		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
+	}
 	if (answered && guiding && now.guides[now.chosen ?? ""]?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
 }
 
 function chatPlace(now: Workspace, className: string): string | undefined {
-	const { conversation, opening, failed } = talkOf(now, className);
-	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : askPlace(className, conversation);
+	const { conversation, newChat = 0, opening, failed } = talkOf(now, className);
+	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : askPlace(className, conversation ?? -newChat);
 }
 
-function askPlace(className: string, conversation: number | null | undefined): string {
+function askPlace(className: string, conversation: number | undefined): string {
 	return `ask\u0000${className}\u0000${String(conversation)}`;
 }
 
@@ -1184,6 +1202,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
+			const leavesBox = inside(held, ".toast, .aims");
+			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			const returnToPlace = leavePlace(before, now, message);
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
@@ -1214,7 +1234,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			if (returns && cursor() === null && !changesChatOrClass(message)) {
-				const returnTo = closes ? cameFrom : panelOpener(root, panelFrom);
+				const card = now.viewing === undefined && before.viewing !== undefined ? root.querySelector(`[data-file="${before.viewing.id}"]`) : null;
+				const returnTo = closes ? cameFrom : (card ?? panelOpener(root, panelFrom));
 				(message?.kind === "made" ? root.querySelector(".empty h2") : returnTo)?.focus({ preventScroll: true });
 				land();
 				if (cursor() === null) {
@@ -1234,6 +1255,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			land();
+			for (const place of leavesBox ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
+				if (cursor() === null && place !== null) {
+					rest(place);
+				}
+			}
 			const answer = reply?.querySelector(".worked-answer") ?? null;
 			if (cursor() === null && answer !== null) {
 				rest(answer);
@@ -1293,6 +1319,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			return;
 		}
 		const step = update(now, message);
+		if (message.kind === "attend") {
+			now = step.workspace;
+			send(step.requests ?? [], dispatch);
+			return;
+		}
 		if (pageShowsAlready(now, message, step.workspace)) {
 			now = step.workspace;
 			keepUnanswered(dispatch);
@@ -1391,14 +1422,30 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	pressOnce(root);
 	moveByKey(root, dispatch);
+	let pointed = false;
+	const attend = (): void => {
+		const on = pointed || inside(root.ownerDocument.activeElement, ".toast");
+		const held = heldByAttention(now);
+		if (held !== undefined && on !== held) {
+			dispatch({ kind: "attend", on });
+		}
+	};
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
+		pointed = inside(event.target as PageElement | null, ".toast");
+		attend();
+	});
+	root.addEventListener("pointerout", (event) => {
+		pointed = inside((event.relatedTarget ?? null) as PageElement | null, ".toast");
+		attend();
 	});
 	root.addEventListener("focusin", (event) => {
 		owed = undefined;
 		places = undefined;
 		placePreview(event.target);
+		attend();
 	});
+	root.addEventListener("focusout", attend);
 	send([{ call: "listClasses", ticket: now.classTicket }, { call: "status" }, { call: "look" }], dispatch);
 	return dispatch;
 }
