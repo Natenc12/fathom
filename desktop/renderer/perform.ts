@@ -1,5 +1,5 @@
 import type { TutorBridge } from "./contract.ts";
-import { askPaced, realTimers } from "./pacing.ts";
+import { askPaced, orUnfinished, realTimers } from "./pacing.ts";
 import type { Timers } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
@@ -10,9 +10,14 @@ export interface Clipboard {
 export function performOne(request: Request, reply: (message: Message) => void, tutor: TutorBridge, clipboard: Clipboard, timers: Timers = realTimers()): void {
 	switch (request.call) {
 		case "status":
-			void tutor.status().then((view) => {
-				reply({ kind: "status", view });
-			});
+			tutor.status().then(
+				(view) => {
+					reply({ kind: "status", view });
+				},
+				() => {
+					reply({ kind: "status", view: { shown: "ready", claude: { state: "unknown" } } });
+				},
+			);
 			return;
 		case "signIn":
 			tutor.signIn().then(
@@ -41,12 +46,12 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			);
 			return;
 		case "drawPage":
-			void tutor.pagePicture(request.className, request.passageId, request.page).then((view) => {
+			void orUnfinished(tutor.pagePicture(request.className, request.passageId, request.page)).then((view) => {
 				reply({ kind: "drew", className: request.className, passageId: request.passageId, page: request.page, view });
 			});
 			return;
 		case "openInPreview":
-			void tutor.openInPreview(request.className, request.passageId, request.page).then((view) => {
+			void orUnfinished(tutor.openInPreview(request.className, request.passageId, request.page)).then((view) => {
 				reply({ kind: "previewed", className: request.className, passageId: request.passageId, page: request.page, view });
 			});
 			return;
@@ -72,35 +77,40 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			void tutor.stopListening();
 			return;
 		case "courseMap":
-			void tutor.courseMap(request.className).then((view) => {
+			void orUnfinished(tutor.courseMap(request.className)).then((view) => {
 				reply({ kind: "mapped", className: request.className, ticket: request.ticket, view });
 			});
 			return;
 		case "thumbnails": {
 			const { className, file, pages, documentId } = request;
 			const result = documentId === undefined ? tutor.thumbnails(className, file, pages) : tutor.thumbnails(className, file, pages, documentId);
-			void result.then((view) => {
+			void orUnfinished(result).then((view) => {
 				reply({ kind: "thumbed", view });
 			});
 			return;
 		}
 		case "listClasses":
-			void tutor.listClasses().then((view) => {
+			void orUnfinished(tutor.listClasses()).then((view) => {
 				reply({ kind: "classes", ticket: request.ticket, view });
 			});
 			return;
 		case "addClass":
-			void tutor.addClass(request.name).then((view) => {
+			void orUnfinished(tutor.addClass(request.name)).then((view) => {
 				reply({ kind: "made", view });
 			});
 			return;
 		case "chooseFiles":
-			void tutor.chooseFiles().then((paths) => {
-				reply({ kind: "chose", paths });
-			});
+			tutor.chooseFiles().then(
+				(paths) => {
+					reply({ kind: "chose", paths });
+				},
+				() => {
+					reply({ kind: "chooserFailed" });
+				},
+			);
 			return;
 		case "importFiles":
-			void tutor.importFiles(request.className, request.paths, request.batch).then((view) => {
+			void orUnfinished(tutor.importFiles(request.className, request.paths, request.batch)).then((view) => {
 				reply({ kind: "imported", view });
 			});
 			return;
@@ -128,7 +138,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "checkAnswer":
-			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
+			void orUnfinished(tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer)).then((view) => {
 				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view });
 			});
 			return;
@@ -138,47 +148,47 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		}
 		case "openSource":
-			void tutor.openSource(request.className, request.passageId).then((view) => {
+			void orUnfinished(tutor.openSource(request.className, request.passageId)).then((view) => {
 				reply({ kind: "source", view: "className" in view ? view : { ...view, className: request.className, passageId: request.passageId } });
 			});
 			return;
 		case "peekSource":
-			void tutor.openSource(request.className, request.passageId).then((view) => {
+			void orUnfinished(tutor.openSource(request.className, request.passageId)).then((view) => {
 				reply({ kind: "peeked", view });
 			});
 			return;
 		case "reviewOverview":
-			void tutor.reviewOverview().then((view) => {
+			void orUnfinished(tutor.reviewOverview()).then((view) => {
 				reply({ kind: "review", message: { kind: "overview", view } });
 			});
 			return;
 		case "startReview":
-			void tutor.startReview(request.className, request.scope ?? null).then((view) => {
+			void orUnfinished(tutor.startReview(request.className, request.scope ?? null)).then((view) => {
 				reply({ kind: "review", message: { kind: "started", ticket: request.ticket, view } });
 			});
 			return;
 		case "checkReview":
-			void tutor.checkReview(request.className, request.question, request.answer).then((view) => {
+			void orUnfinished(tutor.checkReview(request.className, request.question, request.answer)).then((view) => {
 				reply({ kind: "review", message: { kind: "graded", ticket: request.ticket, view } });
 			});
 			return;
 		case "moreReview":
-			void tutor.moreReview(request.className, request.scope ?? null).then((view) => {
+			void orUnfinished(tutor.moreReview(request.className, request.scope ?? null)).then((view) => {
 				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
 			});
 			return;
 		case "addReview":
-			void tutor.addReview(request.className, request.passageId).then((view) => {
+			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
 				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
 			});
 			return;
 		case "listConversations":
-			void tutor.listConversations(request.className).then((view) => {
+			void orUnfinished(tutor.listConversations(request.className)).then((view) => {
 				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });
 			});
 			return;
 		case "showConversation":
-			void tutor.showConversation(request.className, request.conversation).then((view) => {
+			void orUnfinished(tutor.showConversation(request.className, request.conversation)).then((view) => {
 				reply({ kind: "shown", className: request.className, ticket: request.ticket, view });
 			});
 			return;
@@ -189,7 +199,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			reply({ kind: "clock", clock: { at: timers.now(), hour: new Date().getHours() } });
 			return;
 		case "renameFile":
-			void tutor.renameFile(request.className, request.fileId, request.name).then((view) => {
+			void orUnfinished(tutor.renameFile(request.className, request.fileId, request.name)).then((view) => {
 				reply({ kind: "renamed-file", className: request.className, id: request.fileId, view });
 			});
 			return;
@@ -199,37 +209,37 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "renameClass":
-			void tutor.renameClass(request.name, request.to).then((view) => {
+			void orUnfinished(tutor.renameClass(request.name, request.to)).then((view) => {
 				reply({ kind: "renamed-class", name: request.name, view });
 			});
 			return;
 		case "deleteClass":
-			void tutor.deleteClass(request.name).then((view) => {
+			void orUnfinished(tutor.deleteClass(request.name)).then((view) => {
 				reply({ kind: "removed", id: request.id, view });
 			});
 			return;
 		case "deleteFile":
-			void tutor.deleteFile(request.className, request.fileId).then((view) => {
+			void orUnfinished(tutor.deleteFile(request.className, request.fileId)).then((view) => {
 				reply({ kind: "removed", id: request.id, view });
 			});
 			return;
 		case "readPage":
-			void tutor.readPage(request.className, request.fileId, request.page).then((view) => {
+			void orUnfinished(tutor.readPage(request.className, request.fileId, request.page)).then((view) => {
 				reply({ kind: "paged", ticket: request.ticket, view });
 			});
 			return;
 		case "renameConversation":
-			void tutor.renameConversation(request.className, request.conversation, request.name).then((view) => {
+			void orUnfinished(tutor.renameConversation(request.className, request.conversation, request.name)).then((view) => {
 				reply({ kind: "renamed-chat", className: request.className, view });
 			});
 			return;
 		case "deleteConversation":
-			void tutor.deleteConversation(request.className, request.conversation).then((view) => {
+			void orUnfinished(tutor.deleteConversation(request.className, request.conversation)).then((view) => {
 				reply({ kind: "removed", id: request.id, view });
 			});
 			return;
 		case "moveConversation":
-			void tutor.moveConversation(request.className, request.conversation, request.to, request.want).then((view) => {
+			void orUnfinished(tutor.moveConversation(request.className, request.conversation, request.to, request.want)).then((view) => {
 				reply({ kind: "moved", from: request.className, number: request.conversation, undoing: request.undoing, view });
 			});
 			return;
