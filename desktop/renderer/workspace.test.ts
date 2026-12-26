@@ -7021,4 +7021,7 @@ test("the note on what Fathom closed on goes with its chat to another class and 
 	const opened = shown(broughtBack({ ...leftByQuit, conversation: 1 }), given.hydrology, 1);
 	const other = shown(run({ ...opened, drafts: { ...opened.drafts, [given.cellBiology]: "What is a cell?" } }, sent, move), given.cellBiology, 7);
 	assert.equal(other.leftByQuit, undefined);
+	const practice = shown(broughtBack(interruptedPractice), given.hydrology, 1);
+	const elsewhere = run(practice, { kind: "pick", className: given.cellBiology }, sent, move).workspace;
+	assert.equal(elsewhere.leftByQuit, undefined, "a chat that is not on screen does not leave its note in another");
 });
