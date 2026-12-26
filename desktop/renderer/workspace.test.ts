@@ -9766,6 +9766,17 @@ test("Return on a blank class name says that a name is needed, once, and makes t
 	}
 });
 
+test("each further Return on a blank class name is said again, in the same words", () => {
+	const asked = (times: number): Node => {
+		const now = run(loaded, { kind: "making", open: true }, ...Array.from({ length: times }, (): Message => ({ kind: "make", name: "" }))).workspace;
+		return only(withClass(view(now), "refused"));
+	};
+	const [once, twice, again] = [texts(asked(1)), texts(asked(2)), texts(asked(3))];
+	assert.notEqual(twice, once);
+	assert.notEqual(again, twice);
+	assert.deepEqual([once, twice.trimEnd(), again.trimEnd()], Array(3).fill("Type a name for the class first."));
+});
+
 test("a file added under another name, because its class has one with that name, is said with its new name where the add ends, once for a screen reader", () => {
 	const inTheList: Message = { kind: "classes", view: given.library };
 	const added = (...files: [string, string][]): Workspace => {

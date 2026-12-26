@@ -1839,6 +1839,8 @@ export interface Pick {
 }
 
 const shownOpens = 3;
+const nameNeeded = "Type a name for the class first.";
+const soTheSameWordsAreSaidAgain = "\u00a0";
 const copyFailed = "Fathom could not copy to the clipboard.";
 
 function citedHere(now: Workspace, className: string): { reply: number; citation: Citation }[] {
@@ -3365,7 +3367,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			const name = message.name.trim();
 			const flushed = commitPending(now, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
 			const cleared = { ...flushed.workspace, refusedName: undefined };
-			return name === "" ? { workspace: { ...cleared, refusedName: "Type a name for the class first." } } : { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
+			if (name === "") {
+				return { workspace: { ...cleared, refusedName: now.refusedName === nameNeeded ? `${nameNeeded}${soTheSameWordsAreSaidAgain}` : nameNeeded } };
+			}
+			return { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
 		}
 		case "add": {
 			if (chosen === undefined || unfinished(now)) {
@@ -4432,7 +4437,6 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 	}
 	const ended = outcome === undefined || changed.some((each) => each.told) ? undefined : outcome.className === now.chosen ? outcome.words : `${outcome.className ?? ""}: ${outcome.words}`;
 	const words = unmarked([ended, ...changed.map((each) => each.words)].filter((part) => part !== undefined).join(" "));
-	const soTheSameWordsAreSaidAgain = "\u00a0";
 	return { ...now, announcement: words === now.announcement ? `${words}${soTheSameWordsAreSaidAgain}` : words, announcedNotice: changed.at(-1)?.id };
 }
 
