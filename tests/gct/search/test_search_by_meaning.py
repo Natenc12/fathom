@@ -286,6 +286,31 @@ def test_preparing_cut_short_keeps_what_was_done_and_the_next_time_does_only_the
     assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS) == []
 
 
+def test_a_file_that_takes_the_place_of_one_deleted_during_preparing_is_still_to_be_prepared(
+    library,
+):
+    hydrology = library.create_class("Hydrology").id
+
+    def add(name: str, text: str) -> str:
+        units = [ParsedUnit(text, name, 1)]
+        return library.save_document(hydrology, name, text.encode(), 1, units).document.id
+
+    old = add("old.pdf", "Base flow is fed by groundwater.")
+    [(place, _)] = library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)
+
+    class SwapsTheFile(Counting):
+        def embed(self, texts):
+            library.delete_document(hydrology, old)
+            add("new.pdf", "Loess is silt laid down by wind.")
+            return super().embed(texts)
+
+    meaning.prepare(library, hydrology, SwapsTheFile())
+
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS) == [
+        (place, "Loess is silt laid down by wind.")
+    ]
+
+
 def test_the_first_question_prepares_only_its_own_class(library):
     history = course_class(library, "his-140")
     hydrology = course_class(library, "hyd-210")
