@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, hidesSignInBanner, needsSignIn, remembered, halfTyped } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf, paletteSelected, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf, paletteSelected, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -720,11 +720,15 @@ function noSolvedProblem({ reply, mode }: Said): boolean {
 	return !reply.nothingMatched && (mode === "example" || mode === "practice");
 }
 
-function refusalText(said: Said): string {
+function refusalText(said: Said, filesMayDiffer: boolean): string {
 	const { reply, mode } = said;
 	const picked = reply.pickedFiles?.length ?? 0;
+	const searchedOthers = filesMayDiffer && picked === 0;
+	if (searchedOthers && (reply.nothingMatched || mode === "answer")) {
+		return reply.nothingMatched ? "Nothing in the files Fathom searched matched this question." : "Fathom did not find what you asked for in the files it searched.";
+	}
 	if (!reply.nothingMatched && mode !== "answer") {
-		const files = picked > 0 ? pickedFilesWords(picked) : "your files for this class";
+		const files = picked > 0 ? pickedFilesWords(picked) : searchedOthers ? "the files it searched" : "your files for this class";
 		return noSolvedProblem(said) ? `Fathom found no solved problem on this in ${files}. Answer now may still answer it.` : `Fathom did not find what you asked for in ${files}.`;
 	}
 	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
@@ -747,16 +751,21 @@ function partlyAnswered(said: Said, index: number): { line: Child[]; box: Child[
 	return { line: [line], box: [box] };
 }
 
+function askAgain(now: Workspace, className: string, message: Message): Node {
+	return press("Ask again", message, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again");
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const partly = reply.state === "PARTIAL" && reply.example === null ? partlyAnswered(said, index) : undefined;
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
-				h("p", { class: "text" }, refusalText(said)),
+				h("p", { class: "text" }, refusalText(said, mayFindMore(now, className, said))),
 				h(
 					"div",
 					{ class: "refused-acts" },
 					noSolvedProblem(said) && press("Answer now", { kind: "answerInstead", reply: index }, { class: "again-button", ...(cannotAsk(now, className) || filesToAnswerFrom(now, className, said) === undefined ? { disabled: "" } : {}) }, "Answer now"),
+					mayFindMore(now, className, said) && askAgain(now, className, { kind: "reaskRefused", reply: index }),
 					press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
 				),
 				...(now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? [importHere(now, className), partlyRead(now, className)] : []),
@@ -764,7 +773,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		: reply.state === "INTEGRITY_FLAGGED"
 			? [
 					h("p", { class: "text" }, "This answer could not be checked against your files, so it is not shown. Your files may still cover it. Try asking again."),
-					press("Ask again", { kind: "reask", question: reply.question, understoodAs: reply.understoodAs }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+					askAgain(now, className, { kind: "reask", question: reply.question, understoodAs: reply.understoodAs }),
 				]
 		: reply.example !== null
 			? [

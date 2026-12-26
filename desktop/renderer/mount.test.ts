@@ -1215,7 +1215,7 @@ test("quit while Claude answered: a question on its own card stays saved while o
 			return open;
 		};
 		const press = (open: ReturnType<typeof started>, words: string): void => {
-			const button = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+			const button = open.root.querySelectorAll("button").findLast((each) => each.textContent === words);
 			assert.ok(button, words);
 			button.fire("click");
 		};
@@ -1435,6 +1435,21 @@ test("failed ask: Ask again and Remove leave the cursor in the message box, not 
 		pressed.focus();
 		pressed.fire("click");
 		assert.equal(focused(open.root), questionField(open.root), words);
+	}
+});
+
+test("Ask again under a refusal and under an answer that could not be checked leaves the cursor in the message box, not nowhere, in Answer now and in Guide me", () => {
+	for (const reply of [{ ...given.refusal, askedAt: "2026-12-01T09:00:00+00:00" }, given.flagged]) {
+		for (const mode of ["answer", "guide"] as const) {
+			const { dispatch, root } = started();
+			dispatch({ kind: "asked", view: given.answered(reply) });
+			dispatch({ kind: "mode", mode });
+			const pressed = root.querySelectorAll("button").find((each) => each.textContent === "Ask again");
+			assert.ok(pressed, reply.state);
+			pressed.focus();
+			pressed.fire("click");
+			assert.equal(focused(root), questionField(root), `${reply.state}, ${mode}`);
+		}
 	}
 });
 

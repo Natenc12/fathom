@@ -970,6 +970,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "chat":
 		case "unsaved-chat":
 		case "askAgain":
+		case "reask":
+		case "reaskRefused":
 		case "answerInstead":
 		case "stopAsk":
 		case "mode":
