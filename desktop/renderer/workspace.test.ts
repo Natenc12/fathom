@@ -2530,6 +2530,66 @@ test("copy (goal): a Copy button under each answer puts the answer, what it left
 	assert.equal(failed.copied, undefined);
 });
 
+function askingInConversation1(): Workspace {
+	const opening = run(listedHydrology, { kind: "chat", className: given.hydrology, conversation: 1 });
+	return run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: given.hydrologyConversation1 }, { kind: "ask", question: "And in winter?" }).workspace;
+}
+
+const chatWaits = "You can open this chat when the answer is in.";
+const newChatWaits = "You can start a new chat when the answer is in.";
+
+test("while an answer is on its way, choosing its chat in Search goes to it, and another chat, a chat with a guide and New chat say why they wait", () => {
+	const asking = askingInConversation1();
+	const [guided] = run(inHydrology, { kind: "guideStart", question: "What is recharge?" }).workspace.guides;
+	assert.ok(guided);
+	const withGuides: Workspace = { ...asking, guides: [{ ...guided, conversation: null, newChat: 99 }, { ...guided, id: guided.id + 1, conversation: 2 }] };
+	const chooses = (from: Workspace, wanted: (message: Message) => boolean, query: string): Workspace => {
+		const now = searching(from, query);
+		const at = paletteResults(now).findIndex(({ message }) => wanted(message));
+		assert.notEqual(at, -1, query);
+		return run(now, { kind: "choose", at }).workspace;
+	};
+	for (const from of [asking, run(asking, { kind: "tab", tab: "files" }).workspace, run(asking, { kind: "home" }).workspace]) {
+		const here = chooses(from, (each) => each.kind === "chat" && each.conversation === 1, "base flow");
+		assert.deepEqual([here.chosen, here.tab, here.palette, here.toast, here.asking], [given.hydrology, "ask", undefined, undefined, asking.asking]);
+		assert.equal(here.talks, asking.talks);
+	}
+	for (const [from, wanted, query, words] of [
+		[asking, (each: Message) => each.kind === "chat" && each.conversation === 2, "flow", chatWaits],
+		[withGuides, (each: Message) => each.kind === "chat" && each.conversation === 2, "go back", chatWaits],
+		[withGuides, (each: Message) => each.kind === "unsaved-chat", "go back", chatWaits],
+		[asking, (each: Message) => each.kind === "fresh", "new chat", newChatWaits],
+	] as const) {
+		const told = chooses(from, wanted, query);
+		assert.deepEqual([told.toast?.text, told.palette, told.talks, told.tab], [words, undefined, from.talks, from.tab], query);
+	}
+	const elsewhere = chooses(asking, (each) => each.kind === "pick" && each.className === given.cellBiology, "cell");
+	assert.deepEqual([elsewhere.chosen, elsewhere.toast], [given.cellBiology, undefined]);
+});
+
+test("while an answer is on its way, New chat from the menu says why it waits, and only in the class that is being answered", () => {
+	const asking = askingInConversation1();
+	const told = run(asking, { kind: "command", command: "new-chat" }).workspace;
+	assert.deepEqual([told.toast?.text, told.talks], [newChatWaits, asking.talks]);
+	const elsewhere = run(asking, { kind: "pick", className: given.cellBiology }, { kind: "command", command: "new-chat" }).workspace;
+	assert.equal(elsewhere.toast, undefined);
+	assert.equal(run(inHydrology, { kind: "command", command: "new-chat" }).workspace.toast, undefined);
+});
+
+test("while an answer is on its way, Resume on Home opens the chat being answered, and is greyed when the chat it names has to wait", () => {
+	const resume = (now: Workspace): Node => only(withClass(view(now), "resume"));
+	const asking = askingInConversation1();
+	const home = run(asking, { kind: "home" }).workspace;
+	const { attrs, click } = resume(home);
+	assert.deepEqual([attrs["disabled"], click], [undefined, { kind: "chat", className: given.hydrology, conversation: 1 }]);
+	const back = run(home, clicked(resume(home)));
+	assert.deepEqual([back.workspace.chosen, back.workspace.tab, back.workspace.talks, back.requests.filter((each) => each.call === "showConversation")], [given.hydrology, "ask", asking.talks, []]);
+
+	const inNewChat = run(listedHydrology, { kind: "fresh" }, { kind: "ask", question: "And in winter?" }, { kind: "home" }).workspace;
+	assert.equal(resume(inNewChat).attrs["disabled"], "");
+	assert.equal(resume(run(listedHydrology, { kind: "home" }).workspace).attrs["disabled"], undefined);
+});
+
 test("search (goal): typing a question and pressing Enter on the Ask row asks it in the class, and the Ask row alone just goes to the question box", () => {
 	const empty = run(listedHydrology, { kind: "search", open: true }).workspace;
 	assert.equal(rows(empty)[0], "Ask Hydrology");

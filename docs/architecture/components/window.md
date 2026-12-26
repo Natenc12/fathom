@@ -485,6 +485,9 @@ it needs and draws what comes back.
   Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
   that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **What has to wait for an answer says so.** While an answer is on its way, its chat can be opened from
+  Home's Resume and from Search. The class's other chats and a new one have to wait: their buttons are
+  greyed, and Search and ⌘N say why. (`waitsForAnswer` in `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
