@@ -2724,6 +2724,27 @@ test("redo does not bring words typed in another class (issue 894), and brings b
 	}),
 );
 
+test("redo brings undone words back in the class they were typed in, also after a look at another class with nothing typed there (issue 894)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const box = typedIn(questionBox);
+		const redo = async (): Promise<unknown> => {
+			await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12, commands: ["redo"] });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12 });
+			return page.evaluate(box);
+		};
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await commandZ(page);
+		for (const name of ["Cell Biology", "Hydrology"]) {
+			await page.click(byText(".class-toggle", name));
+			await page.waitFor(`${q(".class[data-chosen]")}?.textContent.includes(${JSON.stringify(name)}) ?? false`);
+			await page.click(questionBox);
+			assert.equal(await redo(), name === "Hydrology" ? "What is base flow?" : "", name);
+		}
+	}),
+);
+
 test("Cmd-Z goes through words typed and deleted after a delete before it brings the chat back, and a press that changes another field leaves the Undo", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);

@@ -408,7 +408,8 @@ it needs and draws what comes back.
   on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
   page, which can be in another field. It stops only past 20 million characters kept for a field, about
   6,300 typed one by one. Words that Fathom put in a box or took out of it stay so, as when another class
-  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back, those typed in the class on show: once the box holds another class's words it does nothing until something is typed and undone there. If the cursor is
+  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back, those typed in the class on show: in another class it does nothing. Back in the first class it still works if nothing was typed or put in the box
+  meanwhile. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.
   (`desktop/menu.ts`, `desktop/renderer/mount.ts`)

@@ -1521,6 +1521,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let places: (() => PageElement[]) | undefined;
 	let landedOn: PageElement | null = null;
 	const typedSince = new WeakMap<object, Map<number, string[]>>();
+	let typedElsewhere: { from: Workspace; field: PageElement; typed: Map<number, string[]> } | undefined;
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
@@ -1835,6 +1836,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (field !== null && !stays && !wordsStay) {
 				typedSince.delete(field);
 			}
+				typedElsewhere = field.value !== draft ? undefined : typed === undefined ? typedElsewhere : { from: previous, field, typed };
+				if (typedElsewhere?.field === field && sameBox(typedElsewhere.from, now)) {
+					typedSince.set(field, typedElsewhere.typed);
+				}
 			if (field !== null && field.value !== draft && (!stays || field.value === before)) {
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
@@ -1918,6 +1923,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		waitsInBox = undefined;
 		stopJustGone = undefined;
 		const field = event.target as PageElement | null;
+		typedElsewhere = undefined;
 		const { value } = field ?? {};
 		if (field === null || value === undefined) {
 			return;
