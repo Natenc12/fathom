@@ -419,6 +419,12 @@ function citeButton(now: Workspace, className: string, citation: Citation, reply
 	);
 }
 
+function sideBySide(children: Child[]): Child[] {
+	const drawn = children.filter((each) => each !== "");
+	const isCite = (child: Child): child is Node => typeof child === "object" && child.attrs["class"] === "cite-wrap";
+	return drawn.map((each, at) => (isCite(each) && isCite(drawn[at + 1]) ? { ...each, attrs: { ...each.attrs, "data-next": "cite" } } : each));
+}
+
 function paragraphsOf(text: string): string[] {
 	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
 }
@@ -426,15 +432,17 @@ function paragraphsOf(text: string): string[] {
 function linker(now: Workspace, className: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): (text: string) => Child[] {
 	let bracket = -1;
 	return (text) =>
-		text.split(/( *\[\d+\])/).map((piece, at) => {
-			if (at % 2 === 0) {
-				return piece;
-			}
-			bracket += 1;
-			const plain = said.plainBrackets?.includes(bracket) ?? false;
-			const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
-			return citation === undefined ? piece : citeButton(now, className, citation, index);
-		});
+		sideBySide(
+			text.split(/( *\[\d+\])/).map((piece, at) => {
+				if (at % 2 === 0) {
+					return piece;
+				}
+				bracket += 1;
+				const plain = said.plainBrackets?.includes(bracket) ?? false;
+				const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
+				return citation === undefined ? piece : citeButton(now, className, citation, index);
+			}),
+		);
 }
 
 function written(blocks: Block[], linked: (text: string) => Child[]): Node[] {
@@ -539,7 +547,7 @@ function worked(now: Workspace, className: string, part: ExamplePart, reply: Sav
 	const last = blocks.at(-1);
 	const ending = last?.kind === "text" ? last.text : "";
 	const cited = part.citations.flatMap((number) => reply.citations.filter((each) => each.number === number));
-	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text) => [text]), (ending !== "" || cited.length > 0) && h("p", { class: "text" }, ending, ...cited.map((each) => citeButton(now, className, each, index)))];
+	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text) => [text]), (ending !== "" || cited.length > 0) && h("p", { class: "text" }, ending, ...sideBySide(cited.map((each) => citeButton(now, className, each, index))))];
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
