@@ -8575,6 +8575,38 @@ test("answer actions (AS-07): the time a question was asked is spelled out, neve
 	assert.equal(askedWords(before(4), opening), "");
 });
 
+for (const [zone, changes] of [
+	["Pacific/Auckland", [[2026, 3, 5], [2026, 8, 27]]],
+	["America/New_York", [[2026, 2, 8], [2026, 10, 1]]],
+	["Europe/London", [[2026, 2, 29], [2026, 9, 25]]],
+	["Australia/Lord_Howe", [[2026, 3, 5], [2026, 9, 4]]],
+	["Asia/Kolkata", [[2026, 5, 1]]],
+] as const) {
+	test(`the day a question was asked goes by the calendar in ${zone}, also around a change of the clocks`, (t) => {
+		const before = process.env["TZ"];
+		t.after(() => {
+			if (before === undefined) {
+				delete process.env["TZ"];
+			} else {
+				process.env["TZ"] = before;
+			}
+		});
+		process.env["TZ"] = zone;
+		for (const [year, month, changed] of changes) {
+			for (const today of [changed - 1, changed, changed + 1, changed + 2]) {
+				const at = new Date(year, month, today, 10, 0);
+				const now = run(opening, { kind: "clock", clock: { at: at.getTime(), hour: 10 } }).workspace;
+				const asked = (daysAgo: number, hour: number): string => askedWords(new Date(year, month, today - daysAgo, hour, 30).toISOString(), now);
+				const place = `${zone}, ${at.toDateString()}`;
+				assert.match(asked(0, 4), /^[4-6] hours ago$/, place);
+				assert.equal(asked(1, 0), "Yesterday", place);
+				assert.equal(asked(1, 23), "Yesterday", place);
+				assert.equal(asked(2, 23), new Date(year, month, today - 2).toLocaleDateString("en-US", { month: "short", day: "numeric" }), place);
+			}
+		}
+	});
+}
+
 test("answer actions (AS-07): the minute-by-minute time sits outside the live region, which carries only Copied and Review messages", () => {
 	const now = run(afterAnswers(given.grounded), { kind: "clock", clock: { at: Date.parse("2026-12-14T19:09:00-05:00"), hour: 19 } }).workspace;
 	const row = only(withClass(view(now), "answer-acts"));
