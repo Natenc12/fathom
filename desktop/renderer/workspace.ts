@@ -1539,14 +1539,18 @@ export function paletteSelected(now: Workspace): number {
 const undoWindow = 7000;
 const noticeWindow = 5000;
 
+function withoutTold(toast: Toast): Toast {
+	const { told, ...rest } = toast;
+	return told === undefined ? toast : rest;
+}
+
 function besideUndo(now: Workspace, words: string): Step {
 	const { toast } = now;
 	if (toast?.undo === undefined) {
 		return toasted(now, words);
 	}
-	const { told: _told, ...rest } = toast;
 	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
-	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...rest, text: `${said} ${words}` } } };
+	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...withoutTold(toast), text: `${said} ${words}` } } };
 }
 
 function attended(now: Workspace, on: boolean): Step {
@@ -1581,7 +1585,7 @@ function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo ==
 }
 
 function troubled(now: Workspace, view: Trouble): Step {
-	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : besideUndo(now, view.message);
+	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : toasted(now, view.message);
 }
 
 function listFailed(now: Workspace, view: Trouble): Step {
@@ -2781,7 +2785,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
 		}
 		case "chooserFailed":
-			return besideUndo(withoutChoosing(now), "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
+			return toasted(withoutChoosing(now), "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
 		case "stepPage":
 			return turnedTo(now, (page) => page + message.by);
 		case "goToPage":

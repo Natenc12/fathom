@@ -39,7 +39,7 @@ function wired(): { calls: ReturnType<typeof pageCalls>; library: Collaborators[
 	const signIn = recorder(reached, {} as Collaborators[4], "signIn.");
 	const questions = recorder(reached, {} as Collaborators[5]);
 	const imports = { begin: () => ({ step: () => undefined, ended: () => undefined }), stopping: () => undefined, closing: () => undefined, left: (...sent: unknown[]) => { reached.push(["imports.left", ...sent]); return Promise.resolve(null); } };
-	const calls = pageCalls(library, chooseFiles, appearance, voice, signIn, questions, imports as Collaborators[6]);
+	const calls = pageCalls(library, chooseFiles, appearance, voice, signIn, questions, imports);
 	return { calls, library, reached };
 }
 
