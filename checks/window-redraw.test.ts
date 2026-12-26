@@ -576,6 +576,74 @@ test("an answer leaves the page at an earlier question found in Search meanwhile
 	});
 });
 
+test("a Guide me step written for one chat offers nothing in another chat of the class that is being read, and an ordinary question keeps its own chat on screen", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const other = byText(".chat-row", "Why does infiltration slow down");
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 12);
+		await page.evaluate("window.__show = tutor.showConversation");
+		await holdReplies(page);
+		await page.evaluate("tutor.showConversation = window.__show");
+		await sendQuestion(page);
+		await page.evaluate(`${other}.click()`);
+		await page.wait(100);
+		assert.equal(await page.evaluate(`${q(".reply.pending")} !== null`), true, "another chat waits until the question is answered");
+		await releaseReply(page);
+		await page.waitFor(answeredWhole);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(q(".stop-answer"));
+		await page.click(other);
+		await page.waitFor(`${q(".guide-card")} === null && document.querySelectorAll(".replies > li").length === 12`);
+		await page.wait(100);
+		assert.equal(await scrollChatTo(page, 300), 300);
+		await releaseReply(page);
+		await page.waitFor(`${q(".still-answering")} === null`);
+		assert.deepEqual(await page.evaluate(`[${scrollTopNow}, ${toAnswerShown}]`), [300, null]);
+	}),
+);
+
+test("a window made larger again while waiting, or zoomed out, does not count as scrolling up, also beside an open source, and one jump up after it does", { skip }, async (t: TestContext) => {
+	const sizes: Record<string, [number, number][]> = {
+		"narrower, then taller": [[900, 700], [900, 800]],
+		"narrower, then wider": [[800, 700], [860, 700]],
+		"narrower, then wider and taller": [[760, 700], [900, 800]],
+		"zoomed to 200%, then 150%": [[640, 400], [853, 533]],
+	};
+	await withWindow(t, "set=small&replies=12", async (page) => {
+		await openChat(page, 12);
+		await holdReplies(page);
+		const resize = async ([width, height]: [number, number]): Promise<void> => {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+			await page.waitFor(`innerWidth === ${String(width)} && innerHeight === ${String(height)} && ${sidebarsRest}`);
+			await page.wait(100);
+		};
+		for (const source of [false, true]) {
+			for (const [name, steps] of Object.entries(sizes)) {
+				for (const jumps of name === "narrower, then taller" ? [false, true] : [false]) {
+					const which = `${name}${source ? ", source open" : ""}${jumps ? ", then a jump" : ""}`;
+					await resize([1280, 800]);
+					await sendQuestion(page);
+					if (source) {
+						await page.evaluate(`[...document.querySelectorAll(".replies .cite")].at(-1).click()`);
+						await page.waitFor(`${q(".source-head .back")} !== null && ${sidebarsRest}`);
+					}
+					for (const step of steps) {
+						await resize(step);
+					}
+					if (jumps) {
+						await scrollChatTo(page, 300);
+					}
+					await releaseReply(page);
+					await page.waitFor(answeredWhole);
+					assert.deepEqual(await page.evaluate(`[${jumps ? `${scrollTopNow} === 300` : newestAnswerStartsInSight}, ${toAnswerShown}]`), [true, jumps ? "Answer ready" : null], which);
+					await page.evaluate(`${q(".source-head .back")}?.click()`);
+					await page.waitFor(sidebarsRest);
+				}
+			}
+		}
+	});
+});
+
 test("a notice with Undo stands below the button that goes to the answer, and covers none of it, also in the smallest window", { skip }, async (t: TestContext) => {
 	for (const size of [undefined, smallest]) {
 		await withWindow(t, "set=small&replies=12", async (page) => {

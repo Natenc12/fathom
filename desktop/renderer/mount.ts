@@ -1051,13 +1051,16 @@ function opensGuide(before: Workspace, now: Workspace): boolean {
 	return guide !== undefined && guide !== guideOnScreen(before);
 }
 
-function followQuestion(root: PageRoot, before: Workspace, now: Workspace, reading: boolean): void {
+function questionHere(before: Workspace, now: Workspace): Workspace["asking"] {
 	const question = now.asking ?? before.asking;
+	const guideShown = question?.guide === undefined || [before, now].some((each) => guideHere(each, question.className)?.id === question.guide);
+	return question?.className === now.chosen && guideShown ? question : undefined;
+}
+
+function followQuestion(root: PageRoot, before: Workspace, now: Workspace, reading: boolean): void {
+	const question = questionHere(before, now);
 	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
-	if (!sentOrAnswered || question === undefined || question.className !== now.chosen || (reading && now.asking === undefined)) {
-		return;
-	}
-	if (question.guide !== undefined && ![before, now].some((each) => guideHere(each, question.className)?.id === question.guide)) {
+	if (!sentOrAnswered || question === undefined || (reading && now.asking === undefined)) {
 		return;
 	}
 	showLatest(root, now, question, now.asking === undefined);
@@ -1089,8 +1092,9 @@ interface Reader {
 
 function followReader(root: PageRoot): Reader {
 	let away = false;
-	let top = 0;
+	let last = { top: 0, width: 0 };
 	let unread = new Set<string>();
+	const look = (page: PageElement): typeof last => ({ top: page.scrollTop ?? 0, width: page.clientWidth ?? 0 });
 	const latest = (now: Workspace): PageElement | null => {
 		const guiding = guideOnScreen(now) !== undefined;
 		return root.querySelector(".replies > li:last-child")?.querySelector(guiding ? ".guide-panel" : ".answer") ?? null;
@@ -1100,9 +1104,10 @@ function followReader(root: PageRoot): Reader {
 		if (page === null) {
 			return false;
 		}
-		const at = page.scrollTop ?? 0;
-		away = toEnd(page) > nearTheEnd && (away || at < top);
-		top = at;
+		const at = look(page);
+		const scrolledUp = at.width === last.width && at.top < last.top;
+		away = toEnd(page) > nearTheEnd && (away || scrolledUp);
+		last = at;
 		return away;
 	};
 	const inSight = (now: Workspace): boolean => {
@@ -1138,16 +1143,19 @@ function followReader(root: PageRoot): Reader {
 			const to = placeOf(now);
 			unread = new Set([...unread].flatMap((place) => after(place) ?? []));
 			const page = root.querySelector(".chat > .scroll");
-			if (now.asking !== undefined && before.asking === undefined) {
-				away = false;
-				top = page?.scrollTop ?? 0;
+			const sent = now.asking !== undefined && before.asking === undefined;
+			if (page !== null && (sent || to !== (was === undefined ? undefined : after(was)))) {
+				last = look(page);
+				away = !sent && toEnd(page) > nearTheEnd;
+			}
+			if (page !== null) {
+				whenResized(page, reading);
+			}
+			if (sent) {
 				unread.delete(to ?? "");
-			} else if (to !== (was === undefined ? undefined : after(was))) {
-				top = page?.scrollTop ?? 0;
-				away = page !== null && toEnd(page) > nearTheEnd;
 			}
 			const answer = (message?.kind === "asked" || message?.kind === "guided") && message.view.shown !== "cancelled";
-			if (answer && wasReading && to !== undefined && before.asking?.className === now.chosen) {
+			if (answer && wasReading && to !== undefined && questionHere(before, now) !== undefined) {
 				unread.add(to);
 			}
 			offer(now);
