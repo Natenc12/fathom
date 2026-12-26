@@ -85,6 +85,7 @@ SKILLS_OFF = ("design", "doctor", "plugin-authoring")
 NOTHING_KEPT = {"no-session-persistence": None}
 UNTITLED = {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
 NO_USAGE_REPORTS = {"DISABLE_TELEMETRY": "1"}
+SETTINGS_ENV = REPORTS_OFF | NO_USAGE_REPORTS
 CLI_SETTINGS = json.dumps({"skillOverrides": {name: "off" for name in SKILLS_OFF}})
 
 INSTALL_HINT = (
@@ -280,7 +281,7 @@ class ClaudeGeneration:
                 verbatim_prompts=True,
                 extra_args=dict(NOTHING_KEPT),
                 env=options.env | UNTITLED | NO_USAGE_REPORTS,
-                settings=json.dumps(json.loads(options.settings) | {"env": REPORTS_OFF}),
+                settings=json.dumps(json.loads(options.settings) | {"env": SETTINGS_ENV}),
             )
             try:
                 with anyio.fail_after(self._time_limit):

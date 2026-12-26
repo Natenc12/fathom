@@ -31,8 +31,11 @@ Claude answers for the eval.
   It also removes the settings that would send the Claude program's reports, or write its logs,
   somewhere of their own, and turns the same ones off for an answer if Claude's own settings hold
   them.
-- **The Claude program sends no usage reports.** By itself it reports its own use to Anthropic: a device
-  number, the system and versions. Fathom turns that off with `DISABLE_TELEMETRY`.
+- **The Claude program's own usage reports are off.** By itself the program reports its own use to
+  Anthropic: a device number, the model, times, memory use, the system and what is installed beside
+  it. `DISABLE_TELEMETRY` stops that. With it, the program also no longer fetches the features
+  Anthropic switches on from afar, and uses its built-in ones. The question itself is sent as before,
+  with the device number.
 - **One program, one environment, for answering and signing in.** `claude_program()` finds the
   Claude program that comes with the Claude Agent SDK (or `claude` on the path), and
   `claude_environment()` is the environment answering uses: the login overrides removed and the
