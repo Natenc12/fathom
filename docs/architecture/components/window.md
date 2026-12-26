@@ -99,6 +99,13 @@ it needs and draws what comes back.
   the name of the language after the first backticks, such as `python`. Copy still gives the text
   with its marks. Guide me's hints and Review's questions reach the window as one line each, so they
   have no lists or code blocks. (`desktop/renderer/prose.ts`, `desktop/renderer/view.ts`)
+- **The last answer shows its buttons.** Copy, Add to Review, Where this sits and Guide me through this
+  are always there under the last answer, with when the question was asked. Under an earlier answer
+  they show when the pointer or the keyboard is on it, in room kept for them, so nothing moves.
+  (`desktop/renderer/style.css`)
+- **Increase contrast makes the edges plain.** With that Mac setting on, the edges of fields and
+  buttons, and of what is selected, stand out at least 3 to 1 from the page. The tracks behind
+  progress stay pale, so the progress on them can still be told apart. (`desktop/renderer/style.css`)
 - **A mark that may mean something else stays as written.** This holds for backticks that are never
   closed and all the lines after them, up to the next finished block of code, and for "3. of May"
   with no 2 or 4 beside it. It also holds for dashes that may be minus signs, because a dash too

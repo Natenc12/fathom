@@ -6,8 +6,10 @@
 	--s2: light-dark(#f0f0ed, #2a2a28);
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ln-strong: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
+	--track: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
 	--ink: light-dark(rgb(28, 28, 26), #ececea);
 	--on-ink: light-dark(rgb(255, 255, 255), #1c1c1a);
+	--field-ln: light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
 	--box: light-dark(#ffffff, var(--sf));
 	--box-ln: light-dark(rgba(28, 28, 24, 0.16), var(--ln-strong));
 	--box-ln-on: light-dark(rgba(28, 28, 24, 0.26), rgba(255, 255, 245, 0.3));
@@ -642,7 +644,7 @@ kbd {
 	border-radius: 8px;
 	outline: 0;
 	background: var(--sf);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 50%, transparent);
+	box-shadow: 0 0 0 2px var(--ac-text);
 }
 
 .make .quiet {
@@ -1158,7 +1160,7 @@ kbd {
 	margin-top: 16px;
 }
 
-/* The icon row under an answer is 36px tall and hidden at rest, so it supplies most of the 40px above the next question; 4px more completes it. The earlier reply's own bottom margin is lowered too, because the larger of the two adjacent margins wins. */
+/* The icon row under an answer is 36px tall and, but for the last answer, hidden at rest, so it supplies most of the 40px above the next question; 4px more completes it. The earlier reply's own bottom margin is lowered too, because the larger of the two adjacent margins wins. */
 .reply:has(> .answer > .answer-acts:last-child):has(+ .reply) {
 	margin-bottom: 4px;
 }
@@ -1381,7 +1383,16 @@ kbd {
 .cite::before {
 	content: "";
 	position: absolute;
-	inset: -5px -3px;
+	inset: -5px -4.5px;
+}
+
+/* Two numbers side by side share the room between them. */
+.cite-wrap[data-next="cite"] > .cite::before {
+	right: -1px;
+}
+
+.cite-wrap[data-next="cite"] + .cite-wrap > .cite::before {
+	left: -3px;
 }
 
 .cite:hover {
@@ -1570,6 +1581,11 @@ kbd {
 	color: var(--t2);
 }
 
+.partly-box li {
+	margin-left: 14px;
+	list-style: disc;
+}
+
 .answer .partly-title {
 	margin: 0;
 	font-weight: 600;
@@ -1643,6 +1659,10 @@ kbd {
 .source-pill .pill-place {
 	white-space: nowrap;
 	color: light-dark(rgb(100, 100, 94), var(--t3));
+}
+
+.source-pill[aria-pressed="true"] .pill-place {
+	color: var(--t2);
 }
 
 .source-card {
@@ -2893,7 +2913,7 @@ kbd {
 	border-radius: 6px;
 	outline: 0;
 	background: var(--sf);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 50%, transparent);
+	box-shadow: 0 0 0 2px var(--ac-text);
 	font: inherit;
 	color: var(--t1);
 }
@@ -3031,6 +3051,37 @@ kbd {
 	from {
 		opacity: 0;
 		transform: translate(-50%, var(--rise));
+	}
+}
+
+/* With Increase contrast on, the edges of fields, buttons and cards stand out 3 to 1 from the page, and what is selected
+   gets an edge too. The tracks behind progress stay as they are, so the progress on them stands out as before. */
+@media (prefers-contrast: more) {
+	:root {
+		--ln: light-dark(rgba(28, 28, 24, 0.3), rgba(255, 255, 245, 0.3));
+		--ln-strong: light-dark(rgba(28, 28, 24, 0.6), rgba(255, 255, 245, 0.48));
+		--box-ln: var(--ln-strong);
+		--box-ln-on: var(--t2);
+		--field-ln: var(--ln-strong);
+	}
+
+	:is(.chat-row, .draft-row, .topic-row)[aria-current],
+	.tab[aria-selected="true"],
+	.palette li[aria-selected="true"] {
+		box-shadow: inset 0 0 0 1px var(--ln-strong);
+	}
+
+	.bar,
+	.mini-bar {
+		background: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
+	}
+
+	.source-pill[aria-pressed="true"] {
+		border-color: var(--ln-strong);
+	}
+
+	.file-open[aria-pressed="true"] {
+		box-shadow: 0 0 0 2px var(--ac-text);
 	}
 }
 
@@ -3287,6 +3338,10 @@ mark {
 
 .palette li[aria-selected="true"] {
 	background: var(--ac-tint);
+}
+
+.palette li[aria-selected="true"] :is(small, kbd) {
+	color: var(--t2);
 }
 
 .palette li.none {
@@ -3616,7 +3671,7 @@ mark {
 	width: 100%;
 	height: 96px;
 	padding: 12px 46px 12px 14px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 10px;
 	background: var(--sf);
 	color: var(--t1);
@@ -3674,7 +3729,7 @@ mark {
 	gap: 12px;
 	min-height: 44px;
 	padding: 7px 14px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 10px;
 	background: var(--sf);
 	color: var(--t1);
@@ -3779,7 +3834,7 @@ mark {
 }
 
 .ring-track {
-	stroke: var(--ln-strong);
+	stroke: var(--track);
 }
 
 .ring-value {
@@ -3829,6 +3884,10 @@ mark {
 	color: var(--t3);
 	font-size: 11px;
 	font-variant-numeric: tabular-nums;
+}
+
+.topic-row[aria-current="true"] .span {
+	color: var(--t2);
 }
 
 .topic-dot {
@@ -4177,7 +4236,7 @@ button.page-tile:hover {
 }
 
 .rv-ring .seg.off {
-	stroke: var(--ln-strong);
+	stroke: var(--track);
 }
 
 .rv-ring .seg.ok {
@@ -4302,7 +4361,7 @@ button.page-tile:hover {
 	max-width: 28px;
 	min-height: 3px;
 	border-radius: 3px;
-	background: var(--ln-strong);
+	background: var(--track);
 }
 
 .week .day.today i {
@@ -4354,7 +4413,7 @@ button.page-tile:hover {
 	width: 14px;
 	height: 5px;
 	border-radius: 2px;
-	background: var(--ln-strong);
+	background: var(--track);
 }
 
 .pips i.on {
@@ -4382,7 +4441,7 @@ button.page-tile:hover {
 	flex: 1;
 	height: 5px;
 	border-radius: 3px;
-	background: var(--ln-strong);
+	background: var(--track);
 }
 
 .pip-strip i.cur {
@@ -4566,7 +4625,7 @@ button.page-tile:hover {
 	gap: 6px;
 	height: 32px;
 	padding: 0 12px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 8px;
 	background: var(--sf);
 	color: var(--t2);
@@ -4734,7 +4793,7 @@ button.page-tile:hover {
 	box-sizing: border-box;
 	height: 36px;
 	padding: 0 12px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 8px;
 	background: var(--sf);
 	color: var(--t1);
@@ -4789,6 +4848,7 @@ button.page-tile:hover {
 }
 
 .reply:hover .answer-acts,
+.reply:last-child .answer-acts,
 .answer-acts:focus-within,
 .answer-acts:has([data-state="failed"]) {
 	opacity: 1;

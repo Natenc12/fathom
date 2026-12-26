@@ -519,6 +519,77 @@ test("the hint words in an empty field stand out at least 4.5 to 1, in light and
 	}
 });
 
+const edgeContrast = (target: string): string => `(() => {
+	const e = ${target};
+	const s = getComputedStyle(e);
+	const under = ${groundsOf}(e.parentElement);
+	const colour = parseFloat(s.borderTopWidth) > 0 ? s.borderTopColor : (/^(rgba?\\([^)]*\\)|color\\([^)]*\\))/.exec(s.boxShadow)?.[0] ?? "transparent");
+	return ${contrastOver}(s.boxShadow.includes("inset") || parseFloat(s.borderTopWidth) > 0 ? [...under, s.backgroundColor] : under, colour);
+})()`;
+const wordContrast = (target: string): string => `${contrastOver}(${groundsOf}(${target}), getComputedStyle(${target}).color)`;
+
+test("contrast (goal): the words on a selected row stand out 4.5 to 1 and the ring of a name field 3 to 1, and with Increase contrast on so do the edges of fields and selected rows, in light and dark", { skip }, async (t: TestContext) => {
+	for (const look of ["light", "dark"]) {
+		for (const contrast of ["no-preference", "more"]) {
+			await withWindow(t, "set=small&replies=2", async (page) => {
+				const seen: string[] = [];
+				const atLeast = async (least: number, what: string, measured: string): Promise<void> => {
+					const found = await page.evaluate<number>(measured);
+					if (found < least) seen.push(`${what} ${found.toFixed(2)}`);
+				};
+				const edges = async (...of: string[]): Promise<void> => {
+					for (const each of contrast === "more" ? of : []) {
+						await page.waitFor(q(each));
+						await page.waitFor("document.getAnimations().every((each) => each.playState !== 'running')");
+						await atLeast(3, each, edgeContrast(q(each)));
+					}
+				};
+				await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }, { name: "prefers-contrast", value: contrast }] });
+				await page.evaluate(oneReviewCard);
+				await page.click(q("[aria-label='New class']"));
+				await page.waitFor(q(".make input"));
+				await atLeast(3, "New class", edgeContrast(q(".make input")));
+				await pressEsc(page);
+				await openSearch(page);
+				await page.waitFor(q(".palette li[aria-selected=true] kbd"));
+				await atLeast(4.5, "a hint in Search", wordContrast(q(".palette li[aria-selected=true] small")));
+				await atLeast(4.5, "the key in Search", wordContrast(q(".palette li[aria-selected=true] kbd")));
+				await edges(".palette li[aria-selected=true]");
+				await pressEsc(page);
+				await openChat(page, 2);
+				await edges(".composer .box", ".chat-row[aria-current]", ".tab[aria-selected=true]");
+				await page.click(q(".replies > li:last-child .sources-line"));
+				await page.click(q(".source-pill"));
+				await page.waitFor(q(".source-pill[aria-pressed=true]"));
+				await atLeast(4.5, "the open source's page", wordContrast(q(".source-pill[aria-pressed=true] .pill-place")));
+				await edges(".source-pill[aria-pressed=true]");
+				await pressEsc(page);
+				await openMapTopic(page);
+				await page.waitFor("document.getAnimations().every((each) => each.playState !== 'running')");
+				await atLeast(4.5, "the chosen topic's page", wordContrast(q(".topic-row[aria-current] .span")));
+				await edges(".topic-row[aria-current]");
+				await startReviewOfOneCard(page);
+				await edges(".q-card textarea", ".q-card .quiet-button");
+				assert.deepEqual(seen, [], `${look}, contrast ${contrast}`);
+			});
+		}
+	}
+});
+
+test("a source's number takes a press 24px wide and high, numbers side by side never take each other's, and only the last answer shows its buttons at rest", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		await page.evaluate("(() => { const { showConversation } = tutor; tutor.showConversation = async (...given) => { const view = await showConversation(...given); view.replies[1].answer = 'Base flow is steady. [1] It comes from groundwater. [1][2]'; return view; }; })()");
+		await openChat(page, 2);
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+		const areas = await page.evaluate<{ left: number; right: number; height: number }[]>(`[...document.querySelectorAll(".replies > li:last-child .cite")].map((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); const s = getComputedStyle(e, "::before"); return { left: left + parseFloat(s.left), right: right - parseFloat(s.right), height: bottom - top - parseFloat(s.top) - parseFloat(s.bottom) }; })`);
+		const [alone, first, second] = areas;
+		assert.ok(alone !== undefined && first !== undefined && second !== undefined && areas.length === 3);
+		assert.ok(alone.right - alone.left >= 24 && areas.every((each) => each.height >= 24), JSON.stringify(areas));
+		assert.ok(first.right <= second.left, JSON.stringify(areas));
+		assert.deepEqual(await page.evaluate<string[]>("[...document.querySelectorAll('.replies .answer-acts')].map((e) => getComputedStyle(e).opacity)"), ["0", "1"]);
+	}),
+);
+
 test("the keyboard focus ring stands out at least 3 to 1 from what is behind it, in light and dark, on a tab, a menu row and Undo, and a menu opened with the mouse shows none", { skip }, async (t: TestContext) => {
 	for (const look of ["light", "dark"]) {
 		await withWindow(t, "set=small", async (page) => {
