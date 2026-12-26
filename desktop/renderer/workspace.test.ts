@@ -4226,6 +4226,18 @@ test("not answered: a refusal moved to another class can be asked again there, a
 	const later = { ...lateRefusal, askedAt: "2026-12-20T11:00:00+00:00" };
 	const askedThere = run(ask(there, "Who?").workspace, { kind: "asked", view: { shown: "answered", className: given.cellBiology, conversation: 2, notice: null, reply: later } }).workspace;
 	assert.deepEqual([0, 1].map((at) => texts(refusedCard(askedThere, at)).includes("Ask again")), [true, false], "a question asked after the move searched the class it is in now");
+	const back: Message = { kind: "moved", from: given.cellBiology, number: 2, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 4 } };
+	const home = shownAs(run(askedThere, back), given.hydrology, 4, [lateRefusal, later]);
+	assert.match(texts(refusedCard(home, 1)), /in the files Fathom searched.*Ask again/, "Undo brings back a question that searched the other class");
+	const partly = { ...partlyTwice, askedAt: later.askedAt };
+	const partlyThere = run(ask(there, "Who?").workspace, { kind: "asked", view: { shown: "answered", className: given.cellBiology, conversation: 2, notice: null, reply: partly } }).workspace;
+	const partlyHome = run(shownAs(run(partlyThere, back), given.hydrology, 4, [lateRefusal, partly]), { kind: "gaps", reply: 1 }).workspace;
+	assert.match(texts(only(withClass(view(partlyHome), "partly-box"))), /^Not covered by the files it searched.*Ask again$/);
+	const copied = run(partlyHome, { kind: "copy", reply: 1 }).requests.map((each) => (each.call === "copy" ? each.text : ""));
+	assert.match(copied.join(), /Not covered by the files it searched:/);
+	const again = shownAs(run(home, { kind: "moved", from: given.hydrology, number: 4, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 2 } }), given.cellBiology, 2, [lateRefusal, later]);
+	const homeAgain = shownAs(run(again, back), given.hydrology, 4, [lateRefusal, later]);
+	assert.match(texts(refusedCard(homeAgain, 1)), /in the files Fathom searched/, "also after another move and Undo with nothing asked between");
 });
 
 const shownAs = (step: { workspace: Workspace; requests: Request[] }, className: string, conversation: number, replies: SavedReply[]): Workspace => {

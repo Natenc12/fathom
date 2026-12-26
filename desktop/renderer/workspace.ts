@@ -535,7 +535,7 @@ export interface Workspace {
 	refusedName: string | undefined;
 	namesWaiting: string[];
 	asked: Readonly<Record<string, AskedAs>>;
-	movedChats: Readonly<Record<string, { home: string; until: string }>>;
+	movedChats: Readonly<Record<string, { home: string | undefined; until: string }>>;
 	nameOpen: boolean;
 	nameTyped: string | undefined;
 	namesSent: string[];
@@ -1863,7 +1863,8 @@ function noteMoved(now: Workspace, from: string, number: number, to: string, und
 		return now.movedChats;
 	}
 	const { [toSecond(first)]: before, ...others } = now.movedChats;
-	return undoing && before?.home === to ? others : { ...others, [toSecond(first)]: { home: before?.home ?? from, until: toSecond(last) } };
+	const until = toSecond(last);
+	return undoing && before?.home === to && until <= before.until ? others : { ...others, [toSecond(first)]: { home: before === undefined ? from : undefined, until } };
 }
 
 function mayBeElsewhere(now: Workspace, className: string, { reply, mode }: Said): boolean {

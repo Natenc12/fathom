@@ -43,7 +43,8 @@ it needs and draws what comes back.
   moved to another class or Fathom is quit. From then on the sentence names the files it searched, not
   the class's. The window remembers the mode of each question and each move only until then, and the
   library saves neither. So after a quit a refusal, a plain question's too, says only what is true
-  either way: that Fathom did not find what was asked for in the files it searched.
+  either way: that Fathom did not find what was asked for in the files it searched. The same holds
+  once a move is undone, if something was asked in the other class meanwhile.
   "Add files that cover it" opens the Files screen's file picker and shows the import under that refusal, so the person
   stays in their chat. "Ask again" stands before it, and after "Answer now", where the files searched may not be the files of
   the class now: once a file was added after the question, in a chat moved from another class,
@@ -283,7 +284,8 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. Its
-  bar gives reading the first half of a file and making it ready to search the second, so it only grows. The
+  bar gives reading the first half of a file and making it ready to search the second, so it only grows
+  within one batch. The next batch that waits starts it again from the left. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
@@ -727,7 +729,8 @@ it needs and draws what comes back.
 - `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
-  which copy or when gives none. A range such as "chapters 1-6" stays whole.
+  which copy or when gives none. A range such as "chapters 1-6" or "pages 998 - 1024" stays whole, and one of weeks,
+  lectures, sessions, classes or parts is left out whole.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
   how well they match what the person types.
 - `desktop/renderer/contract.ts`: the type of the bridge's object, written out for the window.
