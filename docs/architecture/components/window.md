@@ -335,7 +335,7 @@ it needs and draws what comes back.
   On Send and Stop, which take each other's place, a press within 0.7 seconds of the first and 5 px of
   it also counts as the second one, even when the browser says it is a new click. So a double click on
   Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
-  that, or after Return, stops the answer.
+  that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,

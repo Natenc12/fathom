@@ -1476,6 +1476,28 @@ test("Stop counts a press right after Return, right after a click on another par
 	}),
 );
 
+test("presses on Stop that follow each other fast stop the answer once 0.7 seconds have gone by since Send, although the browser counts them all as one run, and do not send the question again", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=60000", async (page) => {
+		const calls = (call: string): Promise<number> => page.evaluate(`__harness.calls.filter((each) => each.call === ${JSON.stringify(call)}).length`);
+		await openChat(page, 2);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		const { x, y } = await page.centreOf(q(".composer .send"));
+		const mouse = (type: string, clickCount: number): Promise<unknown> => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
+		const began = Date.now();
+		const stops: number[] = [];
+		for (const [after, clickCount] of [[0, 1], [580, 1], [950, 2], [1320, 3], [1690, 4]] as const) {
+			await page.wait(Math.max(0, began + after - Date.now()));
+			await mouse("mousePressed", clickCount);
+			await mouse("mouseReleased", clickCount);
+			stops.push(await calls("stopAsk"));
+		}
+		assert.deepEqual(stops, [0, 0, 1, 1, 1]);
+		assert.equal(await calls("ask"), 1);
+		assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${cursorOn(questionBox)}]`), ["What is base flow?", true]);
+	}),
+);
+
 test("each of several quick presses on the × of a picked file removes one file, also when the next file's × has slid under the pointer", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const picked = (): Promise<number> => page.evaluate<number>("document.querySelectorAll('.composer .aim').length");

@@ -925,7 +925,8 @@ function pressOnce(root: PageRoot): void {
 		const time = event.timeStamp ?? 0;
 		const { clientX: x = 0, clientY: y = 0 } = event;
 		const unsteady = sendsOrStops(first) && time - began.time <= unsteadyDoubleClick.ms && Math.max(Math.abs(x - began.x), Math.abs(y - began.y)) <= unsteadyDoubleClick.px;
-		const again = unsteady || ((event.detail ?? 0) > 1 && time - last <= longestDoubleClick);
+		const over = ignored && first?.getAttribute("class") === "send" && time - began.time > unsteadyDoubleClick.ms;
+		const again = !over && (unsteady || ((event.detail ?? 0) > 1 && time - last <= longestDoubleClick));
 		last = time;
 		if (!again) {
 			first = button;
