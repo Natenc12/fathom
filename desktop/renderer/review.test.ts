@@ -400,6 +400,18 @@ test("Home counts only the classes it lists: a deleted class leaves the total at
 	assert.equal(texts(only(withClass(view(run(removed, { kind: "undo" }).workspace), "due-today"))), "3 questions due todayReview 3");
 });
 
+test("a file deleted and added again can have its sources added to Review again", () => {
+	const pick: Message = { kind: "pick", className: given.hydrology };
+	const answer: Message = { kind: "asked", view: given.answered(given.grounded) };
+	const added = run(loaded, pick, answer, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } }).workspace;
+	assert.ok(actionIcon(view(added), "Added to Review"));
+	const removing = run(added, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "2", filename: given.notesPage3.file } }).workspace;
+	const id = removing.ticket;
+	const again = run(removing, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }, { kind: "classes", view: given.library }, pick, answer).workspace;
+	const labels = nodes(view(again), (each) => each.attrs["aria-label"]?.endsWith("to Review") === true).map((each) => each.attrs["aria-label"]);
+	assert.ok(labels.length > 0 && labels.every((label) => label === "Add to Review"), labels.join(", "));
+});
+
 test("an answer adds a question to Review: the button asks once, then says added or already there", () => {
 	const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
 	const add = actionIcon(view(answered), "Add to Review");
