@@ -1,0 +1,56 @@
+name: Try the Mac build
+on:
+  push:
+    branches: [claude/try-mac-build]
+permissions:
+  contents: read
+jobs:
+  whole-app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      GCT_PROVIDERS: standin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV" && uname -m && sw_vers && npm ci
+      - run: npm run build-app
+      - run: codesign --verify --deep --strict --verbose=2 dist/Fathom.app && codesign -dvv dist/Fathom.app 2>&1
+      - name: Start the finished app
+        run: |
+          open dist/Fathom.app
+          sleep 25
+          pgrep -fl Fathom.app | cut -c1-200
+          pgrep -f "Fathom.app/Contents/MacOS/Fathom" >/dev/null
+          screencapture -x started.png || true
+          ls -la "$HOME/Library/Application Support/Fathom" || true
+          osascript -e 'quit app "Fathom"' || true
+          sleep 5
+          if pgrep -fl Fathom.app; then echo "still running after quitting"; fi
+          ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: started
+          path: started.png
+          if-no-files-found: ignore
+          retention-days: 1
+  electron-only:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV" && uname -m && npm ci && node node_modules/electron/install.js
+      - run: node try-electron.ts
