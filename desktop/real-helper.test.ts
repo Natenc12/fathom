@@ -191,6 +191,16 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
 });
 
+test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
+	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
+	const asking = calls.ask("Stopped", "What is base flow?", null);
+	await calls.stopAsk();
+	as(await asking, "cancelled");
+	await Promise.all(waitsBehind);
+	assert.deepEqual(as(await calls.listConversations("Stopped"), "conversations").conversations, []);
+	assert.deepEqual(await calls.deleteClass("Stopped"), { shown: "done" });
+});
+
 test("real helper: an answer arrives with its stages, its citation, the file picked for it and, for a follow-up, how it was understood, and comes back the same from the saved chat", async () => {
 	const stages: AskStage[] = [];
 	const first = as(await calls.ask("Hydrology", "What is base flow of a river?", null, (stage) => stages.push(stage), undefined, [await fileId("Hydrology")]), "answered");
