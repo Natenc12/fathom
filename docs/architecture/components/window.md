@@ -150,12 +150,13 @@ it needs and draws what comes back.
   follow a renamed class, wait while the class's delete, or that of one of its files, can still be
   undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
   stopping does, and what was not added then says why. What was not added stays listed until files are
-  added after all of them have ended. Closing Fathom drops the ones waiting.
+  added after all of them have ended, or until that file is added again. Closing Fathom drops the ones
+  waiting.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
-  class's own Files screen says it instead. Stop ends what is being added and everything waiting, and
-  keeps the files that are in; a notice says how many that is unless the Files screen on show does. A
+  class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
+  Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does. A
   screen reader hears each lot begin, not each page. A class made meanwhile waits in the helper for the
   lot being read, so it stands in the list at once, marked as waiting.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)

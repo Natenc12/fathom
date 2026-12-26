@@ -356,6 +356,11 @@ export interface Importing extends Batch {
 	listing?: boolean;
 }
 
+interface Refusal {
+	reply: number;
+	question: string;
+}
+
 export interface Workspace {
 	classes: ClassesView | undefined;
 	classTicket: number;
@@ -391,11 +396,11 @@ export interface Workspace {
 	unseen: "failure" | "practice" | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
-	choosing: { className: string; batch: number } | undefined;
+	choosing: { className: string; batch: number; under?: Refusal } | undefined;
 	importing: Importing | undefined;
 	queue: readonly Batch[];
 	imported: readonly Importing[];
-	addedFrom: { batch: number; reply: number; question: string } | undefined;
+	addedFrom: ({ batch: number } & Refusal) | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
@@ -862,17 +867,31 @@ export function importsOf(now: Workspace, className?: string): Importing[] {
 	return all.filter((each) => className === undefined || each.className === className);
 }
 
+export function outcomesOf(now: Workspace, className?: string): Importing[] {
+	const lots = importsOf(now);
+	return lots.flatMap((each, at) => {
+		if (className !== undefined && each.className !== className) {
+			return [];
+		}
+		const later = [...lots.slice(at + 1), ...now.queue].flatMap((lot) => (lot.className === each.className ? lot.paths : []));
+		const steps = each.steps.filter((step) => step.step !== "finished" || step.imported || !later.includes(step.file));
+		const { result } = each;
+		return [{ ...each, steps, result: result?.shown === "done" ? { ...result, files: result.files.filter(({ file, imported }) => imported || !later.includes(file)) } : result }];
+	});
+}
+
 export function queuedPaths(now: Workspace, className?: string): string[] {
 	return now.queue.filter((each) => (className === undefined || each.className === className) && !isGone(now, { kind: "class", name: each.className })).flatMap((each) => each.paths);
 }
 
 export function importCounts(imports: readonly Importing[]): { added: number; total: number; stopped: boolean } | undefined {
 	const done = imports.flatMap(({ steps, result }) => (result?.shown === "done" ? [{ steps, result }] : []));
-	if (done.length === 0) {
+	const total = done.flatMap(({ result }) => result.files).length;
+	if (total === 0) {
 		return undefined;
 	}
 	const added = done.flatMap(({ steps, result }) => result.files.filter(({ file, imported }) => imported && !steps.some((step) => step.file === file && finishedWithNothingAdded(step))));
-	return { added: added.length, total: done.flatMap(({ result }) => result.files).length, stopped: done.some(({ result }) => result.stopped) };
+	return { added: added.length, total, stopped: done.some(({ result }) => result.stopped) };
 }
 
 function notBegun(batch: Batch, trouble?: ImportView): Importing {
@@ -896,7 +915,7 @@ function nextImport(step: Step): Step {
 }
 
 function stopSays(now: Workspace): Step {
-	const all = importsOf(now);
+	const all = outcomesOf(now);
 	const last = all.at(-1);
 	const counts = importCounts(all);
 	const saidHere = now.chosen === last?.className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom !== undefined && now.addedFrom.batch === last?.batch));
@@ -1590,6 +1609,7 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 			overviews: rekey(now.review.overviews),
 			session: now.review.session?.className === from ? { ...now.review.session, className: to } : now.review.session,
 		},
+		choosing: place(now.choosing),
 		importing: place(now.importing),
 		queue: now.queue.map((each) => (each.className === from ? { ...each, className: to } : each)),
 		imported: now.imported.map((each) => (each.className === from ? { ...each, className: to } : each)),
@@ -2269,7 +2289,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "addHere": {
 			const added = update(now, { kind: "add" });
 			const { choosing } = added.workspace;
-			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: choosing === undefined || choosing === now.choosing ? now.addedFrom : { batch: choosing.batch, reply: message.reply, question: message.question } } };
+			return choosing === undefined || choosing === now.choosing ? added : { ...added, workspace: { ...added.workspace, choosing: { ...choosing, under: { reply: message.reply, question: message.question } } } };
 		}
 		case "chose": {
 			const { choosing } = now;
@@ -2280,10 +2300,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (message.paths.length === 0) {
 				return { workspace: chosenNow };
 			}
-			const { className, batch } = choosing;
-			const stays = now.addedFrom?.batch === batch || now.chosen !== className || asksForFiles(now, className);
+			const { className, batch, under } = choosing;
+			const stays = under !== undefined || now.chosen !== className || asksForFiles(now, className);
 			const step = queued(dropMessageGone(chosenNow), { className, batch, paths: message.paths });
-			return { ...step, workspace: { ...step.workspace, tab: stays ? now.tab : "files" } };
+			const taken = step.workspace.queue.some((each) => each.batch === batch);
+			return { ...step, workspace: { ...step.workspace, tab: stays ? now.tab : "files", addedFrom: taken && under !== undefined ? { batch, ...under } : now.addedFrom } };
 		}
 		case "guideStart": {
 			const question = message.question.trim();

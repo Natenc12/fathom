@@ -890,6 +890,54 @@ test("Stop ends the files being added and all that wait, says so with what stays
 	assert.equal(run(alone, { kind: "stop" }, end).workspace.toast, undefined, "the Files page of the class says it already");
 });
 
+test("a file that failed or was stopped and is added again is no longer listed or counted as not added, whether its lot has ended or is still being read", () => {
+	const files = ["/a/one.pdf", "/a/broken.pdf"];
+	const failed = [finishedStep(1, "/a/one.pdf"), finishedStep(1, "/a/broken.pdf", false)];
+	const end: Message = { kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: files.map((file, at) => ({ file, imported: at === 0, message: "" })) } };
+	const start = dropping(dropping(loaded, given.hydrology, ...files).workspace, "Medieval Trade", "/a/towns.pdf").workspace;
+	const again: Message = { kind: "drop", paths: ["/a/broken.pdf"] };
+	const back: Message = { kind: "pick", className: given.hydrology };
+	for (const [order, messages] of Object.entries({ "its lot had ended": [...failed, end, back, again], "its lot was being read": [...failed, back, again, end] })) {
+		const queued = run(start, ...messages);
+		assert.deepEqual(queued.workspace.queue.map((each) => each.paths), [["/a/broken.pdf"]], `${order}: a file already gone through can be added again`);
+		assert.deepEqual(withClass(filesPage(queued.workspace, given.hydrology), "failed").map(texts), [], order);
+		const done = run(queued.workspace, endOf("Medieval Trade", ["/a/towns.pdf"]), finishedStep(3, "/a/broken.pdf"), endOf(given.hydrology, ["/a/broken.pdf"])).workspace;
+		assert.deepEqual(withClass(filesPage(done, given.hydrology), "failed").map(texts), [], order);
+		assert.match(filesTitle(done, given.hydrology), /\u00b7 2 of 2 files added\.$/, order);
+	}
+
+	const stopping = run(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, { kind: "stop" }).workspace;
+	const same = dropping(stopping, given.hydrology, "/a/one.pdf").workspace;
+	assert.equal(same.toast, undefined, "a file being stopped was called already being added");
+	const next = run(same, endOf(given.hydrology, ["/a/one.pdf"], true));
+	assert.deepEqual(sentImports(next.requests), [{ call: "importFiles", className: given.hydrology, paths: ["/a/one.pdf"], batch: 2 }]);
+	assert.match(filesTitle(run(next.workspace, endOf(given.hydrology, ["/a/one.pdf"])).workspace, given.hydrology), /1 of 1 file added\.$/);
+});
+
+test("files only held back by a rename or a delete that can be undone can be stopped from their class's Files page, where nothing says it twice", () => {
+	const waiting = dropping({ ...loaded, changing: [{ renamed: given.hydrology }] }, given.hydrology, "/a/one.pdf").workspace;
+	const page = filesPage(waiting, given.hydrology);
+	assert.deepEqual(withClass(page, "adding"), []);
+	const stop = only(withClass(page, "quiet-button").filter((each) => texts(each) === "Stop adding"));
+	assert.equal(stop.attrs["aria-label"], "Stop adding 1 waiting file");
+	const stopped = run(waiting, clicked(stop));
+	assert.deepEqual([sentImports(stopped.requests), stopped.workspace.queue], [[], []]);
+	assert.match(filesTitle(stopped.workspace, given.hydrology), /Stopped\. 0 of 1 file added\.$/);
+	assert.equal(withClass(filesPage(waiting, "Medieval Trade"), "adding").length, 1);
+});
+
+test("Add files that cover it, pressed again while its files are read and then cancelled or given the same file, keeps their progress and Stop under the answer", () => {
+	const asked = afterAnswers(given.refusal);
+	const cover = (now: Workspace): Message => clicked(only(nodes(view(now), (each) => each.tag === "button" && texts(each) === "Add files that cover it")));
+	const article = (now: Workspace): string => texts(only(nodes(view(now), (each) => each.tag === "article")));
+	const reading = run(asked, cover(asked), { kind: "chose", paths: ["/a/flow.pdf"] }).workspace;
+	const choosing = run(reading, cover(reading)).workspace;
+	assert.match(article(choosing), /Choose PDF or PowerPoint files to add/);
+	for (const paths of [[], ["/a/flow.pdf"]]) {
+		assert.match(article(run(choosing, { kind: "chose", paths }).workspace), /Adding files: 0 of 1 read\u2026Stop adding$/);
+	}
+});
+
 test("files waiting for a class go to its new name, wait while its delete can be undone, come back with Undo and go with the class, and a file being deleted from it goes first", () => {
 	const waiting = dropping(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, "Medieval Trade", "/a/towns.pdf").workspace;
 	const end = endOf(given.hydrology, ["/a/one.pdf"]);
@@ -899,6 +947,10 @@ test("files waiting for a class go to its new name, wait while its delete can be
 	assert.deepEqual(sentImports(renaming.requests), []);
 	const renamed = run(renaming.workspace, { kind: "renamed-class", name: "Medieval Trade", view: { shown: "renamed", name: "Trade" } });
 	assert.deepEqual(sentImports(renamed.requests), [{ call: "importFiles", className: "Trade", paths: ["/a/towns.pdf"], batch: 2 }]);
+
+	const refused = finishedStep(1, "/a/ports.pdf", false);
+	const earlier = run(dropping(dropping(loaded, "Medieval Trade", "/a/ports.pdf").workspace, given.hydrology, "/a/one.pdf").workspace, refused, endOf("Medieval Trade", ["/a/ports.pdf"]), { kind: "renamed-class", name: "Medieval Trade", view: { shown: "renamed", name: "Trade" } }).workspace;
+	assert.equal(withClass(filesPage(earlier, "Trade"), "failed").length, 1, "what was not added is no longer listed under the new name");
 
 	const removed = run(waiting, { kind: "remove", target }).workspace;
 	assert.equal(removed.toast?.text, "Deleted Medieval Trade. Its waiting file will not be added.");
@@ -4088,6 +4140,10 @@ test("while a class rename waits, no file, review question or answer is sent und
 		const renamed = run(tried.workspace, done);
 		assert.deepEqual(renamed.requests.filter((each) => each.call === "importFiles").map((each) => [each.className, each.paths]), [["Water", paths]]);
 	}
+	const picking = run(renamingIn(inHydrology), { kind: "add" }, done, { kind: "chose", paths });
+	assert.deepEqual(picking.requests.filter((each) => each.call === "importFiles").map((each) => [each.className, each.paths]), [["Water", paths]], "files chosen after the new name was in went to the old one");
+	const deleting = run(inHydrology, { kind: "add" }, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.deepEqual([deleting.toast?.text, deleting.pending], [waits, []], "a class was deleted while files were being chosen for it");
 	assert.equal(cannotAsk(inHydrology, given.hydrology), false);
 	assert.equal(cannotAsk(renamingIn(inHydrology), given.hydrology), true);
 

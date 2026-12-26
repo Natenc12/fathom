@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { finishedWithNothingAdded, importCounts, importsOf, queuedPaths, aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { finishedWithNothingAdded, importCounts, importsOf, outcomesOf, queuedPaths, aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -277,16 +277,15 @@ function stopWords(now: Workspace): string {
 	return `Stop adding ${current === undefined ? "" : `files to ${current}`}${also}`;
 }
 
-function addingShownHere(now: Workspace): boolean {
-	const className = unfinished(now) ? now.importing?.className : now.queue[0]?.className;
-	return now.chosen === className && now.tab === "files";
+function stopsOnFiles(now: Workspace, className: string): boolean {
+	return unfinished(now) ? now.importing?.className === className : queuedPaths(now, className).length > 0;
 }
 
 function importLine(now: Workspace): Node | false {
 	const waiting = queuedPaths(now).length;
 	const importing = unfinished(now) ? now.importing : undefined;
 	const className = importing?.className ?? now.queue.find((each) => queuedPaths(now, each.className).length > 0)?.className;
-	if (className === undefined || addingShownHere(now)) {
+	if (className === undefined || (now.tab === "files" && now.chosen !== undefined && stopsOnFiles(now, now.chosen))) {
 		return false;
 	}
 	const done = importing?.steps.reduce((sum, step) => sum + (step.step === "finished" ? 1 : step.step === "read" ? step.number / (step.of + 1) : 0), 0) ?? 0;
@@ -739,10 +738,7 @@ function sourcesFold(now: Workspace, index: number, citations: readonly Citation
 }
 
 function importHere(now: Workspace, className: string, batch: number): Child[] {
-	if (now.choosing?.batch === batch) {
-		return [status("working", "Choose PDF or PowerPoint files to add\u2026")];
-	}
-	if (now.queue.some((each) => each.batch === batch)) {
+	if (now.queue.some((each) => each.className === className && each.batch === batch)) {
 		return [status("working", "Waiting for other files to be added first\u2026")];
 	}
 	const importing = importsOf(now, className).find((each) => each.batch === batch);
@@ -798,6 +794,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		? [
 				h("p", { class: "text" }, refusalText(said)),
 				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(now.choosing === undefined ? {} : { disabled: "" }) }, icon("plus", 14), "Add files that cover it"),
+				now.choosing?.className === className && now.choosing.under?.reply === index && now.choosing.under.question === reply.question && status("working", "Choose PDF or PowerPoint files to add\u2026"),
 				...(now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? importHere(now, className, now.addedFrom.batch) : []),
 			]
 		: reply.state === "INTEGRITY_FLAGGED"
@@ -1271,7 +1268,7 @@ function importSummary(imports: Importing[]): Node | false {
 
 function filesScreen(now: Workspace, className: string): Node {
 	const files: ShownFile[] = filesOf(now, className);
-	const imports = importsOf(now, className);
+	const imports = outcomesOf(now, className);
 	const importing = imports.find((each) => each.result === undefined);
 	const steps = imports.flatMap((each) => each.steps);
 	const progress = importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? [];
@@ -1295,7 +1292,7 @@ function filesScreen(now: Workspace, className: string): Node {
 					"div",
 					{ class: "files-head" },
 					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holdingWhileAdding(now, className, files), said && h("span", {}, " \u00b7 ", said))),
-					importing !== undefined
+					stopsOnFiles(now, className)
 						? keyed("stop-adding", stopAdding(now, icon("stop", 14), h("span", {}, "Stop adding")))
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...off }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
