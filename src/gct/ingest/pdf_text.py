@@ -1,93 +1,323 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+import unicodedata
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterator, Sequence
+from ctypes import c_float, c_ushort, sizeof
+from dataclasses import dataclass, field
+from functools import cached_property
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from gct.ingest.scripts import scripted
 
 if TYPE_CHECKING:
-    from pypdf import PageObject
+    import pypdfium2 as pdfium
 
 _NUMBER = re.compile(r"[+\u2212-]?[0-9]{1,3}[+\u2212-]?")
-_LARGEST_SCRIPT = 0.85
-_LEAST_SHIFT = 0.08
-_MOST_SHIFT = 0.7
+_MAY_HOLD_ONE = re.compile(r"\S[+\u2212-]?[0-9]")
 _SLASHES = ("/", "\u2044")
 
+_SMALLER = 0.97
+_OFF_THE_LINE = 0.03
+_SIZES = (0.5, 0.85)
+_RISES = (0.2, 0.7)
+_DROPS = (0.12, 0.7)
+_TOUCHING = 0.2
+_OVERLAP = 0.08
+_WORD_GAP = 0.6
+_SAME_LINE = 0.95
 
-@dataclass(frozen=True)
-class _Chunk:
-    text: str
-    height: float
-    size: float
+_BEFORE = 12
+_AFTER = 6
 
-    def level_beside(self, base: _Chunk) -> int:
-        if not 0 < self.size <= _LARGEST_SCRIPT * base.size:
-            return 0
-        shift = (self.height - base.height) / base.size
-        if not _LEAST_SHIFT < abs(shift) < _MOST_SHIFT:
-            return 0
-        return 1 if shift > 0 else -1
 
-    def continues(self, other: _Chunk) -> bool:
+class _Text:
+    def __init__(self, raw: object, order: int, x: float, y: float, size: float) -> None:
+        self.raw = raw
+        self.order = order
+        self.x = x
+        self.y = y
+        self.size = size
+
+    @cached_property
+    def box(self) -> tuple[float, float, float, float]:
+        return _box(self.raw)
+
+    @property
+    def right(self) -> float:
+        return self.box[2]
+
+    @property
+    def is_blank(self) -> bool:
+        return self.box[2] <= self.box[0]
+
+    def goes_on_from(self, other: _Text) -> bool:
         return (
-            not other.text[-1].isspace()
-            and not self.text[0].isspace()
-            and abs(self.size - other.size) < 0.05 * other.size
-            and abs(self.height - other.height) < 0.05 * other.size
+            abs(self.size - other.size) < 0.02 * other.size
+            and abs(self.y - other.y) < _OFF_THE_LINE * other.size
         )
 
 
-def page_text(page: PageObject) -> str:
-    chunks: list[_Chunk] = []
+@dataclass(frozen=True)
+class _Script:
+    base: _Text
+    doubtful: bool
+    texts: list[_Text] = field(default_factory=list)
 
-    def keep(
-        text: str, outer: Sequence[float], inner: Sequence[float], _font: object, size: float
-    ) -> None:
-        if text:
-            a, b, c, d, e, f = (float(each) for each in inner)
-            across, up = a * outer[1] + b * outer[3], c * outer[1] + d * outer[3]
-            level = abs(across) < 0.001 and up > 0
-            height = e * outer[1] + f * outer[3] + outer[5]
-            chunks.append(_Chunk(text, height, abs(size * up) if level else 0.0))
+    @property
+    def left(self) -> float:
+        return self.texts[0].x
 
-    text = page.extract_text(visitor_text=keep) or ""
-    if "".join(chunk.text for chunk in chunks) != text:
+    @property
+    def right(self) -> float:
+        return max(each.right for each in self.texts)
+
+    @property
+    def rise(self) -> float:
+        return (self.texts[0].y - self.base.y) / self.base.size
+
+    @property
+    def level(self) -> int:
+        return 1 if self.rise > 0 else -1
+
+    def looks_like_one(self) -> bool:
+        least, most = _RISES if self.rise > 0 else _DROPS
+        smallest, largest = _SIZES
+        return (
+            not self.doubtful
+            and smallest * self.base.size <= self.texts[0].size <= largest * self.base.size
+            and least <= abs(self.rise) <= most
+            and all(b.x - a.right <= _TOUCHING * a.size for a, b in pairwise(self.texts))
+        )
+
+
+def with_raised_numbers(text: str, document: pdfium.PdfDocument | None, number: int) -> str:
+    if document is None or not _MAY_HOLD_ONE.search(text):
         return text
-    return "".join(_with_scripts(chunks))
+    try:
+        page = document[number - 1]
+        try:
+            return _rewritten(text, page)
+        finally:
+            page.close()
+    except Exception:
+        return text
 
 
-def _with_scripts(chunks: Sequence[_Chunk]) -> Iterator[str]:
-    base = _Chunk(" ", 0, 0)
-    before = " "
-    halved = False
-    at = 0
-    while at < len(chunks):
-        chunk = chunks[at]
-        attached = not before.isspace() and not chunk.text[0].isspace()
-        level = chunk.level_beside(base) if attached else 0
-        end = at + 1
-        if level:
-            while end < len(chunks) and chunks[end].continues(chunks[end - 1]):
-                end += 1
-        elif not chunk.text.isspace():
-            base = chunk
-        text = "".join(each.text for each in chunks[at:end])
-        after = chunks[end] if end < len(chunks) else _Chunk(" ", 0, 0)
-        halved = level != 0 and (halved or _in_a_fraction(before, after, base))
-        if level and not halved and _NUMBER.fullmatch(text.strip()):
-            yield scripted(text, level)
-        else:
-            yield text
-        before = text[-1]
-        at = end
+def _rewritten(text: str, page: pdfium.PdfPage) -> str:
+    texts, images = _drawn_on(page)
+    by_height = sorted((each for each in texts if each.size), key=lambda each: each.y)
+    heights = [each.y for each in by_height]
+    found = []
+    scripts = list(_scripts(texts))
+    for script in scripts:
+        if script.looks_like_one() and not _is_hidden(script, images):
+            reach = _SAME_LINE * script.base.size
+            first = bisect_left(heights, script.base.y - reach)
+            last = bisect_right(heights, script.base.y + reach)
+            near = [each for each in by_height[first:last] if each is not script.base]
+            if not _is_crowded(script, [each for each in near if each not in script.texts]):
+                found.append(script)
+    if not found:
+        return text
+    text_page = page.get_textpage()
+    try:
+        shown = _shown(texts, text_page.raw)
+    finally:
+        text_page.close()
+        on_one_base = Counter(each.base.order for each in scripts)
+    paired = {order for order, count in on_one_base.items() if count > 1}
+    return _written_in(text, texts, shown, found, paired)
 
 
-def _in_a_fraction(before: str, after: _Chunk, base: _Chunk) -> bool:
-    if before in _SLASHES:
+def _drawn_on(page: pdfium.PdfPage) -> tuple[list[_Text], list[tuple[int, object]]]:
+    import pypdfium2.raw as raw
+
+    texts: list[_Text] = []
+    images: list[tuple[int, object]] = []
+    matrix, size = raw.FS_MATRIX(), c_float()
+    holder, count, get = page.raw, raw.FPDFPage_CountObjects, raw.FPDFPage_GetObject
+    while count(holder) == 1:
+        only = get(holder, 0)
+        if raw.FPDFPageObj_GetType(only) != raw.FPDF_PAGEOBJ_FORM:
+            break
+        holder, count, get = only, raw.FPDFFormObj_CountObjects, raw.FPDFFormObj_GetObject
+    for order in range(count(holder)):
+        drawn = get(holder, order)
+        kind = raw.FPDFPageObj_GetType(drawn)
+        if kind == raw.FPDF_PAGEOBJ_IMAGE:
+            images.append((order, drawn))
+        elif kind == raw.FPDF_PAGEOBJ_TEXT:
+            raw.FPDFPageObj_GetMatrix(drawn, matrix)
+            raw.FPDFTextObj_GetFontSize(drawn, size)
+            upright = abs(matrix.b) + abs(matrix.c) < 0.001 and matrix.a > 0 and matrix.d > 0
+            height = size.value * matrix.d if upright else 0.0
+            texts.append(_Text(drawn, order, matrix.e, matrix.f, height))
+    return texts, images
+
+
+def _box(drawn: object) -> tuple[float, float, float, float]:
+    import pypdfium2.raw as raw
+
+    left, bottom, right, top = c_float(), c_float(), c_float(), c_float()
+    raw.FPDFPageObj_GetBounds(drawn, left, bottom, right, top)
+    return left.value, bottom.value, right.value, top.value
+
+
+def _shown(texts: Sequence[_Text], text_page: object) -> list[str]:
+    import pypdfium2.raw as raw
+
+    letters = (c_ushort * 256)()
+    shown = []
+    for text in texts:
+        size = raw.FPDFTextObj_GetText(text.raw, text_page, letters, sizeof(letters))
+        if size > sizeof(letters):
+            letters = (c_ushort * (size // 2))()
+            raw.FPDFTextObj_GetText(text.raw, text_page, letters, size)
+        shown.append(bytes(letters)[: max(0, size - 2)].decode("utf-16-le", "replace"))
+    return shown
+
+
+def _is_hidden(script: _Script, images: Sequence[tuple[int, object]]) -> bool:
+    import pypdfium2.raw as raw
+
+    texts = [script.base, *script.texts]
+    invisible = raw.FPDF_TEXTRENDERMODE_INVISIBLE
+    if any(raw.FPDFTextObj_GetTextRenderMode(each.raw) == invisible for each in texts):
         return True
-    return before.isdigit() and (
-        after.text[0] in _SLASHES or (after.text[0].isdigit() and after.level_beside(base) < 0)
-    )
+    for order, image in images:
+        if order > script.texts[0].order:
+            left, bottom, right, top = _box(image)
+            if left <= script.left <= right and bottom <= script.texts[0].y <= top:
+                return True
+    return False
+
+
+def _scripts(texts: Sequence[_Text]) -> Iterator[_Script]:
+    before: _Text | None = None
+    script: _Script | None = None
+    doubtful = False
+    for text in texts:
+        if not text.size or before is None:
+            before, doubtful = (text, False) if text.size else (None, False)
+            if script is not None:
+                yield script
+            script = None
+            continue
+        if script is not None:
+            gap = (text.x - script.right) / script.base.size
+            if text.goes_on_from(script.texts[-1]) and -_TOUCHING <= gap <= _WORD_GAP:
+                script.texts.append(text)
+                continue
+            yield script
+        base = before if script is None else script.base
+        off_the_line = (
+            text.size < _SMALLER * base.size
+            and _OFF_THE_LINE * base.size < abs(text.y - base.y) < base.size
+        )
+        ends = (
+            []
+            if not off_the_line
+            else [base.right]
+            if script is None
+            else [
+                base.right,
+                script.right,
+            ]
+        )
+        if any(abs(text.x - end) <= _TOUCHING * base.size for end in ends) and not base.is_blank:
+            script = _Script(base, doubtful, [text])
+            continue
+        doubtful = off_the_line or (doubtful and text.goes_on_from(base))
+        before, script = text, None
+    if script is not None:
+        yield script
+
+
+def _is_crowded(script: _Script, near: Sequence[_Text]) -> bool:
+    base = script.base
+    slack = _OVERLAP * base.size
+    left, right = script.left, script.right
+    line = _OFF_THE_LINE * base.size
+    on_the_line = [each.x for each in near if abs(each.y - base.y) <= line]
+    for each in near:
+        ahead, height = each.x - right, each.y - base.y
+        if ahead > _WORD_GAP * base.size or each.is_blank:
+            continue
+        if ahead < -slack and each.right > left + slack:
+            return True
+        if abs(height) <= line or height * script.rise < 0:
+            continue
+        if ahead >= -slack:
+            if not any(right - slack <= x <= each.x for x in on_the_line):
+                return True
+        elif each.x >= base.right - slack:
+            return True
+    return False
+
+
+def _written_in(
+    text: str,
+    texts: Sequence[_Text],
+    shown: Sequence[str],
+    found: Sequence[_Script],
+    paired: Collection[int],
+) -> str:
+    drawn, starts = "", {}
+    for each, words in zip(texts, shown, strict=True):
+        starts[each.order] = len(drawn)
+        drawn += "".join(letter for letter, _ in _letters(words))
+    words_of = {each.order: words for each, words in zip(texts, shown, strict=True)}
+    letters = _letters(text)
+    flat = "".join(letter for letter, _ in letters)
+
+    wanted: dict[tuple[str, int, int, int], set[int]] = defaultdict(set)
+    for script in found:
+        start = starts[script.texts[0].order]
+        number = "".join(words_of[each.order] for each in script.texts).strip()
+        end = start + len(number)
+        if _NUMBER.fullmatch(number) and _can_carry(
+            words_of[script.base.order], drawn[end : end + 1], script.base.order in paired
+        ):
+            first = max(0, start - _BEFORE)
+            key = (drawn[first : end + _AFTER], start - first, len(number), script.level)
+            wanted[key].add(first)
+
+    kept = list(text)
+    for (around, skipped, length, level), places in wanted.items():
+        in_text = _places(flat, around)
+        if set(_places(drawn, around)) != places or len(in_text) != len(places):
+            continue
+        for place in in_text:
+            first = letters[place + skipped][1]
+            last = letters[place + skipped + length - 1][1]
+            number = text[first : last + 1]
+            if first and not text[first - 1].isspace() and _NUMBER.fullmatch(number):
+                kept[first : last + 1] = [scripted(number, level), *[""] * (last - first)]
+    return "".join(kept)
+
+
+def _can_carry(base: str, after: str, paired: bool) -> bool:
+    end = base[-1:]
+    if not end or end.isspace() or end in _SLASHES:
+        return False
+    return not (end.isdigit() and (paired or after in _SLASHES))
+
+
+def _letters(text: str) -> list[tuple[str, int]]:
+    seen = [(each, at) for at, each in enumerate(text) if each.isprintable() and each != " "]
+    if text.isascii():
+        return seen
+    return [
+        (letter, at)
+        for character, at in seen
+        for letter in unicodedata.normalize("NFKC", character)
+        if letter != " "
+    ]
+
+
+def _places(text: str, wanted: str) -> list[int]:
+    return [each.start() for each in re.finditer(f"(?={re.escape(wanted)})", text)]

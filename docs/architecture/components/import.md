@@ -56,13 +56,15 @@ pictures of pages and slides for the window.
   and a slide number adds nothing.
 - **A raised or lowered character stays raised or lowered in the text.** Otherwise 10²³ reads as 1023.
   Where every character has a raised or lowered form in Unicode it is written with those (`10²³`,
-  `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `st`, `nd`, `rd`, `th` and marks such as ® stay plain. On
-  a slide PowerPoint says what is raised, and the slide's picture draws it so. A PDF does not say, so
-  only a number of up to three digits, with or without a sign, is written that way: it must be
-  smaller than the text it touches and sit above or below its line. Letters stay plain in a PDF, and so
-  does a number that looks like part of a fraction. Search folds these forms, so `CO2` finds `CO₂`,
-  `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added earlier keep the text
-  they were read with until they are deleted and added again.
+  `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `1st` and marks such as ® stay plain. On a slide
+  PowerPoint says what is raised, and the slide's picture draws it so. A PDF does not say, so the reader
+  looks at where the words are drawn, and changes a number of up to three digits, with or without a
+  sign, only where the page leaves no doubt: it is clearly smaller, starts where its base ends, sits
+  clearly above or below the line, and nothing stands over it, under it or after it at its height.
+  Fractions, longer exponents, letters, and the unseen text layer of a scan keep the text as it was. A
+  form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
+  `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added
+  earlier keep the text they were read with until they are deleted and added again.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
@@ -126,7 +128,7 @@ pictures of pages and slides for the window.
 - `src/gct/library/importer.py`: the import pipeline and its refusals.
 - `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits, and splits a
   slide's stored text at its notes heading.
-- `src/gct/ingest/pdf_text.py`: reads a PDF page's words, and which of its numbers are raised or lowered.
+- `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
 - `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
@@ -135,6 +137,7 @@ pictures of pages and slides for the window.
   to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
+  `tests/gct/ingest/test_pdf_text.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.

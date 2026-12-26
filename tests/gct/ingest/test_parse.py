@@ -68,44 +68,6 @@ class TestPdfHappyPath:
 
         assert [u.page_or_slide for u in units] == [1, 3]
 
-    @pytest.mark.parametrize(
-        ("drawn", "read"),
-        [
-            ("12 0 (6.02 x 10) 8 4 (23) 12 0 ( items)", "6.02 x 10²³ items"),
-            ("12 0 (about 10) 8 4 (-) 8 4 (15) 12 0 ( m)", "about 10⁻¹⁵ m"),
-            ("12 0 (CO) 8 -2 (2) 12 0 ( gas)", "CO₂ gas"),
-            ("12 0 (SO) 8 -2 (4) 8 4 (2-) 12 0 ( ion)", "SO₄²⁻ ion"),
-            ("12 0 (the 1) 8 4 (st) 12 0 ( page)", "the 1st page"),
-            ("12 0 (x) 8 4 (2n) 12 0 ( up)", "x2n up"),
-            ("12 0 (Figure ) 8 4 (12) 12 0 ( flow)", "Figure 12 flow"),
-            ("12 0 (Room) 8 0 (12) 12 0 ( now)", "Room12 now"),
-            ("12 0 (Room) 12 4 (12) 12 0 ( now)", "Room12 now"),
-            ("12 0 (about 2) 8 4 (1) 12 0 (/) 8 -2 (2) 12 0 ( cups)", "about 21/2 cups"),
-            ("12 0 (about 2) 8 4 (1) 8 -2 (2) 12 0 ( cups)", "about 212 cups"),
-        ],
-    )
-    def test_only_a_small_number_set_against_a_word_reads_as_raised_or_lowered(
-        self, pdf_factory, drawn, read
-    ):
-        path = pdf_factory("raised.pdf", ["words"])
-        writer = PdfWriter(clone_from=path)
-        [page] = writer.pages
-        content = page.get_contents()
-        font = re.search(rb"/\S+(?= [\d.]+ Tf)", content.get_data())[0].decode()
-        pieces = re.findall(r"(\d+) (-?\d+) (\(.*?\))", drawn)
-        moved = 0
-        shown = ""
-        for size, height, text in pieces:
-            shown += f"{font} {size} Tf 0 {int(height) - moved} Td {text} Tj "
-            moved = int(height)
-        content.set_data(f"BT 72 700 Td {shown}ET".encode())
-        page[NameObject("/Contents")] = content
-        writer.write(path)
-
-        [unit] = parse_file(path)
-
-        assert unit.text.strip() == read
-
     @pytest.mark.parametrize("nested", [False, True])
     @pytest.mark.parametrize("found_there", ["nothing", "null", "a number", "an empty page"])
     def test_a_page_that_cannot_be_found_keeps_its_number_as_it_does_where_pages_are_drawn(
@@ -334,6 +296,9 @@ class TestPptxHappyPath:
                     (" x", 0),
                     ("x²", 30000),
                 ],
+                [("e", 0), ("st", 30000), (", 21", 0), ("ST", 30000), (", n", 0), ("th", 30000)],
+                [("a", 0), ("*", 30000), ("b", 0), ("*", -25000), (" word", 0), ("*", 30000)],
+                [("x²", 0), ("3", 30000)],
                 [("Only small words", 30000)],
                 [("odd", "high"), (" value", "0")],
             ]
@@ -358,6 +323,9 @@ class TestPptxHappyPath:
             "Tₘₐₓ, K_(d), e^(Qt)",
             "the 1st river¹²",
             "Acme® lakes^(1,2) x^(x²)",
+            "eˢᵗ, 21ST, nth",
+            "a^(*)b_(*) word*",
+            "x²^(3)",
             "Only small words",
             "odd value",
             "Row 1: m³",
