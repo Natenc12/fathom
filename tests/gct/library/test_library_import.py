@@ -583,18 +583,19 @@ def test_import_leaves_no_named_copy_to_survive_a_quit_while_reading(
     assert list(scratch.iterdir()) == []
 
 
-def test_the_working_copy_is_removed(library, biology, files, tmp_path, monkeypatch):
-    scratch = tmp_path / "scratch"
-    scratch.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+def test_reading_a_file_leaves_no_copy_of_it(library, biology, files, seen_apart):
+    write_pptx(files / "Tissues.pptx", ["Osmosis"])
     write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
     write_pdf(files / "Broken.pdf", ["Mitochondria make ATP", "More"])
     cut_in_half(files / "Broken.pdf")
 
     assert isinstance(import_file(library, biology, files / "Cells.pdf"), Imported)
+    assert isinstance(import_file(library, biology, files / "Tissues.pptx"), Imported)
     assert isinstance(import_file(library, biology, files / "Broken.pdf"), Refused)
 
-    assert list(scratch.iterdir()) == []
+    opened = {Path(name) for event, name in seen_apart() if not event.startswith("socket.")}
+    assert opened, "the other process was not watched"
+    assert [path for path in opened if path.is_file()] == []
 
 
 def _over_size(path: Path) -> Path:

@@ -1095,8 +1095,8 @@ def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents
     assert remaining == [1, 0, 0]
 
 
-def test_drawing_and_reading_pictures_uses_no_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_reading_a_file_and_drawing_its_pages_uses_no_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen_apart
 ):
     def forbidden(*_: object, **__: object):
         raise AssertionError("the picture code reached for the network")
@@ -1111,6 +1111,8 @@ def test_drawing_and_reading_pictures_uses_no_network(
         cited = passages_of(library, hydrology.id, "gauge-log.pdf")[0]
 
     assert asker(path)("source", **{"class": "Hydrology"}, passage=cited)["ok"]
+    assert "open" in {event for event, _ in seen_apart()}, "the other process was not watched"
+    assert [event for event, _ in seen_apart() if event.startswith("socket.")] == []
 
 
 def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(course, tmp_path: Path):

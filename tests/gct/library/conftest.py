@@ -9,7 +9,9 @@ rules under test live in the file's schema, so they hold for any writer, not onl
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
+import sys
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -17,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from gct.ingest import pictures as drawing
-from gct.ingest.apart import Attempt
+from gct.ingest.apart import Attempt, Drawer, Reader
 from gct.ingest.parse import FileSnapshot, parse_file
 from gct.library import Library, importer, pictures, usual
 
@@ -77,6 +79,41 @@ def reads_here(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 @pytest.fixture
 def draws_here(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pictures, "_drawer", DrawsHere())
+
+
+_WATCHED = """
+import json, os, runpy, sys
+log = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND)
+writes = os.O_WRONLY | os.O_RDWR | os.O_CREAT
+def watch(event, given):
+    name = None
+    if event == "open" and isinstance(given[0], str) and given[2] & writes:
+        name = given[0]
+    elif event in ("os.mkdir", "os.rename", "os.link", "os.symlink"):
+        name = given[0 if event == "os.mkdir" else 1]
+    elif not event.startswith("socket."):
+        return
+    os.write(log, json.dumps([event, str(name)]).encode() + b"\\n")
+sys.addaudithook(watch)
+runpy.run_module("gct.ingest.apart", run_name="__main__")
+"""
+
+
+@pytest.fixture
+def seen_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Callable[[], list[tuple[str, str]]]]:
+    """Watches the separate process that reads and draws files: what it opened to write, and any
+    use of the network."""
+    log = tmp_path / "seen-apart.jsonl"
+    log.touch()
+    command = (sys.executable, "-I", "-B", "-c", _WATCHED, str(log))
+    reader, drawer = Reader(command), Drawer(command)
+    monkeypatch.setattr(importer, "_reader", reader)
+    monkeypatch.setattr(pictures, "_drawer", drawer)
+    yield lambda: [(event, name) for event, name in map(json.loads, log.read_text().splitlines())]
+    reader.stop()
+    drawer.stop()
 
 
 @pytest.fixture
