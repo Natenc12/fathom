@@ -67,6 +67,7 @@ export interface Toast {
 	undo: Undo | undefined;
 	attended?: boolean;
 	holds?: number;
+	fromDrop?: string;
 }
 
 export type Change = { renamed: string } | { moved: number; from: string; to: string };
@@ -1719,19 +1720,36 @@ export function dropTarget(now: Workspace): string | undefined {
 	return now.chosen ?? (names.length === 1 ? names[0] : undefined);
 }
 
+function dropMessageGone(now: Workspace): Workspace {
+	const { toast } = now;
+	if (toast?.fromDrop === undefined) {
+		return now;
+	}
+	const { fromDrop, ...rest } = toast;
+	return { ...now, toast: toast.undo === undefined ? undefined : { ...rest, text: toast.text.replace(` ${fromDrop}`, "") } };
+}
+
+function dropSays(now: Workspace, message: string): Step {
+	if (now.toast?.undo !== undefined) {
+		return { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${message}`, fromDrop: message } } };
+	}
+	const { workspace, requests } = toasted(now, message);
+	return { workspace: { ...workspace, toast: workspace.toast && { ...workspace.toast, fromDrop: message } }, requests: requests ?? [] };
+}
+
 function dropped(now: Workspace, paths: string[]): Step {
 	const supported = paths.filter(isSupported);
 	const skipped = paths.length - supported.length;
 	const target = dropTarget(now);
-	const base: Workspace = { ...now, dropping: false };
+	const base: Workspace = { ...dropMessageGone(now), dropping: false };
 	if (target === undefined) {
-		return toasted(base, "Open a class first, then drop files on the window to add them to it.");
+		return dropSays(base, "Open a class first, then drop files on the window to add them to it.");
 	}
 	if (supported.length === 0) {
-		return toasted(base, "Only PDF and PowerPoint files can be added.");
+		return dropSays(base, "Only PDF and PowerPoint files can be added.");
 	}
 	if (unfinished(now)) {
-		return toasted(base, "Files are still being added. Stop them or wait before dropping more.");
+		return dropSays(base, "Files are still being added. Stop them or wait before dropping more.");
 	}
 	if (changing(now, target)) {
 		return waitForClass(base);
@@ -1753,7 +1771,7 @@ function dropped(now: Workspace, paths: string[]): Step {
 		expanded: { ...base.expanded, [target]: true },
 	};
 	const step: Step = { workspace: started, requests: [...(flushed.requests ?? []), { call: "importFiles", className: target, paths: supported, batch }] };
-	return skipped === 0 ? step : joined(step, toasted(step.workspace, `Skipped ${String(skipped)} ${skipped === 1 ? "file" : "files"} that ${skipped === 1 ? "is" : "are"} not PDF or PowerPoint.`));
+	return skipped === 0 ? step : joined(step, dropSays(step.workspace, `Skipped ${String(skipped)} ${skipped === 1 ? "file" : "files"} that ${skipped === 1 ? "is" : "are"} not PDF or PowerPoint.`));
 }
 
 const commandMessages: Record<Command, Message | undefined> = {
@@ -2178,7 +2196,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const { className, batch } = importing;
 			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;
 			const stays = fromRefusal !== undefined || now.chosen !== className || asksForFiles(now, className);
-			const flushed = commitFileDeletes(now, className);
+			const flushed = commitFileDeletes(dropMessageGone(now), className);
 			return message.paths.length === 0
 				? { workspace: { ...now, importing: undefined } }
 				: { workspace: { ...flushed.workspace, tab: stays ? now.tab : "files", addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
