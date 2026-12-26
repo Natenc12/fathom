@@ -1319,6 +1319,16 @@ test("source reader (AS-14): the cited words lead, the page picture follows with
 	}),
 );
 
+test("a long line on Files about a file's new name leaves Add files on one line", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		const height = `${byText(".files-head .quiet-button", "Add files")}.getBoundingClientRect().height`;
+		const before = await page.evaluate<number>(height);
+		await page.evaluate(`${q(".files-title .muted")}.append(" · 1 of 1 file added. Added as “Week 1 - Streamflow and base flow in small rivers and streams (2).pdf”: its name was taken.".repeat(2))`);
+		assert.equal(await page.evaluate(height), before);
+	}),
+);
+
 test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 2 · speaker notes in the sources list; its reader names the notes in the header and in a label above the quote, and says why its slide's picture carries no mark; slide text and a passage from before the library update read as before", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=1&pictures=1&deck=1", async (page) => {
 		await openChat(page, 1);

@@ -2539,6 +2539,10 @@ kbd {
 	min-width: 0;
 }
 
+.files-head .quiet-button {
+	flex: none;
+}
+
 .files-title h2 {
 	outline: 0;
 }

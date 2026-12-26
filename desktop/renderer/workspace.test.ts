@@ -9749,3 +9749,20 @@ test("the notice that sends a student back stays, and goes on being said, when i
 	assert.ok(renamed.toast?.text.includes("Go back to it"));
 	assert.equal(spoken(renamed), spoken(failed));
 });
+
+test("a file added under another name, because its class has one with that name, is said with its new name where the add ends, once for a screen reader", () => {
+	const inTheList: Message = { kind: "classes", view: given.library };
+	const added = (...files: [string, string][]): Workspace => {
+		const steps = files.map(([file, message]): Message => ({ kind: "progress", progress: { batch: 1, step: "finished", file: `/a/${file}`, imported: true, message, length: "4 pages" } }));
+		const view = { shown: "done", className: given.hydrology, stopped: false, files: files.map(([file, message]) => ({ file: `/a/${file}`, imported: true, message })) } as const;
+		return run(addFiles(inHydrology).workspace, ...steps, { kind: "imported", view }, inTheList, { kind: "tab", tab: "files" }).workspace;
+	};
+	const note = (now: Workspace): string => texts(only(withClass(view(now), "note")));
+	const one = added(["Week 1 (a+b).pdf", "Imported Week 1 (a+b) (2).pdf (4 pages)."]);
+	const words = "1 of 1 file added. Added as \u201cWeek 1 (a+b) (2).pdf\u201d: its name was taken.";
+	assert.equal(note(one), words);
+	assert.deepEqual(said(run(addFiles(inHydrology).workspace, { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/n.pdf", imported: true, message: "Imported n (3).pdf (1 page).", length: "1 page" } }, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "/a/n.pdf", imported: true, message: "" }] } }, inTheList).workspace).filter((each) => each.includes("Added as")), ["1 of 1 file added. Added as \u201cn (3).pdf\u201d: its name was taken."]);
+	assert.equal(note(added(["a.pdf", "Imported a (2).pdf (4 pages)."], ["b.pdf", "Imported b.pdf (4 pages)."], ["c.pptx", "Imported c (2).pptx (4 slides)."])), "3 of 3 files added. Added as \u201ca (2).pdf\u201d and \u201cc (2).pptx\u201d: their names were taken.");
+	assert.equal(note(added(["notes (2).pdf", "Imported notes (2).pdf (4 pages)."])), "1 of 1 file added.");
+	assert.equal(note(added(...["a", "b", "c", "d"].map((each): [string, string] => [`${each}.pdf`, `Imported ${each} (2).pdf (4 pages).`]))), "4 of 4 files added. 4 were given a number: their names were taken.");
+});

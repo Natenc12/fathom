@@ -1296,7 +1296,30 @@ export function importCounts(importing: Workspace["importing"]): { added: number
 	const added = result.files.filter((file) => file.imported && !unchanged.includes(file.file)).length;
 	const total = result.files.length;
 	const counts = `${String(added)} of ${plural(total, "file")} added.`;
-	return { added, total, words: result.stopped ? `Stopped. ${counts}` : counts };
+	return { added, total, words: `${result.stopped ? "Stopped. " : ""}${counts}${addedAs(importing?.steps ?? [])}` };
+}
+
+function newNameOf(step: ImportStep): string | undefined {
+	const name = (step.file.split("/").pop() ?? step.file).normalize();
+	const dot = name.lastIndexOf(".");
+	if (step.step !== "finished" || !step.imported || step.length === null || dot === -1) {
+		return undefined;
+	}
+	const told = step.message.normalize();
+	const start = told.indexOf(`${name.slice(0, dot)} (`);
+	const number = /^\(\d+\)/.exec(told.slice(start + dot + 1))?.[0];
+	const renamed = `${name.slice(0, dot)} ${number ?? ""}${name.slice(dot)}`;
+	return start !== -1 && !told.includes(name) && told.includes(renamed) ? renamed : undefined;
+}
+
+function addedAs(steps: ImportStep[]): string {
+	const names = steps.map(newNameOf).filter((each) => each !== undefined);
+	if (names.length === 0) {
+		return "";
+	}
+	const why = names.length === 1 ? "its name was taken." : "their names were taken.";
+	const quoted = names.map((each) => `\u201c${apart(each)}\u201d`);
+	return names.length > 3 ? ` ${String(names.length)} were given a number: ${why}` : ` Added as ${[quoted.slice(0, -1).join(", "), ...quoted.slice(-1)].filter((each) => each !== "").join(" and ")}: ${why}`;
 }
 
 function withProgress(steps: ImportStep[], progress: ImportStep): ImportStep[] {
