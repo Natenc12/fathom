@@ -695,6 +695,61 @@ def test_where_claude_answers_the_status_asks_its_program_whether_it_is_signed_i
     assert checked_claude_state() == SignInState("signed-out")
 
 
+@pytest.mark.parametrize(("provider", "loads"), [("claude", ["loaded"]), ("standin", [])])
+def test_once_it_is_quiet_what_claude_answers_through_is_loaded_if_it_is_used(
+    tmp_path: Path, monkeypatch, provider: str, loads: list[str]
+):
+    """Else the first question would wait for it."""
+    monkeypatch.setenv("GCT_PROVIDERS", provider)
+    monkeypatch.setattr(helper_module, "QUIET_SECONDS", 0.01)
+    loaded: list[str] = []
+    monkeypatch.setattr(helper_module, "sdk_installed", lambda: loaded.append("loaded"))
+    done = threading.Event()
+    load = helper_module._load_claude
+    monkeypatch.setattr(helper_module, "_load_claude", lambda: (load(), done.set()))
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+    lines, thread = serving(helper)
+    assert done.wait(WAIT)
+    lines.put(None)
+    thread.join(WAIT)
+
+    assert loaded == loads
+
+
+def test_claude_is_not_loaded_while_the_window_asks_for_things_or_after_it_quits(
+    tmp_path: Path, monkeypatch
+):
+    """Loading it takes most of a second, in which a click would wait."""
+    loaded: list[int] = []
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+
+    class Asked:
+        def __init__(self, *turns: str) -> None:
+            self.turns = list(turns)
+            self.taken = 0
+
+        def get(self, timeout: float) -> bool:
+            turn = self.turns.pop(0)
+            self.taken += 1
+            if turn == "still answering":
+                helper._pending.add(1)
+            if turn == "answered":
+                helper._pending.clear()
+            if turn in ("still answering", "answered"):
+                raise queue.Empty
+            return turn == "asks"
+
+    monkeypatch.setattr(helper_module, "_load_claude", lambda: loaded.append(asked.taken))
+
+    asked = Asked("asks", "asks", "still answering", "still answering", "asks", "answered")
+    helper._load_claude_when_quiet(asked)
+    assert loaded == [6]
+
+    asked = Asked("asks", "still answering", "quits")
+    helper._load_claude_when_quiet(asked)
+    assert loaded == [6]
+
+
 class SlowCheck:
     """Plays Claude's sign-in check, answering only once released."""
 
