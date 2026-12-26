@@ -9861,6 +9861,19 @@ test("stop: a later step leaves the guide where it was, and gives back a try tha
 	assert.equal(texts(only(nodes(view(withOthers), (each) => each.attrs["name"] === "answer"))), "It seeps up", "the try waits in the guide's own field");
 });
 
+test("a guide from an answer that ends while its chat is put aside leaves the try being typed in another chat's guide", () => {
+	const aside = run(twoSteps(run(inHydrology, { kind: "guideStart", question: "How much rain runs off?" }).workspace), { kind: "fresh" }).workspace;
+	const answered = run(ask(aside, "What is base flow?").workspace, { kind: "asked", view: given.answered(given.grounded, 2) }).workspace;
+	const first = run(answered, { kind: "guideStart", question: "What is base flow?", fromAnswer: true }, { kind: "draft", question: "Typed here" }).workspace;
+	const there = run(first, clicked(guidedRow(first, "How much rain runs off?")), { kind: "stopAsk" }, { kind: "draft", question: "It seeps up" }).workspace;
+	assert.equal(inBox(there), "It seeps up");
+	for (const ends of [guideCancelled, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }] satisfies Message[]) {
+		const ended = run(there, ends).workspace;
+		assert.equal(inBox(ended), "It seeps up");
+		assert.equal(inBox(run(ended, { kind: "fresh" }).workspace), ends === guideCancelled ? "Typed here" : "");
+	}
+});
+
 test("screen reader: an answer, a step or a practice problem that is stopped is said as stopped, once, in the words of its notice", () => {
 	const step: Message = { kind: "guided", view: baseFlowStep };
 	const asking = ask(inHydrology, "What is base flow?").workspace;
