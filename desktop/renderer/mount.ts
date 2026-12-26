@@ -104,7 +104,7 @@ interface PageQuery {
 interface PageDocument {
 	readonly activeElement: PageElement | null;
 	readonly body?: PageElement | null;
-	readonly defaultView?: { matchMedia?: (query: string) => PageQuery; requestAnimationFrame?: (run: () => void) => unknown } | null;
+	readonly defaultView?: { matchMedia?: (query: string) => PageQuery; requestAnimationFrame?: (run: () => void) => unknown; innerHeight?: number; getComputedStyle?: (element: PageElement) => { top: string; bottom: string } } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
@@ -273,10 +273,28 @@ function followMessageBox(root: PageRoot): void {
 
 const roomKept = new WeakMap<object, { newest: number; all: number }>();
 
+function roomFor(root: PageRoot): number {
+	const list = root.querySelector(".toasts");
+	const style = list === null ? undefined : root.ownerDocument.defaultView?.getComputedStyle?.(list);
+	const [top, bottom] = [Number.parseFloat(style?.top ?? ""), Number.parseFloat(style?.bottom ?? "")];
+	const free = (root.ownerDocument.defaultView?.innerHeight ?? 0) - top - bottom - 29;
+	return Number.isNaN(free) ? Infinity : free;
+}
+
 function keepRoomForNotices(root: PageRoot): void {
-	const heights = [...root.querySelectorAll(".toast")].map((each) => each.getBoundingClientRect?.().height ?? 0);
+	const notices = [...root.querySelectorAll(".toast")];
+	const heights = notices.map((each) => each.getBoundingClientRect?.().height ?? 0);
 	const newest = heights[0] ?? 0;
-	const all = Math.max(0, Math.min(heights.reduce((sum, each) => sum + each + 6, -6), 162));
+	const ends = heights.map((_, at) => heights.slice(0, at + 1).reduce((sum, each) => sum + each + 6, -6));
+	const whole = Math.max(1, ends.filter((end) => end <= Math.min(162, roomFor(root))).length);
+	const all = ends[whole - 1] ?? 0;
+	for (const [at, each] of notices.entries()) {
+		if (at === whole - 1) {
+			each.setAttribute("data-highest", "true");
+		} else {
+			each.removeAttribute("data-highest");
+		}
+	}
 	const kept = roomKept.get(root) ?? { newest: 0, all: 0 };
 	const less = Math.max(kept.newest - newest, kept.all - all) + (newest === 0 ? 24 : 0);
 	const wouldMove = (page: PageElement): boolean => (page.scrollTop ?? 0) > 0 && (page.scrollHeight ?? 0) - (page.clientHeight ?? 0) - (page.scrollTop ?? 0) < less;
@@ -286,7 +304,7 @@ function keepRoomForNotices(root: PageRoot): void {
 		return;
 	}
 	roomKept.set(root, room);
-	root.setAttribute("style", `--newest-notice: ${String(newest)}px; --room-for-newest: ${String(room.newest)}px; --room-for-all: ${String(room.all)}px`);
+	root.setAttribute("style", `--newest-notice: ${String(newest)}px; --room-for-newest: ${String(room.newest)}px; --room-for-all: ${String(room.all)}px; --whole-notices: ${String(all)}px`);
 }
 
 function followNotices(root: PageRoot, now: Workspace): void {
@@ -298,7 +316,7 @@ function followNotices(root: PageRoot, now: Workspace): void {
 	if (heldByAttention(now) !== true) {
 		list.scrollTop = 0;
 	}
-	for (const each of list.querySelectorAll(".toast")) {
+	for (const each of [list, ...list.querySelectorAll(".toast")]) {
 		whenResized(each, () => {
 			keepRoomForNotices(root);
 		});

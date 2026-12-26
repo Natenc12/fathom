@@ -407,6 +407,54 @@ test("many quick deletes: the notices stay inside the window and off the message
 	}
 });
 
+test("four quick deletes: every notice in sight is whole with its Undo, one says how many are above it, and the pointer or the cursor brings the rest up whole (issue 915)", { skip }, async (t: TestContext) => {
+	for (const size of [{ width: 1280, height: 800 }, { width: 1100, height: 640 }, { width: 760, height: 520 }]) {
+		await withWindow(t, "set=big&replies=3", async (page) => {
+			const stack = (): Promise<{ whole: boolean[]; cut: number; more: string[]; count: number }> => page.evaluate(`(() => {
+				const list = ${q(".toasts")}.getBoundingClientRect();
+				const all = [...document.querySelectorAll(".toast")];
+				const seen = all.filter((each) => each.getBoundingClientRect().bottom > list.top + 1);
+				const whole = seen.map((each) => each.getBoundingClientRect().top >= list.top && [each, each.querySelector(".toast-undo")].every((part) => { const r = part.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => each.contains(document.elementFromPoint(r.left + r.width / 2, y))); }));
+				return { whole, cut: whole.filter((each) => !each).length, more: [...document.querySelectorAll(".toast-more")].filter((each) => each.checkVisibility({ visibilityProperty: true })).map((each) => each.textContent), count: all.length };
+			})()`);
+			const small = size.width < 900;
+			await openHydrology(page);
+			await page.evaluate("(() => { const wait = setTimeout; window.setTimeout = (run, ms) => wait(run, ms === 7000 ? 60000 : ms); })()");
+			for (const where of ["in a new chat", "in a chat"]) {
+				const inWindow = `${where} at ${String(size.width)}x${String(size.height)}`;
+				if (where === "in a chat") {
+					await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
+					await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
+				}
+				for (let at = await page.evaluate<number>("document.querySelectorAll('.toast').length"); at < 4; at++) {
+					await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-item .more')].at(-1).click()");
+					await page.waitFor(q(".popup"));
+					await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+				}
+				await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+				await page.wait(400);
+				const resting = await stack();
+				assert.deepEqual([resting.count, resting.cut], [4, 0], `${inWindow}: ${JSON.stringify(resting)}`);
+				assert.ok(resting.whole.length >= (small ? 1 : 2), `${inWindow}: ${JSON.stringify(resting)}`);
+				assert.deepEqual(resting.more, [`${String(4 - resting.whole.length)} more`], inWindow);
+
+				const undo = await page.centreOf(q(".toast-undo"));
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: undo.x, y: undo.y });
+				await page.wait(100);
+				assert.deepEqual((await stack()).whole, [true, true, true, true], `under the pointer ${inWindow}`);
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+				await page.evaluate("[...document.querySelectorAll('.toast-undo')].at(-1).focus()");
+				await page.wait(100);
+				assert.deepEqual((await stack()).whole, [true, true, true, true], `with the cursor on the oldest ${inWindow}`);
+				await page.evaluate(`${questionBox}.focus()`);
+				await page.wait(100);
+				assert.deepEqual(await stack(), resting, `as before once the cursor left ${inWindow}`);
+			}
+		}, { width: 1280, height: 800 });
+	}
+});
+
 test("in a small window the newest notice stands alone and says how many are under it, opens to the rest under the pointer or the cursor, leaves the whole of Search, a refusal, Review and Files reachable, and going does not move the page", { skip }, async (t: TestContext) => {
 	for (const size of [{ width: 400, height: 640 }, { width: 760, height: 520 }, { width: 640, height: 360 }]) {
 		await withWindow(t, "set=big&replies=3", async (page) => {

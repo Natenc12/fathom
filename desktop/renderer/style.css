@@ -3295,9 +3295,9 @@ kbd {
 	font-size: 11px;
 }
 
-/* The newest notice is the lowest. Three show in full and a fourth in part, and the rest are scrolled to. The list
-   stays between the top bar, or a message box in the middle, and what is below it. Its padding leaves room for the
-   shadows. */
+/* The newest notice is the lowest. As many show as fit whole (mount.ts), the highest of them says how many are above
+   it, and the pointer or the cursor on one brings the rest up. The list stays between the top bar, or a message box in
+   the middle, and what is below it. Its padding leaves room for the shadows. */
 .toasts {
 	position: fixed;
 	left: anchor(--page center);
@@ -3310,7 +3310,7 @@ kbd {
 	gap: 6px;
 	width: anchor-size(--page width);
 	container-type: inline-size;
-	max-height: 194px;
+	max-height: calc(var(--whole-notices, 162px) + 29px);
 	margin-top: auto;
 	padding: 8px 16px 24px;
 	overflow-y: auto;
@@ -3318,6 +3318,10 @@ kbd {
 	scrollbar-width: none;
 	pointer-events: none;
 	transform: translateX(-50%);
+}
+
+.toasts:is(:hover, :focus-within) {
+	max-height: none;
 }
 
 /* In a small window the newest notice stands alone and says how many are under it. The pointer or the cursor on it
@@ -3336,7 +3340,7 @@ kbd {
 	}
 
 	.toasts:is(:hover, :focus-within) {
-		top: auto;
+		top: 48px;
 	}
 
 	.toasts:not(:hover, :focus-within) .toast {
@@ -3347,14 +3351,14 @@ kbd {
 		box-shadow: none;
 	}
 
-	.toasts:not(:hover, :focus-within) .toast-more {
+	.toast:first-child .toast-more {
 		display: inline;
 	}
 }
 
 /* Search has the notices under it: they go to the foot of the window, and its list ends above them. */
 .app:has(> .scrim) > .toasts {
-	top: auto;
+	top: 48px;
 	bottom: -10px;
 }
 
@@ -3367,6 +3371,17 @@ kbd {
 	flex: none;
 	opacity: 0.75;
 	white-space: nowrap;
+}
+
+@media (width >= 900px) and (height >= 620px) {
+	.toast[data-highest] .toast-more {
+		display: inline;
+	}
+}
+
+/* It keeps its place, so the Undo beside it does not move away from the pointer. */
+.toasts:is(:hover, :focus-within) .toast-more {
+	visibility: hidden;
 }
 
 .toast {

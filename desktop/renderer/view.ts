@@ -2334,7 +2334,7 @@ function menuView(now: Workspace): Node | false {
 
 function toastsView(now: Workspace): Node | false {
 	const shown = noticesOf(now).filter((toast) => toast.undo === undefined || canUndo(now, toast)).reverse();
-	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast, at) => toastView(toast, toast.id === offeredLast(now)?.id, at === 0 ? shown.length - 1 : 0)));
+	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast, at) => toastView(toast, toast.id === offeredLast(now)?.id, shown.length - 1 - at)));
 }
 
 function toastView({ id, text, name = text, undo }: Toast, answersKey: boolean, under: number): Node {

@@ -212,7 +212,8 @@ it needs and draws what comes back.
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
   for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
   own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
-  holds them all. Three show in full where there is room, and the rest are scrolled to. In a
+  holds them all. As many show as fit whole, three of one line where there is room.
+  The highest says how many are above it, and the pointer or the cursor on one brings those up, whole too. In a
   small window (under 900px wide or 620px high) only the newest shows, with how many are under it, and
   the pointer or the cursor on it brings up the rest, over the message box of a new chat too. Every page and the chat keep room at their end for
   the notices, so all of them can be scrolled clear. That room stays after a notice goes for as long as
