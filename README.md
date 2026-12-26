@@ -29,7 +29,7 @@ In the app you can:
 - keep each class's files on its Files screen;
 - answer the questions due today on the Review tab, and see how each class is doing;
 - open the Map tab for the course map: the topics of your files, in course order, with the pages that cover each;
-- point at an answer, or tab into it, to show its small icon buttons and when the question was asked; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
+- see small icon buttons under the last answer, with when the question was asked, and point at an earlier answer, or tab into it, to show its own; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
 - press Guide me through this under an answer for hints first and the full answer on request;
 - ask in one of three modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), or Worked example (a step-by-step solved problem from your files). Guide me started inside a chat remembers the questions before it;
 - under a worked example, press Practice problem for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
@@ -92,7 +92,7 @@ uv run ruff format --check .
 uv run mypy
 uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
-uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
+uv run pytest -m "not live" -n auto  # `live` tests call Claude on your login; run them only by hand
 npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
 ```
 

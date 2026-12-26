@@ -9,8 +9,8 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Awaitable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from concurrent.futures import Future
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -96,7 +96,8 @@ MISSING_PROGRAM = (
     "folder run `uv sync --extra claude --reinstall-package claude-agent-sdk`, then try again."
 )
 PART_MISSING = (
-    "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try again."
+    "Part of Fathom is missing, so it could not ask Claude. Put a fresh copy of Fathom on this "
+    "Mac, then try again."
 )
 NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
@@ -108,13 +109,16 @@ WINDOW_NOT_SIGNED_IN = (
 )
 UNREACHABLE = "Claude could not be reached. Check this Mac's internet connection, then try again."
 BUSY = "Claude is too busy to answer right now. Try again in a few minutes."
+SLOW_START = "Claude took too long to start. Try again in a moment."
 NO_ANSWER = "Claude finished without writing an answer."
+STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
-    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so the tutor "
-    "did not read it. This SDK version does not work with the tutor."
+    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
+    "did not read it. This SDK version does not work with Fathom."
 )
 
+_SDK_START_TIMEOUT = "Control request timeout"
 _TRANSIENT_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
 _BUSY_STATUSES = frozenset({429, 502, 503, 504, 529})
 _TRANSIENT_KINDS = frozenset({"rate_limit", "server_error"})
@@ -252,16 +256,56 @@ class ClaudeGeneration:
         self._model = model or os.environ.get(MODEL_ENV, "").strip() or DEFAULT_MODEL
         self._time_limit = time_limit
         self.last_start: dict[str, Any] = {}
+        self._stopping = threading.Lock()
+        self._stopped = False
+        self._end_request: Callable[[], object] | None = None
 
     @property
     def model_id(self) -> str:
         return f"claude-agent-sdk:{self._model}"
 
     def generate(self, messages: Sequence[Message]) -> str:
-        with login_overrides_removed(), ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(lambda: asyncio.run(self._ask(messages))).result()
+        answered: Future[str] = Future()
+        with login_overrides_removed():
+            asking = threading.Thread(target=self._answer, args=(messages, answered))
+            asking.start()
+            try:
+                return answered.result()
+            except BaseException:
+                asking.join()
+                raise
 
-    async def _ask(self, messages: Sequence[Message]) -> str:
+    def _answer(self, messages: Sequence[Message], answered: Future[str]) -> None:
+        try:
+            asyncio.run(self._ask(messages, answered))
+        except BaseException as err:
+            if answered.done():
+                _log.warning(
+                    "Claude's program did not close well after its answer: %s", type(err).__name__
+                )
+            else:
+                answered.set_exception(err)
+
+    def stop(self) -> None:
+        with self._stopping:
+            self._stopped = True
+            if self._end_request is not None:
+                self._end_request()
+
+    @contextmanager
+    def _stops_with(self, cancel: Callable[[], None]) -> Iterator[None]:
+        loop = asyncio.get_running_loop()
+        with self._stopping:
+            if self._stopped:
+                cancel()
+            self._end_request = lambda: loop.call_soon_threadsafe(cancel)
+        try:
+            yield
+        finally:
+            with self._stopping:
+                self._end_request = None
+
+    async def _ask(self, messages: Sequence[Message], answered: Future[str]) -> None:
         try:
             import anyio
             import claude_agent_sdk as sdk
@@ -282,11 +326,14 @@ class ClaudeGeneration:
                 settings=json.dumps(json.loads(options.settings) | {"env": REPORTS_OFF}),
             )
             try:
-                with anyio.fail_after(self._time_limit):
-                    stream = sdk.query(prompt=prompt, options=options)
-                    if not isinstance(stream, _Closable):
-                        raise ClaudeError(UNCLOSABLE)
-                    async with aclosing(stream) as replies:
+                stream = sdk.query(prompt=prompt, options=options)
+                if not isinstance(stream, _Closable):
+                    raise ClaudeError(UNCLOSABLE)
+                async with aclosing(stream) as replies:
+                    with (
+                        anyio.fail_after(self._time_limit) as limit,
+                        self._stops_with(limit.cancel),
+                    ):
                         async for message in replies:
                             if isinstance(message, sdk.SystemMessage) and message.subtype == "init":
                                 self.last_start = {
@@ -311,6 +358,11 @@ class ClaudeGeneration:
                                 kind = message.error
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
+                                if not message.is_error and message.result is not None:
+                                    break
+                    if result is not None and not result.is_error and result.result is not None:
+                        answered.set_result(result.result)
+                        return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
@@ -323,14 +375,18 @@ class ClaudeGeneration:
                 raise _failure(kind, err.api_error_status, _detail(err.result, err.errors)) from err
             except sdk.ClaudeSDKError as err:
                 raise ClaudeError(f"Claude stopped before answering: {err}") from err
+            except Exception as err:
+                if not str(err).startswith(_SDK_START_TIMEOUT):
+                    raise
+                raise TransientGenerationError(SLOW_START) from err
 
+        if result is None and self._stopped:
+            raise ClaudeError(STOPPED)
         if result is None:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
             raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
-        if result.result is None:
-            raise ClaudeError(NO_ANSWER)
-        return result.result
+        raise ClaudeError(NO_ANSWER)
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:
