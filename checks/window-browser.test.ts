@@ -6,13 +6,15 @@ import { setTimeout as wait } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { scratchFolder } from "./scratch.ts";
-import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter } from "./window-browser/browser.ts";
+import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter, type WindowPage } from "./window-browser/browser.ts";
+import { runningChromes, withWindow } from "./window-browser/one-chrome.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
 const browserHelper = pathToFileURL(path.join(import.meta.dirname, "window-browser", "browser.ts")).href;
 const browserQuitLimitMs = 60_000;
 const profileRemovalLimitMs = 2 * browserQuitLimitMs;
 const stayGoneMs = 5_000;
+const nameShortEnoughForChromesSocketOnLinux = "life-";
 const windowOpened = "window opened";
 
 const openWindowUntilStdinCloses = [
@@ -23,7 +25,7 @@ const openWindowUntilStdinCloses = [
 ].join("\n");
 
 async function killTheTestProcessThatOpenedAWindow(t: TestContext, afterTheKill: (profile: string) => Promise<void>): Promise<void> {
-	const temp = scratchFolder(t, "window-lifetime-");
+	const temp = scratchFolder(t, nameShortEnoughForChromesSocketOnLinux);
 	const opener = spawn(process.execPath, ["--input-type=module", "--eval", openWindowUntilStdinCloses], {
 		env: { ...process.env, TMPDIR: temp },
 		stdio: ["pipe", "pipe", "pipe"],
@@ -85,3 +87,105 @@ test("a window's Chrome profile folder is removed once the test process that ope
 		assert.equal(existsSync(profile), false, `the removed profile folder came back within ${String(stayGoneMs / 1000)} seconds`);
 	}),
 );
+
+const putAButtonInTheWindow = (page: WindowPage): Promise<void> =>
+	page.evaluate(`(() => {
+		const button = document.createElement("button");
+		button.id = "pressed";
+		button.style.cssText = "position: fixed; z-index: 9; top: 200px; left: 100px; width: 40px; height: 40px";
+		button.addEventListener("click", () => { button.dataset.clicked = "yes"; });
+		document.body.append(button);
+	})()`);
+const button = "document.getElementById('pressed')";
+
+const asSlowAsABusyMachineBeforeThePress = `addEventListener("mousemove", () => { const until = performance.now() + 600; while (performance.now() < until); }, { once: true })`;
+
+test("a press waits for a control that stands still at the start of a slide and moves later", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`void ${button}.animate([{ left: "100px" }, { left: "100px", offset: 0.5 }, { left: "400px" }], { duration: 1000, fill: "forwards" })`);
+		await page.evaluate(asSlowAsABusyMachineBeforeThePress);
+		await page.click(button);
+		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), "yes");
+	}),
+);
+
+const coverTheWindow = (kind: "div" | "button"): string => `(() => { const cover = document.createElement("${kind}"); cover.id = "arrived-late"; cover.disabled = true; cover.style.cssText = "position: fixed; z-index: 10; inset: 0"; document.body.append(cover); })()`;
+
+test("a press waits until what covers a control is gone", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`${coverTheWindow("div")}; setTimeout(() => { document.getElementById("arrived-late").remove(); }, 500)`);
+		await page.click(button);
+		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), "yes");
+	}),
+);
+
+for (const [cover, named] of [["div", "something else"], ["button", "a disabled button"]] as const) {
+	test(`a press that lands on ${named} fails, names what it hit, and leaves the next press alone`, { skip }, (t: TestContext) =>
+		withWindow(t, "set=small", async (page) => {
+			await putAButtonInTheWindow(page);
+			await page.evaluate(`addEventListener("mousemove", () => ${coverTheWindow(cover)}, { once: true })`);
+			await assert.rejects(page.click(button), new RegExp(`landed on <${cover} id="arrived-late"`));
+			assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), undefined);
+			await page.evaluate("document.getElementById('arrived-late').remove()");
+			await page.click(button);
+			assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), "yes");
+		}),
+	);
+}
+
+test("a press on a control that goes away while it is waited for fails at once", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`${coverTheWindow("div")}; setTimeout(() => { ${button}.remove(); }, 300)`);
+		await assert.rejects(page.click(`${button}.closest("button")`), /null/);
+	}),
+);
+
+test("windows opened one after another carry nothing over to the next", { skip }, async (t: TestContext) => {
+	const kept = `JSON.stringify([
+		Object.keys(localStorage).filter((key) => key.startsWith("left-")), Object.keys(sessionStorage).filter((key) => key.startsWith("left-")), document.cookie,
+		matchMedia("(prefers-color-scheme: dark)").matches, matchMedia("(prefers-reduced-motion: reduce)").matches,
+		innerWidth, innerHeight, devicePixelRatio, visualViewport.scale, document.visibilityState, document.hasFocus(), window.leftHere ?? null,
+	])`;
+	const before = await withWindow(t, "set=small", async (page) => {
+		const fresh = await page.evaluate<string>(kept);
+		await page.evaluate(`localStorage.setItem("left-1", "x"), sessionStorage.setItem("left-2", "x"), (document.cookie = "left=x"), (window.leftHere = true)`);
+		await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+		await page.send("Emulation.setDeviceMetricsOverride", { width: 700, height: 500, deviceScaleFactor: 1, mobile: false });
+		await page.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+		assert.notEqual(await page.evaluate<string>(kept), fresh, "the first window was changed");
+		return fresh;
+	});
+	assert.equal(await withWindow(t, "set=small", (page) => page.evaluate<string>(kept)), before);
+});
+
+test("a check whose Chrome crashes fails by itself, and the next one gets a Chrome of its own", { skip }, async (t: TestContext) => {
+	const first = await withWindow(t, "set=small", () => Promise.resolve(runningChromes()));
+	assert.equal(first.length, 1);
+	assert.deepEqual(await withWindow(t, "set=small", () => Promise.resolve(runningChromes())), first, "windows share one Chrome");
+	await assert.rejects(
+		withWindow(t, "set=small", async (page) => {
+			assert.ok(first[0] !== undefined);
+			killOutright({ pid: first[0], isBrowser: true });
+			await page.evaluate("new Promise(() => {})");
+		}),
+		/Chrome closed the debugging connection/,
+	);
+	const next = await withWindow(t, "set=small", () => Promise.resolve(runningChromes()));
+	assert.equal(next.length, 1);
+	assert.notDeepEqual(next, first);
+});
+
+test("a check whose window hangs fails by itself, and the next one still opens", { skip }, async (t: TestContext) => {
+	await assert.rejects(
+		withWindow(t, "set=small", async (page) => {
+			void page.evaluate("(() => { for (;;); })()").catch(() => undefined);
+			await page.wait(200);
+			throw new Error("this check gave up");
+		}),
+		/this check gave up/,
+	);
+	assert.equal(await withWindow(t, "set=small", (page) => page.evaluate<number>("1 + 1")), 2);
+});

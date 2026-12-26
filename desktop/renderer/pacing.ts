@@ -29,6 +29,10 @@ export function realTimers(): Timers {
 	};
 }
 
+export function orUnfinished<View>(call: Promise<View>): Promise<View | Trouble> {
+	return call.catch((): Trouble => ({ shown: "problem", message: unfinished }));
+}
+
 export function askPaced<View>(
 	call: () => Promise<View>,
 	reply: (message: Message) => void,
@@ -39,7 +43,7 @@ export function askPaced<View>(
 	const cancelLate = timers.after(stillWorkingAfter, () => {
 		reply({ kind: "late" });
 	});
-	void call().catch((): Trouble => ({ shown: "problem", message: unfinished })).then((view) => {
+	void orUnfinished(call()).then((view) => {
 		cancelLate();
 		timers.after(holdBeforeShowing(timers.now() - started), () => {
 			reply(arrived(view));

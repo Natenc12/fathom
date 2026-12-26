@@ -4,6 +4,7 @@ the stand-in plays every model, and a small fake program plays the Claude login 
 from __future__ import annotations
 
 import importlib.util
+import os
 import stat
 from pathlib import Path
 
@@ -233,6 +234,8 @@ def test_busy_on_both_tries_stops_the_run_and_that_question_is_not_saved(
 
 
 def test_a_folder_it_cannot_write_stops_before_asking_anything(replies, monkeypatch, capsys):
+    if os.geteuid() == 0:
+        pytest.skip("root can write to any folder")
     replies.mkdir()
     replies.chmod(0o500)
     monkeypatch.setattr(StandInGeneration, "generate", never_called)

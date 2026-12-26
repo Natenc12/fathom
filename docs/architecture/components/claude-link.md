@@ -28,6 +28,9 @@ Claude answers for the eval.
   different model never changes what the person sees. (Decision 0004 and the architecture page.)
 - **Claude uses the person's login.** The Claude implementation removes API-key and cloud-provider
   environment variables, so the app signs in with the Mac's own login and never sends a key.
+  It also removes the settings that would send the Claude program's reports, or write its logs,
+  somewhere of their own, and turns the same ones off for an answer if Claude's own settings hold
+  them. A Mac that has turned Claude's own usage reports off keeps them off.
 - **One program, one environment, for answering and signing in.** `claude_program()` finds the
   Claude program that comes with the Claude Agent SDK (or `claude` on the path), and
   `claude_environment()` is the environment answering uses: the login overrides removed and the
@@ -47,6 +50,13 @@ Claude answers for the eval.
   page or a question cannot pull a file off the Mac into the request. It also stops lines Claude Code
   adds for some words, such as "ultrathink". The option is left out of the request that recorded
   replies are matched on, because every recorded prompt is sent the same either way.
+- **A question leaves nothing behind outside the library.** By itself, the Claude program saves each
+  conversation in its own history in the home folder and sends the question a second time to name that
+  conversation. The link turns both off for every call: `--no-session-persistence` stops the saved
+  copy, and `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` stops the request for a name. Both are added after
+  the request that recorded replies are matched on, because the answering request is the same either
+  way. A test runs the real program against a pretend server on the same machine, so an update that
+  brings either back fails there.
 - **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
   refusal, and the helper marks it with its own kind so the window can offer to sign in. The Claude

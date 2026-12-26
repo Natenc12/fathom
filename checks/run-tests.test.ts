@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
+import { partCalled, parts, partsOnAMac, partsOnLinux, whatOnlyAMacShows, windowChecks } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
+import { inShare, needsAMac } from "./window-browser/share.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -218,4 +220,134 @@ test("a run killed outright leaves its folder, and the next run deletes it", asy
 	assert.equal(runSync(where, fixture(where, "passes", 'test("passes", () => {});')), 0);
 
 	assert.deepEqual(leftBehind(where), []);
+});
+
+const filesNodeRunsAsTests = [
+	/(^|\/)test\/.+\.[cm]?[jt]s$/,
+	/(^|\/)test\.[cm]?[jt]s$/,
+	/(^|\/)test-[^/]+\.[cm]?[jt]s$/,
+	/[._-]test\.[cm]?[jt]s$/,
+];
+
+test("every test file is in one of CI's parts, and a part that does not exist is refused", () => {
+	const tracked = spawnSync("git", ["ls-files"], { cwd: repositoryRoot, encoding: "utf8" }).stdout.split("\n");
+	const tests = tracked.filter((file) => filesNodeRunsAsTests.some((each) => each.test(file)) && existsSync(path.join(repositoryRoot, file)));
+	assert.ok(tests.includes("checks/window-layout.test.ts") && tests.includes("desktop/renderer/workspace.test.ts"), "the test files are found");
+
+	const rest = partCalled("rest", repositoryRoot).files;
+	assert.deepEqual([...rest, ...windowChecks].sort(), tests.sort(), "every test file is in the rest or among the window checks");
+	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
+});
+
+test("each window check of what the window does runs in one of the parts on Linux, and the layout checks run on a Mac", () => {
+	const redraw = partsOnLinux.map((part) => partCalled(part, repositoryRoot));
+	for (let nth = 0; nth < 100; nth += 1) {
+		assert.equal(redraw.filter(({ share }) => inShare(share ?? "", nth)).length, 1, `check ${String(nth)}`);
+	}
+	assert.deepEqual(new Set(redraw.flatMap(({ files }) => files)), new Set(["checks/window-redraw.test.ts"]));
+	assert.deepEqual(partCalled("windows", repositoryRoot), { files: windowChecks, share: whatOnlyAMacShows });
+	assert.ok(needsAMac(path.join(repositoryRoot, "checks/window-layout.test.ts"), "a check", "async () => {}"));
+	for (const file of windowChecks) {
+		const code = readFileSync(path.join(repositoryRoot, file), "utf8");
+		assert.match(code, /^import \{ test \} from "\.\/window-browser\/share\.ts";$/m);
+		assert.match(code, /^import \{ type TestContext \} from "node:test";$/m, "every check goes through the share");
+	}
+	for (const wrong of ["", "0/2", "3/2", "1", "a/b"]) {
+		assert.throws(() => inShare(wrong, 0), /not a share/);
+	}
+});
+
+test("a check of something that a Mac does its own way runs on a Mac for a pull request too", () => {
+	const redraw = path.join(repositoryRoot, "checks/window-redraw.test.ts");
+	for (const run of [
+		"await page.key('k', 'KeyK', 75, command)",
+		"await page.key('Enter', 'Enter', 13, 4)",
+		"await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel' })",
+		"await swipe(page, 200)",
+		"button.matches(':focus-visible')",
+		"{ name: 'prefers-reduced-motion', value: 'reduce' }",
+		"getComputedStyle(box).font",
+	]) {
+		assert.ok(needsAMac(redraw, "a check", run), run);
+	}
+	assert.ok(needsAMac(redraw, "the second press of a double click does nothing", ""));
+	assert.ok(!needsAMac(redraw, "a check", "await page.key('Tab', 'Tab', 9); await page.click('.back')"));
+});
+
+test("the window checks of one share run in that share only, all of them run without a part, and a share left in the environment changes nothing", (t) => {
+	const where = machine(t);
+	const names = ["a", "b", "c", "d", "e"];
+	const shareModule = path.join(repositoryRoot, "checks", "window-browser", "share.ts");
+	const file = fixture(
+		where,
+		"shares",
+		`const { test: shared } = await import(${JSON.stringify(shareModule)});
+const { appendFileSync } = await import("node:fs");
+for (const name of ${JSON.stringify(names)}) {
+	shared(name, { skip: false }, () => appendFileSync(process.env.READY_FILE, name));
+}`,
+	);
+	const ranBy = (command: string[], share: string): string => {
+		writeFileSync(where.ready, "");
+		const run = spawnSync(process.execPath, [...command, file], { cwd: repositoryRoot, env: { ...environment(where), FATHOM_WINDOW_SHARE: share }, stdio: "ignore" });
+		assert.equal(run.status, 0);
+		return readFileSync(where.ready, "utf8");
+	};
+	assert.equal(ranBy(["--test"], "1/2"), "ace");
+	assert.equal(ranBy(["--test"], "2/2"), "bd");
+	assert.equal(ranBy([runTests], "2/2"), "abcde");
+	const swipes = fixture(
+		where,
+		"swipes",
+		`const { test: shared } = await import(${JSON.stringify(shareModule)});
+const { appendFileSync } = await import("node:fs");
+shared("types", { skip: false }, () => appendFileSync(process.env.READY_FILE, "types"));
+shared("swipes", { skip: false }, () => appendFileSync(process.env.READY_FILE, "swipes"));`,
+	);
+	writeFileSync(where.ready, "");
+	assert.equal(spawnSync(process.execPath, ["--test", swipes], { env: { ...environment(where), FATHOM_WINDOW_SHARE: whatOnlyAMacShows }, stdio: "ignore" }).status, 0);
+	assert.equal(readFileSync(where.ready, "utf8"), "swipes");
+});
+
+test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
+	const where = machine(t);
+	const noChrome = path.join(where.fixtures, "no-chrome.mjs");
+	writeFileSync(
+		noChrome,
+		`import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.existsSync;
+fs.existsSync = (file) => !/google.chrome/i.test(String(file)) && real(file);
+syncBuiltinESMExports();
+`,
+	);
+	const status = (required: string, ...wanted: string[]): number | null =>
+		spawnSync(process.execPath, [runTests, ...wanted], {
+			cwd: repositoryRoot,
+			env: { ...environment(where), NODE_OPTIONS: `--import=${noChrome}`, FATHOM_REQUIRE_BROWSER: required },
+			stdio: "ignore",
+		}).status;
+	const inRest = partCalled("rest", repositoryRoot).files.filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
+	assert.deepEqual(inRest, ["checks/window-browser.test.ts"]);
+	for (const wanted of [...parts.filter((part) => part !== "rest").map((part) => ["--part", part]), inRest]) {
+		assert.equal(status("1", ...wanted), 1, wanted.join(" "));
+		assert.equal(status("", ...wanted), 0, wanted.join(" "));
+	}
+});
+
+test("CI runs every part, the ones that need a Mac on a Mac", () => {
+	const workflow = readFileSync(path.join(repositoryRoot, ".github", "workflows", "ci.yml"), "utf8");
+	const jobs = new Map(workflow.split(/^ {2}(?=[a-z-]+:$)/m).map((job) => [job.slice(0, job.indexOf(":")), job]));
+	for (const [name, wanted] of [["desktop-windows", partsOnLinux], ["desktop-parts", partsOnAMac]] as const) {
+		const job = jobs.get(name) ?? "";
+		assert.deepEqual(/^ {8}part: \[(.+)\]$/m.exec(job)?.[1]?.split(", "), wanted);
+		assert.match(job, /^ {6}- run: node checks\/run-tests\.ts --part \$\{\{ matrix\.part \}\}$/m);
+	}
+});
+
+test("a run of a part that does not exist fails instead of running nothing", (t) => {
+	const where = machine(t);
+	const refused = spawnSync(process.execPath, [runTests, "--part", "nothing"], { cwd: repositoryRoot, env: environment(where), encoding: "utf8" });
+	assert.notEqual(refused.status, 0);
+	assert.match(refused.stderr, /There is no part "nothing"/);
 });
