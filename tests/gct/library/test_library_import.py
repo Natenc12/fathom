@@ -21,6 +21,8 @@ from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pypdf import PdfWriter
+from pypdf.generic import NameObject, NullObject, NumberObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -355,6 +357,42 @@ def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_answers_can
     assert isinstance(result, Imported)
     assert result.message == expected
     assert library.list_documents(biology) == [result.document]
+
+
+def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_found(
+    library, biology, files
+):
+    path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN, SCAN])
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].insert(2, NullObject())
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert "(4 pages). Answers cannot use 2 of its pages" in result.message
+
+
+def test_pages_that_cannot_be_found_after_the_last_one_do_not_count_towards_the_page_limit(
+    library, biology, files, monkeypatch
+):
+    import gct.library.importer as importer
+
+    kind = importer._KINDS[".pdf"]
+    monkeypatch.setitem(importer._KINDS, ".pdf", dataclasses.replace(kind, max_units=2))
+    path = write_pdf(files / "Reader.pdf", ["First", "Second"])
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].append(NullObject())
+    pages[NameObject("/Count")] = NumberObject(3)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.document.page_count == 2
 
 
 def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(
@@ -999,3 +1037,39 @@ def test_a_refusal_has_no_document_to_use_by_mistake(library, biology, files):
     assert isinstance(result, Refused)
     with pytest.raises(AttributeError):
         result.document  # noqa: B018
+
+
+def test_a_page_after_one_that_cannot_be_found_has_one_number_for_its_words_picture_and_marks(
+    library, biology, files
+):
+    texts = ["First", "Second", "Water rises in a stem"]
+    whole = import_file(library, biology, write_pdf(files / "Whole.pdf", texts))
+    path = write_pdf(files / "Damaged.pdf", texts)
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].insert(2, NullObject())
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
+    counted = []
+
+    damaged = import_file(library, biology, path, read=lambda *page: counted.append(page))
+
+    assert isinstance(whole, Imported) and isinstance(damaged, Imported)
+    assert counted == [(1, 4), (2, 4), (4, 4)]
+    found = library.passages_to_place(damaged.document.id, [1, 2, 3, 4])
+    words = {each.page_or_slide: each for each in found}
+    assert [(number, words[number].text.strip()) for number in words] == [
+        (1, "First"),
+        (2, "Second"),
+        (4, "Water rises in a stem"),
+    ]
+    assert library.page_picture(damaged.document.id, 3) is None
+    drawn = library.page_picture(damaged.document.id, 4)
+    as_whole = library.page_picture(whole.document.id, 3)
+    assert drawn is not None and as_whole is not None
+    assert drawn.image == as_whole.image
+    marks = [
+        library.marks_in_document(damaged.document.id, passage)
+        for passage in search(library, biology, "stem")
+    ]
+    assert any(marks)

@@ -176,9 +176,17 @@ def count_with_pictures(original: bytes, suffix: str, pages: Iterable[int]) -> i
         return sum(bool(tree.xpath(_PICTURE_SHAPES)) for tree in trees)
     document = pdfium.PdfDocument(original)
     try:
-        return sum(_holds_image(document[page - 1]) for page in pages)
+        return sum(_page_holds_image(document, page) for page in pages)
     finally:
         document.close()
+
+
+def _page_holds_image(document: pdfium.PdfDocument, number: int) -> bool:
+    try:
+        page = document[number - 1]
+    except pdfium.PdfiumError:
+        return False
+    return _holds_image(page)
 
 
 def _holds_image(page: pdfium.PdfPage) -> bool:
