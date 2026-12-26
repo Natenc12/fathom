@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import pytest
 
-from gct.grounder.answer import ERROR_KIND_PROVIDER_TRANSIENT, Failed, GrounderState, Refusal
-from gct.grounder.guide import (
+from gct.grounder.answer import (
+    ERROR_KIND_PROVIDER_TRANSIENT,
     MAX_GENERATION_ATTEMPTS,
+    Failed,
+    GrounderState,
+    Refusal,
+)
+from gct.grounder.guide import (
     GuideHint,
     Turn,
     build_messages,

@@ -277,8 +277,41 @@ def _integrity_flagged(
     )
 
 
-def _ignored(stage: Stage, citations: int | None) -> None:
+def ignored(stage: Stage, citations: int | None) -> None:
     return None
+
+
+def first_sound_reply[Result](
+    messages: list[Message],
+    generator: Generation,
+    report: ReportStage,
+    read: Callable[[str], Result | IntegrityFlagged],
+) -> Result | IntegrityFlagged | Failed:
+    flagged: IntegrityFlagged | None = None
+    transient: str | None = None
+    for _attempt in range(MAX_GENERATION_ATTEMPTS):
+        report("writing", None)
+        try:
+            raw = generator.generate(messages)
+        except TransientGenerationError as err:
+            flagged, transient = None, str(err)
+            continue
+        except Exception as err:
+            return Failed(
+                GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
+            )
+        result = read(raw)
+        if not isinstance(result, IntegrityFlagged):
+            return result
+        flagged = result
+    if flagged is not None:
+        return flagged
+    return Failed(
+        GrounderError(
+            ERROR_KIND_PROVIDER_TRANSIENT,
+            f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {transient}",
+        )
+    )
 
 
 def answer(
@@ -289,44 +322,21 @@ def answer(
     generator: Generation,
     on_stage: ReportStage | None = None,
 ) -> GrounderResult:
-    report = on_stage or _ignored
+    report = on_stage or ignored
     if not retrieved:
         return _empty_retrieval_refusal()
 
     context, sources = _build_labeled_context(retrieved)
-    messages = _build_messages(question, context)
 
-    last_parsed: _ParsedAnswer | None = None
-    last_reasons: list[str] = []
-    last_transient: str | None = None
-
-    for _attempt in range(MAX_GENERATION_ATTEMPTS):
-        report("writing", None)
-        try:
-            raw = generator.generate(messages)
-        except TransientGenerationError as err:
-            last_transient = str(err)
-            last_parsed, last_reasons = None, []
-            continue
-        except Exception as err:
-            return Failed(
-                GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
-            )
-
+    def read(raw: str) -> GrounderResult:
         parsed = _parse(raw)
         report("checking", len(set(parsed.ordinals)))
         reasons = _validate(parsed, len(sources))
-        if not reasons:
-            return _decide(parsed, _resolve(parsed.ordinals, sources))
-
-        last_parsed, last_reasons = parsed, reasons
-        last_transient = None
-
-    if last_parsed is None:
-        return Failed(
-            GrounderError(
-                ERROR_KIND_PROVIDER_TRANSIENT,
-                f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {last_transient}",
-            )
+        citations = _resolve(parsed.ordinals, sources)
+        return (
+            _integrity_flagged(parsed, citations, reasons)
+            if reasons
+            else _decide(parsed, citations)
         )
-    return _integrity_flagged(last_parsed, _resolve(last_parsed.ordinals, sources), last_reasons)
+
+    return first_sound_reply(_build_messages(question, context), generator, report, read)

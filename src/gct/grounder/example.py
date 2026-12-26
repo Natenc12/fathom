@@ -24,6 +24,8 @@ from gct.grounder.answer import (
     _build_labeled_context,
     _labels,
     _resolve,
+    first_sound_reply,
+    ignored,
 )
 from gct.providers.base import (
     EXAMPLE_MODE,
@@ -241,50 +243,29 @@ def _refusal(reason: str) -> Refusal:
     return Refusal(coverage=Coverage(complete=False, gaps=[reason]))
 
 
-def _generate(
-    messages: list[Message], generator: Generation, on_stage: ReportStage | None
-) -> tuple[_Parsed | None, str | Failed | None]:
-    if on_stage is not None:
-        on_stage("writing", None)
-    try:
-        raw = generator.generate(messages)
-    except TransientGenerationError as err:
-        return None, str(err)
-    except Exception as err:
-        return None, Failed(
-            GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
-        )
-    return _parse(raw), None
-
-
 def _settle(
     messages: list[Message],
     generator: Generation,
     on_stage: ReportStage | None,
     validate: Callable[[_Parsed], list[str]],
 ) -> _Parsed | Refusal | IntegrityFlagged | Failed:
-    last: _Parsed | None = None
-    last_problems: list[str] = []
-    last_transient: str | None = None
-    for _attempt in range(MAX_GENERATION_ATTEMPTS):
-        parsed, why = _generate(messages, generator, on_stage)
-        if isinstance(why, Failed):
-            return why
-        if parsed is None:
-            last_transient, last, last_problems = why, None, []
-            continue
-        if (
-            parsed.no_example is not None
-            and not parsed.sections
-            and not parsed.stray
-            and parsed.no_example
-        ):
+    def read(raw: str) -> _Parsed | Refusal | IntegrityFlagged:
+        parsed = _parse(raw)
+        if parsed.no_example and not parsed.sections and not parsed.stray:
             return _refusal(parsed.no_example)
         problems = validate(parsed)
-        if not problems:
-            return parsed
-        last, last_problems, last_transient = parsed, problems, None
-    return _unsettled(last, last_problems, last_transient)
+        return _flagged(problems) if problems else parsed
+
+    return first_sound_reply(messages, generator, on_stage or ignored, read)
+
+
+def _flagged(problems: list[str]) -> IntegrityFlagged:
+    return IntegrityFlagged(
+        answer_prose=None,
+        citations=[],
+        coverage=Coverage(complete=False, gaps=[]),
+        integrity=Integrity(ok=False, reasons=problems),
+    )
 
 
 def worked_example(
@@ -318,24 +299,6 @@ def worked_example(
         problem=_cited(problem, sources),
         steps=[_cited(each, sources) for each in middle],
         answer=_cited(answer, sources),
-    )
-
-
-def _unsettled(
-    last: _Parsed | None, problems: list[str], transient: str | None
-) -> Failed | IntegrityFlagged:
-    if last is None:
-        return Failed(
-            GrounderError(
-                ERROR_KIND_PROVIDER_TRANSIENT,
-                f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {transient}",
-            )
-        )
-    return IntegrityFlagged(
-        answer_prose=None,
-        citations=[],
-        coverage=Coverage(complete=False, gaps=[]),
-        integrity=Integrity(ok=False, reasons=problems),
     )
 
 
