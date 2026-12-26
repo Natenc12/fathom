@@ -10,13 +10,13 @@ import type {
 	ConversationsView,
 	QuestionsView,
 	ConversationView,
-	Drafts,
 	Frame,
 	GuideView,
 	Heard,
 	DoneView,
 	ImportProgress,
 	ImportView,
+	KeptDrafts,
 	KeptQuestion,
 	LeftImport,
 	LookChoice,
@@ -83,6 +83,8 @@ const startReview: Channels["startReview"] = "tutor:start-review";
 const moreReview: Channels["moreReview"] = "tutor:more-review";
 const checkReview: Channels["checkReview"] = "tutor:check-review";
 const stopCheck: Channels["stopCheck"] = "tutor:stop-check";
+const stopCheckAnswer: Channels["stopCheckAnswer"] = "tutor:stop-check-answer";
+const stopAddReview: Channels["stopAddReview"] = "tutor:stop-add-review";
 const addReview: Channels["addReview"] = "tutor:add-review";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
 const status: Channels["status"] = "tutor:status";
@@ -156,7 +158,7 @@ const bridge: TutorBridge = {
 	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
-	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<Drafts>,
+	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>
@@ -176,6 +178,8 @@ const bridge: TutorBridge = {
 	checkReview: (className, question, answer) =>
 		ipcRenderer.invoke(checkReview, className, question, answer) as Promise<ReviewResultView>,
 	stopCheck: (className) => ipcRenderer.invoke(stopCheck, className) as Promise<void>,
+	stopCheckAnswer: (className, conversation, reply) => ipcRenderer.invoke(stopCheckAnswer, className, conversation, reply) as Promise<void>,
+	stopAddReview: (className, passageId) => ipcRenderer.invoke(stopAddReview, className, passageId) as Promise<void>,
 	addReview: (className, passageId) => ipcRenderer.invoke(addReview, className, passageId) as Promise<ReviewAddView>,
 	onHelperStopped: (listener) => {
 		ipcRenderer.on(helperStopped, (_event, message: unknown) => {
