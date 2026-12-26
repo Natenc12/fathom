@@ -356,7 +356,7 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`)
 - **A shown step is said and has the cursor.** Show step and Show the answer say the words that came, not only
   that they came. From the keyboard the cursor is then on the step, so a second Return shows nothing more and Tab
-  goes on to the next button. After a click it stays on the button.
+  goes on through its sources to the next button. After a click it stays on the button.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
   being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
