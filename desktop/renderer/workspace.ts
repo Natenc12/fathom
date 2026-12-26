@@ -262,7 +262,8 @@ export type Message =
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
 	| { kind: "addHere"; reply: number; question: string }
-	| { kind: "reask"; question: string; understoodAs: string | null };
+	| { kind: "reask"; question: string; understoodAs: string | null }
+	| { kind: "reaskRefused"; reply: number };
 
 export type Voice =
 	| { phase: "starting" }
@@ -851,6 +852,23 @@ export function pickedFilesWords(picked: number): string {
 export function refusalReason(reply: SavedReply): string | undefined {
 	const picked = reply.pickedFiles?.length ?? 0;
 	return reply.state === "REFUSAL" && picked > 0 ? `${picked === 1 ? "The file you picked does" : "The files you picked do"} not cover this.` : undefined;
+}
+
+function addedSince(now: Workspace, className: string, { askedAt }: SavedReply): ShownFile[] {
+	return filesOf(now, className).filter(({ addedAt }) => addedAt !== null && Date.parse(addedAt) > Date.parse(askedAt));
+}
+
+export function mayFindMore(now: Workspace, className: string, { reply, mode }: Said): boolean {
+	return mode === undefined || addedSince(now, className, reply).length > 0;
+}
+
+function aimedAtAdded(now: Workspace, className: string, reply: SavedReply): Workspace {
+	const aimed = aimedFiles(now, className);
+	const added = addedSince(now, className, reply);
+	if ((reply.pickedFiles ?? []).length === 0 || aimed.length === 0 || aimed.some((file) => added.includes(file))) {
+		return now;
+	}
+	return { ...now, aimed: { ...now.aimed, [className]: [...aimed, ...added].map((file) => file.id) } };
 }
 
 function answered(now: Workspace, asked: AskView): Step {
@@ -2269,6 +2287,16 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return now.mode === "guide" ? apply(now, { kind: "guideStart", question: message.understoodAs ?? message.question }) : plainAsk(withoutGuide(now, chosen), chosen, message.question);
+		}
+		case "reaskRefused": {
+			const said = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply];
+			if (chosen === undefined || said === undefined || cannotAsk(now, chosen)) {
+				return { workspace: now };
+			}
+			const { understoodAs } = said.reply;
+			const question = understoodAs ?? said.reply.question;
+			const aimed = aimedAtAdded(now, chosen, said.reply);
+			return said.mode === "practice" ? asks(withoutGuide(aimed, chosen), chosen, question, "practice") : apply(aimed, { kind: "reask", question, understoodAs });
 		}
 		case "send": {
 			const question = message.question.trim();

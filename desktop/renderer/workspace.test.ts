@@ -2505,9 +2505,82 @@ test("practice problem not written: the reply says Fathom found no solved proble
 test("a refusal in a chat opened again: the mode is not saved, so the words are true of a question and of a worked example", () => {
 	const opening = reopen(listedHydrology, 1);
 	const opened = (reply: SavedReply): string => refusalLine(run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [reply] } }).workspace);
-	assert.equal(opened(declined), "Fathom did not find what you asked for in your files for this class.");
+	assert.equal(opened(declined), "Fathom did not find what you asked for in the files it searched.");
 	assert.equal(opened({ ...declined, pickedFiles: ["a.pdf", "b.pptx"] }), "Fathom did not find what you asked for in the files you picked.");
-	assert.equal(opened(given.refusal), "Your files for this class do not cover this. Nothing in them matched the question.");
+	assert.equal(opened(given.refusal), "Nothing in the files Fathom searched matched this question.");
+	assert.equal(opened({ ...given.refusal, pickedFiles: ["a.pdf"] }), "The file you picked does not cover this. Nothing in the file you picked matched the question.");
+});
+
+const refusedCard = (now: Workspace, at = 0): Node => {
+	const card = withClass(view(now), "state-refusal")[at];
+	assert.ok(card);
+	return card;
+};
+const againUnder = (now: Workspace, at = 0): Node => button(refusedCard(now, at), "Ask again");
+const refusedAt = "2026-12-20T10:00:00+00:00";
+const lateRefusal: SavedReply = { ...given.refusal, askedAt: refusedAt };
+const fieldNotes: ShownFile = { ...notesNow, id: "d-field", filename: "field-notes.pdf", addedAt: "2026-12-20T10:05:00+00:00" };
+
+function withNewFile(now: Workspace, file = fieldNotes): Workspace {
+	assert.ok(now.classes?.shown === "classes");
+	const classes = now.classes.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, file] } : each));
+	return run(now, { kind: "classes", view: { ...now.classes, classes } }).workspace;
+}
+
+test("not answered: Ask again shows once a file was added after the question, and not under a fresh refusal of the same files", () => {
+	const refused = afterAnswers(lateRefusal, given.grounded, { ...lateRefusal, askedAt: "2026-12-20T10:10:00+00:00" });
+	assert.equal(texts(view(refused)).includes("Ask again"), false);
+	assert.equal(texts(view(withNewFile(refused, { ...fieldNotes, addedAt: null }))).includes("Ask again"), false, "a file without a date was there before dates were saved");
+
+	const added = withNewFile(refused);
+	assert.equal(texts(refusedCard(added)).endsWith("Add files that cover itAsk again"), true);
+	assert.equal(texts(refusedCard(added, 1)).includes("Ask again"), false, "the second question was asked after the file was added");
+
+	const typing = run(added, { kind: "draft", question: "half a thought" }).workspace;
+	const asked = run(typing, clicked(againUnder(typing)));
+	assert.deepEqual(asked.requests, [{ call: "ask", className: given.hydrology, question: given.refusal.question, conversation: 4 }]);
+	assert.equal(asked.workspace.draft, "half a thought");
+	assert.equal(againUnder(asked.workspace).attrs["disabled"], "");
+	assert.deepEqual(run(asked.workspace, clicked(againUnder(asked.workspace))).requests, []);
+	const answered = run(asked.workspace, { kind: "asked", view: given.answered({ ...given.grounded, question: given.refusal.question }) }).workspace;
+	assert.equal(questions(view(answered)).at(-1), given.refusal.question, "the new answer goes at the end of the chat");
+	assert.equal(withClass(view(answered), "state-refusal").length, 2, "the refusal stays where it was");
+});
+
+test("not answered: a refusal moved to another class, or in a chat opened again, can be asked again there, as the library does not say which class's files were searched", () => {
+	const moved = run(afterAnswers(lateRefusal), { kind: "moved", from: given.hydrology, number: 4, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 2 } });
+	const opening = moved.requests.find((each) => each.call === "showConversation");
+	assert.ok(opening);
+	const there = run(moved.workspace, { kind: "shown", className: given.cellBiology, ticket: opening.ticket, view: { shown: "conversation", className: given.cellBiology, conversation: 2, replies: [lateRefusal] } }).workspace;
+	assert.equal(texts(refusedCard(there)), "Not answeredNothing in the files Fathom searched matched this question.Add files that cover itAsk again");
+	assert.deepEqual(run(there, clicked(againUnder(there))).requests, [{ call: "ask", className: given.cellBiology, question: given.refusal.question, conversation: 2 }]);
+});
+
+test("not answered: Ask again on a follow-up asks it as it was understood, in the mode the message box shows, and a practice problem as one", () => {
+	const followUp = withNewFile(afterAnswers({ ...lateRefusal, question: "How is it measured?", understoodAs: "How is base flow measured?" }, given.grounded));
+	const request = (now: Workspace): Request | undefined => run(now, clicked(againUnder(now))).requests.at(-1);
+	const question = "How is base flow measured?";
+	assert.deepEqual(request(followUp), { call: "ask", className: given.hydrology, question, conversation: 4 }, "the chat has gone on since, so the words alone could now mean something else");
+	assert.deepEqual(request(run(followUp, { kind: "mode", mode: "example" }).workspace), { call: "ask", className: given.hydrology, question, conversation: 4, mode: "example" });
+	assert.deepEqual(request(run(followUp, { kind: "mode", mode: "guide" }).workspace), { call: "guide", className: given.hydrology, question, move: "next", turns: [] });
+
+	const practice = withNewFile(run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, { kind: "asked", view: given.answered({ ...lateRefusal, question: "sediment" }) }).workspace);
+	assert.deepEqual(request(practice), { call: "ask", className: given.hydrology, question: "sediment", conversation: 4, mode: "practice" });
+});
+
+test("not answered: Ask again on a question limited to picked files searches the files added since too, and shows them as picked", () => {
+	const aim: Message = { kind: "aim", className: given.hydrology, id: notesId };
+	const picked = withNewFile(run(ask(run(inHydrology, aim).workspace, "Who?").workspace, { kind: "asked", view: given.answered(lateRefusal) }).workspace);
+	const files = (now: Workspace): string[] | undefined => {
+		const request = run(now, clicked(againUnder(now))).requests.at(-1);
+		assert.ok(request?.call === "ask" || request?.call === "guide");
+		return request.files;
+	};
+	assert.deepEqual(files(picked), [notesId, "d-field"]);
+	assert.deepEqual(withClass(view(run(picked, clicked(againUnder(picked))).workspace), "aim").map(texts), ["watershed-notes.pdf", "field-notes.pdf"]);
+	assert.deepEqual(files(run(picked, { kind: "mode", mode: "guide" }).workspace), [notesId, "d-field"]);
+	assert.equal(files(run(picked, aim).workspace), undefined, "with no file picked any more, all are searched");
+	assert.deepEqual(files(run(picked, aim, { kind: "aim", className: given.hydrology, id: "d-field" }).workspace), ["d-field"], "a new file picked by the student is enough");
 });
 
 test("worked example (review): a hidden step or answer holds no control the keyboard can reach and none of its words, and showing one brings its words and source number", () => {
@@ -4107,6 +4180,7 @@ test("everything Claude writes from a class's files is asked for after a file de
 		["Explain it to me", tried, { kind: "explain" }, ["ask"]],
 		["Practice problem", afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, ["ask"]],
 		["Ask again under an unchecked answer", afterAnswers(given.flagged), { kind: "reask", question: given.flagged.question, understoodAs: null }, ["ask"]],
+		["Ask again under a refusal", withNewFile(afterAnswers(lateRefusal)), { kind: "reaskRefused", reply: 0 }, ["ask"]],
 		["Ask again after signing in", failed, { kind: "askAgain" }, ["ask"]],
 		["the search box, from another class", pick(loaded, given.cellBiology).workspace, { kind: "askIn", className: given.hydrology, question: "What is base flow?" }, ["listConversations", "ask"]],
 		["Guide me on a map topic", chosenOnMap("Infiltration"), { kind: "fromTopic", mode: "guide" }, ["guide"]],

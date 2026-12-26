@@ -38,9 +38,14 @@ it needs and draws what comes back.
   search did find pages, the sentence says Fathom found no solved problem on it. It does not say
   there is none, because a request reads only the best matching pages. The library does not save
   which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
-  too, says only that Fathom did not find what was asked for. The
+  too, says only that Fathom did not find what was asked for in the files it searched. The
   button opens the Files screen's file picker and shows the import under that refusal, so the person
-  stays in their chat. Red marks that nothing was answered; the words and the button keep it calm and
+  stays in their chat. "Ask again" stands beside it where the files searched may not be the files of
+  the class now: once a file was added after the question, and in a chat opened again, because the
+  library does not save that a chat was moved from another class. Right after a refusal it is not
+  there, since the same files would be searched. It asks the question as it was understood, at the
+  end of the chat, in the mode the message box shows. If files are still picked and none of them is
+  new, the files added since join them. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
