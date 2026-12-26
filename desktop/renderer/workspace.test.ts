@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Im
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, cannotAsk, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
+import { aimedFiles, cannotAsk, filesOf, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -2342,10 +2342,23 @@ test("search (goal): typing a question and pressing Enter on the Ask row asks it
 test("search (goal): from Home each class with files offers its own Ask row, and choosing one opens that class and asks there", () => {
 	const typed = searching(loaded, "what is aquifer yield");
 	assert.deepEqual(rows(typed), ["Ask Hydrology: \u201cwhat is aquifer yield\u201d", "Ask Cell Biology: \u201cwhat is aquifer yield\u201d"]);
+	assert.equal(run(typed, { kind: "choose" }).workspace, typed, "Enter asks no class the student has not picked");
+	assert.equal(texts(only(withClass(view(typed), "none"))), "Choose which class to ask.");
+	const second = run(typed, { kind: "move", step: 1 }, { kind: "move", step: 1 }, { kind: "choose" });
+	assert.equal(second.workspace.asking?.className, "Cell Biology");
 	const asked = chooseRow(typed, "Ask Cell Biology: \u201cwhat is aquifer yield\u201d");
 	assert.equal(asked.workspace.chosen, "Cell Biology");
 	assert.ok(asked.requests.some((request) => request.call === "ask" && request.className === "Cell Biology" && request.question === "what is aquifer yield"));
 	assert.equal(rows(run(loaded, { kind: "search", open: true }).workspace).some((label) => label.startsWith("Ask ")), false);
+});
+
+test("search: from Home a question can go to every class with files, and to the only one with a single Enter", () => {
+	const file = filesOf(loaded, given.hydrology)[0];
+	assert.ok(file);
+	const home = (names: string[]): Workspace => run(loaded, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, pair: 0, pagesCited: 0, files: [file] })) } }).workspace;
+	const names = ["Art", "Biology", "Chemistry", "Drama", "Economics", "French"];
+	assert.deepEqual(rows(searching(home(names), "Why?")), names.map((name) => `Ask ${name}: \u201cWhy?\u201d`));
+	assert.equal(run(searching(home(["Art"]), "Why?"), { kind: "choose" }).workspace.asking?.className, "Art");
 });
 
 test("search: a file of any class is found by its name, says its class, and choosing it opens that class's Files screen with the file open", () => {
@@ -2404,6 +2417,7 @@ test("search: while a question cannot be asked, Enter on it opens no chat that o
 		[run(opening, { kind: "classes", view: given.emptyLibrary }).workspace, "Add files to a class first, then ask about them."],
 		[renamed, "You can ask this once the change to this class is saved."],
 		[renamedAlone, "You can ask this once the change to this class is saved."],
+		[{ ...renamedAlone, classes: { shown: "classes", classes: (alone?.classes ?? []).map((each) => ({ ...each, files: [] })) } }, "Add files to a class first, then ask about them."],
 	];
 	for (const [start, words] of why) {
 		const unmatched = searching(start, "Zzzzqq?");
@@ -2506,7 +2520,8 @@ test("search (review): two cited passages on one page give one Open row, and man
 	const notes = { id: "d-3a61", filename: "week-1-notes.pdf", length: "4 pages", unit: "page" as const, pageCount: 4, addedAt: null, firstPage: "Week 1 notes" };
 	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name, pair) => ({ name, pair, pagesCited: 0, files: [{ ...notes, id: `${notes.id}-${name}` }] })) } }).workspace;
 	const asking = searching(many, "what is a hydrograph");
-	assert.equal(paletteResults(asking).length, 4);
+	assert.equal(paletteResults(asking).length, 12);
+	assert.equal(paletteResults(searching(many, "week notes")).filter((each) => each.message.kind === "askIn").length, 4, "files that match leave room for four classes to ask");
 	assert.equal(paletteResults(run(many, { kind: "search", open: true }).workspace).length, 12);
 	assert.ok(paletteResults(searching(many, "class")).length <= 12);
 });

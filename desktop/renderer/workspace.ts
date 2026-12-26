@@ -1318,7 +1318,7 @@ function askRows(now: Workspace, query: string): Pick[] {
 	const classes = question === "" ? (now.chosen === undefined ? [] : [now.chosen]) : now.chosen === undefined ? classNamed(now) : [now.chosen];
 	return classes
 		.filter((name) => !cannotAsk(now, name))
-		.slice(0, shownAsks)
+		.slice(0, shownResults)
 		.map((name): Pick => ({
 			label: question === "" ? `Ask ${name}` : `Ask ${name}: \u201c${question}\u201d`,
 			hint: "Question",
@@ -1339,18 +1339,26 @@ export function paletteResults(now: Workspace): Pick[] {
 		return [];
 	}
 	const query = now.palette.query.trim();
-	const asks = askRows(now, query);
 	const ranked = rank(paletteItems(now, query !== ""), query);
-	const room = shownResults - asks.length;
+	const all = askRows(now, query);
+	const asks = query.endsWith("?") || ranked.length === 0 ? all : all.slice(0, shownAsks);
 	if (query.endsWith("?")) {
 		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
-		return [...same, ...asks, ...ranked.filter((each) => !same.includes(each)).slice(0, room - same.length)];
+		return [...same, ...asks, ...ranked.filter((each) => !same.includes(each))].slice(0, shownResults);
 	}
-	const found = ranked.slice(0, room);
+	const found = ranked.slice(0, shownResults - asks.length);
 	return query === "" ? [...asks, ...found] : [...found, ...asks];
 }
 
+function asksSeveral(now: Workspace): boolean {
+	const [first, second] = paletteResults(now);
+	return now.chosen === undefined && first?.message.kind === "askIn" && second?.message.kind === "askIn";
+}
+
 export function whyNotAsked(now: Workspace): string | undefined {
+	if (asksSeveral(now)) {
+		return "Choose which class to ask.";
+	}
 	const question = now.palette?.query.trim() ?? "";
 	const [first] = paletteResults(now);
 	if (!question.endsWith("?") || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
@@ -1362,7 +1370,7 @@ export function whyNotAsked(now: Workspace): string | undefined {
 	if (now.asking !== undefined) {
 		return "You can ask this once the current answer is in.";
 	}
-	if (now.chosen === undefined ? now.changing.length > 0 : changing(now, now.chosen)) {
+	if (now.chosen === undefined ? now.changing.length > 0 && classNamed(now).some((name) => !noFiles(now, name)) : changing(now, now.chosen)) {
 		return "You can ask this once the change to this class is saved.";
 	}
 	if (now.chosen === undefined) {
@@ -1376,7 +1384,11 @@ export function paletteSelected(now: Workspace): number {
 	if (now.palette?.selected !== undefined || first === undefined) {
 		return now.palette?.selected ?? 0;
 	}
-	return first.message.kind === "askIn" || isAsked(now, first, now.palette?.query.trim() ?? "") ? 0 : -1;
+	const question = now.palette?.query.trim() ?? "";
+	if (asksSeveral(now)) {
+		return -1;
+	}
+	return !question.endsWith("?") || first.message.kind === "askIn" || isAsked(now, first, question) ? 0 : -1;
 }
 
 const undoWindow = 7000;
@@ -2516,7 +2528,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: message.query.trim().endsWith("?") ? undefined : 0 } } };
+			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: undefined } } };
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };

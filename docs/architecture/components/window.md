@@ -310,7 +310,8 @@ it needs and draws what comes back.
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
   count: only the first letters of its words do, last of all. Typed words that end in "?" are a
-  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
+  question, so asking them is the row Enter takes. From Home they can go to any class with files, so
+  with more than one Enter waits until a class is picked, and a line above the rows says so. The one row above it is a chat of the open class
   (of any class, from Home) that has that very question. While they cannot be asked, no other row is
   selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
   Search stays open with the typed words. Among equal matches the open
