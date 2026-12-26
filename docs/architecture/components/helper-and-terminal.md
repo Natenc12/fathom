@@ -31,15 +31,16 @@ Two front doors to the same library code.
   helper then drops the questions, imports and lookups still waiting for the first worker, and does
   the waiting changes on the second, in order, after any lookups already there, while the first
   finishes what it is doing. An import finishes the file it is adding and starts none after it. A
-  change refused on the second, as when the library is locked, is tried once more when the first
-  worker is done. A later change that names a class of a refused change, or of the change still
-  running on the first, waits with it, so a class is not deleted while a chat is on its way out.
-  Changes to other classes do not wait. A refused change waits at most a second for an answer or an
-  import, and is then tried beside it, because the bridge ends the helper after three seconds. The
-  answer goes on, and is saved if it ends before that. From `quit` on, Python's threads also take
-  turns far more often than usual: reading a PDF keeps Python busy, and one change beside it could
-  otherwise take all of the three seconds there are. Input that closes without that line is not a
-  quit: everything sent is still done, in order.
+  change refused on the second, as when the library is locked, is tried once more after the others.
+  A later change that names a class of a refused change, or of the change still running on the
+  first, waits with it, so a class is not deleted while a chat is on its way out. Changes to other
+  classes do not wait. A refused change waits at most a quarter of a second for an answer or an
+  import, and is then tried beside it, so quitting does not take as long as they do. The answer goes
+  on, and is saved if it ends before the bridge ends the helper. From `quit` on, Python's threads
+  also take turns far more often than usual: reading a PDF keeps Python busy, and one change beside
+  it could otherwise take all of the three seconds there are. Input that closes without that line is
+  not a quit: what was sent is still done, in order, except that adding files ends at the next thing
+  it has to say about them, because nobody is left to hear it.
 - The review overview takes its turn on the first worker instead, without holding up later lookups.
   Closing a review asks for it once, right after stopping the next question if Claude is still writing
   it. A question or grade saved just before the stop changes what is due, so the counts have to come

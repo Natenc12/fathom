@@ -114,7 +114,7 @@ COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
 STOPPED_READING = "Not added: stopped while reading this file."
 THREAD_SWITCH_SECONDS_AT_QUIT = 0.0001
-SLOW_WORK_SECONDS_AT_QUIT = 1.0
+SLOW_WORK_SECONDS_AT_QUIT = 0.25
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 _BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
