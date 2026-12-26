@@ -1143,10 +1143,7 @@ class Helper:
         class_name = request.text("class")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            documents = sorted(
-                library.list_documents(target.id),
-                key=lambda document: course_map.natural_key(document.filename),
-            )
+            documents = library.list_documents(target.id)
             passages = library.page_passages(target.id)
             files = [
                 course_map.MapFile(

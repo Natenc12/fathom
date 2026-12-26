@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from old_library import undo_version_13
 
+from gct.ingest.parse import ParsedUnit
 from gct.library import (
     Library,
     ReviewOverview,
@@ -454,6 +455,23 @@ def test_a_passage_claude_was_too_busy_for_is_not_counted_as_declined(
 
     assert busy.asked == 3
     assert len(declined) == 1
+
+
+def test_numbered_files_are_shown_and_first_asked_about_by_number(
+    hydrology: tuple[Library, str],
+):
+    library, _ = hydrology
+    [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+    for name in ("Week 10.pdf", "week 2.pdf", "Week 1.pdf"):
+        units = [ParsedUnit(f"{PAGE}\n{name}, page {page}", name, page) for page in (1, 2)]
+        library.save_document(geology, name, name.encode(), 2, units)
+
+    in_order = ["Week 1.pdf", "week 2.pdf", "Week 10.pdf"]
+    [overview] = [each for each in library.review_overviews(TODAY) if each.class_id == geology]
+    assert [topic.file for topic in overview.topics] == in_order
+    assert [
+        (each.filename, each.page_or_slide) for each in library.passages_to_ask_about(geology, 6)
+    ] == [(name, page) for page in (1, 2) for name in in_order]
 
 
 GROUNDWATER = "Lecture 07 Groundwater.pdf"
