@@ -1761,6 +1761,10 @@ function withoutPages(now: Workspace, className: string, filename: string, docum
 	return { ...now, peeks, thumbs };
 }
 
+function questionForgotten(now: Workspace, { className, conversation }: { className: string; conversation: number }): Workspace {
+	return now.waiting?.className === className && now.waiting.conversation === conversation ? { ...now, waiting: undefined, unseen: undefined } : now;
+}
+
 function without(now: Workspace, target: Target): Workspace {
 	const { classes } = now;
 	if (target.kind === "class") {
@@ -1782,9 +1786,8 @@ function without(now: Workspace, target: Target): Workspace {
 		};
 	}
 	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;
-	const deletedPractice = recoveringPractice(now, target.className)?.conversation === target.conversation;
 	const failedAsks = now.failedAsks.filter((each) => each.className !== target.className || each.conversation !== target.conversation);
-	const forgetting = { ...now, failedAsks, worked: workedKept(now.worked, (key) => key.startsWith(lost)), ...(deletedPractice ? { waiting: undefined, unseen: undefined } : {}) };
+	const forgetting = { ...questionForgotten(now, target), failedAsks, worked: workedKept(now.worked, (key) => key.startsWith(lost)) };
 	return withoutRow(forgetting, target.className, target.conversation);
 }
 
@@ -1813,6 +1816,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 	return {
 		...now,
 		chosen: now.chosen === from ? to : now.chosen,
+		menu: now.menu === undefined ? undefined : { ...now.menu, target: retargeted(now.menu.target, from, to) },
 		expanded: rekey(now.expanded),
 		talks: rekey(now.talks),
 		lists: Object.fromEntries(Object.entries(now.lists).filter(([key]) => key !== from)),
@@ -2042,7 +2046,9 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		`${to}\u0000${String(view.conversation)}\u0000`,
 	);
 	const failedAsks = now.failedAsks.map((each) => (each.className === from && each.conversation === number ? { ...each, className: to, conversation: view.conversation } : each));
-	let next: Workspace = { ...step.workspace, failedAsks, worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
+	const there = <Held extends { target: Target }>(held: Held | undefined): Held | undefined =>
+		held !== undefined && same(held.target, { kind: "chat", className: from, conversation: number }) ? { ...held, target: { kind: "chat", className: to, conversation: view.conversation } } : held;
+	let next: Workspace = { ...step.workspace, menu: there(now.menu), renaming: there(now.renaming), failedAsks, worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
@@ -3203,8 +3209,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return expired(now, message.id);
 		case "closing": {
 			const { workspace, requests = [] } = commitPending(now);
-			const deleted = workspace.pending.flatMap(({ target, committing }) => (committing && target.kind === "class" ? [target.name] : []));
-			return { workspace: deleted.reduce(forgotten, workspace), requests };
+			const deleted = workspace.pending.flatMap(({ target, committing }) => (committing ? [target] : []));
+			return { workspace: deleted.reduce((left, target) => (target.kind === "class" ? forgotten(left, target.name) : target.kind === "chat" ? questionForgotten(left, target) : left), workspace), requests };
 		}
 		case "removed": {
 			const held = now.pending.find((each) => each.id === message.id);
