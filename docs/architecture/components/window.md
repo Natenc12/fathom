@@ -114,7 +114,8 @@ it needs and draws what comes back.
   names the files searched and has "Ask again", which starts the guide again on the files an ordinary
   refusal's Ask again would search. "Answer now" is there only when a step was shown before the guide
   ended, since the files hold something then, and not when the guide's answer is already above it. It
-  searches the files the guide was on. Stop guiding takes the card away.
+  searches the files the guide was on. Stop guiding takes the card away. An import still running stays on
+  the card when the guide is asked again.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
   until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
@@ -337,8 +338,9 @@ it needs and draws what comes back.
   behind Search, and the tooltip of that button names the key. If words were typed since then in the
   field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
   on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
-  page, which can be in another field, and it goes back at most about 300 edits. Words that Fathom put in a box or took out of it stay so, as when
-  another class shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  page, which can be in another field. It stops only past 20 million characters kept for a field, about
+  6,300 typed one by one. Words that Fathom put in a box or took out of it stay so, as when another class
+  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.
   (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
@@ -430,11 +432,14 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  When Rename or Move from a menu has to wait, it goes back to the row, or to the chat's title in the top bar
+  if the menu was opened there and the class list is hidden. If another name is being typed, it goes back to that
+  name, with nothing selected anew.
   Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
   in a review that is going on it goes to the answer box.
   While a Guide me step is written, or files are added with "Add files that cover it", it is in the
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
-  person has typed or moved it. A Return still held down sends nothing there.
+  person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
@@ -471,6 +476,28 @@ it needs and draws what comes back.
   that of a new class. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
+- **One hidden line tells a screen reader how things ended.** A line that arrives with its words
+  already in it is often not read out. So one status line, which nobody sees, is always in the page,
+  and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
+  shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
+  why any of these failed. It names the class when that is not the one on screen, and is
+  emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
+  are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
+  the line says only that it was not answered. A question that failed off screen, and anything that was
+  stopped, is said in the words of its notice. The words of every passing notice go in the line too,
+  with that Undo is there, until the notice goes, and no notice is a status itself. A step for a guide
+  that was put aside is said with the guide's question. A Review question is not put in the line: it
+  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
+  are taken away again, nothing else in that notice is said a second time. What Undo brings back is
+  said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
+  quote is said there too. Search has a hidden line of its own, which says once that nothing matches.
+  When a guide starts over unsent words, the line says that they are kept.
+  How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **Questions are headings.** A screen reader can go from question to question in a chat, and to the
+  name of an open source or file and of each file on the Map. A practice problem shows no question,
+  so its own top line is its heading.
+  (`desktop/renderer/view.ts`)
 - **Every class has a shape and colour of its own.** They stand in front of its name in the class
   list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
   five colours make 25 pairs, so the first 25 classes all look different. A class keeps the pair saved
