@@ -27,7 +27,7 @@ from gct.ingest.parse import (
     Read,
     is_slide_deck,
 )
-from gct.library import pictures
+from gct.library import adding, pictures
 from gct.library.store import (
     Document,
     DocumentContentError,
@@ -192,8 +192,22 @@ def import_file(
     stop: Callable[[], None] | None = None,
     ready: Callable[[float], None] | None = None,
 ) -> Imported | Refused:
+    with adding.new_document() as document_id:
+        return _import_as(document_id, library, class_id, Path(path), load_model, read, stop, ready)
+
+
+def _import_as(
+    document_id: str,
+    library: Library,
+    class_id: str,
+    path: Path,
+    load_model: ModelLoader | None,
+    read: Read | None,
+    stop: Callable[[], None] | None,
+    ready: Callable[[float], None] | None,
+) -> Imported | Refused:
     try:
-        imported = _import(library, class_id, Path(path), read, stop, ready)
+        imported = _import(document_id, library, class_id, path, read, stop, ready)
     except _Refusal as refusal:
         return refusal.refused
 
@@ -236,6 +250,7 @@ def _prepare_for_search_by_meaning(
 
 
 def _import(
+    document_id: str,
     library: Library,
     class_id: str,
     path: Path,
@@ -272,7 +287,13 @@ def _import(
     broken = [unit.page_or_slide for unit in units if unit.unreadable]
     try:
         saved = library.save_document(
-            class_id, name, original, count, texts, number_a_taken_name=True
+            class_id,
+            name,
+            original,
+            count,
+            texts,
+            document_id=document_id,
+            number_a_taken_name=True,
         )
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
