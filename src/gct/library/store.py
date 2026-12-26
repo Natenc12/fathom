@@ -479,9 +479,19 @@ def _save_copy(
     return copy, True
 
 
+_NAMES_THE_WINDOW_CANNOT_SHOW = frozenset(
+    "constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf "
+    "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__".split()
+)
+
+
 def _checked_name(name: object) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ClassNameError("Give the class a name with at least one visible character.")
+    if name.strip() in _NAMES_THE_WINDOW_CANNOT_SHOW:
+        raise ClassNameError(
+            f"Fathom cannot use {name.strip()!r} as a class name; add another word to it."
+        )
     try:
         name.encode("utf-8")
     except UnicodeEncodeError:
