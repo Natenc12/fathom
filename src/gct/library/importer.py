@@ -71,12 +71,20 @@ class Imported:
     already_in_class: bool
     unreadable: tuple[int, ...] = ()
     unsearchable: int = 0
+    reads_differently_now: bool = False
 
     @property
     def message(self) -> str:
         name = self.document.filename
         if self.already_in_class:
-            return f"{name} is already in this class, so nothing was added."
+            already = f"{name} is already in this class, so nothing was added."
+            if not self.reads_differently_now:
+                return already
+            return (
+                f"{already} Fathom reads this file differently now. To use the new reading, delete "
+                "it and add it again: its Review questions go with it, and some old answers may no "
+                "longer open their source."
+            )
         kind = _KINDS[Path(name).suffix.lower()]
         imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
         if self.unreadable:
@@ -228,7 +236,34 @@ def _import(
         except BaseException:
             _drop(library, class_id, imported)
             raise
+    elif _is_outdated(library, saved.document, count, units):
+        would_be_added = not _is_refused_as_a_scan(snapshot, count, units, stop)
+        imported = replace(imported, reads_differently_now=would_be_added)
     return imported
+
+
+def _is_refused_as_a_scan(
+    snapshot: FileSnapshot,
+    count: int,
+    units: list[ParsedUnit],
+    stop: Callable[[], None] | None,
+) -> bool:
+    try:
+        _unsearchable(snapshot, count, units, stop)
+    except _Refusal:
+        return True
+    return False
+
+
+def _is_outdated(library: Library, document: Document, count: int, units: list[ParsedUnit]) -> bool:
+    now = {unit.page_or_slide: unit.text.split() for unit in units}
+    try:
+        kept = library.document_pages(document.class_id, document.id)
+    except LibraryError:
+        return False
+    return document.page_count != count or any(
+        page.text.split() != now.get(page.page_or_slide, []) for page in kept
+    )
 
 
 def _free_name(library: Library, class_id: str, name: str) -> str:
