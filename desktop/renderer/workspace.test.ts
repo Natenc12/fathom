@@ -9098,9 +9098,10 @@ test("quit while Claude answered: an edited question goes back with its words wh
 	}
 });
 
-test("unsent words that cannot be saved: the notice asks to send or copy them only while there are some, in any class", () => {
+test("unsent words that cannot be saved: the notice asks to copy them only while there are some, in any class or answer box", () => {
 	const told = (drafts: Workspace["drafts"]): string | undefined => run({ ...inHydrology, drafts }, { kind: "questionProblem", action: "draft" }).workspace.toast?.text;
-	assert.equal(told({ [given.cellBiology]: "Why?" }), "Fathom couldn’t save the words you have not sent for next time. Send them or copy them before you close Fathom.");
+	assert.equal(told({ [given.cellBiology]: "Why?" }), "Fathom couldn’t save the words you have typed for next time. Copy them before you close Fathom.");
+	assert.equal(told({ [`${given.hydrology}\u00004\u00000`]: "0.3 million" }), told({ [given.cellBiology]: "Why?" }), "an answer typed under an example is never sent as a message");
 	assert.equal(told({}), "Fathom couldn’t clear the words you sent or erased. They may be back in the message box next time.");
 });
 

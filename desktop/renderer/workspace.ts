@@ -4243,7 +4243,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				save: "Fathom couldn’t save this question for next time. Keep the window open until the answer arrives.",
 				clear: "Fathom couldn’t clear the saved question. It may appear again next time.",
 				draft: Object.values(now.drafts).some((draft) => draft.trim() !== "")
-					? "Fathom couldn’t save the words you have not sent for next time. Send them or copy them before you close Fathom."
+					? "Fathom couldn’t save the words you have typed for next time. Copy them before you close Fathom."
 					: "Fathom couldn’t clear the words you sent or erased. They may be back in the message box next time.",
 				drafts: "Fathom couldn’t open the unsent questions from last time.",
 				restore: "Fathom couldn’t check for an unanswered question from last time.",
