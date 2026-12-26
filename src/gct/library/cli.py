@@ -565,8 +565,7 @@ def _import_one(
     if file.is_dir():
         return (
             False,
-            f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it "
-            "instead.",
+            f"{file} is a folder, not a file. Add the PDF or PowerPoint files inside it instead.",
             None,
         )
     if not file.exists():

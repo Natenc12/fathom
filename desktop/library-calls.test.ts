@@ -233,7 +233,7 @@ test("a class the library refuses comes back with the helper's own words", async
 test("an import passes on each step the helper reports, refusals in the helper's own words, and only pages and slides as units", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
-	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then import that.";
+	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then add that copy.";
 
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf", "/notes.txt"], (step) => {
 		steps.push(step);
