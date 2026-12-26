@@ -28,7 +28,13 @@ from gct.grounder.answer import (
 from gct.ingest.parse import Read
 from gct.library import usual
 from gct.library.ask import ask, exchange
-from gct.library.importer import Imported, RefusalReason, Refused, import_file
+from gct.library.importer import (
+    Imported,
+    RefusalReason,
+    Refused,
+    import_file,
+    unless_stopped,
+)
 from gct.library.store import (
     Exchange,
     Library,
@@ -560,14 +566,14 @@ def _import_one(
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
 ) -> tuple[bool, str, str | None]:
-    if file.is_dir():
+    if unless_stopped(file.is_dir, stop):
         return (
             False,
             f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it "
             "instead.",
             None,
         )
-    if not file.exists():
+    if not unless_stopped(file.exists, stop):
         return False, missing(file), None
     outcome = import_file(library, target.id, file, read=read, stop=stop)
     if (

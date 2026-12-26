@@ -571,25 +571,31 @@ def test_stopping_within_one_file_abandons_it_unsaved_and_lists_it_with_the_file
         assert [each.filename for each in library.list_documents(hydrology.id)] == ["a.pdf"]
 
 
+@pytest.mark.parametrize("at", ["looking for it", "reading it"])
 def test_stop_works_while_a_file_is_still_on_its_way_to_this_mac(
-    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
 ):
     with Library(path) as library:
         library.create_class("Hydrology")
     helper, lines, written, thread = _serve(path)
     waiting, arrived = threading.Event(), threading.Event()
 
-    def on_its_way(_file: Path) -> tuple[bytes, int]:
-        waiting.set()
-        assert arrived.wait(60)
-        return b"", 0
+    chosen = _a_file(tmp_path, "a.pdf")
+    slow, step = (importer, "_contents") if at == "reading it" else (Path, "exists")
+    at_once = getattr(slow, step)
 
-    monkeypatch.setattr(importer, "_contents", on_its_way)
+    def on_its_way(file: Path) -> object:
+        if file == chosen:
+            waiting.set()
+            assert arrived.wait(60)
+        return at_once(file)
+
+    monkeypatch.setattr(slow, step, on_its_way)
     lines.put(
         _line(
             "import-1",
             "import",
-            **{"class": "Hydrology", "files": [str(_a_file(tmp_path, "a.pdf"))]},
+            **{"class": "Hydrology", "files": [str(chosen)]},
         )
     )
     assert waiting.wait(30)

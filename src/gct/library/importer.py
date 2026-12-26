@@ -255,26 +255,26 @@ def _contents(path: Path) -> tuple[bytes, int]:
         return original, len(original)
 
 
-def _contents_unless_stopped(path: Path, stop: Callable[[], None] | None) -> tuple[bytes, int]:
-    reading: Future[tuple[bytes, int]] = Future()
+def unless_stopped[Found](find: Callable[[], Found], stop: Callable[[], None] | None) -> Found:
+    finding: Future[Found] = Future()
 
-    def read() -> None:
+    def run() -> None:
         try:
-            reading.set_result(_contents(path))
+            finding.set_result(find())
         except BaseException as exc:
-            reading.set_exception(exc)
+            finding.set_exception(exc)
 
-    threading.Thread(target=read, name="read a chosen file", daemon=True).start()
-    while not wait([reading], timeout=STOP_CHECK_SECONDS).done:
+    threading.Thread(target=run, name="look at a chosen file", daemon=True).start()
+    while not wait([finding], timeout=STOP_CHECK_SECONDS).done:
         if stop is not None:
             stop()
-    return reading.result()
+    return finding.result()
 
 
 def _read(path: Path, stop: Callable[[], None] | None) -> bytes:
     name = path.name
     try:
-        original, size = _contents_unless_stopped(path, stop)
+        original, size = unless_stopped(lambda: _contents(path), stop)
     except FileNotFoundError as exc:
         raise _Refusal(
             RefusalReason.MISSING,
