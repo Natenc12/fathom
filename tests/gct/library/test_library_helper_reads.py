@@ -1136,6 +1136,31 @@ def test_quitting_drops_a_question_that_waits_and_saves_the_change_sent_after_it
     assert asked == []
 
 
+@pytest.mark.parametrize("first", ["import", "answer"])
+def test_quitting_ends_the_helper_with_an_import_an_answer_and_a_waiting_question_under_way(
+    first: str, course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    add(served, importing, tmp_path / "springs.pdf", "Base flow feeds springs.")
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("guide", **QUESTION, move="hint", turns=[])
+    served.send("add-class", name="Geology")
+    served.send("quit")
+    assert served.next()["id"] == "add-class"
+
+    ends = {"import": importing, "answer": model}
+    ends.pop(first).release.set()
+    done = served.next()
+    ends.popitem()[1].release.set()
+
+    assert (done["id"], done["ok"]) == ("import" if first == "import" else "ask", True)
+    [last] = served.rest()
+    assert {done["id"], last["id"]} == {"import", "ask"}
+    assert last["ok"] is True
+
+
 def test_stopping_the_import_leaves_an_answer_made_meanwhile_whole(
     course: Course, serve: Serve, importing: Held, tmp_path: Path
 ):
