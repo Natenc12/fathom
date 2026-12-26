@@ -24,11 +24,18 @@ export function needsAMac(file: string, name: string, run: string): boolean {
 
 const share = process.env["FATHOM_WINDOW_SHARE"] ?? "1/1";
 
-let named = 0;
+const onAMac = share.startsWith(whatOnlyAMacShows);
+
+const mine = onAMac ? share.slice(whatOnlyAMacShows.length) : share;
+
+let counted = 0;
 
 export function test(name: string, options: { skip: string | false }, run: (t: TestContext) => Promise<void> | void): void {
-	if (share === whatOnlyAMacShows ? needsAMac(process.argv[1] ?? "", name, String(run)) : inShare(share, named)) {
+	if (onAMac && !needsAMac(process.argv[1] ?? "", name, String(run))) {
+		return;
+	}
+	if (inShare(mine, counted)) {
 		void runTest(name, options, run);
 	}
-	named += 1;
+	counted += 1;
 }
