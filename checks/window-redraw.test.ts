@@ -2047,3 +2047,108 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 		);
 	}
 });
+
+const cursorWords = (page: WindowPage): Promise<string> => page.evaluate<string>("document.activeElement === document.body ? 'nowhere' : (document.activeElement.innerText || document.activeElement.name || '').split('\\n')[0].trim()");
+const pressEnter = (page: WindowPage): Promise<void> => press(page, "Enter", "Enter", "\r");
+const signInRuns = `${q(".banner.sign-in.signing-in")} !== null`;
+const signedIn = `${q(".toast-text")}?.textContent.startsWith("Signed in to Claude") === true`;
+const signInTo = async (page: WindowPage, end: string): Promise<void> => {
+	await page.evaluate(`__harness.finishSignIn(${JSON.stringify(end)})`);
+	await page.waitFor(`!(${signInRuns})`);
+	await page.wait(60);
+};
+const signedOutReview = `(() => {
+	const info = { name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] };
+	const card = { id: 1, question: "What feeds base flow?", file: "week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-week-01.pdf-3" };
+	const signedOut = { shown: "problem", message: "Claude isn’t signed in on this Mac.", signedOut: true };
+	const unless = (reply) => (...given) => Promise.resolve(__harness.askSignedOut ? signedOut : reply(...given));
+	tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
+	tutor.startReview = unless((className) => ({ shown: "started", className, cards: [card], total: 1, trouble: null }));
+	tutor.checkReview = unless((className, question) => ({ ...card, shown: "result", className, question, outcome: "remembered", quote: "Groundwater.", days: 3 }));
+})()`;
+
+test("sign-in to Claude: with the keyboard, Review that is signed out leads through Sign in, the page's button and Try again to the question, and the same for a check", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&claude=ready&askSignedOut=1", async (page) => {
+		await page.evaluate(signedOutReview);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label^=Review]"));
+		await page.waitFor(byText(".review-screen .big-button", "Start review"));
+		await page.evaluate(`${byText(".review-screen .big-button", "Start review")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(cursorOn(q("[data-sign-in]")));
+		assert.equal(await cursorWords(page), "Sign in to Claude");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		assert.equal(await cursorWords(page), "Open the page again");
+		await signInTo(page, "cancelled");
+		assert.equal(await cursorWords(page), "Sign in to Claude", "after a sign-in that was cancelled");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await signInTo(page, "not-finished");
+		assert.equal(await cursorWords(page), "Sign in to Claude", "after a sign-in that did not finish");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "Try again");
+		await pressEnter(page);
+		await page.waitFor(cursorOn(answerBox));
+
+		await page.type("rain");
+		await page.evaluate("__harness.askSignedOut = true");
+		await page.key("Enter", "Enter", 13, 4);
+		await page.waitFor(byText(".q-card [data-sign-in]", "Sign in to Claude"));
+		assert.equal(await cursorWords(page), "answer", "the cursor stays in the answer");
+		await page.evaluate(`${q("[data-sign-in]")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await page.click(answerBox);
+		await page.type(" and groundwater");
+		await signInTo(page, "signed-in");
+		await page.waitFor(byText(".q-card [data-sign-in]", "Try again"));
+		await page.type(".");
+		assert.equal(await page.evaluate(`${answerBox}.value`), "rain and groundwater.", "the end of the sign-in took the cursor out of the answer");
+		await page.click(q(".q-card [data-sign-in]"));
+		await page.waitFor(q(".feedback"));
+	}),
+);
+
+test("sign-in to Claude: with the keyboard, a chat question ends on Ask again, a sign-in from the banner or the foot of the class list ends in the message box, and a student who types meanwhile is left alone", { skip }, async (t: TestContext) => {
+	await withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await pressEnter(page);
+		await page.waitFor(q("[data-sign-in]"));
+		await page.evaluate(`${q("[data-sign-in]")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		assert.equal(await cursorWords(page), "Open the page again");
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "Ask again");
+	});
+	for (const from of [".banner.sign-in .primary-small", ".claude-foot .act"]) {
+		await withWindow(t, "set=small&replies=1&claude=signed-out", async (page) => {
+			await openHydrology(page);
+			await page.evaluate(`${q(from)}.focus()`);
+			await pressEnter(page);
+			await page.waitFor(signInRuns);
+			assert.equal(await cursorWords(page), "Open the page again", from);
+			await signInTo(page, "signed-in");
+			await page.waitFor(signedIn);
+			assert.equal(await cursorWords(page), "question", from);
+		});
+	}
+	await withWindow(t, "set=small&replies=1&claude=signed-out", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`${q(".claude-foot .act")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await page.click(q(".content"));
+		await page.evaluate("document.activeElement.blur()");
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "nowhere", "a student who pressed elsewhere meanwhile is not moved");
+	});
+});

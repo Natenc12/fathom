@@ -222,6 +222,10 @@ it needs and draws what comes back.
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
   is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
   too long for the list ends in "…" and shows whole on hover.
+  Review does the same when questions could not be made or an answer could not be checked for that
+  reason, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
+  while the sign-in runs, and then to Ask again, Try again or the message box, unless the student has
+  gone elsewhere meanwhile.
   The window checks again when it regains focus, and after a sign-in ends well. It shows
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.

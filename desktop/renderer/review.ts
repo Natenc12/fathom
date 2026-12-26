@@ -40,6 +40,7 @@ export interface ReviewSession {
 	results: ReviewOutcome[];
 	graded: Graded | undefined;
 	message: string | undefined;
+	signedOut?: true | undefined;
 	typed: string;
 	outdated: ReviewClass | undefined;
 }
@@ -97,6 +98,10 @@ export function dueIn(review: ReviewState, className: string): number {
 
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
+}
+
+export function needsSignIn(session: ReviewSession | undefined): boolean {
+	return session?.signedOut === true && session.message !== undefined;
 }
 
 export function cardOf(session: ReviewSession): ReviewCard | undefined {
@@ -309,7 +314,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, session: { ...session, phase: "checking", message: undefined } },
+				review: { ...now, session: { ...session, phase: "checking", message: undefined, signedOut: undefined } },
 				requests: [{ call: "checkReview", className: session.className, question: card.id, answer, ticket: session.ticket }],
 			};
 		}
