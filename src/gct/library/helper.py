@@ -43,6 +43,7 @@ from gct.library.store import (
     ReviewScope,
     SavedCitation,
     SavedFile,
+    UnknownClassError,
     UnknownDocumentError,
     UnknownPassageError,
 )
@@ -156,6 +157,7 @@ class _Asked:
     begun: bool = False
     stopped: bool = False
     model: cli._Watched | None = None
+    answered: Future[None] | None = None
 
 
 @dataclass(frozen=True)
@@ -349,6 +351,12 @@ def _answers_before(
     ]
 
 
+def _wait_even_if_cancelled(answers: Sequence[Future[None]]) -> None:
+    for each in answers:
+        with suppress(CancelledError):
+            each.result()
+
+
 def _imports_before(
     change: _Request, imports: Sequence[tuple[Future[None], _Request]]
 ) -> list[Future[None]]:
@@ -502,6 +510,9 @@ class Helper:
                 elif parsed is not None and op in ON_THE_ASKER and reads_wait_for is not None:
                     answered = asker.submit(self._answer_after, reads_wait_for, line)
                     answers.append((answered, parsed))
+                    with self._stopping:
+                        if parsed.id in self._asks:
+                            self._asks[parsed.id].answered = answered
                     self._answering = [*self._answering, answered]
                     continue
                 elif parsed is not None and op in READS and reads_wait_for is not None:
@@ -556,6 +567,8 @@ class Helper:
             if waiting:
                 self._pending.discard(target)
             model = None if asked is None else asked.model
+            if waiting and asked is not None and asked.answered and asked.answered.cancel():
+                del self._asks[target]
         if model is not None:
             model.stop()
         if waiting:
@@ -625,7 +638,7 @@ class Helper:
 
     def _long_work(self, turn: Future[None], answers: Sequence[Future[None]], line: bytes) -> None:
         turn.result()
-        wait(answers)
+        _wait_even_if_cancelled(answers)
         if self._quitting:
             return
         with self._drawing:
@@ -660,7 +673,7 @@ class Helper:
         adder: ThreadPoolExecutor,
     ) -> None:
         turn.result()
-        wait(answers)
+        _wait_even_if_cancelled(answers)
         with self._tidying:
             finished = usual.clean_up(self._clock(), self._someone_waits)
         if not finished:
@@ -878,10 +891,11 @@ class Helper:
     def _review(self, request: _Request, notices: io.StringIO) -> _Reply:
         today = self._today()
         with self._beside_an_import(notices) as library:
-            overviews = [
-                (each, session.size(library, each.class_id, each.due, self._declined))
-                for each in library.review_overviews(today)
-            ]
+            overviews = []
+            for each in library.review_overviews(today):
+                with suppress(UnknownClassError):
+                    total = session.size(library, each.class_id, each.due, self._declined)
+                    overviews.append((each, total))
         return _Reply(
             result={
                 "classes": [

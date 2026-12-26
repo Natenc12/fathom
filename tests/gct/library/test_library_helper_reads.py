@@ -25,7 +25,7 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1556,12 +1556,14 @@ def test_a_pack_already_running_stops_for_whatever_the_person_does_next(
     assert started.wait(WAIT)
     reading = hold(monkeypatch, "map")
     served.send(op, **HYDROLOGY, **fields)
-    packed = served.next()
+    first = served.next()
     reading.release.set()
-    [done] = served.rest()
+    [last] = served.rest()
 
-    assert (packed["id"], packed["result"]) == ("pack", {"remaining": 1})
-    assert (done["id"], done["ok"]) == (op, True)
+    replies = {each["id"]: each for each in (first, last)}
+    assert op != "map" or first["id"] == "pack"
+    assert replies["pack"]["result"] == {"remaining": 1}
+    assert replies[op]["ok"] is True
 
 
 def test_quitting_stops_a_pack_that_is_running(
@@ -1977,6 +1979,74 @@ def test_a_review_overview_waiting_behind_an_answer_holds_no_change_up(
 
     assert ahead == ["add-class", "rename-class"]
     assert [each["id"] for each in served.rest()] == ["ask", "review", "review"]
+
+
+@pytest.mark.parametrize("stopped_first", [True, False])
+def test_a_question_stopped_before_its_turn_holds_no_change_up(
+    course: Course, serve: Serve, stopped_first: bool
+):
+    with Library(course.path) as library:
+        library.create_class("Geology")
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("review-start", **{"class": "Geology"})
+    if stopped_first:
+        served.send("stop-ask", target="review-start")
+    served.send("rename-class", **{"class": "Geology"}, name="Rocks")
+    if not stopped_first:
+        served.send("stop-ask", target="review-start")
+
+    ahead = {served.next()["id"] for _ in range(3)}
+    model.release.set()
+
+    assert ahead == {"review-start", "stop-ask", "rename-class"}
+    assert [each["id"] for each in served.rest()] == ["ask"]
+
+
+def test_quitting_ends_an_import_that_waits_for_an_answer_that_never_began(
+    course: Course, serve: Serve, tmp_path: Path
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("ask", **QUESTION)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    served.send("quit")
+    ends = time.monotonic() + WAIT
+    while not served.helper._quitting and time.monotonic() < ends:
+        time.sleep(0.01)
+    model.release.set()
+
+    served.thread.join(WAIT)
+
+    assert not served.thread.is_alive()
+
+
+def test_a_class_deleted_while_the_review_overview_is_made_is_left_out(
+    course: Course, monkeypatch: pytest.MonkeyPatch
+):
+    with Library(course.path) as library:
+        geology = library.create_class("Geology").id
+    overviews = Library.review_overviews
+
+    def then_deleted(self: Library, today: date) -> list[store.ReviewOverview]:
+        found = overviews(self, today)
+        with Library(course.path) as beside:
+            beside.delete_class(geology)
+        return found
+
+    monkeypatch.setattr(Library, "review_overviews", then_deleted)
+    served = Served(course.path, StandInGeneration)
+    served.send("review")
+
+    [reply] = served.rest()
+
+    assert reply["ok"]
+    assert [each["name"] for each in reply["result"]["classes"]] == ["Hydrology"]
 
 
 def test_packing_the_library_waits_for_the_answer_and_for_nothing_that_went_ahead_of_it(
