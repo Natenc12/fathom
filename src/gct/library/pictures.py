@@ -27,6 +27,15 @@ def never_draw_here() -> None:
 
 
 @contextmanager
+def no_drawing() -> Iterator[None]:
+    before = _may_draw.set(False)
+    try:
+        yield
+    finally:
+        _may_draw.reset(before)
+
+
+@contextmanager
 def stopped_by(stop: Callable[[], None] | None) -> Iterator[None]:
     before = _stop.set(stop)
     try:

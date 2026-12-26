@@ -11,9 +11,10 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable, Collection, Sequence
-from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager, ExitStack, suppress
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -117,6 +118,9 @@ ON_THE_ASKER = (
 )
 SECONDS_FOR_AN_IMPORT_TO_SAVE = 60.0
 IN_THE_BACKGROUND = ("pictures", "pack")
+LONG_WORK = ("import", *IN_THE_BACKGROUND)
+WAITS_FOR_IMPORTS_TO_ITS_CLASS = ("rename-class", "delete-class")
+SECONDS_BETWEEN_LOOKS_AT_AN_IMPORT = 0.05
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
 COVER_LENGTH = 240
@@ -293,6 +297,14 @@ def _alike(name: object) -> str:
     return name.strip().casefold() if isinstance(name, str) else ""
 
 
+@dataclass
+class _Change:
+    line: bytes
+    imports: Sequence[Future[None]]
+    begun: bool = False
+    done: threading.Event = field(default_factory=threading.Event)
+
+
 @dataclass(frozen=True)
 class _Searched:
     class_name: str
@@ -320,6 +332,23 @@ class _Searched:
             "so this may not use all of them."
         )
         return added if given is None else f"{given} {added}"
+
+
+def _its_turn() -> None:
+    return None
+
+
+def _imports_before(
+    change: _Request, imports: Sequence[tuple[Future[None], _Request]]
+) -> list[Future[None]]:
+    if change.fields.get("op") not in (*WAITS_FOR_IMPORTS_TO_ITS_CLASS, "check"):
+        return []
+    named = change.classes_named()
+    return [
+        adding_files
+        for adding_files, request in imports
+        if not named or named & request.classes_named()
+    ]
 
 
 def _claude_answers() -> bool:
@@ -372,10 +401,12 @@ class Helper:
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
         self._tidying = threading.Lock()
+        self._drawing = threading.Lock()
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
         self._imports: dict[str | int, str] = {}
+        self._deleted: dict[str, dict[str, Document]] = {}
         self._ending = False
         self._outline: (
             tuple[
@@ -387,6 +418,7 @@ class Helper:
 
     def serve(self, lines: BinaryIO) -> None:
         with (
+            ThreadPoolExecutor(max_workers=1) as adder,
             ThreadPoolExecutor(max_workers=1) as worker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as asker,
             ThreadPoolExecutor(max_workers=1) as checker,
@@ -398,7 +430,8 @@ class Helper:
                 target=self._load_claude_when_quiet, args=(asked,), daemon=True
             ).start()
             reads_wait_for: Future[None] | None = None
-            changes: list[tuple[Future[None], bytes]] = []
+            changes: list[_Change] = []
+            imports: list[tuple[Future[None], _Request]] = []
             for line in lines:
                 if not line.strip():
                     continue
@@ -409,7 +442,7 @@ class Helper:
                 if parsed is None or parsed.fields.get("op") not in IN_THE_BACKGROUND:
                     asked.put(True)
                 if parsed is not None and parsed.fields.get("op") == "quit":
-                    self._save_waiting_changes(worker, asker, reader, changes)
+                    self._save_waiting_changes(adder, worker, asker, reader, changes)
                     break
                 if parsed is not None and parsed.fields.get("op") == "stop-import":
                     self._stop_import(parsed)
@@ -432,24 +465,32 @@ class Helper:
                         if op == "import":
                             self._imports[parsed.id] = _alike(parsed.fields.get("class"))
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
+                imports = [each for each in imports if not each[0].done()]
+                under_way = [adding_files for adding_files, _ in imports]
                 is_change = parsed is not None and op not in READS + READS_GO_AHEAD_OF
-                if is_change and reads_wait_for is not None:
-                    reads_wait_for = worker.submit(self.handle, line)
-                    changes.append((reads_wait_for, line))
-                    continue
-                if parsed is not None and op in ON_THE_ASKER and reads_wait_for is not None:
+                if parsed is not None and is_change:
+                    change = _Change(line, _imports_before(parsed, imports))
+                    changes.append(change)
+                    sent = worker.submit(self._change, change)
+                elif parsed is not None and op in LONG_WORK:
+                    sent = self._after_what_was_sent(worker, adder, line)
+                    if op == "import":
+                        imports.append((sent, parsed))
+                    if reads_wait_for is None:
+                        worker.submit(sent.result)
+                elif parsed is not None and op in ON_THE_ASKER and reads_wait_for is not None:
                     answered = asker.submit(self._answer_after, reads_wait_for, line)
                     worker.submit(answered.result)
                     continue
-                if parsed is not None and op in READS and may_read_now:
-                    worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
+                elif parsed is not None and op in READS and reads_wait_for is not None:
+                    read = reader.submit(self._read, parsed) if may_read_now else None
+                    worker.submit(self._finish_read, read, line, under_way, adder)
                     continue
-                sent = worker.submit(self.handle, line)
-                if is_change:
-                    changes.append((sent, line))
+                else:
+                    sent = worker.submit(self.handle, line)
                 if reads_wait_for is None and self._place.chosen is None:
-                    worker.submit(self._clean_up, worker)
-                if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
+                    self._clean_up_after_what_was_sent(worker, adder)
+                if is_change or reads_wait_for is None:
                     reads_wait_for = sent
             asked.put(False)
             with self._stopping:
@@ -555,13 +596,47 @@ class Helper:
         if not self._quitting:
             self.handle(line)
 
-    def _clean_up(self, worker: ThreadPoolExecutor) -> None:
+    def _after_what_was_sent(
+        self, worker: ThreadPoolExecutor, adder: ThreadPoolExecutor, line: bytes
+    ) -> Future[None]:
+        return adder.submit(self._long_work, worker.submit(_its_turn), line)
+
+    def _long_work(self, turn: Future[None], line: bytes) -> None:
+        turn.result()
+        with self._drawing:
+            self.handle(line)
+
+    def _change(self, change: _Change) -> None:
+        while not all(each.done() for each in change.imports):
+            if self._quitting:
+                return
+            wait(change.imports, timeout=SECONDS_BETWEEN_LOOKS_AT_AN_IMPORT)
+        with self._tidying:
+            pass
+        with self._stopping:
+            if self._quitting:
+                return
+            change.begun = True
+        try:
+            self.handle(change.line)
+        finally:
+            change.done.set()
+
+    def _clean_up_after_what_was_sent(
+        self, worker: ThreadPoolExecutor, adder: ThreadPoolExecutor
+    ) -> None:
+        adder.submit(self._clean_up, worker.submit(_its_turn), worker, adder)
+
+    def _clean_up(
+        self, turn: Future[None], worker: ThreadPoolExecutor, adder: ThreadPoolExecutor
+    ) -> None:
+        turn.result()
         with self._tidying:
             finished = usual.clean_up(self._clock(), self._someone_waits)
         if not finished:
             with self._stopping:
                 if not self._ending:
-                    worker.submit(self._clean_up, worker)
+                    self._clean_up_after_what_was_sent(worker, adder)
 
     def _answer_aside(
         self, run: Callable[[_Request, io.StringIO], _Reply], request: _Request
@@ -575,25 +650,32 @@ class Helper:
 
     def _save_waiting_changes(
         self,
+        adder: ThreadPoolExecutor,
         worker: ThreadPoolExecutor,
         asker: ThreadPoolExecutor,
         reader: ThreadPoolExecutor,
-        changes: Sequence[tuple[Future[None], bytes]],
+        changes: Sequence[_Change],
     ) -> None:
-        self._quitting = True
+        with self._stopping:
+            self._quitting = True
         sys.setswitchinterval(THREAD_SWITCH_SECONDS_AT_QUIT)
+        adder.shutdown(wait=False, cancel_futures=True)
         worker.shutdown(wait=False, cancel_futures=True)
         asker.shutdown(wait=False, cancel_futures=True)
-        waiting = [line for sent, line in changes if sent.cancelled()]
+        waiting = [each.line for each in changes if not each.begun]
         held: list[bytes] = []
         held_classes: set[str] = set()
-        for sent, line in changes:
-            if not sent.done():
-                held_classes |= _parsed(line).classes_named()
+        under_way = [each for each in changes if each.begun and not each.done.is_set()]
+        for each in under_way:
+            held_classes |= _parsed(each.line).classes_named()
         for line in waiting:
             reader.submit(self._save_or_hold, line, held, held_classes)
+        for each in under_way:
+            reader.submit(each.done.wait)
+            reader.submit(self._save_or_hold_again, held)
         reader.submit(worker.shutdown)
         reader.submit(asker.shutdown)
+        reader.submit(adder.shutdown)
         reader.submit(self._save_held, held)
 
     def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
@@ -602,6 +684,13 @@ class Helper:
         if classes & held_classes or not self._read(request):
             held.append(line)
             held_classes |= classes
+
+    def _save_or_hold_again(self, held: list[bytes]) -> None:
+        again = list(held)
+        held.clear()
+        held_classes: set[str] = set()
+        for line in again:
+            self._save_or_hold(line, held, held_classes)
 
     def _save_held(self, held: Sequence[bytes]) -> None:
         for line in held:
@@ -619,8 +708,29 @@ class Helper:
             self._reply_to(request.id, reply, notices)
         return reply.ok
 
-    def _finish_read(self, answered: Future[bool], line: bytes) -> None:
-        if not answered.result():
+    def _finish_read(
+        self,
+        answered: Future[bool] | None,
+        line: bytes,
+        imports: Sequence[Future[None]],
+        adder: ThreadPoolExecutor,
+    ) -> None:
+        if answered is not None and answered.result():
+            return
+        with self._tidying:
+            pass
+        if all(each.done() for each in imports):
+            with self._drawing:
+                self.handle(line)
+            return
+        try:
+            with pictures.no_drawing():
+                self.handle(line)
+        except pictures.NotDrawnYet:
+            adder.submit(self._draw_and_read, line)
+
+    def _draw_and_read(self, line: bytes) -> None:
+        with self._drawing:
             self.handle(line)
 
     def _finished(self, request: str | int) -> None:
@@ -629,6 +739,8 @@ class Helper:
             self._stops.discard(request)
             self._asks.pop(request, None)
             self._imports.pop(request, None)
+            if not self._imports:
+                self._deleted = {}
 
     def _someone_waits(self) -> bool:
         with self._stopping:
@@ -895,7 +1007,11 @@ class Helper:
         return _Reply(result={"class": target.name, "added": added.created})
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
-        return cli._existing(self._place, notices)
+        return cli._existing(self._place, notices, timeout=self._patience())
+
+    def _patience(self) -> float:
+        with self._stopping:
+            return SECONDS_FOR_AN_IMPORT_TO_SAVE if self._imports else 5.0
 
     def _beside_an_import(self, notices: io.StringIO) -> AbstractContextManager[Library]:
         return cli._existing(self._place, notices, timeout=SECONDS_FOR_AN_IMPORT_TO_SAVE)
@@ -923,7 +1039,7 @@ class Helper:
     def _add_class(self, request: _Request, notices: io.StringIO) -> _Reply:
         name = request.text("name")
         new = not self._place.path.exists()
-        with cli._opened(self._place, notices, new=new) as library:
+        with cli._opened(self._place, notices, new=new, timeout=self._patience()) as library:
             made = cli._new_class(library, name)
         return _Reply(result={"class": made.name, "pair": made.pair, "new_library": new})
 
@@ -1025,6 +1141,7 @@ class Helper:
                 ready=ready,
                 incomplete=_cannot_open,
                 partly_read=lambda document_id: partly.update(partly_read=document_id),
+                deleted=lambda sha256: self._deleted_meanwhile(target, sha256),
             )
         except _StoppedReading:
             imported, message = False, STOPPED_READING
@@ -1315,10 +1432,25 @@ class Helper:
     def _delete_file(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         file = request.text("file")
+        while file in adding.unfinished() and not self._quitting:
+            time.sleep(SECONDS_BETWEEN_LOOKS_AT_AN_IMPORT)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
+            self._stays_deleted(target, library.list_documents(target.id), file)
             library.delete_document(target.id, file)
         return _Reply(result={"class": target.name, "file": file})
+
+    def _stays_deleted(
+        self, target: LibraryClass, documents: Sequence[Document], file: str
+    ) -> None:
+        with self._stopping:
+            if _alike(target.name) in self._imports.values():
+                gone = self._deleted.setdefault(target.id, {})
+                gone.update({each.sha256: each for each in documents if each.id == file})
+
+    def _deleted_meanwhile(self, target: LibraryClass, sha256: str) -> Document | None:
+        with self._stopping:
+            return self._deleted.get(target.id, {}).get(sha256)
 
     def _delete_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
