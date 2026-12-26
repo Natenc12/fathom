@@ -2,13 +2,14 @@
 
 The jobs in ci.yml check out and run a pull request's code. A self-hosted runner would run that
 code on the owner's Mac, which keeps files between jobs, so each job names a standard GitHub-hosted
-runner instead, a fresh machine for each job. `check` runs on Linux, `ubuntu-26.04`, and
-`desktop-parts` on Intel Macs, `macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs
-waiting for one were cancelled after 15 minutes with no machine. They stay on Macs for the Python
-tests that only run on one: tests/gct/library/test_library_open.py checks two macOS ways of writing
-the owner's home folder, other capitals and the firmlink, and skips each one the disk does not have.
-`desktop` only says whether every part passed. `check` and `desktop` are the check names main's
-branch rule requires, so both jobs have to stay.
+runner instead, a fresh machine for each job. `check`, `desktop-lint` and a pull request's
+`desktop-windows` run on Linux, `ubuntu-26.04`, and `desktop-parts` on Intel Macs,
+`macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs waiting for one were cancelled
+after 15 minutes with no machine. They stay on Macs for the Python tests that only run on one:
+tests/gct/library/test_library_open.py checks two macOS ways of writing the owner's home folder,
+other capitals and the firmlink, and skips each one the disk does not have. `desktop` only says
+whether every job behind it passed. `check` and `desktop` are the check names main's branch rule
+requires, so both jobs have to stay.
 """
 
 from __future__ import annotations
@@ -27,9 +28,15 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 HOSTED_RUNNERS = {
     "check": "ubuntu-26.04",
+    "desktop-lint": "ubuntu-26.04",
+    "desktop-windows": "${{ matrix.runner }}",
     "desktop-parts": "macos-26-intel",
     "desktop": "ubuntu-26.04",
 }
+WINDOW_RUNNERS = (
+    """${{ fromJSON(github.event_name == 'push' && '["ubuntu-26.04", "macos-26-intel"]'"""
+    """ || '["ubuntu-26.04"]') }}"""
+)
 REQUIRED_CHECKS = {"check", "desktop"}
 
 # What `uv sync` on the desktop job's runner matches a wheel and a dependency marker against:
@@ -112,6 +119,8 @@ def test_ci_runs_every_job_on_its_github_hosted_runner():
     jobs = jobs_in("ci.yml")
     assert REQUIRED_CHECKS <= {check for check, _ in jobs.values()}
     assert {key: runner for key, (_, runner) in jobs.items()} == HOSTED_RUNNERS
+    windows = job_texts("ci.yml")["desktop-windows"]
+    assert re.findall(r"^        runner: (.+)$", windows, re.MULTILINE) == [WINDOW_RUNNERS]
 
 
 def test_the_desktop_job_leaves_out_only_the_packages_an_intel_mac_has_no_build_for():
@@ -127,31 +136,51 @@ def test_the_desktop_job_leaves_out_only_the_packages_an_intel_mac_has_no_build_
     assert left_out == locked_packages_with_no_intel_mac_build()
 
 
+NOT_PASSED = ["failure", "cancelled", "skipped", ""]
+
+
 @pytest.mark.parametrize(
-    ("result", "passes"),
-    [("success", True), ("failure", False), ("cancelled", False), ("skipped", False), ("", False)],
+    ("results", "passes"),
+    [
+        (("success", "success", "success"), True),
+        *[((bad, "success", "success"), False) for bad in NOT_PASSED],
+        *[(("success", bad, "success"), False) for bad in NOT_PASSED],
+        *[(("success", "success", bad), False) for bad in NOT_PASSED],
+    ],
 )
-def test_desktop_passes_only_when_every_part_on_the_macs_passed(result: str, passes: bool):
+def test_desktop_passes_only_when_every_job_behind_it_passed(
+    results: tuple[str, str, str], passes: bool
+):
     """GitHub counts a skipped required check as passed and skips a job whose needs failed, so
     the job has to run whatever happened and fail by itself.
     """
-    job = job_texts("ci.yml")["desktop"]
-    assert re.search(r"^    needs: desktop-parts$", job, re.MULTILINE)
+    jobs = job_texts("ci.yml")
+    job = jobs["desktop"]
+    behind = {"LINT": "desktop-lint", "WINDOWS": "desktop-windows", "PARTS": "desktop-parts"}
+    assert {"check", "desktop", *behind.values()} == set(jobs)
+    assert f"    needs: [{', '.join(behind.values())}]\n" in job
     assert re.search(r"^    if: always\(\)$", job, re.MULTILINE)
-    assert "PARTS: ${{ needs.desktop-parts.result }}\n" in job
-    assert "continue-on-error" not in job + job_texts("ci.yml")["desktop-parts"]
+    for name, key in behind.items():
+        assert f"{name}: ${{{{ needs.{key}.result }}}}\n" in job
+        assert "continue-on-error" not in job + jobs[key]
 
     script = "\n".join(line.strip() for line in job.split("        run: |\n", 1)[1].splitlines())
-    done = subprocess.run(["bash", "-e", "-c", script], env={"PARTS": result}, check=False)
+    env = dict(zip(behind, results, strict=True))
+    done = subprocess.run(["bash", "-e", "-c", script], env=env, check=False)
     assert (done.returncode == 0) is passes
 
 
-def test_no_part_on_the_macs_can_be_left_without_its_work():
+def test_no_job_behind_desktop_can_be_left_without_its_work():
     """A step with a mistyped condition, or a part the matrix leaves out, is skipped and passes."""
-    parts = job_texts("ci.yml")["desktop-parts"]
+    jobs = job_texts("ci.yml")
+    lint, windows, parts = (jobs[f"desktop-{name}"] for name in ("lint", "windows", "parts"))
     assert set(re.findall(r"^\s+if: (.+)$", parts, re.MULTILINE)) == {"matrix.part == 'rest'"}
-    assert not re.search(r"^\s+(exclude|include):", parts, re.MULTILINE)
-    tests = parts.split("- run: node checks/run-tests.ts --part ${{ matrix.part }}\n", 1)[1]
-    step = tests.split("\n\n", 1)[0]
-    assert "if:" not in step
-    assert 'FATHOM_REQUIRE_BROWSER: "1"' in step, "or a Mac without Chrome skips its window checks"
+    assert not re.search(r"^\s+if:", lint + windows, re.MULTILINE)
+    assert "- run: npx tsc --noEmit\n" in lint
+    assert "- run: npx eslint . --max-warnings 0 --flag" in lint
+    for job in (windows, parts):
+        assert not re.search(r"^\s+(exclude|include):", job, re.MULTILINE)
+        tests = job.split("- run: node checks/run-tests.ts --part ${{ matrix.part }}\n", 1)[1]
+        step = tests.split("\n\n", 1)[0]
+        assert "if:" not in step
+        assert 'FATHOM_REQUIRE_BROWSER: "1"' in step, "or a machine without Chrome skips its checks"

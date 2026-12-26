@@ -159,17 +159,79 @@ jobs:
       - name: Tests (everything except paid-API `live`)
         run: uv run pytest -m "not live"
 
-  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/ and
-  # desktop/, and the Python tests that only run on a Mac. Three Macs share them, side by side. The
-  # window checks are most of the work, so two Macs take half of them each, and `rest` does
-  # everything else (checks/parts.ts).
+  # The desktop code's checks run in the three jobs below, side by side: the TypeScript compiler and
+  # eslint; the window checks of what the window does, which only need Google Chrome; and what needs
+  # a Mac. GitHub gives few Macs at a time, so a check runs on one only when it needs one
+  # (checks/parts.ts says which part runs where).
+  desktop-lint:
+    name: desktop types and lint
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      # As in `check`: before the pull request's code is on the machine.
+      - name: Require a GitHub-hosted Linux X64 runner
+        run: test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = "github-hosted/Linux/X64"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx tsc --noEmit
+
+      - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
+
+  # On a pull request these run on Linux only; a push to main runs them on Macs as well.
+  desktop-windows:
+    name: desktop windows (${{ matrix.part }}, ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [redraw-1, redraw-2]
+        runner: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      # As in `check`: before the pull request's code is on the machine.
+      - name: Require a GitHub-hosted X64 runner
+        run: test "$RUNNER_ENVIRONMENT/$RUNNER_ARCH" = "github-hosted/X64"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          FATHOM_REQUIRE_BROWSER: "1"
+
+  # What needs a Mac: the window checks that measure the layout, with the Mac's own fonts, and
+  # `rest`, which is every other node test in checks/ and desktop/ and the Python tests that only
+  # run on a Mac.
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:
       # A failure in one part leaves the others running, so one push shows every failure.
       fail-fast: false
       matrix:
-        part: [windows-1, windows-2, rest]
+        part: [layout, rest]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
@@ -210,12 +272,6 @@ jobs:
           cache: npm
 
       - run: npm ci
-
-      - run: npx tsc --noEmit
-        if: matrix.part == 'rest'
-
-      - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
-        if: matrix.part == 'rest'
 
       # The Python tests that `check` skips on Linux run here, on this job's Mac: where the search
       # model lives in a Mac's Application Support folder, and the refusal to open a library in the
@@ -270,7 +326,7 @@ jobs:
   # runs and reads the result itself: failure, cancelled and skipped all fail it.
   desktop:
     name: desktop
-    needs: desktop-parts
+    needs: [desktop-lint, desktop-windows, desktop-parts]
     if: always()
     runs-on: ubuntu-26.04
     permissions: {}
@@ -278,7 +334,9 @@ jobs:
     steps:
       - name: Every part passed
         env:
+          LINT: ${{ needs.desktop-lint.result }}
+          WINDOWS: ${{ needs.desktop-windows.result }}
           PARTS: ${{ needs.desktop-parts.result }}
         run: |
-          echo "The parts on the Macs: $PARTS"
-          test "$PARTS" = success
+          echo "Types and lint: $LINT; window checks: $WINDOWS; the parts on the Macs: $PARTS"
+          test "$LINT/$WINDOWS/$PARTS" = success/success/success

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { partCalled, parts, windowChecks } from "./parts.ts";
+import { partCalled, parts, partsOnAMac, partsOnLinux, windowChecks } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
 import { inShare } from "./window-browser/share.ts";
 
@@ -239,13 +239,14 @@ test("every test file is in one of CI's parts, and a part that does not exist is
 	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
 });
 
-test("each window check runs in exactly one of the shares that CI's parts take", () => {
-	const shares = parts.map((part) => partCalled(part, repositoryRoot)).flatMap(({ files, share }) => (share === undefined ? [] : [{ files, share }]));
-	for (let nth = 0; nth < 100; nth += 1) {
-		assert.equal(shares.filter(({ share }) => inShare(share, nth)).length, 1, `check ${String(nth)}`);
-	}
-	for (const { files } of shares) {
-		assert.deepEqual(files, windowChecks);
+test("each window check runs in exactly one of CI's parts", () => {
+	const chosen = parts.map((part) => partCalled(part, repositoryRoot));
+	for (const file of windowChecks) {
+		const runs = chosen.filter(({ files }) => files.includes(file));
+		assert.ok(runs.length > 0, file);
+		for (let nth = 0; nth < 100; nth += 1) {
+			assert.equal(runs.filter(({ share }) => inShare(share ?? "1/1", nth)).length, 1, `check ${String(nth)} of ${file}`);
+		}
 	}
 	for (const file of windowChecks) {
 		const code = readFileSync(path.join(repositoryRoot, file), "utf8");
@@ -281,7 +282,7 @@ for (const name of ${JSON.stringify(names)}) {
 	assert.equal(ranBy([runTests], "2/2"), "abcde");
 });
 
-test("a part whose Mac has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
+test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
 	const where = machine(t);
 	const noChrome = path.join(where.fixtures, "no-chrome.mjs");
 	writeFileSync(
@@ -307,10 +308,14 @@ syncBuiltinESMExports();
 	}
 });
 
-test("CI runs every part on a Mac, and its desktop check waits for all of them", () => {
+test("CI runs every part, the ones that need a Mac on a Mac", () => {
 	const workflow = readFileSync(path.join(repositoryRoot, ".github", "workflows", "ci.yml"), "utf8");
-	assert.deepEqual(/^ {8}part: \[(.+)\]$/m.exec(workflow)?.[1]?.split(", "), parts);
-	assert.match(workflow, /^ {6}- run: node checks\/run-tests\.ts --part \$\{\{ matrix\.part \}\}$/m);
+	const jobs = new Map(workflow.split(/^ {2}(?=[a-z-]+:$)/m).map((job) => [job.slice(0, job.indexOf(":")), job]));
+	for (const [name, wanted] of [["desktop-windows", partsOnLinux], ["desktop-parts", partsOnAMac]] as const) {
+		const job = jobs.get(name) ?? "";
+		assert.deepEqual(/^ {8}part: \[(.+)\]$/m.exec(job)?.[1]?.split(", "), wanted);
+		assert.match(job, /^ {6}- run: node checks\/run-tests\.ts --part \$\{\{ matrix\.part \}\}$/m);
+	}
 });
 
 test("a run of a part that does not exist fails instead of running nothing", (t) => {
