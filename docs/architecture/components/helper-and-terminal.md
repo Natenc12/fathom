@@ -32,7 +32,9 @@ Two front doors to the same library code.
   the waiting changes on the second, in order, after any lookups already there, while the first
   finishes what it is doing. An import finishes the file it is adding and starts none after it. A
   change refused on the second, as when the library is locked, is tried once more when the first
-  worker is done. From `quit` on, Python's threads also take turns far more often than usual:
+  worker is done. A later change that names a class of a refused change, or of the change still
+  running on the first, waits with it, so a class is not deleted while a chat is on its way out.
+  Changes to other classes do not wait. From `quit` on, Python's threads also take turns far more often than usual:
   reading a PDF keeps Python busy, and one change beside it could otherwise take all of the three
   seconds there are. Input that closes without that line is not a quit: everything sent is still
   done, in order.
@@ -87,8 +89,8 @@ Two front doors to the same library code.
   git worktree, where anything that needs Claude or the stand-in is refused until the setting
   names one of them. The full rule is on the [Claude link](claude-link.md) page.
 - **The window's words name no command.** The window has no Terminal (issue #418), so a refusal
-  or notice the helper sends it says what to do in the app instead: build the app again, sign in
-  to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
+  or notice the helper sends it says what to do in the app instead: put a fresh copy of Fathom on
+  this Mac, sign in to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
   own words, with the command to type. `tests/gct/library/test_window_words.py` reads every error
   and notice for a command.
 - **Both source lists use the same numbers.** The helper and Terminal number passages in
