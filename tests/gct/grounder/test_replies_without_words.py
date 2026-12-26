@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from gct.grounder.answer import Grounded, IntegrityFlagged, answer
-from gct.grounder.example import Worked, worked_example
+from gct.grounder.example import Practice, Worked, practice_problem, worked_example
 from gct.grounder.guide import GuideHint, guide
 
 ANSWER = "Base flow is fed by groundwater [S1].\nCOVERAGE: complete"
@@ -15,7 +15,18 @@ STEP = (
 )
 EXAMPLE = "PROBLEM: What is 2 + 2? [S1]\nSTEP 1: Add. [S1]\nANSWER: 4 [S1]"
 
-BARE = ["[S1]", "**[S1]**", "- [S1], [S2].", "([S1])"]
+BARE = [
+    "[S1]",
+    "**[S1]**",
+    "- [S1], [S2].",
+    "([S1])",
+    "`[S1]`",
+    "“[S1]”",
+    "> [S1]",
+    "• [S1] — [S2]!",
+    "[[S1]]",
+    "[S1]\u00a0/ [S2]…",
+]
 
 
 @pytest.mark.parametrize("bare", BARE)
@@ -44,9 +55,19 @@ def test_a_reply_of_labels_alone_is_asked_for_again_and_never_shown(
     assert "no words" in why or why == "a part is empty"
 
 
-@pytest.mark.parametrize("short", ["4 [S1]", "∞ [S1]", "x² [S1]", "→ [S1]", "是 [S1]"])
+@pytest.mark.parametrize("short", ["4 [S1]", "∞ [S1]", "x² [S1]", "→ [S1]", "是 [S1]", "`*` [S1]", "-5 [S1]", "+ [S1]", "\"-\" [S1]"])
 def test_an_answer_of_one_number_sign_or_letter_is_still_an_answer(chunks, scripted, short: str):
     found = answer("q", chunks(1), "owner", generator=scripted(f"{short}\nCOVERAGE: complete"))
 
     assert isinstance(found, Grounded)
     assert found.answer_prose == short
+
+
+def test_a_practice_problem_whose_answer_is_only_a_dash_is_asked_for_again(chunks, scripted):
+    whole = "PROBLEM: What is 2 plus 2?\nANSWER: 4"
+    model = scripted(whole.replace("4", "—"), whole)
+
+    found = practice_problem("sums", chunks(1), generator=model)
+
+    assert isinstance(found, Practice)
+    assert len(model.calls) == 2

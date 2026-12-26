@@ -40,11 +40,11 @@ follow the same rule of saying what is invented and what is from the files.
 - **A citation is a claim of support.** One label both grounds a claim and resolves to a citation. The
   coverage line is always written, and a parse failure is flagged, never read as grounded. (Decision
   0014.)
-- **Validation is structural, and retries once.** Labels must be in range, a non-empty answer must have
-  words and cite something, and there must be exactly one coverage line. On a structural failure the
-  model is asked once more; after the last attempt the answer is flagged. An answer gets at most two attempts,
-  and so does the rewriting of a follow-up before it, so one ask makes at most four calls to the
-  model. (Decisions 0015 and 0016.)
+- **Validation is structural, and retries once.** Labels must be in range, a non-empty answer must
+  cite something and say something besides its labels, and there must be exactly one coverage line.
+  On a structural failure the model is asked once more; after the last attempt the answer is
+  flagged. An answer gets at most two attempts, and so does the rewriting of a follow-up before it,
+  so one ask makes at most four calls to the model. (Decisions 0015 and 0016.)
 - **No retrieval, no model call.** When search finds nothing, the answer is a fixed refusal, without
   calling the model. (Decision 0016.) The window words every refusal itself (see the window page); the sentence the helper
   writes for it, and the command line's, are unchanged.

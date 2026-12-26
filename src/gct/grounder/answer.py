@@ -137,7 +137,8 @@ _GAPS_PREFIX_RE = re.compile(r"^gaps\s*:\s*(?P<gaps>.+)$", re.IGNORECASE | re.S)
 
 _LABEL_RE = re.compile(r"\[S(?P<ordinal>\d+)\]")
 _MAX_LABEL_DIGITS = 10
-_NOT_WORDS = " \t\r\n.,;:*_-()"
+_WRAPPED_LABEL_RE = re.compile(r"[`'\"“‘~*_\[]*\[S\d+\][`'\"”’~*_\]]*")
+_NOTHING_BUT_MARKS_RE = re.compile(r"[\s\u200b.,;:!?…*_()#>/•–—-]*")
 
 
 @dataclass(frozen=True)
@@ -189,7 +190,7 @@ def _labels(text: str) -> tuple[list[int], list[str]]:
 
 
 def says_nothing(text: str) -> bool:
-    return _LABEL_RE.sub("", text).strip(_NOT_WORDS) == ""
+    return _NOTHING_BUT_MARKS_RE.fullmatch(_WRAPPED_LABEL_RE.sub("", text)) is not None
 
 
 def _parse(raw: str) -> _ParsedAnswer:
