@@ -5931,6 +5931,32 @@ test("quit while Claude answered: at the next start the kept question is asked f
 	assert.equal(unanswered(run(again.workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace), null);
 });
 
+test("quit while files were being added: the next start asks which were left, says so once, and lists them under Files, where they can be added again", () => {
+	assert.ok(run(loaded, { kind: "launch" }).requests.some((each) => each.call === "leftImport"));
+	const left = { className: given.hydrology, files: ["week-6.pdf", "week-7.pptx"] };
+	const back = run(loaded, { kind: "leftImport", left }).workspace;
+	assert.deepEqual(withClass(view(back), "toast").map(texts), [`Fathom closed before it added 2 files to ${given.hydrology}. See Files in that class.`]);
+	assert.equal(back.chosen, undefined, "the notice took the person away from where they were");
+	const files = texts(view(run(pick(back, given.hydrology).workspace, { kind: "tab", tab: "files" }).workspace));
+	assert.match(files, /Stopped\. 0 of 2 files added\./);
+	for (const name of left.files) {
+		assert.ok(files.includes(name), `${name} is not listed`);
+	}
+	assert.match(files, /Not added: Fathom closed before this file was finished\. Add it again\./);
+	assert.ok(addFiles(pick(back, given.hydrology).workspace).requests.some((each) => each.call === "chooseFiles"));
+
+	const empty = pick(run(loaded, { kind: "leftImport", left: { ...left, className: "Medieval Trade" } }).workspace, "Medieval Trade").workspace;
+	assert.doesNotMatch(texts(view(empty)), /Adding files/, "a class without files waits for an import that is over");
+	assert.match(texts(view(empty)), /has no files yet/);
+
+	const one = run(loaded, { kind: "leftImport", left: { ...left, files: ["week-6.pdf"] } }).workspace;
+	assert.equal(one.toast?.text, `Fathom closed before it added \u201cweek-6.pdf\u201d to ${given.hydrology}. See Files in that class.`);
+	assert.equal(run(loaded, { kind: "leftImport", left: null }).workspace, loaded);
+	assert.equal(run(loaded, { kind: "leftImport", left: { ...left, className: "Gone" } }).workspace, loaded);
+	const adding = run(inHydrology, { kind: "drop", paths: ["/a/new.pdf"] }).workspace;
+	assert.equal(run(adding, { kind: "leftImport", left }).workspace, adding, "the notice took the place of an import that is running");
+});
+
 test("quit while Claude answered: a question from an old chat opens that chat, with the mode and the picked files it was asked with", () => {
 	const back = broughtBack({ ...leftByQuit, conversation: 1, mode: "example", files: ["watershed-notes.pdf"] });
 	assert.deepEqual(back.requests.filter((each) => each.call === "showConversation").map((each) => each.conversation), [1]);
