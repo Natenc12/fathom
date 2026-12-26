@@ -795,6 +795,7 @@ function composer(now: Workspace, className: string): Node {
 				name: "question",
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
+				...(suggestion === undefined ? {} : { "data-suggests": "true" }),
 				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${className}` : listening ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
 				"aria-label": "Your question",
 				"data-grow": "true",
@@ -1503,7 +1504,7 @@ function outlineFile(file: MapFile, chosenAnywhere: string | undefined, selected
 	}
 	const node = h(
 		"li",
-		{ class: "outline-file", style: `--topics: ${String(file.topics.length)}` },
+		{ class: "outline-file" },
 		h("div", { class: "outline-head" }, ring(fileProgress(file), 20), h("span", { class: `cover ${file.unit === "slide" ? "slides" : "pages"}`, "aria-hidden": "true" }, file.unit === "slide" ? "PPT" : "PDF"), h("span", { class: "file-text" }, h("span", { class: "name" }, file.filename), h("span", { class: "muted" }, `${String(file.topics.filter((topic) => topic.questions > 0).length)} of ${String(file.topics.length)} topics asked about`))),
 		h("ul", { class: "topics", "aria-label": `Topics in ${file.filename}` }, ...file.topics.map((topic) => topicRow(file, topic, topic.id === chosen ? selected : undefined, linked.has(topic.id)))),
 	);

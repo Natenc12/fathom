@@ -5881,3 +5881,9 @@ test("picking a topic on the Map draws again only the files whose marked topic c
 	const asked = mapped({ ...hydrologyMap, files: files.map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, questions: 1 })) })) });
 	assert.ok(withClass(view(asked), "outline-file").every((file) => withClass(file, "topic-dot").every((dot) => dot.attrs["data-state"] === "asked")), "new counts are shown");
 });
+
+test("no rule styles a placeholder through :has, which makes Chrome style the whole window again at every change", () => {
+	const selectors = [...styles.replaceAll(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)].flatMap(([, list = ""]) => list.split(/,(?![^(]*\))/)).map((each) => each.trim());
+	assert.ok(selectors.some((each) => each.includes(":has(")), "the rules are read");
+	assert.deepEqual(selectors.filter((each) => /:has\(.*::placeholder/.test(each)), []);
+});

@@ -1945,7 +1945,7 @@ kbd {
 	font-style: italic;
 }
 
-.box:has(.ghost) textarea::placeholder {
+.box textarea[data-suggests]::placeholder {
 	color: transparent;
 }
 
@@ -3743,6 +3743,11 @@ mark {
 	min-height: 0;
 }
 
+/* A change to one row, or to the topic beside it, leaves the rest of a long list alone. */
+.map-screen .scroll {
+	contain: strict;
+}
+
 .outline {
 	display: flex;
 	flex-direction: column;
@@ -3750,19 +3755,6 @@ mark {
 	margin: 0;
 	padding: 0;
 	list-style: none;
-}
-
-/* A long outline lays out only the files near the screen. The rest keep about the room they need. */
-.outline-file {
-	position: relative;
-	content-visibility: auto;
-	contain-intrinsic-block-size: auto calc(45px + var(--topics) * 34px);
-	overflow-clip-margin: 60px;
-}
-
-/* A row's tip can reach over the next file. */
-.outline-file:is(:hover, :focus-within) {
-	z-index: 1;
 }
 
 .outline-head {
