@@ -713,6 +713,10 @@ function scopeFields(scope: ReviewScope | null): Record<string, string | number>
 	return scope === null ? {} : { file: scope.file, first_page: scope.firstPage, last_page: scope.lastPage, ...documentField(scope.documentId) };
 }
 
+function againField(result: Record<string, unknown> | undefined): { again?: true } {
+	return result?.["again"] === true ? { again: true } : {};
+}
+
 function reviewStartView(outcome: Outcome): ReviewStartView {
 	const result = answered(outcome);
 	const className = result?.["class"];
@@ -720,7 +724,7 @@ function reviewStartView(outcome: Outcome): ReviewStartView {
 	const total = result?.["total"];
 	const trouble = result?.["trouble"];
 	return isText(className) && cards !== undefined && isWholeNumber(total) && isTextOrNull(trouble)
-		? { shown: "started", className, cards, total, trouble }
+		? { shown: "started", className, cards, total, trouble, ...againField(result) }
 		: notDone(outcome, "Review did not start");
 }
 
@@ -731,7 +735,7 @@ function reviewMoreView(outcome: Outcome): ReviewMoreView {
 	const card = found === null ? null : reviewCard(found);
 	const trouble = result?.["trouble"];
 	return isText(className) && card !== undefined && isTextOrNull(trouble)
-		? { shown: "more", className, card, trouble }
+		? { shown: "more", className, card, trouble, ...againField(result) }
 		: notDone(outcome, "No more questions were written");
 }
 
