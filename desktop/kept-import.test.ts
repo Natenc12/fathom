@@ -553,3 +553,33 @@ test("refused files are kept apart for each library, and a damaged one, or a dam
 	writeFileSync(importFile(folder), JSON.stringify({ "": { className: "Hydrology", files: ["one.pdf"], added: 0, refused: "scan.pdf" } }));
 	assert.deepEqual(await starts(folder), { className: "Hydrology", files: ["one.pdf"] });
 });
+
+test("the files being added when their class is renamed are named under its new name after a quit, also when the rename is done as Fathom closes, and go with a deleted class", async (t) => {
+	for (const closed of [false, true]) {
+		const folder = appFolder(t);
+		const imports = keepingImportsIn(folder, "");
+		const kept = imports.begin("Hydrology", paths, holding());
+		await heldNoted();
+		kept.step(finished("one.pdf", true));
+		if (closed) {
+			imports.closing();
+			kept.step(finished("two.pdf", false));
+		}
+		imports.classGone("Geology", "Rocks");
+		imports.classGone("Hydrology", "Rivers");
+		if (!closed) {
+			imports.closing();
+			kept.step(finished("two.pdf", false));
+		}
+		const file = { id: "one.pdf", filename: "one.pdf", unit: "page" as const, pageCount: 1, length: "1 page", addedAt: longAgo, firstPage: "" };
+		const view: ClassesView = { shown: "classes", classes: [{ name: "Rivers", pair: 0, files: [file], pagesCited: 0 }] };
+		assert.deepEqual(await keepingImportsIn(folder, "").left({ listClasses: () => Promise.resolve(view) }), { className: "Rivers", files: ["two.pdf", "three.pptx"] });
+	}
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	const kept = imports.begin("Hydrology", paths, holding());
+	imports.closing();
+	imports.classGone("Hydrology");
+	kept.step(finished("one.pdf", false));
+	assert.equal(existsSync(importFile(folder)), false);
+});

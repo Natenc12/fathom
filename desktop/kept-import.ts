@@ -192,7 +192,15 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			save();
 		},
 		classGone: (className, newName) => {
-			if ([...waiting, ...refusedBefore, ...refused].some((each) => each.className === className)) {
+			const mine = current?.className === className;
+			if (current !== null && mine) {
+				if (newName === undefined) {
+					current = null;
+				} else {
+					current.className = newName;
+				}
+			}
+			if (mine || [...waiting, ...refusedBefore, ...refused].some((each) => each.className === className)) {
 				waiting = lotsOf(waiting, className, newName);
 				refusedBefore = lotsOf(refusedBefore, className, newName);
 				refused = lotsOf(refused, className, newName);
