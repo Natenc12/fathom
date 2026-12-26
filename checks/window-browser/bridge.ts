@@ -100,6 +100,7 @@ Object.assign(globalThis, {
 });
 
 const day = 86_400_000;
+let stopAsking = (): void => undefined;
 const stopping = (): boolean => harness.stopRequested;
 const now = Date.now();
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -339,12 +340,24 @@ const tutor = {
 	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode) => {
 		log("ask", className, question, conversation, mode ?? null);
 		for (const listener of harness.listeners.stage) listener({ stage: "searching" });
-		await later(harness.askDelay, undefined);
+		const stopped = new Promise<boolean>((done) => {
+			stopAsking = () => {
+				done(true);
+			};
+		});
+		if (await Promise.race([later(harness.askDelay, false), stopped])) {
+			return { shown: "cancelled" };
+		}
 		if (harness.askSignedOut) {
 			return { shown: "problem", message: "Fathom couldn\u2019t answer: Claude isn\u2019t signed in on this Mac, or its sign-in has expired.", signedOut: true };
 		}
 		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: true, answer: "", citations: [] };
 		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.answer === undefined ? {} : { answer: harness.answer }), ...(harness.refuseQuestions ? refused : {}) } };
+	},
+	stopAsk: () => {
+		log("stopAsk");
+		stopAsking();
+		return ready(undefined);
 	},
 	keepQuestion: (question: KeptQuestion | null) => {
 		log("keepQuestion", question);

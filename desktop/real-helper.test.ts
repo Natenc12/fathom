@@ -158,6 +158,7 @@ test("real helper: classes are made and course files imported page by page, then
 	assert.deepEqual(steps.filter((step) => step.file === file), [
 		{ step: "started", file },
 		...[1, 2, 3, 4].map((number) => ({ step: "read", file, unit: "page", number, of: 4 })),
+		{ step: "ready", file, percent: 50 },
 		{ step: "finished", file, imported: true, message: "Imported notes.pdf (4 pages).", length: "4 pages" },
 	]);
 	assert.equal(steps.filter((step) => step.step === "finished").length, 2);
@@ -189,6 +190,16 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual(await calls.deleteClass("Spare"), { shown: "done" });
 	assert.equal(imported.stopped, true);
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
+});
+
+test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
+	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
+	const asking = calls.ask("Stopped", "What is base flow?", null);
+	await calls.stopAsk();
+	as(await asking, "cancelled");
+	await Promise.all(waitsBehind);
+	assert.deepEqual(as(await calls.listConversations("Stopped"), "conversations").conversations, []);
+	assert.deepEqual(await calls.deleteClass("Stopped"), { shown: "done" });
 });
 
 test("real helper: an answer arrives with its stages, its citation, the file picked for it and, for a follow-up, how it was understood, and comes back the same from the saved chat", async () => {
