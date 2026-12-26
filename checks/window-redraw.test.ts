@@ -38,6 +38,7 @@ if (browserMissing && browserRequired) {
 	});
 }
 
+const newChat = q('[aria-label="New chat in Hydrology"]');
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
 const openCellBiology = async (page: WindowPage): Promise<void> => {
@@ -135,7 +136,6 @@ test("a reply that arrives for another class leaves the chat being read where it
 test("Guide me kept: a step that arrives after New chat and another chat of the class leaves the chat being read where it is, and Enter on the guide's row shows its last step, with the cursor in the message box", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		const row = `[...document.querySelectorAll('.draft-row')].find((e) => e.getAttribute('aria-label').endsWith(', Guide me, not finished'))`;
-		const newChat = q('[aria-label="New chat in Hydrology"]');
 		await page.evaluate(guideReplies(hintStep));
 		await openHydrology(page);
 		await page.click(newChat);
@@ -183,11 +183,76 @@ test("Guide me kept: a long guide in a saved chat opens on its last step when th
 			await page.evaluate(`${q(".choice")}.click()`);
 		}
 		await page.waitFor(onStep(11));
-		await page.click(q('[aria-label="New chat in Hydrology"]'));
+		await page.click(newChat);
 		await page.waitFor(q(".begin"));
+		const comesBack = async (way: string): Promise<void> => {
+			await page.waitFor(onStep(11));
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, `${way}: the last step is in view`);
+		};
+		const bySearch = async (): Promise<void> => {
+			await openSearch(page);
+			await page.type("go back to guide");
+			await press(page, "Enter", "Enter", "\r");
+		};
+		const home = async (): Promise<void> => {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		};
 		await openChat(page, 3);
+		await comesBack("the chat's row");
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await bySearch();
+		await comesBack("Search, from a new chat");
+		await home();
+		await bySearch();
+		await comesBack("Search, from Home");
+		await home();
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await comesBack("the class, from Home");
+		await home();
+		await page.click(byText(".chat-row", "What is base flow"));
+		await comesBack("the chat's row, from Home");
+	}),
+);
+
+test("Guide me kept: a long guide in a new chat opens on its last step from Search and Home", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openHydrology(page);
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await page.click(q(".mode-button"));
+		await page.click(byText(".mode-menu .menu-item", "Guide me"));
+		await page.click(questionBox);
+		await page.type("Why does the river keep flowing");
+		await page.key("Enter", "Enter", 13);
+		for (const step of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+			await page.waitFor(onStep(step));
+			await page.evaluate(`${q(".choice")}.click()`);
+		}
 		await page.waitFor(onStep(11));
-		assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, "the last step is in view");
+		const ways: Record<string, () => Promise<void>> = {
+			"its row": () => page.click(byText(".draft-row", "Why does the river")),
+			"the class": () => page.click(byText(".class-toggle", "Hydrology")),
+			Search: async () => {
+				await openSearch(page);
+				await page.type("go back to guide");
+				await press(page, "Enter", "Enter", "\r");
+			},
+		};
+		for (const [way, back] of Object.entries(ways)) {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+			await back();
+			await page.waitFor(onStep(11));
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, `${way}: the last step is in view`);
+		}
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await ways["Search"]?.();
+		await page.waitFor(onStep(11));
+		assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, "Search from a new chat: the last step is in view");
 	}),
 );
 

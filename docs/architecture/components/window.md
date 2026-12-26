@@ -88,13 +88,15 @@ it needs and draws what comes back.
 - **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
   until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
   class or Home puts it aside, also while its next step is being written. That step goes to its own
-  guide, and one that fails is told in the usual notice. The chat's row in the class list then says
+  guide with anything said about it, and one that fails or cannot be checked is told in the usual
+  notice. A guide that comes back on screen shows its last step. The chat's row in the class list then says
   "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
   Search lists every guide put aside, so the way back is there with the sidebar hidden too. A guide
   that ended because the files do not cover it goes when its chat is left. Each chat has at most one
   guide. While it is under way, Ask again and Guide me through this in that chat only say to stop it
   first. A question from search, Ask about it on the Map and Guide me on another topic open a new
-  chat instead, and Guide me on the same topic goes back to its guide. A guide follows a moved chat
+  chat instead, and Guide me on the same topic goes back to its guide. Explain it to me
+  searches the files the guide was on, less any deleted since. A guide follows a moved chat
   and a renamed class. It goes with a deleted one, once Undo can no longer bring it back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **Clicking the chat already open keeps what is only in the window.** An answer that could not be
@@ -197,11 +199,11 @@ it needs and draws what comes back.
   try stays in the guide, ready to send.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
-  being made, Stop has Send's place. In another class a line in the message box says where Fathom is
-  still answering, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
+  being made, Stop has Send's place. In another class, and in another chat while a Guide me step
+  is written, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
   sends nor stops, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
-  another class is open in another mode, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  another class is open in another mode, or a guide's chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
   leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.

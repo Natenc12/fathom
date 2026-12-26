@@ -1020,6 +1020,7 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
 			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
+			guided.notice !== undefined && status("note", guided.notice),
 			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.shown.length)}` }, waitingLine(now, className)),
 			step === undefined && h("div", { class: "acts" }, press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) })),
 		),

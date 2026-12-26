@@ -844,14 +844,11 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
+		case "unsaved-chat":
 		case "askAgain":
 		case "stopAsk":
 		case "mode":
 		case "tab":
-			focusQuestion();
-			return;
-		case "unsaved-chat":
-			root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 			focusQuestion();
 			return;
 		case "kept":
@@ -867,7 +864,6 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "shown":
 			if (message.className === now.chosen) {
 				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.leftByQuit !== undefined ? "end" : "nearest" });
-				root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 			}
 			return;
 		case "topic-shut":
@@ -882,6 +878,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		default:
 			return;
 	}
+}
+
+function guideOnScreen(now: Workspace): number | undefined {
+	return now.chosen === undefined || now.tab !== "ask" ? undefined : guideHere(now, now.chosen)?.id;
 }
 
 function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void {
@@ -1017,6 +1017,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			if (cursor() === null && inside(held, ".stop-answer")) {
 				questionField()?.focus({ preventScroll: true });
+			}
+			const guide = guideOnScreen(now);
+			if (guide !== undefined && guide !== guideOnScreen(before)) {
+				root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 			}
 			followQuestion(root, before, now);
 		};

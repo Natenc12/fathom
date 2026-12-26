@@ -318,6 +318,7 @@ export interface Guided extends InChat {
 	ended: Exclude<GuideView, GuideHint | { shown: "problem" } | { shown: "stopped" } | { shown: "cancelled" }> | undefined;
 	pending: Trying | undefined;
 	triedUnchecked?: true;
+	notice?: string | undefined;
 	failed: string | undefined;
 }
 
@@ -825,17 +826,18 @@ function guided(now: Workspace, view: GuideView): Step {
 		}
 		return saidIfAway(withFailed(closed, className, failed, current), className, "question", false);
 	}
-	const note = view.notice === null ? (here ? undefined : now.note) : { className, text: view.notice };
+	const note = here ? undefined : now.note;
+	const notice = view.notice ?? undefined;
 	if (view.shown === "unchecked" && current.step !== undefined) {
 		const kept: Guided = triedOnce(current) ? { ...current, triedUnchecked: true } : current;
-		return { workspace: { ...afterFailure(now, kept, nextStepUnchecked), note } };
+		return saidIfAway({ ...afterFailure(now, { ...kept, notice }, nextStepUnchecked), note }, className, "question", here);
 	}
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const question = view.understoodAs ?? current.question;
 	const next: Guided =
 		view.shown === "hint"
-			? { ...current, question, typed: "", sourcesOpen: false, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
-			: { ...current, question, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
+			? { ...current, notice, question, typed: "", sourcesOpen: false, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
+			: { ...current, notice, question, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
 	return { workspace: { ...withGuide(now, next), asking: undefined, note }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
 
@@ -869,10 +871,11 @@ function untilSeen(now: Workspace): Workspace {
 		return now;
 	}
 	const talk = talkOf(now, chosen);
+	const guide = guideHere(now, chosen);
 	const onScreen =
 		unseen === "practice"
 			? cameBack(now, chosen) && talk.conversation === waiting.conversation && talk.opening === undefined && talk.failed === undefined
-			: failedHere(now, chosen).some((each) => each.question === waiting.question) || guideHere(now, chosen)?.failed !== undefined;
+			: failedHere(now, chosen).some((each) => each.question === waiting.question) || (guide?.failed !== undefined && guide.question === waiting.question);
 	return onScreen ? { ...now, waiting: undefined, unseen: undefined } : now;
 }
 
@@ -1464,7 +1467,7 @@ function askRows(now: Workspace, query: string): Pick[] {
 		.filter((name) => !cannotAsk(now, name))
 		.slice(0, shownAsks)
 		.map((name): Pick => ({
-			label: question === "" ? `Ask ${name}` : `Ask ${name}: \u201c${question}\u201d`,
+			label: question === "" ? `Ask ${name}` : `Ask ${name}${guiding(now, name) ? " in a new chat" : ""}: \u201c${question}\u201d`,
 			hint: "Question",
 			message: { kind: "askIn", className: name, question },
 		}));
@@ -2492,7 +2495,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || current === undefined || !triedOnce(current) || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const closed = withoutGuide(now, chosen);
+			const files = filesOf(now, chosen).filter((file) => current.files?.includes(file.id) === true);
+			const closed: Workspace = { ...withoutGuide(now, chosen), aimed: { ...now.aimed, [chosen]: files.map((file) => file.id) } };
 			const answerShown = talkOf(now, chosen).replies.some(({ reply }) => (reply.understoodAs ?? reply.question) === current.question);
 			return current.fromAnswer && answerShown ? { workspace: closed } : plainAsk(closed, chosen, current.question);
 		}
@@ -2558,6 +2562,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			const { className, newChat } = message;
 			if (answerComing(now, className) || ![...now.failedAsks, ...now.guides].some((each) => each.className === className && each.newChat === newChat)) {
 				return { workspace: now };
+			}
+			const open = talkOf(now, className);
+			if (open.conversation === null && open.newChat === newChat) {
+				return picked(now, className);
 			}
 			const { workspace, requests = [] } = picked(closedFor(now, className, "fresh"), className);
 			return { workspace: { ...workspace, talks: { ...workspace.talks, [className]: { ...newConversation, newChat } } }, requests };
