@@ -344,7 +344,7 @@ def _parse(
     except NotStartedError as exc:
         raise _Refusal(
             RefusalReason.NO_WORKING_COPY,
-            f"The tutor could not start reading {name}. "
+            f"Fathom could not start reading {name}. "
             "Try again; if it keeps happening, restart the Mac.",
         ) from exc
     return count, units

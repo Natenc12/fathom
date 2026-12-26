@@ -214,7 +214,7 @@ def test_a_reading_process_that_cannot_start_is_a_plain_refusal(
 
     assert importer.import_file(library, class_id, deck) == Refused(
         RefusalReason.NO_WORKING_COPY,
-        "The tutor could not start reading wells.pptx. "
+        "Fathom could not start reading wells.pptx. "
         "Try again; if it keeps happening, restart the Mac.",
     )
 
