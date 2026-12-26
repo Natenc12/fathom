@@ -1200,6 +1200,19 @@ function pressAskAgain(root: FakeElement): void {
 	button.fire("click");
 }
 
+test("failed ask: Ask again and Remove leave the cursor in the message box, not nowhere", () => {
+	for (const words of ["Ask again", "Remove"]) {
+		const open = started();
+		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
+		open.dispatch({ kind: "asked", view: given.askProblem });
+		const pressed = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+		assert.ok(pressed, words);
+		pressed.focus();
+		pressed.fire("click");
+		assert.equal(focused(open.root), questionField(open.root), words);
+	}
+});
+
 test("question box (review): Ask again, after signing in, takes the failed question out of the box, also with the microphone on, and keeps words spoken or typed there", () => {
 	const askedAgain = (typed: string, meanwhile: Message[] = []): Opened => {
 		const open = started();
