@@ -984,7 +984,7 @@ test("long file names that start the same can be told apart: Files says the whol
 		const where = q(".source-name .where");
 		await page.waitFor(`${where}?.textContent.includes("Page 1 of 12")`);
 		const line = await page.evaluate<{ pageEnds: number; ends: number; cut: boolean }>(
-			`(() => { const line = ${where}; const page = document.createRange(); const at = line.textContent.indexOf("Page 1 of 12"); page.setStart(line.firstChild, at); page.setEnd(line.firstChild, at + 12); return { pageEnds: page.getBoundingClientRect().right, ends: line.getBoundingClientRect().right, cut: line.scrollWidth > line.clientWidth }; })()`,
+			`(() => { const line = ${where}; const [box, className] = [".page-box", ".of-class"].map((each) => line.querySelector(each)); return { pageEnds: box.getBoundingClientRect().right, ends: line.getBoundingClientRect().right, cut: className.scrollWidth > className.clientWidth }; })()`,
 		);
 		assert.ok(line.cut && line.pageEnds < line.ends, `the page ends at ${String(line.pageEnds)}px, but its line is cut at ${String(line.ends)}px`);
 		await page.click(q("[role=tab][aria-label=Ask]"));

@@ -25,6 +25,8 @@ export interface Key {
 	fill?: string;
 	whenEmpty?: boolean;
 	submit?: boolean;
+	outsideFields?: boolean;
+	ignoresHeld?: boolean;
 }
 
 export interface Node {
@@ -1188,7 +1190,7 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 			{ class: "file-card" },
 			press(
 				file.filename,
-				{ kind: "open-file", id: file.id, page: 1 },
+				{ kind: "open-file", id: file.id },
 				{ class: "file-open", "aria-label": `Open ${file.filename}`, "aria-pressed": String(now.viewing?.id === file.id), "data-file": file.id },
 				coverPicture(file.unit, file.firstPage),
 				h("span", { class: "file-meta" }, h("b", { class: "file-name", title: file.filename }, file.filename), h("small", {}, [typeOf(file.filename), file.length, added].filter((part) => part !== undefined).join(" \u00b7 "))),
@@ -1880,6 +1882,30 @@ function inPreview(file: string): boolean {
 	return file.toLowerCase().endsWith(".pdf");
 }
 
+function pageBox(unit: Unit, page: number, pageCount: number): Node {
+	return withBehaviour(
+		h(
+			"form",
+			{ class: "page-box" },
+			h("span", { "aria-hidden": "true" }, unit === "slide" ? "Slide" : "Page"),
+			h("input", { name: "page", value: String(page), inputmode: "numeric", autocomplete: "off", "aria-label": `Go to ${unit}, 1 to ${String(pageCount)}`, style: `width: calc(${String(String(pageCount).length)}ch + 14px)` }),
+			h("span", { "aria-hidden": "true" }, `of ${String(pageCount)}`),
+		),
+		{ submit: ({ page: typed = "" }) => ({ kind: "goToPage", page: /^\s*-?\d+\s*$/.test(typed) ? Number(typed) : page }) },
+	);
+}
+
+function pageKeys(pageCount: number, waiting: boolean): Readonly<Record<string, Key>> {
+	const turn = (message: Message): Key => ({ message, outsideFields: true, ignoresHeld: waiting });
+	const back = turn({ kind: "stepPage", by: -1 });
+	const on = turn({ kind: "stepPage", by: 1 });
+	return { ArrowLeft: back, PageUp: back, ArrowRight: on, PageDown: on, Home: turn({ kind: "goToPage", page: 1 }), End: turn({ kind: "goToPage", page: pageCount }) };
+}
+
+function pageArea(file: string): Readonly<Record<string, string>> {
+	return { class: "source-scroll", role: "group", tabindex: "0", "aria-label": `${inPreview(file) ? "Pages" : "Slides"} of ${file}` };
+}
+
 function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
 	const { page } = reading;
 	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
@@ -1887,7 +1913,8 @@ function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<Sourc
 		"div",
 		{ class: "pager" },
 		iconButton("prev", `Previous ${source.unit}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
-		h("span", { class: "counter", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
+		h("span", { class: "counter sr-only", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
+		pageBox(source.unit, page, source.pageCount),
 		iconButton("next", `Next ${source.unit}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
 		h("span", { class: "spacer" }),
 		press(opener, { kind: "preview" }, { class: "icon-button", "aria-label": opener, "data-tip": opener }, actGlyph("open", 18)),
@@ -1943,8 +1970,9 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 }
 
 function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): Node {
-	const { citation, source } = reading;
+	const { citation, page, source } = reading;
 	const file = source?.shown === "source" ? source.file : citation.file;
+	const turning = source?.shown === "source" && source.picture !== null ? pageKeys(source.pageCount, page !== source.pageOrSlide && reading.drawn[page] === undefined) : {};
 	return withBehaviour(
 		h(
 			"aside",
@@ -1955,9 +1983,9 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title" }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place" }, headline(citation, source))),
 				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
-			h("div", { class: "source-scroll" }, source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
+			h("div", pageArea(file), source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
 		),
-		{ keys: { Escape: { message: { kind: "back" } } } },
+		{ keys: { Escape: { message: { kind: "back" } }, ...turning } },
 	);
 }
 
@@ -2032,17 +2060,21 @@ function searchPalette(now: Workspace): Node | false {
 function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 	const { view: page } = viewing;
 	const loaded = page?.shown === "page" ? page : undefined;
-	const where = loaded === undefined ? `Page ${String(viewing.page)}` : `${loaded.unit === "slide" ? "Slide" : "Page"} ${String(loaded.pageOrSlide)} of ${String(loaded.pageCount)}`;
+	const pageCount = loaded?.pageCount ?? viewing.pageCount;
+	const { unit } = viewing;
+	const where = `${unit === "slide" ? "Slide" : "Page"} ${String(viewing.page)} of ${String(pageCount)}`;
 	const step = (by: -1 | 1, tip: string, name: IconName): Node =>
-		press(tip, { kind: "open-file", id: viewing.id, page: viewing.page + by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(loaded === undefined || viewing.page + by < 1 || viewing.page + by > loaded.pageCount ? { disabled: "" } : {}) }, icon(name, 16));
+		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(viewing.page + by < 1 || viewing.page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
 	const body =
 		page === undefined
-			? h("p", { class: "waiting", role: "status", "data-enter": `file-${viewing.id}-${String(viewing.page)}`, "data-enter-delay": "200" }, `Opening ${where.toLowerCase()}\u2026`)
+			? h("p", { class: "waiting", role: "status", "data-enter": `file-${viewing.id}-${String(viewing.page)}`, "data-enter-delay": "200" }, `Opening ${unit} ${String(viewing.page)}\u2026`)
 			: loaded === undefined
 				? status("trouble", page.shown === "page" ? "" : page.message)
 				: h(
 						"div",
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
+						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide, false),
+						loaded.picture !== undefined && loaded.text.trim() !== "" && h("p", { class: "reader-label" }, `Text on this ${loaded.unit}`),
 						loaded.text.trim() === ""
 							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
 							: textPage({ before: loaded.text, marked: "", after: "" }),
@@ -2054,14 +2086,14 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title" }, viewing.file), h("small", { class: "where" }, `${where} \u00b7 ${viewing.className}`)),
-				step(-1, "Previous page", "prev"),
-				step(1, "Next page", "next"),
+				h("div", { class: "source-name" }, h("b", { class: "source-title" }, viewing.file), h("div", { class: "where" }, h("span", { class: "sr-only", "aria-live": "polite" }, where), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${viewing.className}`))),
+				step(-1, `Previous ${unit}`, "prev"),
+				step(1, `Next ${unit}`, "next"),
 				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
-			h("div", { class: "source-scroll" }, body),
+			h("div", pageArea(viewing.file), body),
 		),
-		{ keys: { Escape: { message: { kind: "close-file" } } } },
+		{ keys: { Escape: { message: { kind: "close-file" } }, ...pageKeys(pageCount, page === undefined) } },
 	);
 }
 
@@ -2088,7 +2120,7 @@ function menuItems(now: Workspace, menu: NonNullable<Workspace["menu"]>): Node[]
 		case "class":
 			return [item("Rename", "pencil", { kind: "rename-start", target }, { "data-autofocus": "true" }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 		case "file":
-			return [item("Open", "page", { kind: "open-file", id: target.id, page: 1 }, { "data-autofocus": "true" }), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
+			return [item("Open", "page", { kind: "open-file", id: target.id }, { "data-autofocus": "true" }), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 	}
 }
 
