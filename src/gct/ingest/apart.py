@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import resource
@@ -33,6 +34,7 @@ _LONGEST_NOTE = 16 * 1024 * 1024
 _MOST_DATA = 64 * 1024 * 1024
 _MOST_PRINTED = 1_000
 _SIZES = struct.Struct(">II")
+_TASK_INFO = 4
 
 
 class _Asked(TypedDict):
@@ -336,10 +338,19 @@ class Drawer(_Apart):
         self._holds = None
 
 
-def _memory() -> int:
+def _memory_now() -> int:
     if sys.platform == "linux":
         with open("/proc/self/statm") as sizes:
             return int(sizes.read().split()[1]) * resource.getpagesize()
+    figures = (ctypes.c_uint64 * 12)()
+    size = ctypes.sizeof(figures)
+    asked = os.getpid(), _TASK_INFO, ctypes.c_uint64(0), figures, size
+    return figures[1] if ctypes.CDLL(None).proc_pidinfo(*asked) == size else _memory()
+
+
+def _memory() -> int:
+    if sys.platform == "linux":
+        return _memory_now()
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
@@ -424,7 +435,7 @@ def main() -> None:
         if "read" in json.loads(text):
             _read_file(replies, json.loads(text), data)
             del data
-            if _memory() > MOST_KEPT_MEMORY:
+            if _memory_now() > MOST_KEPT_MEMORY:
                 return
             continue
         asked: _Asked = json.loads(text)
@@ -456,7 +467,7 @@ def main() -> None:
         else:
             _send(replies, {"done": done})
         _allow(0)
-        if _memory() > MOST_KEPT_MEMORY:
+        if _memory_now() > MOST_KEPT_MEMORY:
             original.close()
 
 
