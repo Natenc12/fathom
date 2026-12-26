@@ -14,6 +14,7 @@ export interface KeepingImports {
 	begin: (className: string, files: readonly string[], library: Listing) => KeptImport;
 	waiting: (lots: readonly WaitingFiles[]) => void;
 	classGone: (className: string, newName?: string) => void;
+	libraryStarted: () => void;
 	stopping: () => () => void;
 	closing: () => void;
 	left: (library: Listing) => Promise<LeftImport | null>;
@@ -151,6 +152,10 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 				waiting = waiting.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }]));
 				save();
 			}
+		},
+		libraryStarted: () => {
+			before = undefined;
+			save();
 		},
 		stopping: () => {
 			const lot = current;

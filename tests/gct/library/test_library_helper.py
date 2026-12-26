@@ -1943,3 +1943,13 @@ def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(star
 
     assert reply["ok"] is False
     assert reply["error"] == UNFINISHED
+
+
+def test_the_first_class_of_a_library(start):
+    helper = start()
+    assert helper.request("add-class", name=" ")[1]["ok"] is False
+
+    first = result(helper.request("add-class", name="Hydrology")[1])
+    second = result(helper.request("add-class", name="Geology")[1])
+
+    assert (first["new_library"], second["new_library"]) == (True, False)

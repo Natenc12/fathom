@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { KeptDrafts, ReviewCard, ReviewResultView } from "./contract.ts";
+import type { GuideHint, KeptDrafts, ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { mount, placePreview, gatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
 import { fromKept, opening } from "./workspace.ts";
-import type { Message, Request } from "./workspace.ts";
+import { guideKey } from "./words.ts";
+import type { Message, Request, Workspace } from "./workspace.ts";
 
 class FakeText {
 	data: string;
@@ -1641,6 +1642,12 @@ test("question box (review): deleting a class takes the words in its box with it
 	assert.equal(leftAfterDelete("What is base flow?", [], hint), "");
 });
 
+function mountedAt(start: Workspace): { dispatch: (message: Message) => void; root: FakeElement; sent: Request[] } {
+	const root = new FakeElement(new FakeDocument(), "div");
+	const sent: Request[] = [];
+	return { dispatch: mount(root as unknown as PageRoot, (requests) => sent.push(...requests), {}, undefined, start), root, sent };
+}
+
 const drafts = (sent: Request[]): KeptDrafts[] => sent.flatMap((each) => (each.call === "keepDrafts" ? [each.drafts] : []));
 
 test("files that wait are told as they change: when they are added, still as they are sent to be added, and on Stop", () => {
@@ -1691,6 +1698,35 @@ test("question box: the words saved from last time are in their class's box, and
 	assert.equal(questionField(root)?.value, "");
 	assert.equal(drafts(sent).length, 1);
 	assert.deepEqual(drafts(started(false, { ...opening, drafts: { [given.hydrology]: "What is base fl" } }).sent), []);
+});
+
+test("question box: the first class of a library", () => {
+	const step = { shown: "hint", className: given.hydrology, notice: null, hint: "Reread page 3 [1].", citations: [{ number: 1, passageId: "p-3", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 }], question: "Where does it come from?", choices: ["Groundwater"] } satisfies GuideHint;
+	const guide = { words: "What feeds a river?", guide: { shown: [], step, fromAnswer: false, followUp: false, how: "write", typed: "", box: "It seeps" } } satisfies KeptDrafts[string];
+	const kept: KeptDrafts = { [given.hydrology]: "What is ba", [given.cellBiology]: "What is a cell", [guideKey(given.hydrology, null, 5)]: guide, [guideKey(given.hydrology, 1)]: guide };
+	const made = (newLibrary: boolean): Message => ({ kind: "made", view: { shown: "made", name: given.hydrology, pair: 0, classes: given.library, newLibrary } });
+	const start = { ...opening, ...fromKept(kept) };
+
+	const fresh = mountedAt(start);
+	fresh.dispatch({ kind: "classes", view: { shown: "problem", message: "Gone." } });
+	assert.deepEqual(drafts(fresh.sent), [], "words were dropped before a new library was started");
+	fresh.dispatch(made(true));
+	assert.equal(questionField(fresh.root)?.value, "");
+	assert.deepEqual(drafts(fresh.sent).at(-1), {});
+
+	const there = mountedAt(start);
+	there.dispatch({ kind: "classes", view: { shown: "problem", message: "Busy." } });
+	there.dispatch(made(false));
+	assert.equal(questionField(there.root)?.value, "What is ba");
+
+	const open = mountedAt(start);
+	open.dispatch({ kind: "classes", view: given.library });
+	open.dispatch({ kind: "kept", question: { className: given.cellBiology, conversation: null, question: "What is a membrane?", mode: "answer", files: [] } });
+	open.dispatch({ kind: "pick", className: given.hydrology });
+	typeQuestion(open.root, "What is base flow");
+	open.dispatch(made(true));
+	assert.deepEqual(drafts(open.sent).at(-1), { [given.hydrology]: "What is base flow" });
+	assert.equal(open.sent.findLast((each) => each.call === "keepQuestion")?.question ?? null, null);
 });
 
 test("question box: the files picked for unsent words are saved with them, also when only the picks change, and are back beside the words at the next start", () => {

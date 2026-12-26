@@ -552,3 +552,57 @@ test("when the library cannot be read at the start, the question comes back unch
 		assert.deepEqual(await keeping(folder).unanswered(chats({ listed: stopped, shown: stopped })), asked);
 	}
 });
+
+const lastTime = { Hydrology: "What is ba", Biology: { words: "What is a cell", files: ["d-1"] }, "Hydrology\u00001\u00000": "a", [guideKey("Hydrology", null, 5)]: guide, [guideKey("Hydrology", 1)]: guide } satisfies KeptDrafts;
+
+test("kept words: the first class of a library", async (t) => {
+	const folder = appFolder(t);
+	for (const library of ["", "/scratch/other.sqlite3"]) {
+		const before = keeping(folder, library);
+		before.keep(inNewChat);
+		void before.keepDrafts(lastTime);
+		before.saveDrafts();
+	}
+	const kept = keeping(folder);
+	assert.deepEqual(kept.drafts(), lastTime);
+	kept.libraryStarted();
+	assert.deepEqual(kept.drafts(), {});
+	assert.equal(await kept.unanswered(chats({})), null);
+	const other = keeping(folder, "/scratch/other.sqlite3");
+	assert.deepEqual(other.drafts(), lastTime);
+	assert.deepEqual(await other.unanswered(chats({})), inNewChat);
+});
+
+test("kept words: the first class of a library, after typing and asking", async (t) => {
+	const folder = appFolder(t);
+	const before = keeping(folder);
+	before.keep(inNewChat);
+	void before.keepDrafts(lastTime);
+	before.saveDrafts();
+	const kept = keeping(folder);
+	const asked = { ...inNewChat, question: "What is runoff?" };
+	kept.keep(asked);
+	void kept.keepDrafts({ ...lastTime, Hydrology: "What is base", Rocks: "What is ba" });
+	kept.libraryStarted();
+	assert.deepEqual(keeping(folder).drafts(), { Hydrology: "What is base", Rocks: "What is ba" });
+	assert.deepEqual(await kept.unanswered(chats({})), asked);
+});
+
+test("kept words: a question and its chat", async (t) => {
+	const folder = appFolder(t);
+	const kept = keeping(folder);
+	kept.keep(inChat4);
+	kept.wordsGone("Hydrology\u00005", "Biology\u00001");
+	kept.wordsGone("Biology\u00004");
+	kept.wordsGone("Hydrology\u0000?4");
+	assert.deepEqual(await kept.unanswered(chats({})), inChat4);
+	const later = keepingIn(folder, "", () => new Date("2026-12-23T09:00:00.000Z"));
+	later.wordsGone("Hydrology\u00004", "Biology\u00007");
+	assert.deepEqual(await kept.unanswered(chats({})), { ...inChat4, className: "Biology", conversation: 7 });
+	const answered = repliedWith("What is base flow?", "2026-12-22T09:15:32.000Z").shown;
+	assert.ok(answered.shown === "conversation");
+	assert.equal(await kept.unanswered(chats({ shown: { ...answered, className: "Biology", conversation: 7 } })), null);
+	kept.keep(inChat4);
+	kept.wordsGone("Hydrology\u00004");
+	assert.equal(existsSync(questionFile(folder)), false);
+});
