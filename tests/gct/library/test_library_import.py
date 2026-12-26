@@ -360,6 +360,169 @@ def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_answers_can
     assert library.list_documents(biology) == [result.document]
 
 
+WHOLE_PAGE = (0, 0, 612, 792)
+MOST_OF_PAGE = (36, 72, 540, 640)
+FIGURE = (150, 400, 300, 200)
+STRIPS = [(0, 198 * at, 612, 198) for at in range(4)]
+FOOTER = "Scanned with CamScanner"
+
+
+def write_pictures_and_lines(path: Path, pages: list[tuple[object, list[str]]]) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    scan = ImageReader(Image.new("RGB", (200, 260), (235, 230, 220)))
+    pdf.beginForm("tenth")
+    pdf.drawImage(scan, 0, 0, width=61.2, height=79.2)
+    pdf.endForm()
+    for places, lines in pages:
+        if places == "in a form":
+            pdf.saveState()
+            pdf.scale(10, 10)
+            pdf.doForm("tenth")
+            pdf.restoreState()
+        elif places is not None:
+            for x, y, width, height in places if isinstance(places, list) else [places]:
+                pdf.drawImage(scan, x, y, width=width, height=height)
+        for at, line in enumerate(lines):
+            pdf.drawString(72, 40 + 20 * at, line)
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        pytest.param([(WHOLE_PAGE, [FOOTER])] * 8, id="the name of the scanner's app"),
+        pytest.param([(WHOLE_PAGE, [FOOTER])], id="one page with the name of the scanner's app"),
+        pytest.param([(MOST_OF_PAGE, [str(n)]) for n in range(1, 3)], id="page numbers"),
+        pytest.param(
+            [(WHOLE_PAGE, [f"Page {n} of 4", FOOTER]) for n in range(1, 5)] + [(None, [])],
+            id="both on each page, and a blank page",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, ["i"]), (WHOLE_PAGE, []), (WHOLE_PAGE, ["- iii -"])],
+            id="small roman numbers",
+        ),
+        pytest.param([(STRIPS, [FOOTER])] * 3, id="scans saved in strips"),
+        pytest.param([("in a form", [FOOTER])] * 3, id="scans enlarged inside a form"),
+    ],
+)
+def test_a_scan_with_only_a_printed_line_on_its_pages_is_refused_as_a_scan(
+    library, biology, files, library_with_a_document, pages
+):
+    result = import_file(library, biology, write_pictures_and_lines(files / "Scan.pdf", pages))
+
+    assert isinstance(result, Refused)
+    _, _, reason, message = REFUSALS["scanned PDF with no text"]
+    assert (result.reason, result.message) == (reason, message)
+    assert library.list_documents(biology) == library_with_a_document
+    assert library.check() == []
+
+
+@pytest.mark.parametrize(
+    ("pages", "unsearchable"),
+    [
+        pytest.param(
+            [(None, ["Course reader", "Week 1 to 8"])] + [(WHOLE_PAGE, [FOOTER])] * 8,
+            8,
+            id="scans with the app's name after a page of text",
+        ),
+        pytest.param(
+            [(None, ["Course reader"]), (WHOLE_PAGE, []), (WHOLE_PAGE, ["3"]), (None, ["Index"])],
+            2,
+            id="a scan with no text and one with a page number",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [title]) for title in ("Osmosis", "Diffusion", "DNA", "Q&A")],
+            0,
+            id="slides with a background picture and a short title",
+        ),
+        pytest.param(
+            [
+                (WHOLE_PAGE, ["Biology 101", title, str(n)])
+                for n, title in enumerate(("Osmosis", "Diffusion", "Turgor", "Stomata"), start=1)
+            ],
+            0,
+            id="slides with a background picture, a title and a repeated footer",
+        ),
+        pytest.param([(WHOLE_PAGE, ["Osmosis"])], 0, id="a title page on its own"),
+        pytest.param(
+            [(WHOLE_PAGE, ["Reserve desk", FOOTER, str(n)]) for n in range(1, 5)],
+            4,
+            id="the same short line on every scan",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, ["How a gel runs"])] * 5, 5, id="five steps of one slide being built"
+        ),
+        pytest.param(
+            [
+                (
+                    WHOLE_PAGE,
+                    ["Water rises in a stem because leaves lose it.", "Roots then draw in more."],
+                )
+            ]
+            * 3,
+            0,
+            id="three copies of a handout",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [f"Solve {n}x + 5 = {4 + n}"]) for n in range(2, 8)],
+            0,
+            id="problems that differ only in their numbers",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [year]) for year in ("1914", "1918", "1939", "1945")],
+            0,
+            id="slides titled only by a year",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, ["The Kell Reservoir"]), (None, ["Chapter 1"]), (None, ["Chapter 2"])],
+            0,
+            id="a title page over a picture",
+        ),
+        pytest.param(
+            [(None, [f"Rain falls, part {n}"]) for n in range(3)]
+            + [(WHOLE_PAGE, [f"Figure {n}: a hydrograph"]) for n in range(1, 4)],
+            0,
+            id="picture pages with captions in a text PDF",
+        ),
+        pytest.param(
+            [(None, ["Smith 2019", f"Rain falls, part {n}"]) for n in range(8)]
+            + [(WHOLE_PAGE, ["Smith 2019", "9"])],
+            0,
+            id="one picture page with only the running header in a text PDF",
+        ),
+        pytest.param([(FIGURE, [FOOTER])] * 3, 0, id="small pictures"),
+        pytest.param([(None, ["Reserve desk"])] * 3, 0, id="no pictures"),
+    ],
+)
+def test_only_pages_whose_words_are_in_a_picture_are_counted_as_unsearchable(
+    library, biology, files, pages, unsearchable
+):
+    result = import_file(library, biology, write_pictures_and_lines(files / "Reader.pdf", pages))
+
+    assert isinstance(result, Imported)
+    assert result.unsearchable == unsearchable
+    assert library.list_documents(biology) == [result.document]
+
+
+def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
+    library, biology, files, monkeypatch
+):
+    import gct.library.importer as importer
+
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+    with monkeypatch.context() as before:
+        before.setattr(importer, "_pages_with_only_printed_lines", lambda *_: (set(), set()))
+        added = import_file(library, biology, path)
+    assert isinstance(added, Imported)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.already_in_class
+    assert library.list_documents(biology) == [added.document]
+
+
 def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_found(
     library, biology, files
 ):

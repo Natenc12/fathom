@@ -61,7 +61,11 @@ pictures of pages and slides for the window.
   be found or cited. When a quarter or more of a file's pages hold a picture and no text, the file is
   still added, and the message says how many of its pages answers cannot use. Handwriting (ink), a shape
   filled with a picture, and a chart or embedded object whose words cannot be read, count as pictures on
-  a slide; blank pages, other drawn shapes and empty tables are not counted. Once the import ends, the
+  a slide; blank pages, other drawn shapes and empty tables are not counted. A PDF page also counts when
+  a picture covers at least half of it and its only words are its own page number, the name of a
+  scanner's app ("Scanned with …") or a few short lines, 60 letters at most, that stand on four fifths
+  of the file's pages with text, three at least. The file is refused as a scan only when no page has
+  more than the first two. Once the import ends, the
   window shows the message above the class's files, or under the refusal the files were added from,
   until the file is deleted, more files are added or the app closes.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost

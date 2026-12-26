@@ -44,6 +44,7 @@ class _Asked(TypedDict):
 class _AskedToRead(TypedDict):
     read: str
     count_pictures_on: list[int] | None
+    covering: bool
 
 
 class _Read(TypedDict, total=False):
@@ -177,21 +178,31 @@ class Reader(_Apart):
     def read(
         self, snapshot: FileSnapshot, read: Read, stop: Callable[[], None] | None = None
     ) -> list[ParsedUnit]:
-        return self._ask(snapshot, None, read, stop)[0]
+        return self._ask(snapshot, None, False, read, stop)[0]
 
     def count_with_pictures(
-        self, snapshot: FileSnapshot, pages: Collection[int], stop: Callable[[], None] | None = None
+        self,
+        snapshot: FileSnapshot,
+        pages: Collection[int],
+        stop: Callable[[], None] | None = None,
+        *,
+        covering: bool = False,
     ) -> int:
-        return self._ask(snapshot, sorted(pages), None, stop)[1]
+        return self._ask(snapshot, sorted(pages), covering, None, stop)[1]
 
     def _ask(
         self,
         snapshot: FileSnapshot,
         count_pictures_on: list[int] | None,
+        covering: bool,
         read: Read | None,
         stop: Callable[[], None] | None,
     ) -> tuple[list[ParsedUnit], int]:
-        note: _AskedToRead = {"read": snapshot.name, "count_pictures_on": count_pictures_on}
+        note: _AskedToRead = {
+            "read": snapshot.name,
+            "count_pictures_on": count_pictures_on,
+            "covering": covering,
+        }
         with self._alone:
             for reused in (self._process is not None, False):
                 units: list[ParsedUnit] = []
@@ -356,7 +367,8 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
             for unit in parse_file(FileSnapshot(name, original), read=read):
                 _send(replies, {"text_of": unit.page_or_slide}, unit.text.encode())
         else:
-            found = count_with_pictures(original, Path(name).suffix, pages)
+            suffix, covering = Path(name).suffix, asked["covering"]
+            found = count_with_pictures(original, suffix, pages, covering)
     except ParseError as exc:
         _send(replies, {"refused": exc.reason, "why": str(exc)})
     except DependencyError as exc:
