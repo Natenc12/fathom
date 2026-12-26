@@ -90,7 +90,8 @@ it needs and draws what comes back.
   The page box and the arrows stand in the header of both readers, so they stay under the pointer
   while pages turn, and the header names the page that is shown. A turned page starts at its top,
   with its words under its picture. In the source reader the cited quote goes with the cited page.
-  Pressing a source's number again, or Show the page in Review, goes back to both.
+  Pressing a source's number again, or Show the page in Review, goes back to both, and the page box
+  follows. A number being typed stays until the cursor leaves the box.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
