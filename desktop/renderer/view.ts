@@ -920,7 +920,7 @@ function composer(now: Workspace, className: string): Node {
 		h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
 	);
 	const stops = `Stop ${now.asking?.mode === "practice" ? "writing" : "answering"}${askingIn(now, className) ? "" : ` in ${now.asking?.className ?? ""}`}`;
-	const stop = (): Node => keyed("stop", press(stops, { kind: "stopAsk" }, { class: "stop-answer", "aria-label": stops, "data-tip": stops, ...(now.asking?.stopping === true ? { disabled: "" } : {}) }, icon("stop", 16)));
+	const stop = (): Node => keyed("stop", press(stops, { kind: "stopAsk" }, { class: "stop-answer", "aria-label": stops, "data-tip": stops, ...(now.asking?.stopping !== undefined ? { disabled: "" } : {}) }, icon("stop", 16)));
 	const elsewhere = askingElsewhere(now, className);
 	const stillAnswering = keyedIf("still-answering", elsewhere !== undefined && h("div", { class: "still-answering" }, h("span", { role: "status" }, elsewhere), stop()));
 	const send = askingIn(now, className) ? stop() : keyed("send", h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16)));
@@ -1290,7 +1290,7 @@ function filesScreen(now: Workspace, className: string): Node {
 				h(
 					"div",
 					{ class: "files-head" },
-					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(importing, importing?.steps.length === 0 && result === undefined))),
+					h("div", { class: "files-title" }, h("h2", { tabindex: "-1" }, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(importing, importing?.steps.length === 0 && result === undefined))),
 					readingHere
 						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),

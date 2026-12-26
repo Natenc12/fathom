@@ -406,6 +406,37 @@ test("a question sent for a second check before its first grade lands is not gra
 	assert.deepEqual([stopped.review.session?.cards, stopped.review.session?.phase], [[second], "asking"]);
 });
 
+test("when the call to stop a check is refused, Stop checking comes back with a word, also in a review put aside, and nothing is said once that check has ended", () => {
+	const { checking, ticket } = checkingAnswer();
+	const press = (from: Workspace): { workspace: Workspace; refused: Message } => {
+		const { workspace, requests } = run(from, { kind: "review", message: { kind: "stopCheck" } });
+		const request = requests.find((each) => each.call === "stopCheck");
+		assert.ok(request !== undefined);
+		return { workspace, refused: { kind: "stopRefused", request } };
+	};
+	const stopping = press(checking);
+	const back = run(stopping.workspace, stopping.refused).workspace;
+	assert.equal(button(view(back), "Stop checking").attrs["disabled"], undefined);
+	assert.equal(answerIn(back), "groundwater");
+	assert.deepEqual(toastWords(back), ["Fathom could not stop checking your answer. Press Stop checking to try again."]);
+	const again = press(back).workspace;
+	assert.equal(run(again, stopping.refused).workspace, again, "a refusal of the first press leaves the second alone");
+
+	const away = run(toCellBiology(stopping.workspace), stopping.refused).workspace;
+	assert.deepEqual(toastWords(away), ["Fathom could not stop checking your answer in Hydrology. Press Stop checking to try again."]);
+	for (const over of [gradedLate(stopping.workspace, ticket, result(first, "remembered", 3)).workspace, run(stopping.workspace, { kind: "review", message: { kind: "end" } }).workspace]) {
+		assert.equal(run(over, stopping.refused).workspace, over);
+	}
+
+	const put = quizEndedDuringItsCheck([first, second]);
+	const twice = run(put.workspace, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	const landed = gradedLate(twice, put.ticket, result(first, "remembered", 3));
+	const request = landed.requests.find((each) => each.call === "stopCheck");
+	assert.ok(request !== undefined);
+	const offered = run(landed.workspace, { kind: "stopRefused", request }).workspace;
+	assert.equal(button(view(offered), "Stop checking").attrs["disabled"], undefined, "a stop Fathom asked for itself can then be pressed");
+});
+
 test("Stop checking asks once, and puts the card back as it was with the typed answer and no grade", () => {
 	const { asking, checking, ticket } = checkingAnswer();
 	assert.equal(nodes(view(asking), (each) => texts(each) === "Stop checking").length, 0);

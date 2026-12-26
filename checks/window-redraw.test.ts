@@ -939,6 +939,57 @@ test("Stop checking puts the cursor back in the answer with its words", { skip }
 	}),
 );
 
+test("a Stop that is refused comes back with a word, for an answer, a check and adding files, and the cursor is never lost", { skip }, async (t: TestContext) => {
+	const refuses = "for (const each of ['stopAsk', 'stopCheck', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
+	const refusedStop = async (page: WindowPage, stop: string, cursor: string): Promise<void> => {
+		await page.evaluate(refuses);
+		await page.waitFor(stop);
+		for (const time of ["first", "second"]) {
+			await page.evaluate(`${stop}.focus()`);
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+			await page.waitFor(`${stop.replace(/"Stop checking"/, '"Stopping"')}?.disabled === true`);
+			assert.equal(await page.evaluate(cursorOn(cursor)), true, `the cursor while the ${time} stop is on its way`);
+			await page.evaluate("__refuse()");
+			await page.waitFor(`${stop}?.disabled === false`);
+			assert.equal(await page.evaluate(cursorOn(cursor)), true, `the cursor once the ${time} stop is refused`);
+			assert.match(await page.evaluate<string>(`${q(".toast-text")}.textContent`), /^Fathom could not stop /);
+		}
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate("document.activeElement !== document.body"), true);
+	};
+	await t.test("an answer", (each) =>
+		withWindow(each, "set=small&askDelay=60000", async (page) => {
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await page.key("Enter", "Enter", 13);
+			await refusedStop(page, q(".composer .stop-answer"), questionBox);
+		}),
+	);
+	for (const [name, start] of [["a typed answer's check", "Check"], ["the check of an answer that is not known", "I don"]] as const) {
+		await t.test(name, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await openQuestion(page);
+				await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
+				if (start !== "Check") {
+					await page.evaluate(`${answerBox}.select()`);
+					await page.key("Backspace", "Backspace", 8);
+				}
+				await page.click(byText(".q-card button", start));
+				await refusedStop(page, byText(".q-card .quiet-button", "Stop checking"), answerBox);
+			}),
+		);
+	}
+	await t.test("adding files", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await startImport(page);
+			await refusedStop(page, stopAdding, q(".files-title h2"));
+			await stopImport(page);
+		}),
+	);
+});
+
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);

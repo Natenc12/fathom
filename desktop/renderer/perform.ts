@@ -118,7 +118,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
 		case "stopAsk":
-			void tutor.stopAsk();
+			void tutor.stopAsk().catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
 			return;
 		case "keepQuestion":
 			void tutor.keepQuestion(request.question).catch(() => {
@@ -181,7 +183,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "stopCheck":
-			void tutor.stopCheck(request.className);
+			void tutor.stopCheck(request.className).catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
 			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
@@ -199,7 +203,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "stopImport":
-			void tutor.stopImport();
+			void tutor.stopImport().catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
 			return;
 		case "readClock":
 			reply({ kind: "clock", clock: { at: timers.now(), hour: new Date().getHours() } });

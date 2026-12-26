@@ -317,11 +317,14 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		checkReview: { kind: "review", message: { kind: "graded", ticket: 6, view: refused } },
 		moreReview: { kind: "review", message: { kind: "more", ticket: 6, view: refused } },
 		addReview: { kind: "review", message: { kind: "added", passageId: "p1", view: refused } },
+		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
+		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
+		stopCheck: { kind: "stopRefused", request: { call: "stopCheck", className: "Hydrology" } },
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening"];
-	const neverAnswered = ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopCheck", "look", "setLook", "setFrame", "stopListening"];
+	const neverAnswered = ["signInAgain", "cancelSignIn", "look", "setLook", "setFrame", "stopListening"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {

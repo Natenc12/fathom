@@ -322,6 +322,25 @@ test("Stop checking names the check of that class that is running, and sends not
 	assert.equal(helper.sent.length, 4);
 });
 
+test("a stop the helper refuses fails, so the window can offer it again, and one it takes, or that dies with the helper, does not", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	void calls.ask("Hydrology", "What is base flow?", null);
+	void calls.checkReview("Hydrology", 3, "slow part");
+	void calls.importFiles("Hydrology", ["/a.pdf"], () => undefined);
+	await settled();
+	for (const stop of [() => calls.stopAsk(), () => calls.stopCheck("Hydrology"), () => calls.stopImport()]) {
+		const refused = stop();
+		helper.sent.at(-1)?.answer({ reply: { ok: false, result: {}, error: "Something went wrong." } });
+		await assert.rejects(refused, /Something went wrong/);
+		for (const taken of [{ reply: { ok: true, result: { stopping: true }, error: null } }, { reply: { ok: true, result: { stopping: false }, error: null } }, { stopped: "The helper stopped." }]) {
+			const pressed = stop();
+			helper.sent.at(-1)?.answer(taken);
+			await pressed;
+		}
+	}
+});
+
 test("the helper's word for a stopped question reaches the window as cancelled, not as a problem", async () => {
 	const standInProcess = `
 		const lines = require("node:readline").createInterface({ input: process.stdin });

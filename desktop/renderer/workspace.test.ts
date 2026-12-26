@@ -6823,6 +6823,52 @@ test("stop: while an answer is made Stop has Send's place, one press asks once a
 	assert.deepEqual(run(inHydrology, { kind: "stopAsk" }), { workspace: inHydrology, requests: [] });
 });
 
+const stopRefused = (requests: Request[]): Message => {
+	const request = requests.find((each) => each.call === "stopAsk" || each.call === "stopCheck" || each.call === "stopImport");
+	assert.ok(request !== undefined);
+	return { kind: "stopRefused", request };
+};
+
+test("stop: when the call to stop an answer is refused, Stop comes back with a word and can be pressed again, and nothing is said once that answer has ended", () => {
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	const stopping = run(asking, clicked(stopButton(asking)));
+	const later = run(stopping.workspace, { kind: "stage", stage: { stage: "checking", citations: 2 } }, { kind: "late" }).workspace;
+	const back = run(later, stopRefused(stopping.requests)).workspace;
+	assert.equal(stopButton(back).attrs["disabled"], undefined);
+	assert.notEqual(texts(only(withClass(view(back), "waiting"))), "Stopping…");
+	assert.deepEqual(toastWords(back), ["Fathom could not stop answering. Press Stop to try again."]);
+	const again = run(back, clicked(stopButton(back)));
+	assert.deepEqual(again.requests, [{ call: "stopAsk" }]);
+	assert.equal(run(again.workspace, stopRefused(stopping.requests)).workspace, again.workspace, "a refusal of the first press leaves the second alone");
+
+	const ended = run(stopping.workspace, cancelled).workspace;
+	assert.equal(run(ended, stopRefused(stopping.requests)).workspace, ended);
+	const next = run(ask(ended, "And recharge?").workspace, { kind: "stopAsk" }).workspace;
+	assert.equal(run(next, stopRefused(stopping.requests)).workspace, next, "the next question's own stop is still on its way");
+
+	const away = run(stopping.workspace, { kind: "pick", className: given.cellBiology }, stopRefused(stopping.requests)).workspace;
+	assert.equal(stopButton(away).attrs["disabled"], undefined);
+	assert.deepEqual(toastWords(away), ["Fathom could not stop answering in Hydrology. Press Stop to try again."]);
+	const practising = run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, { kind: "stopAsk" });
+	assert.deepEqual(toastWords(run(practising.workspace, stopRefused(practising.requests)).workspace), ["Fathom could not stop writing. Press Stop to try again."]);
+});
+
+test("stop: when the call to stop adding files is refused, Stop adding comes back with a word and can be pressed again, and nothing is said once the adding has ended", () => {
+	const adding = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }, { kind: "progress", progress: { step: "started", file: "/a/notes.pdf", batch: 1 } }).workspace;
+	const stopAdding = (now: Workspace): Node => only(nodes(view(now), (each) => each.tag === "button" && texts(each) === "Stop adding"));
+	const stopping = run(adding, clicked(stopAdding(adding)));
+	assert.equal(stopAdding(stopping.workspace).attrs["disabled"], "");
+	const back = run(stopping.workspace, stopRefused(stopping.requests)).workspace;
+	assert.equal(stopAdding(back).attrs["disabled"], undefined);
+	assert.deepEqual(toastWords(back), ["Fathom could not stop adding files. Press Stop adding to try again."]);
+	assert.deepEqual(run(back, clicked(stopAdding(back))).requests, [{ call: "stopImport" }]);
+
+	const ended = run(stopping.workspace, { kind: "imported", view: { shown: "done", stopped: true, className: given.hydrology, files: [] } }).workspace;
+	assert.equal(run(ended, stopRefused(stopping.requests)).workspace, ended);
+	const next = run(ended, { kind: "drop", paths: ["/a/more.pdf"] }, { kind: "stop" }).workspace;
+	assert.equal(run(next, stopRefused(stopping.requests)).workspace, next, "the next import's own stop is still on its way");
+});
+
 test("stop: the question is back in the box with its mode and picked files, ready to send, and is not kept as one Fathom closed on", () => {
 	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "example" }).workspace;
 	const asking = run(ask(picked, "What is base flow?").workspace, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "answer" }, { kind: "stopAsk" }).workspace;

@@ -2432,6 +2432,10 @@ kbd {
 	min-width: 0;
 }
 
+.files-title h2 {
+	outline: 0;
+}
+
 .files-head .muted {
 	overflow: hidden;
 	font-size: 11px;

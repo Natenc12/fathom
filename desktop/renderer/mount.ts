@@ -945,6 +945,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			}
 			return;
 		}
+		case "stop":
+			(root.querySelector('[name="question"]') ?? root.querySelector(".files-title h2"))?.focus({ preventScroll: true });
+			return;
 		case "removeFailed":
 			(root.querySelector('[name="question"]') ?? root.querySelector(".empty h2"))?.focus({ preventScroll: true });
 			return;
