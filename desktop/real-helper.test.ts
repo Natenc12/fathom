@@ -191,6 +191,18 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
 });
 
+test("real helper: a question and a review still waiting behind a change are stopped when asked to, and nothing is saved", async () => {
+	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
+	const asking = calls.ask("Stopped", "What is base flow?", null);
+	const reviewing = calls.startReview("Stopped", null);
+	await Promise.all([calls.stopAsk(), calls.stopReview("Stopped", "start")]);
+	as(await asking, "cancelled");
+	assert.match(as(await reviewing, "problem").message, /stopped before it was finished/);
+	await Promise.all(waitsBehind);
+	assert.deepEqual(as(await calls.listConversations("Stopped"), "conversations").conversations, []);
+	assert.deepEqual(await calls.deleteClass("Stopped"), { shown: "done" });
+});
+
 test("real helper: an answer arrives with its stages, its citation, the file picked for it and, for a follow-up, how it was understood, and comes back the same from the saved chat", async () => {
 	const stages: AskStage[] = [];
 	const first = as(await calls.ask("Hydrology", "What is base flow of a river?", null, (stage) => stages.push(stage), undefined, [await fileId("Hydrology")]), "answered");
@@ -260,7 +272,9 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.notEqual(pageTwo, picture.src);
 	assert.deepEqual(as(await calls.openSource("Hydrology", "gone"), "missing").passageId, "gone");
 	assert.match(as(await calls.openInPreview("Hydrology", "gone", 1), "problem").message, /not in this class/);
-	assert.deepEqual(await calls.readPage("Hydrology", documentId, 1), { shown: "page", className: "Hydrology", id: documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, text: baseFlow });
+	const { picture: drawn, ...page } = as(await calls.readPage("Hydrology", documentId, 1), "page");
+	assert.match(drawn?.src ?? "", fromAPicture);
+	assert.deepEqual(page, { shown: "page", className: "Hydrology", id: documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, text: baseFlow });
 	const { thumbnails } = as(await calls.thumbnails("Hydrology", "notes.pdf", [1, 2], documentId), "thumbnails");
 	assert.deepEqual(thumbnails.map((each) => [each.page, fromAPicture.test(each.src)]), [[1, true], [2, true]]);
 	assert.equal(as(await calls.thumbnails("Hydrology", "an earlier name.pdf", [1], documentId), "thumbnails").thumbnails.length, 1);
@@ -346,6 +360,6 @@ test("real helper: every call the window's side can make was made above, each on
 });
 
 test("real helper: every field the window's side looked for in these results is one the helper sends", () => {
-	const sentOnlyInOtherCases = ["page-picture.picture.earlier", "status.second_library"];
+	const sentOnlyInOtherCases = ["page-picture.picture.earlier", "page.picture.earlier", "status.second_library"];
 	assert.deepEqual([...lookedFor.difference(found)].toSorted(), sentOnlyInOtherCases);
 });

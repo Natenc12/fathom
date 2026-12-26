@@ -1014,6 +1014,11 @@ function guideOnScreen(now: Workspace): number | undefined {
 	return now.chosen === undefined || now.tab !== "ask" ? undefined : guideHere(now, now.chosen)?.id;
 }
 
+function opensGuide(before: Workspace, now: Workspace): boolean {
+	const guide = guideOnScreen(now);
+	return guide !== undefined && guide !== guideOnScreen(before);
+}
+
 function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void {
 	const question = now.asking ?? before.asking;
 	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
@@ -1135,7 +1140,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			}
 			const question = unseen.get(to);
 			unseen.delete(to);
-			if (to === from || sent || showsItsOwnPlace.has(message?.kind ?? "")) {
+			if (to === from || sent || showsItsOwnPlace.has(message?.kind ?? "") || opensGuide(before, now)) {
 				return;
 			}
 			const place = left.get(to);
@@ -1350,9 +1355,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
 				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
-			const guide = guideOnScreen(now);
-			if (guide !== undefined && guide !== guideOnScreen(before)) {
+			if (opensGuide(before, now)) {
 				root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
+				root.querySelector(".guide-head")?.scrollIntoView({ block: "nearest" });
 			}
 			followQuestion(root, before, now);
 		};

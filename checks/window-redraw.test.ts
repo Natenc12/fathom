@@ -628,8 +628,7 @@ test("keyboard focus returns to the button that was pressed also when a Guide me
 		await openChat(page, 2);
 		await page.evaluate(`(() => {
 			const { status } = tutor;
-			__harness.chosen = ["/fictional/new-a.pdf"];
-			tutor.importFiles = (className) => new Promise((done) => { window.__answer = () => done({ shown: "done", className, files: [], stopped: false }); });
+			tutor.chooseFiles = () => new Promise((done) => { window.__answer = () => done([]); });
 			tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); });
 			tutor.guide = (className) => new Promise((done) => { window.__step = () => done({ shown: "hint", className, notice: null, hint: "Reread the page.", citations: [], question: "Which one?", choices: ["Groundwater", "Rain"] }); });
 		})()`);
@@ -2242,9 +2241,9 @@ test("files dropped while others are read are added after them, Stop is reached 
 		await page.waitFor(`${line} !== null`);
 		await page.evaluate(`${q(".adding-name b")}.textContent = "Sediment and transport ".repeat(8)`);
 		const fits = `(() => { const [line, stop] = [${line}, ${stop}].map((each) => each.getBoundingClientRect()); return line.right <= innerWidth && stop.right <= line.right && stop.left >= ${q(".adding-words")}.getBoundingClientRect().right && line.height < 70; })()`;
-		for (const width of [1100, 380]) {
+		for (const [width, places] of [[1100, [".sidebar", ".main"]], [380, [".main", ".sidebar"]]] as const) {
 			await page.send("Emulation.setDeviceMetricsOverride", { width, height: 620, deviceScaleFactor: 1, mobile: false });
-			for (const place of [".sidebar", ".main"]) {
+			for (const place of places) {
 				await page.waitFor(`${q(`${place} > .adding`)} !== null`);
 				assert.equal(await page.evaluate<boolean>(fits), true, `${place} at ${String(width)}px`);
 				await page.click(q(".sidebar-button"));
