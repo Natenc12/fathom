@@ -862,13 +862,15 @@ export function mayFindMore(now: Workspace, className: string, { reply, mode }: 
 	return mode === undefined || addedSince(now, className, reply).length > 0;
 }
 
-function aimedAtAdded(now: Workspace, className: string, reply: SavedReply): Workspace {
+function aimedAsAsked(now: Workspace, className: string, reply: SavedReply): Workspace {
 	const aimed = aimedFiles(now, className);
-	const added = addedSince(now, className, reply);
-	if ((reply.pickedFiles ?? []).length === 0 || aimed.length === 0 || aimed.some((file) => added.includes(file))) {
+	const asked = reply.pickedFiles ?? [];
+	const samePicked = aimed.map((file) => file.filename).sort().join("\u0000") === [...asked].sort().join("\u0000");
+	if (asked.length > 0 && !samePicked) {
 		return now;
 	}
-	return { ...now, aimed: { ...now.aimed, [className]: [...aimed, ...added].map((file) => file.id) } };
+	const searched = asked.length === 0 ? [] : [...aimed, ...addedSince(now, className, reply)];
+	return { ...now, aimed: { ...now.aimed, [className]: [...new Set(searched.map((file) => file.id))] } };
 }
 
 function answered(now: Workspace, asked: AskView): Step {
@@ -1590,6 +1592,9 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	const waiting = now.waiting?.className === className ? { ...now.waiting, files: now.waiting.files.map((file) => (file === from ? to : file)) } : now.waiting;
 	const shared = duplicate || listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
 	const cited = shared ? now : renamedCitations(now, className, from, to);
+	const talk = cited.talks[className];
+	const picked = ({ pickedFiles, ...reply }: SavedReply): SavedReply => (pickedFiles === undefined ? reply : { ...reply, pickedFiles: pickedFiles.map((name) => (name === from ? to : name)) });
+	const talks = talk === undefined || duplicate ? cited.talks : { ...cited.talks, [className]: { ...talk, replies: talk.replies.map((said) => ({ ...said, reply: picked(said.reply) })) } };
 	const map = now.maps[className];
 	const renamed = (file: MapFile): MapFile => {
 		const matches = file.documentId === undefined ? !duplicate && file.filename === from : file.documentId === id;
@@ -1597,6 +1602,7 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	};
 	return {
 		...withoutPages(cited, className, from, id),
+		talks,
 		waiting,
 		review,
 		maps: map?.view?.shown === "map" ? { ...now.maps, [className]: { ...map, view: { ...map.view, files: map.view.files.map(renamed) } } } : now.maps,
@@ -2295,7 +2301,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const { understoodAs } = said.reply;
 			const question = understoodAs ?? said.reply.question;
-			const aimed = aimedAtAdded(now, chosen, said.reply);
+			const aimed = aimedAsAsked(now, chosen, said.reply);
 			return said.mode === "practice" ? asks(withoutGuide(aimed, chosen), chosen, question, "practice") : apply(aimed, { kind: "reask", question, understoodAs });
 		}
 		case "send": {

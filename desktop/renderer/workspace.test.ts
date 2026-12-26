@@ -2533,7 +2533,14 @@ test("not answered: Ask again shows once a file was added after the question, an
 	assert.equal(texts(view(withNewFile(refused, { ...fieldNotes, addedAt: null }))).includes("Ask again"), false, "a file without a date was there before dates were saved");
 
 	const added = withNewFile(refused);
-	assert.equal(texts(refusedCard(added)).endsWith("Add files that cover itAsk again"), true);
+	assert.equal(texts(refusedCard(added)), "Not answeredNothing in the files Fathom searched matched this question.Add files that cover itAsk again");
+	assert.equal(texts(refusedCard(refused)), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it");
+	const found = { ...lateRefusal, nothingMatched: false };
+	assert.equal(texts(refusedCard(withNewFile(afterAnswers(found)))), "Not answeredFathom did not find what you asked for in the files it searched.Add files that cover itAsk again");
+	const inExample = ask(run(inHydrology, { kind: "mode", mode: "example" }).workspace, "Who?").workspace;
+	const noExample = (reply: SavedReply): string => texts(refusedCard(withNewFile(run(inExample, { kind: "asked", view: given.answered(reply) }).workspace)));
+	assert.equal(noExample(found), "Not answeredFathom found no solved problem on this in the files it searched. Answer now may still answer it.Add files that cover itAsk again");
+	assert.equal(noExample(lateRefusal), "Not answeredNothing in the files Fathom searched matched this question.Add files that cover itAsk again");
 	assert.equal(texts(refusedCard(added, 1)).includes("Ask again"), false, "the second question was asked after the file was added");
 
 	const typing = run(added, { kind: "draft", question: "half a thought" }).workspace;
@@ -2565,7 +2572,10 @@ test("not answered: Ask again on a follow-up asks it as it was understood, in th
 	assert.deepEqual(request(run(followUp, { kind: "mode", mode: "guide" }).workspace), { call: "guide", className: given.hydrology, question, move: "next", turns: [] });
 
 	const practice = withNewFile(run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, { kind: "asked", view: given.answered({ ...lateRefusal, question: "sediment" }) }).workspace);
-	assert.deepEqual(request(practice), { call: "ask", className: given.hydrology, question: "sediment", conversation: 4, mode: "practice" });
+	const again = { call: "ask", className: given.hydrology, question: "sediment", conversation: 4, mode: "practice" } as const;
+	assert.deepEqual(request(practice), again);
+	const asking = run(practice, clicked(againUnder(practice))).workspace;
+	assert.deepEqual(run(asking, clicked(againUnder(asking))).requests, [], "one question at a time");
 });
 
 test("not answered: Ask again on a question limited to picked files searches the files added since too, and shows them as picked", () => {
@@ -2580,7 +2590,25 @@ test("not answered: Ask again on a question limited to picked files searches the
 	assert.deepEqual(withClass(view(run(picked, clicked(againUnder(picked))).workspace), "aim").map(texts), ["watershed-notes.pdf", "field-notes.pdf"]);
 	assert.deepEqual(files(run(picked, { kind: "mode", mode: "guide" }).workspace), [notesId, "d-field"]);
 	assert.equal(files(run(picked, aim).workspace), undefined, "with no file picked any more, all are searched");
-	assert.deepEqual(files(run(picked, aim, { kind: "aim", className: given.hydrology, id: "d-field" }).workspace), ["d-field"], "a new file picked by the student is enough");
+	const aimAt = (id: string): Message => ({ kind: "aim", className: given.hydrology, id });
+	assert.deepEqual(files(run(picked, aim, aimAt("d-field")).workspace), ["d-field"], "other files picked by the student are the ones searched");
+	assert.deepEqual(files(run(picked, aim, aimAt(slidesId)).workspace), [slidesId]);
+	const two = withNewFile(picked, { ...fieldNotes, id: "d-lab", filename: "rivers-lab.pdf" });
+	assert.deepEqual(files(two), [notesId, "d-field", "d-lab"]);
+	assert.deepEqual(files(run(two, aimAt("d-field")).workspace), [notesId, "d-field"], "with one of two added files picked, the other stays out");
+	const renamed = run(picked, { kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: "week-1.pdf" } }).workspace;
+	assert.deepEqual(files(renamed), [notesId, "d-field"], "a picked file with a new name is still the one picked");
+});
+
+test("not answered: Ask again on a question that searched the whole class searches the whole class again, whatever is picked by then, and the box shows that", () => {
+	const aim: Message = { kind: "aim", className: given.hydrology, id: notesId };
+	const now = withNewFile(run(afterAnswers(lateRefusal), aim).workspace);
+	assert.equal(withClass(view(now), "aim").length, 1);
+	const asked = run(now, clicked(againUnder(now)));
+	assert.deepEqual(asked.requests, [{ call: "ask", className: given.hydrology, question: given.refusal.question, conversation: 4 }]);
+	assert.deepEqual(withClass(view(asked.workspace), "aim"), []);
+	const inGuide = run(now, { kind: "mode", mode: "guide" }).workspace;
+	assert.deepEqual(run(inGuide, clicked(againUnder(inGuide))).requests, [{ call: "guide", className: given.hydrology, question: given.refusal.question, move: "next", turns: [] }]);
 });
 
 test("worked example (review): a hidden step or answer holds no control the keyboard can reach and none of its words, and showing one brings its words and source number", () => {
