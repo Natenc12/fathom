@@ -164,7 +164,7 @@ it needs and draws what comes back.
 - **Coming back shows the place you left.** A chat, Files, the Map and Review each open where they were
   last scrolled to. For a chat that is a message and how far into it, so it holds when the page is
   wider than before. If an answer came in meanwhile, the chat opens on that answer, once. A chat
-  with a guide under way opens on the guide's step instead of the place left. Where this
+  with a guide under way opens on the guide's step, or its card when there is no step to show, instead of the place left. Where this
   sits still opens the Map on its topic, and adding files opens Files at its top. A place follows its
   class through a rename and its chat to another class, and goes when either is deleted. Scrolling
   while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.

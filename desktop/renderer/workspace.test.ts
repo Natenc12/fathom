@@ -7555,12 +7555,14 @@ test("Guide me kept: a step that could not be checked while another chat, class 
 test("Guide me kept: seeing one guide's failure does not count as seeing another's", () => {
 	const failure: Message = { kind: "guided", view: { shown: "problem", message: "Claude is busy." } };
 	const first = twoSteps(started().workspace);
-	const failedFirst = run(first, clicked(choiceAt(first, 0)), failure).workspace;
-	const second = twoSteps(ask(newChatFrom(failedFirst), "What is runoff?").workspace);
+	const failedFirst = run(newChatFrom(run(first, clicked(choiceAt(first, 0))).workspace), failure).workspace;
+	const second = twoSteps(ask(failedFirst, "What is runoff?").workspace);
 	const both = run(second, clicked(choiceAt(second, 0)), { kind: "fresh" }, failure).workspace;
-	assert.equal(unanswered(both)?.question, "What is runoff?");
-	assert.equal(unanswered(run(both, clicked(guidedRow(both))).workspace)?.question, "What is runoff?");
-	assert.equal(unanswered(run(both, clicked(guidedRow(both, "What is runoff?"))).workspace), null);
+	for (const [seen, other] of [["What is base flow?", "What is runoff?"], ["What is runoff?", "What is base flow?"]] as const) {
+		const one = run(both, clicked(guidedRow(both, seen))).workspace;
+		assert.equal(unanswered(one)?.question, other);
+		assert.equal(unanswered(run(one, clicked(guidedRow(one, other))).workspace), null);
+	}
 });
 
 test("Guide me kept: Ask again on a failed question does not end the guide under way in its chat", () => {
