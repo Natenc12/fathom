@@ -46,7 +46,7 @@ LOCKED_DOWN = {
     "disallowed_tools": ["*"],
     "strict_mcp_config": True,
     "setting_sources": [],
-    "settings": '{"skillOverrides": {"design": "off", "doctor": "off", "plugin-authoring": "off"}}',
+    "settings": claude.CLI_SETTINGS,
     "skills": [],
     "permission_mode": "dontAsk",
     "max_turns": 1,
@@ -309,7 +309,20 @@ def test_the_real_sdk_turns_the_options_into_a_command_with_no_tools_settings_or
     assert "--strict-mcp-config" in command
     assert "--setting-sources=" in command
     assert json.loads(value_of("--settings")) == {
-        "skillOverrides": {"design": "off", "doctor": "off", "plugin-authoring": "off"}
+        "skillOverrides": {"design": "off", "doctor": "off", "plugin-authoring": "off"},
+        "env": {
+            "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+            "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0",
+            "ENABLE_ENHANCED_TELEMETRY_BETA": "0",
+            "ENABLE_BETA_TRACING_DETAILED": "0",
+            "BETA_TRACING_ENDPOINT": "",
+            "OTEL_LOG_RAW_API_BODIES": "0",
+            "OTEL_LOGS_EXPORTER": "none",
+            "OTEL_METRICS_EXPORTER": "none",
+            "OTEL_TRACES_EXPORTER": "none",
+            "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
+            "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
+        },
     }
     for absent in ("--allowedTools", "--add-dir", "--plugin-dir"):
         assert absent not in command
@@ -351,7 +364,16 @@ def test_every_documented_login_override_is_set_aside(fake, monkeypatch):
 
 def test_only_the_reporting_settings_of_the_mac_are_set_aside(fake, monkeypatch):
     aside = (
-        *claude.REPORTS_ELSEWHERE,
+        "CLAUDE_CODE_ENABLE_TELEMETRY",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+        "ENABLE_ENHANCED_TELEMETRY_BETA",
+        "ENABLE_BETA_TRACING_DETAILED",
+        "BETA_TRACING_ENDPOINT",
+        "CLAUDE_CODE_DEBUG_LOGS_DIR",
+        "CLAUDE_CODE_DIAGNOSTICS_FILE",
+        "BUN_CONFIG_VERBOSE_FETCH",
+        "DEBUG",
+        "DEBUG_SDK",
         "OTEL_LOGS_EXPORTER",
         "ANT_OTEL_LOGS_EXPORTER",
         "CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS",

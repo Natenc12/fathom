@@ -59,14 +59,33 @@ REPORTS_ELSEWHERE = (
     "BETA_TRACING_ENDPOINT",
     "CLAUDE_CODE_DEBUG_LOGS_DIR",
     "CLAUDE_CODE_DIAGNOSTICS_FILE",
+    "BUN_CONFIG_VERBOSE_FETCH",
+    "DEBUG",
+    "DEBUG_SDK",
 )
 REPORTS_ELSEWHERE_PREFIXES = ("OTEL_", "ANT_OTEL_", "CLAUDE_CODE_OTEL_", "CLAUDE_CODE_PERFETTO_")
+
+REPORTS_OFF = {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_BETA_TRACING_DETAILED": "0",
+    "BETA_TRACING_ENDPOINT": "",
+    "OTEL_LOG_RAW_API_BODIES": "0",
+    "OTEL_LOGS_EXPORTER": "none",
+    "OTEL_METRICS_EXPORTER": "none",
+    "OTEL_TRACES_EXPORTER": "none",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
+}
 
 CLI_ENV = {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"}
 SKILLS_OFF = ("design", "doctor", "plugin-authoring")
 NOTHING_KEPT = {"no-session-persistence": None}
 UNTITLED = {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
-CLI_SETTINGS = json.dumps({"skillOverrides": {name: "off" for name in SKILLS_OFF}})
+CLI_SETTINGS = json.dumps(
+    {"skillOverrides": {name: "off" for name in SKILLS_OFF}, "env": REPORTS_OFF}
+)
 
 INSTALL_HINT = (
     "The Claude Agent SDK is not installed. In the project folder run `uv sync --extra claude` "
@@ -154,7 +173,8 @@ def _set_aside(name: str) -> bool:
 
 
 def claude_environment() -> dict[str, str]:
-    kept = {name: value for name, value in os.environ.items() if not _set_aside(name)}
+    found = {name: os.environ.get(name) for name in list(os.environ) if not _set_aside(name)}
+    kept = {name: value for name, value in found.items() if value is not None}
     return kept | CLI_ENV
 
 
