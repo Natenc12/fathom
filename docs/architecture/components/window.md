@@ -238,7 +238,8 @@ it needs and draws what comes back.
 - **Each class keeps the words typed in its message box.** They are there after another tab, chat, class
   or Home, and after Fathom is quit, until they are sent or erased, so a question never sits in another
   class's box ready to be sent there. The mode is not kept with them. They follow a renamed class. They
-  also follow the open chat to another class when it is moved, unless words are waiting there. Deleting
+  also follow the open chat to another class when it is moved, unless words are waiting there. Undo
+  brings them back with the chat, wherever it is pressed, and leaves words that were waiting there. Deleting
   the class drops them once Undo can no longer bring it back. Dictated words are kept as they are
   heard, in the class they were spoken in, so leaving or quitting before a dictation ends keeps what
   the box showed. How they are saved is on the [bridge](bridge.md) page.
