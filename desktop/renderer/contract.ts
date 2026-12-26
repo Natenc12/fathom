@@ -283,11 +283,11 @@ export interface ReviewScope {
 }
 
 export type ReviewStartView =
-	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null }
+	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null; again?: true }
 	| Trouble;
 
 export type ReviewMoreView =
-	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null }
+	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null; again?: true }
 	| Trouble;
 
 export type ReviewOutcome = "remembered" | "missed";

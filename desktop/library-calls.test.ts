@@ -1039,6 +1039,21 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 
+test("a review with no question says whether it is worth trying again", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const reason = "the question was empty or too long";
+	const started = calls.startReview("Hydrology", null);
+	helper.answer(0, true, { class: "Hydrology", questions: [], total: 0, trouble: reason, again: true });
+	assert.deepEqual(await started, { shown: "started", className: "Hydrology", cards: [], total: 0, trouble: reason, again: true });
+	const more = calls.moreReview("Hydrology", null);
+	helper.answer(1, true, { class: "Hydrology", question: null, trouble: reason, again: true });
+	assert.deepEqual(await more, { shown: "more", className: "Hydrology", card: null, trouble: reason, again: true });
+	const finished = calls.moreReview("Hydrology", null);
+	helper.answer(2, true, { class: "Hydrology", question: null, trouble: null, again: false });
+	assert.deepEqual(await finished, { shown: "more", className: "Hydrology", card: null, trouble: null });
+});
+
 test("Review keeps the speaker notes label on the question and its result", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
