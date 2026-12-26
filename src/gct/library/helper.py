@@ -28,10 +28,12 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
+from gct.ingest.pictures import PagePicture
 from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
+    FILE_GONE,
     Document,
     Exchange,
     Library,
@@ -66,8 +68,8 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 QUIET_SECONDS = 3.0
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. "
-    "Try again, and if it keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. "
+    "Try again, and if it keeps happening, quit Fathom and open it again."
 )
 READS = (
     "list",
@@ -471,8 +473,7 @@ class Helper:
         try:
             parsed = _parsed(line)
             request = parsed.id
-            with cli._pdf_reader_quiet():
-                reply = self._reply(parsed, notices)
+            reply = self._reply(parsed, notices)
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -1103,6 +1104,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             read = library.read_page(target.id, file, number)
+            picture = library.page_picture(read.document.id, number)
         document = read.document
         unit = cli._unit(document.filename)
         if read.page is None:
@@ -1120,6 +1122,7 @@ class Helper:
                 "page_or_slide": number,
                 "page_count": document.page_count,
                 "text": read.page.text,
+                **({} if picture is None else {"picture": _picture(picture)}),
             }
         )
 
@@ -1185,10 +1188,7 @@ class Helper:
                 "picture": None
                 if picture is None
                 else {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
+                    **_picture(picture),
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
                     "earlier": earlier,
                 },
@@ -1199,10 +1199,7 @@ class Helper:
         class_name = request.text("class")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            documents = sorted(
-                library.list_documents(target.id),
-                key=lambda document: course_map.natural_key(document.filename),
-            )
+            documents = library.list_documents(target.id)
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)
@@ -1278,7 +1275,7 @@ class Helper:
             else:
                 document = next((each for each in documents if each.id == document_id), None)
             if document is None:
-                raise UnknownDocumentError("That file is not in this class; refresh the list.")
+                raise UnknownDocumentError(FILE_GONE)
             drawn: list[Message] = []
             for page in dict.fromkeys(wanted):
                 try:
@@ -1308,13 +1305,7 @@ class Helper:
                 "class": target.name,
                 "file": cited.filename,
                 "page_or_slide": page,
-                "picture": {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
-                    "marks": [],
-                },
+                "picture": _picture(picture),
             }
         )
 
@@ -1374,7 +1365,10 @@ class Helper:
 
     def _library_file(self, request: _Request, notices: io.StringIO) -> _Reply:
         file = self._place.path.absolute()
-        return _Reply(result={"file": str(file), "exists": file.exists()})
+        if file.exists():
+            return _Reply(result={"file": str(file), "exists": True})
+        missing = cli._no_library(self._place)
+        return _Reply(result={"file": str(file), "exists": False, "missing": missing})
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
@@ -1410,6 +1404,16 @@ def _claude(found: SignInState | None) -> Message | None:
     if found.state == "ready":
         return {"state": "ready", "email": found.email, "plan": found.plan}
     return {"state": found.state}
+
+
+def _picture(picture: PagePicture) -> Message:
+    return {
+        "mime": "image/webp",
+        "width": picture.width,
+        "height": picture.height,
+        "data": base64.b64encode(picture.image).decode("ascii"),
+        "marks": [],
+    }
 
 
 def _thumbnail(image: bytes) -> Message:
@@ -1456,7 +1460,7 @@ def _said(failure: Exception) -> str:
 def _cannot_open(name: str) -> str:
     return (
         f"Fathom could not open {name} because part of Fathom is missing; the file itself is "
-        "fine. Build the app again, then add the file."
+        "fine. Put a fresh copy of Fathom on this Mac, then add the file again."
     )
 
 

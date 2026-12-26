@@ -40,6 +40,7 @@ export interface ReviewSession {
 	results: ReviewOutcome[];
 	graded: Graded | undefined;
 	message: string | undefined;
+	signedOut?: true | undefined;
 	typed: string;
 	outdated: ReviewClass | undefined;
 }
@@ -97,6 +98,14 @@ export function dueIn(review: ReviewState, className: string): number {
 
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
+}
+
+export function needsSignIn(session: ReviewSession | undefined): boolean {
+	return session?.signedOut === true && session.message !== undefined;
+}
+
+export function hidesSignInBanner(session: ReviewSession | undefined): boolean {
+	return needsSignIn(session) || (session?.signedOut === true && session.phase === "checking");
 }
 
 export function cardOf(session: ReviewSession): ReviewCard | undefined {
@@ -319,7 +328,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			}
 			const { view } = message;
 			if (view.shown === "problem" || view.shown === "stopped") {
-				const asking: ReviewSession = { ...session, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.message };
+				const asking: ReviewSession = { ...session, signedOut: undefined, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.message };
 				const next = session.currentFileDeleted ? withRemainingCards(asking, session.cards.filter((_, at) => at !== session.at)) : asking;
 				return { review: { ...now, session: next }, requests: [] };
 			}
@@ -330,6 +339,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 					...now,
 					session: {
 						...checked,
+						signedOut: undefined,
 						phase: "graded",
 						results: [...session.results, view.outcome],
 						outdated: now.overviews[session.className],

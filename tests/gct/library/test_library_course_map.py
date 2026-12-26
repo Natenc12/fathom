@@ -565,7 +565,16 @@ def test_the_map_reads_the_pages_again_only_when_the_files_of_the_class_change(
     assert reads() == 3
     change("rename-file", file=document("3-soil.pdf"), name="3-ground.pdf")
     assert reads() == 3
-    change("delete-file", file=document("3-ground.pdf"))
+    change("rename-file", file=document("3-ground.pdf"), name="0-ground.pdf")
+    assert reads() == 3
+    files = mapped(helper)["files"]
+    assert isinstance(files, list)
+    assert [(each["filename"], each["topics"][0]["title"]) for each in files] == [
+        ("0-ground.pdf", "Soil water storage"),
+        ("1-infiltration.pdf", "Infiltration basics"),
+        ("2-runoff-and-hydrographs.pdf", "Opening pages"),
+    ], "the files move with their topics"
+    change("delete-file", file=document("0-ground.pdf"))
     assert reads() == 2
 
     assert helper("add-class", name="Botany")["ok"] is True
@@ -749,7 +758,7 @@ def test_thumbnails_refuse_too_many_pages_and_an_unknown_file(
 
     assert too_many["ok"] is False
     assert unknown["ok"] is False
-    assert "not in this class" in str(unknown["error"])
+    assert "That file is no longer in this class" in str(unknown["error"])
     assert most["ok"] is True
 
 
