@@ -1295,6 +1295,10 @@ kbd {
 	cursor: pointer;
 }
 
+.again-button + .cover-button {
+	margin-left: 8px;
+}
+
 .cover-button:hover:not(:disabled),
 .again-button:hover:not(:disabled) {
 	background: var(--hv);

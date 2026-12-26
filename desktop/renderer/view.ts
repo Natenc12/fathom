@@ -700,11 +700,16 @@ function importHere(now: Workspace, className: string): Child {
 	return h("div", { class: "import-here" }, h("p", { class: "working", role: "status" }, h("span", {}, "Adding files: ", count, ` of ${String(chosen)} read\u2026`)), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
 }
 
-function refusalText({ reply, mode }: Said): string {
+function noSolvedProblem({ reply, mode }: Said): boolean {
+	return !reply.nothingMatched && (mode === "example" || mode === "practice");
+}
+
+function refusalText(said: Said): string {
+	const { reply, mode } = said;
 	const picked = reply.pickedFiles?.length ?? 0;
 	if (!reply.nothingMatched && mode !== "answer") {
 		const files = picked > 0 ? pickedFilesWords(picked) : "your files for this class";
-		return mode === undefined ? `Fathom did not find what you asked for in ${files}.` : `Fathom found no solved problem on this in ${files}. Answer now may still answer it.`;
+		return noSolvedProblem(said) ? `Fathom found no solved problem on this in ${files}. Answer now may still answer it.` : `Fathom did not find what you asked for in ${files}.`;
 	}
 	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
 	return reply.nothingMatched ? `${reason} Nothing in ${picked > 0 ? pickedFilesWords(picked) : "them"} matched the question.` : reason;
@@ -732,6 +737,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
 				h("p", { class: "text" }, refusalText(said)),
+				noSolvedProblem(said) && press("Answer now", { kind: "answerInstead", reply: index }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, "Answer now"),
 				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
 				...(now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? [importHere(now, className), partlyRead(now, className)] : []),
 			]

@@ -264,7 +264,8 @@ export type Message =
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
 	| { kind: "addHere"; reply: number; question: string }
-	| { kind: "reask"; question: string; understoodAs: string | null };
+	| { kind: "reask"; question: string; understoodAs: string | null }
+	| { kind: "answerInstead"; reply: number };
 
 export type Voice =
 	| { phase: "starting" }
@@ -2359,6 +2360,14 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return now.mode === "guide" ? apply(now, { kind: "guideStart", question: message.understoodAs ?? message.question }) : plainAsk(withoutGuide(now, chosen), chosen, message.question);
+		}
+		case "answerInstead": {
+			const refused = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
+			if (chosen === undefined || refused === undefined || cannotAsk(now, chosen)) {
+				return { workspace: now };
+			}
+			const files = filesOf(now, chosen).filter((file) => refused.pickedFiles?.includes(file.filename) === true);
+			return asks(withoutGuide(now, chosen), chosen, refused.question, undefined, files);
 		}
 		case "send": {
 			const question = message.question.trim();
