@@ -4290,14 +4290,14 @@ test("a check that fails after the student pressed the name of the open source l
 		for (const pressed of [true, false]) {
 			await page.click(check);
 			await page.waitFor(`${byText(".q-card .big-button", "Checking")}?.disabled === true`);
-			await page.wait(150);
+			await page.waitFor("document.activeElement.disabled !== true");
 			if (pressed) {
 				await page.click(q(".source-title"));
 			}
 			await page.evaluate("void (window.__was = document.activeElement, window.__reply())");
 			await page.waitFor(`${check}?.disabled === false && ${q(".q-card .trouble")} !== null`);
 			await page.wait(60);
-			assert.equal(await page.evaluate("document.activeElement.closest('.q-card') === null"), pressed);
+			await page.waitFor(`(document.activeElement.closest(".q-card") === null) === ${String(pressed)}`);
 			assert.equal(await page.evaluate("document.activeElement === window.__was"), pressed, "the cursor is where the student put it");
 		}
 	}),
