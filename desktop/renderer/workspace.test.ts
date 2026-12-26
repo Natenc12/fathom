@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, PageView, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
+import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, PageView, RefusedFiles, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -10901,6 +10901,91 @@ test("quit while files waited: the next start names them all once, and each clas
 	assert.deepEqual(toastWords(onlyThere), [`Fathom closed before it added 2 files to ${medieval}. See Files in that class.`]);
 });
 
+const isAScan = "scan.pdf has no text Fathom can search; it is probably a scan.";
+const isLocked = "locked.pdf is password-protected. Open it, save a copy without the password, and add that.";
+const refusedRow = (batch: number, file: string, message: string): Message => ({ kind: "progress", progress: { batch, step: "finished", file, imported: false, message, length: null } });
+const refusedNotes = (requests: Request[]): RefusedFiles[][] => requests.flatMap((each) => (each.call === "noteRefused" ? [each.refused] : []));
+const rowsNotAdded = (now: Workspace, className: string): string[] => withClass(filesPage(now, className), "failed").map(texts);
+
+test("refused files are noted with their reasons as they come, by name alone, for every class, and again when one is taken off, added or stopped", () => {
+	const first = dropping(loaded, given.hydrology, "/a/one.pdf", "/a/scan.pdf");
+	assert.deepEqual(refusedNotes(first.requests), []);
+	const one = run(first.workspace, finishedStep(1, "/a/one.pdf"));
+	assert.deepEqual(refusedNotes(one.requests), [], "a file that went in was noted");
+	const scan = run(one.workspace, refusedRow(1, "/a/scan.pdf", isAScan));
+	const inHydrologyNoted = { className: given.hydrology, files: [{ file: "scan.pdf", message: isAScan }] };
+	assert.deepEqual(refusedNotes(scan.requests), [[inHydrologyNoted]]);
+	const second = dropping(run(scan.workspace, endOf(given.hydrology, ["/a/one.pdf"])).workspace, medieval, "/b/locked.pdf");
+	assert.deepEqual(refusedNotes(second.requests), []);
+	const both = run(second.workspace, refusedRow(2, "/b/locked.pdf", isLocked));
+	const inMedieval = { className: medieval, files: [{ file: "locked.pdf", message: isLocked }] };
+	assert.deepEqual(refusedNotes(both.requests), [[inHydrologyNoted, inMedieval]]);
+	const ended = run(both.workspace, endOf(medieval, [])).workspace;
+	const renamed = run(ended, { kind: "renamed-class", name: medieval, view: { shown: "renamed", name: "Trade" } });
+	assert.deepEqual(refusedNotes(renamed.requests), [[inHydrologyNoted, { ...inMedieval, className: "Trade" }]]);
+	const off = run(renamed.workspace, { kind: "pick", className: "Trade" }, { kind: "off-list", batch: 2, file: "/b/locked.pdf" });
+	assert.deepEqual(refusedNotes(off.requests), [[inHydrologyNoted]]);
+
+	const again = dropping(off.workspace, given.hydrology, "/a/scan.pdf");
+	assert.deepEqual(refusedNotes(again.requests), [[]]);
+	const stop = run(again.workspace, { kind: "stop" }, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: true, files: [{ file: "/a/scan.pdf", imported: false, message: "" }] } });
+	assert.deepEqual(refusedNotes(stop.requests), [[inHydrologyNoted]], "a refused file that was being added again when it was stopped is neither listed nor in the class");
+	assert.equal(rowsNotAdded(stop.workspace, given.hydrology).length, 1);
+	const added = run(again.workspace, finishedStep(3, "/a/scan.pdf"), endOf(given.hydrology, ["/a/scan.pdf"]));
+	assert.deepEqual([refusedNotes(added.requests), rowsNotAdded(added.workspace, given.hydrology)], [[], []]);
+});
+
+test("refused files are back under Files at the next start, each in its class with its reason, without a notice or a count, until each is taken off or added", () => {
+	const refused = [{ className: given.hydrology, files: [{ file: "scan.pdf", message: isAScan }, { file: "locked.pdf", message: isLocked }] }, { className: medieval, files: [{ file: "scan.pdf", message: isAScan }] }, { className: "Gone", files: [{ file: "old.pdf", message: isAScan }] }];
+	const back = run(loaded, { kind: "leftImport", left: { className: "", files: [], refused } });
+	assert.deepEqual(rowsNotAdded(back.workspace, given.hydrology), [`PDFscan.pdf${isAScan}`, `PDFlocked.pdf${isLocked}`]);
+	assert.deepEqual(rowsNotAdded(back.workspace, medieval), [`PDFscan.pdf${isAScan}`]);
+	assert.deepEqual(toastWords(back.workspace), []);
+	assert.doesNotMatch(filesTitle(back.workspace, given.hydrology), /added/);
+	assert.deepEqual(refusedNotes(back.requests), [refused.slice(0, 2)]);
+
+	const off = run(back.workspace, { kind: "pick", className: given.hydrology }, { kind: "off-list", batch: 0, file: "scan.pdf" });
+	assert.deepEqual(rowsNotAdded(off.workspace, given.hydrology), [`PDFlocked.pdf${isLocked}`]);
+	assert.equal(rowsNotAdded(off.workspace, medieval).length, 1, "a file of the same name in another class went off too");
+	assert.deepEqual(refusedNotes(off.requests), [[{ className: given.hydrology, files: [{ file: "locked.pdf", message: isLocked }] }, { className: medieval, files: [{ file: "scan.pdf", message: isAScan }] }]]);
+
+	const renamed = run(off.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	const adding = dropping(renamed, "Rivers", "/new/locked.pdf").workspace;
+	const refusedAgain = run(adding, refusedRow(1, "/new/locked.pdf", isLocked)).workspace;
+	assert.equal(rowsNotAdded(refusedAgain, "Rivers").length, 1, "refused again, it is listed twice");
+	const added = run(adding, finishedStep(1, "/new/locked.pdf"), endOf("Rivers", ["/new/locked.pdf"])).workspace;
+	assert.deepEqual(rowsNotAdded(added, "Rivers"), []);
+	assert.match(filesTitle(added, "Rivers"), /\u00b7 1 of 1 file added\.$/);
+	assert.equal(rowsNotAdded(added, medieval).length, 1);
+});
+
+test("refused files and files a quit left out stand in one list, only those of this quit are told, and one press takes one of a name off", () => {
+	const left = { className: given.hydrology, files: ["scan.pdf", "new.pdf"], refused: [{ className: given.hydrology, files: [{ file: "scan.pdf", message: isAScan }] }] };
+	const back = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "leftImport", left });
+	assert.deepEqual(toastWords(back.workspace), ["Fathom closed before it added 2 files to Hydrology. See Files in that class."]);
+	const names = (now: Workspace): string[] => withClass(filesPage(now, given.hydrology), "failed").flatMap((row) => withClass(row, "name")).map(texts);
+	assert.deepEqual(names(back.workspace), ["scan.pdf", "scan.pdf", "new.pdf"]);
+	const once = run(back.workspace, { kind: "off-list", batch: 0, file: "scan.pdf" });
+	assert.deepEqual(names(once.workspace), ["scan.pdf", "new.pdf"]);
+	const noted = refusedNotes(once.requests).at(-1) ?? [];
+	assert.deepEqual(noted.map(({ files }) => files.map(({ file }) => file)), [["scan.pdf", "new.pdf"]], "a file a quit left out would be named at one start only");
+	const next = run(loaded, { kind: "leftImport", left: { className: "", files: [], refused: noted } }).workspace;
+	assert.deepEqual([names(next), toastWords(next)], [["scan.pdf", "new.pdf"], []]);
+});
+
+test("a class with refused files that is deleted takes them along once the library has deleted it, and has them again after Undo or when it could not be deleted", () => {
+	const back = run(loaded, { kind: "leftImport", left: { className: "", files: [], refused: [{ className: medieval, files: [{ file: "scan.pdf", message: isAScan }] }] } }).workspace;
+	const removing = run(back, { kind: "remove", target: classTarget(medieval) });
+	assert.deepEqual(refusedNotes(removing.requests), []);
+	assert.equal(rowsNotAdded(run(removing.workspace, { kind: "undo" }).workspace, medieval).length, 1);
+	const id = removing.workspace.pending[0]?.id ?? assert.fail("the delete is not held");
+	const sent = run(removing.workspace, { kind: "expired", id });
+	assert.deepEqual(refusedNotes(sent.requests), []);
+	const failed = run(sent.workspace, { kind: "removed", id, view: { shown: "problem", message: "The disk is full." } });
+	assert.deepEqual([refusedNotes(failed.requests), rowsNotAdded(failed.workspace, medieval).length], [[], 1]);
+	assert.deepEqual(refusedNotes(run(sent.workspace, { kind: "removed", id, view: { shown: "done" } }).requests), [[]]);
+});
+
 test("files dropped while an answer or a guide's step is written wait their turn without touching it, and each of the two Stops names and stops its own work", () => {
 	const reading = dropping(loaded, medieval, "/a/towns.pdf").workspace;
 	const inClass = pick(reading, given.hydrology).workspace;
@@ -11372,7 +11457,7 @@ test("a file that was not added can be taken off the list on Files, by its own b
 	const adding = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "drop", paths }, finished("/a/one.pdf", false), finished("/a/two.pdf", false)).workspace;
 	assert.deepEqual(listed(adding), ["one.pdf", "two.pdf"]);
 	const during = run(adding, offButton(adding, "one.pdf").click ?? assert.fail("the row has no button"));
-	assert.deepEqual([listed(during.workspace), during.requests], [["two.pdf"], []]);
+	assert.deepEqual([listed(during.workspace), during.requests], [["two.pdf"], [{ call: "noteRefused", refused: [{ className: given.hydrology, files: [{ file: "two.pdf", message: "/a/two.pdf cannot be opened." }] }] }]]);
 	assert.equal(spoken(during.workspace), "\u201cone.pdf\u201d is off the list.");
 	const { workspace } = run(during.workspace, finished("/a/three.pdf", true), { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: paths.map((file, at) => ({ file, imported: at === 2, message: "" })) } });
 	assert.deepEqual(listed(workspace), ["two.pdf"]);

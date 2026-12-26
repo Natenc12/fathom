@@ -266,10 +266,11 @@ it needs and draws what comes back.
   follow a renamed class, wait while the class's delete, or that of one of its files, can still be
   undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
   stopping does, and what was not added then says why. What was not added stays listed in its class until
-  that file is added again, the × on its row takes it off the list or Fathom closes, whatever is added to this or
-  another class meanwhile. After the × the cursor goes to the next row's, and a file taken off is not counted any more. A
+  that file is added again or the × on its row takes it off the list, whatever is added to this or
+  another class meanwhile and also after Fathom is quit. The next start shows the same rows with the same reasons, without a
+  notice or a count. A file whose adding again was stopped before it was read is listed again. After the × the cursor goes to the next row's, and a file taken off is not counted any more. A
   file of the same name from another folder takes it off once it is in the class, one for one among files added
-  together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
+  together. Entries of that name that came from separate sets all go off with one good file. After a quit each is known by its name alone, so one file of that name takes one off the list, and the file has to be chosen or dropped again to try it. The
   count of files added is that of the latest lots in the class. Closing Fathom drops the ones
   waiting; the window tells the bridge which wait each time that changes, so the next start can name them with those
   that were being added: one notice says how many, and each class's Files screen lists its own.

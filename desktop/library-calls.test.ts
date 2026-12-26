@@ -22,7 +22,7 @@ interface Sent {
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, wordsGone: () => undefined, fileGone: () => undefined };
-const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -625,7 +625,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the fifty-one named calls, each on its own channel", async () => {
+test("the preload gives the page only the fifty-two named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -677,6 +677,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		"look",
 		"moreReview",
 		"moveConversation",
+		"noteRefused",
 		"noteWaiting",
 		"onAskStage",
 		"onCommand",
@@ -726,6 +727,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 	await bridge["keptDrafts"]?.();
 	await bridge["leftImport"]?.();
 	await bridge["noteWaiting"]?.([{ className: "Geology", paths: ["/b.pdf"] }]);
+	await bridge["noteRefused"]?.([{ className: "Geology", files: [{ file: "scan.pdf", message: "A scan." }] }]);
 	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], undefined, 1);
@@ -785,6 +787,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		["tutor:kept-drafts"],
 		["tutor:left-import"],
 		["tutor:note-waiting", [{ className: "Geology", paths: ["/b.pdf"] }]],
+		["tutor:note-refused", [{ className: "Geology", files: [{ file: "scan.pdf", message: "A scan." }] }]],
 		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], null, 1],
@@ -1533,6 +1536,7 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 			return () => told.push("goes on");
 		},
 		closing: () => undefined,
+		refused: () => undefined,
 		classGone: () => undefined,
 		libraryStarted: () => undefined,
 		left: () => Promise.resolve(null),
@@ -1717,6 +1721,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.keptDrafts]: [],
 		[channels.leftImport]: [],
 		[channels.noteWaiting]: [[{ className: "Geology", paths: ["/b.pdf"] }]],
+		[channels.noteRefused]: [[{ className: "Geology", files: [{ file: "scan.pdf", message: "A scan." }] }]],
 		[channels.checkAnswer]: ["Hydrology", 1, 2, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
@@ -1762,6 +1767,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.keepQuestion]: [{ ...waiting, files: [7] }],
 		[channels.keepDrafts]: [{ Hydrology: 7 }],
 		[channels.noteWaiting]: [[{ className: "Geology", paths: "/b.pdf" }]],
+		[channels.noteRefused]: [[{ className: "Geology", files: [{ file: "scan.pdf" }] }]],
 		[channels.checkAnswer]: ["Hydrology", 1, 0.5, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
