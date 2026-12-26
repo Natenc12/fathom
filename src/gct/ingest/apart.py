@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
+from gct.ingest.parse import FileSnapshot, FormUnit, ParsedUnit, ParseError, Read
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
@@ -32,6 +32,7 @@ STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
 _MOST_DATA = 64 * 1024 * 1024
+_MOST_PRINTED = 1_000
 _SIZES = struct.Struct(">II")
 _TASK_INFO = 4
 
@@ -53,6 +54,7 @@ class _Read(TypedDict, total=False):
     page: int
     of: int
     text_of: int
+    printed: str
     found: int
     refused: str
     why: str
@@ -215,8 +217,12 @@ class Reader(_Apart):
                         told: _Read = json.loads(text)
                         heard = True
                         if "text_of" in told:
-                            unit = ParsedUnit(page_text.decode(), snapshot.name, told["text_of"])
-                            units.append(unit)
+                            given = page_text.decode(), snapshot.name, told["text_of"]
+                            units.append(
+                                FormUnit(*given, told["printed"])
+                                if "printed" in told
+                                else ParsedUnit(*given)
+                            )
                         elif "page" in told:
                             if read is not None:
                                 read(told["page"], told["of"])
@@ -383,7 +389,10 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
     try:
         if pages is None:
             for unit in parse_file(FileSnapshot(name, original), read=read):
-                _send(replies, {"text_of": unit.page_or_slide}, unit.text.encode())
+                note: _Read = {"text_of": unit.page_or_slide}
+                if isinstance(unit, FormUnit):
+                    note["printed"] = unit.printed[:_MOST_PRINTED]
+                _send(replies, note, unit.text.encode())
         else:
             suffix, covering = Path(name).suffix, asked["covering"]
             found = count_with_pictures(original, suffix, pages, covering)
