@@ -170,7 +170,7 @@ kbd {
 
 /* A name in Hebrew or Arabic runs from right to left and is cut off at its own end, but keeps its place in the layout. */
 :is(b, h2, small, span)[dir="auto"] {
-	text-align: match-parent;
+	text-align: -webkit-match-parent;
 }
 
 :is(.t, .choice > span)[dir="auto"] {

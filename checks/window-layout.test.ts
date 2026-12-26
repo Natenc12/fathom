@@ -1820,5 +1820,7 @@ test("a long name in Hebrew starts where an English one does, shows its beginnin
 		})()`);
 		assert.deepEqual({ ...label, others: label.others.every((left) => left === label.left) }, { direction: "rtl", cut: true, left: label.left, others: true, firstShows: true });
 		assert.equal(await page.evaluate(`(() => { const label = ${name}; label.textContent = "זרימה"; const range = document.createRange(); range.selectNodeContents(label); return Math.round(range.getBoundingClientRect().left - label.getBoundingClientRect().left); })()`), 0, "a short one stands beside its icon like an English one");
+		await openMapTopic(page);
+		assert.equal(await page.evaluate(`(() => { const title = ${q(".topic-head h2")}; title.textContent = "זרימה"; const range = document.createRange(); range.selectNodeContents(title); return Math.round(range.getBoundingClientRect().left - title.getBoundingClientRect().left); })()`), 0, "a topic's title too");
 	}),
 );
