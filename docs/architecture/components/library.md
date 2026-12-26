@@ -83,6 +83,21 @@ shape.
 - **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
+- **The library is its owner's alone, and deleted text is cleared.** Opening a library makes it, and
+  the copies earlier upgrades kept beside it, readable only by the account that owns them. SQLite marks
+  deleted pages as free but leaves their text in the file; every connection here turns on
+  `secure_delete`, which writes over them. Some deleted text can still be in a file: what versions
+  before this one deleted, and a small piece SQLite left behind when it moved rows between pages, stay
+  until that space is used again or the library is packed; a copy from before an upgrade keeps what it
+  held until it is deleted. Clearing needs about as much free disk space as the text being deleted, so
+  a delete that does not have it is done again without clearing: making room comes first.
+- **A copy opened in Preview does not stay for good.** Open in Preview hands the Mac a private copy in
+  the temporary folder. Copies more than a day old are removed when Fathom next opens, also one that
+  is still open. A newer one stays, also when its file is deleted, because Preview may be showing it.
+  (`src/gct/library/previews.py`)
+- **An upgrade cut off part way leaves one copy, not one for each try.** Before it changes anything, an
+  upgrade looks for a copy beside the library that holds exactly the same bytes, and uses that one
+  again. A copy that differs is never replaced, and a copy used again is kept even if the upgrade fails.
 - **A large delete gives its space back.** SQLite keeps the pages a delete empties inside the file
   and fills them again later, so the file never shrinks by itself. After a class or file is deleted
   in the window, the library is packed (`VACUUM`) if its empty pages come to at least 50 MB and a

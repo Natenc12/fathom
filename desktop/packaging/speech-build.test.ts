@@ -17,7 +17,9 @@ function read(plist: string, key: string): string {
 	return execFileSync("plutil", ["-extract", key, "raw", "-o", "-", plist], { encoding: "utf8" }).trim();
 }
 
-test("voice input (brief): the app's Info.plist gets the microphone and the speech recognition usage descriptions from the speech helper's own, replacing Electron's generic microphone line", (t) => {
+const skip = process.platform === "darwin" ? false : "it needs the Mac's own plutil and Swift compiler";
+
+test("voice input (brief): the app's Info.plist gets the microphone and the speech recognition usage descriptions from the speech helper's own, replacing Electron's generic microphone line", { skip }, (t) => {
 	const folder = scratchFolder(t, "speech-plist-");
 	const appPlist = path.join(folder, "Info.plist");
 	writeFileSync(appPlist, electronLikePlist);
@@ -34,7 +36,7 @@ test("voice input (brief): the app's Info.plist gets the microphone and the spee
 	assert.notEqual(read(appPlist, "NSMicrophoneUsageDescription"), "This app needs access to the microphone");
 });
 
-test("voice input (brief): the speech helper compiles into the app's resources as a program that carries its own usage descriptions", { timeout: 300_000 }, (t) => {
+test("voice input (brief): the speech helper compiles into the app's resources as a program that carries its own usage descriptions", { skip, timeout: 300_000 }, (t) => {
 	const resources = path.join(scratchFolder(t, "speech-build-"), "Resources");
 	mkdirSync(resources);
 
