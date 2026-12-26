@@ -3904,7 +3904,6 @@ test("map (goal): Guide me in the topic panel starts a guided session on that to
 	const chosen = chosenOnMap("Infiltration");
 	const guided = run(chosen, clicked(button(topicActions(chosen), "Guide me")));
 	assert.equal(guided.workspace.tab, "ask");
-	assert.equal(guided.workspace.mode, "guide");
 	assert.deepEqual(guided.requests, [{ call: "guide", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", move: "next", turns: [] }]);
 	assert.equal(texts(only(withClass(view(guided.workspace), "mode-button"))), "Guide me");
 	assert.equal(guideCard(guided.workspace).attrs["aria-label"], "Guide me");
@@ -3924,7 +3923,7 @@ test("map (your choice on a second Guide me press): Guide me on the same topic r
 	const back = run(away, clicked(button(topicActions(away), "Guide me")));
 	assert.deepEqual(back.requests, []);
 	assert.equal(back.workspace.tab, "ask");
-	assert.equal(back.workspace.mode, "guide");
+	assert.equal(texts(only(withClass(view(back.workspace), "mode-button"))), "Guide me");
 	assert.equal(guideHere(back.workspace, given.hydrology), guideHere(hinted, given.hydrology));
 
 	const loading = run(hinted, clicked(choiceAt(hinted, 0)), { kind: "tab", tab: "map" }).workspace;
@@ -5930,6 +5929,67 @@ test("Guide me (issue 761): a guide in one chat leaves the mode free in a new ch
 		assert.equal(modeMenu(back).says, "Guide me, locked while you are being guided", away.kind);
 		assert.deepEqual(modeSeen(run(back, { kind: "stopGuide" }).workspace), unlockedIn("Worked example"), away.kind);
 	}
+});
+
+const guidedWithExampleHidden = (question: string): Workspace => {
+	const guiding = run(listedHydrology, { kind: "guideStart", question }, { kind: "guided", view: baseFlowStep }).workspace;
+	const newChat = guideHere(guiding, given.hydrology)?.newChat;
+	assert.ok(newChat);
+	const back = run(guiding, { kind: "fresh" }, { kind: "mode", mode: "example" }, { kind: "unsaved-chat", className: given.hydrology, newChat }).workspace;
+	assert.equal(modeMenu(back).shows, "Guide me");
+	return back;
+};
+
+test("Guide me (issue 761): Explain it to me gives a plain answer when Worked example was chosen in another chat or before Ask again, and that choice shows again", () => {
+	const plain = [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }];
+	const back = guidedWithExampleHidden("What is base flow?");
+	const failed = run(inGuideMode, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const again = run(failed, { kind: "mode", mode: "example" }, { kind: "askAgain" }, { kind: "guided", view: baseFlowStep }).workspace;
+	for (const guiding of [back, again]) {
+		const explained = run(guiding, clicked(choiceAt(guiding, 0)), { kind: "guided", view: nextStep }, { kind: "explain" });
+		assert.deepEqual(explained.requests.filter((each) => each.call === "ask"), plain);
+		assert.deepEqual(modeSeen(explained.workspace), unlockedIn("Worked example"));
+	}
+});
+
+test("Guide me (issue 761): a question from Search or Ask about it on the Map gets a plain answer in Answer now when the guide on screen hid another mode, also from Home, and keeps a mode the student can see", () => {
+	const back = guidedWithExampleHidden("What is base flow?");
+	const asksIn = (now: Workspace, message: Message): unknown[] => {
+		const { workspace, requests } = run(now, message);
+		return [requests.flatMap((each) => (each.call === "ask" ? [each.mode ?? "answer"] : [])), modeMenu(workspace).shows];
+	};
+	const search: Message = { kind: "askIn", className: given.hydrology, question: "What is a watershed?" };
+	assert.deepEqual(asksIn(back, search), [["answer"], "Answer now"]);
+	assert.deepEqual(asksIn(run(back, { kind: "home" }).workspace, search), [["answer"], "Answer now"]);
+	assert.deepEqual(asksIn(run(back, { kind: "home" }).workspace, { ...search, className: given.cellBiology }), [["answer"], "Answer now"]);
+	const elsewhere = run(back, { kind: "pick", className: given.cellBiology }).workspace;
+	assert.equal(modeMenu(elsewhere).shows, "Worked example");
+	assert.deepEqual(asksIn(elsewhere, search), [["example"], "Worked example"]);
+
+	const guiding = run(chosenOnMap("Infiltration"), { kind: "mode", mode: "example" }, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }, { kind: "tab", tab: "map" }).workspace;
+	assert.deepEqual(asksIn(guiding, clicked(button(topicActions(guiding), "Ask about it"))), [["answer"], "Answer now"]);
+
+	const writing = run(guidedWithExampleHidden("What is base flow?"), { kind: "say", text: "Groundwater" }).workspace;
+	assert.equal(run(writing, search).workspace.mode, "example", "a question that cannot be asked yet changes no mode");
+});
+
+test("Guide me (issue 761): after a guide started on the Map the mode is the one from before, and one whose first step fails puts its question back in Guide me", () => {
+	for (const [mode, name] of [["answer", "Answer now"], ["example", "Worked example"]] as const) {
+		const chosen = run(chosenOnMap("Infiltration"), { kind: "mode", mode }, { kind: "tab", tab: "map" }).workspace;
+		const writing = run(chosen, clicked(button(topicActions(chosen), "Guide me"))).workspace;
+		const guiding = run(writing, { kind: "guided", view: baseFlowStep }).workspace;
+		assert.equal(modeMenu(guiding).shows, "Guide me");
+		assert.deepEqual(modeSeen(run(guiding, { kind: "stopGuide" }).workspace), unlockedIn(name));
+		const failed = run(writing, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+		assert.equal(inBox(failed), "Explain \u201cInfiltration\u201d from watershed-notes.pdf.");
+		assert.deepEqual(modeSeen(failed), unlockedIn("Guide me"));
+	}
+});
+
+test("Guide me (issue 761): while a step is being written the greyed Stop guiding in the mode menu says what to do instead", () => {
+	const { menu, items } = modeMenu(run(started().workspace, { kind: "guided", view: baseFlowStep }, { kind: "say", text: "Groundwater" }).workspace);
+	assert.equal(items.at(-1), "Stop guiding, off");
+	assert.match(texts(only(withClass(view(menu), "mode-menu"))), /Stop guidingWait for this step, or press Stop first$/);
 });
 
 test("asking about specific files (AS-11): picking files is allowed in Guide me", () => {

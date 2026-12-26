@@ -819,6 +819,7 @@ function composer(now: Workspace, className: string): Node {
 	);
 	const session = guideHere(now, className);
 	const locked = guiding(now, className);
+	const writing = guideLoading(now, className);
 	const shownMode = locked ? "guide" : now.mode;
 	const shownName = modes.find((each) => each.mode === shownMode)?.name ?? "Answer now";
 	const lockedMode = locked ? { "aria-label": `${shownName}, locked while you are being guided`, "data-tip": "Locked while you are being guided" } : {};
@@ -842,9 +843,9 @@ function composer(now: Workspace, className: string): Node {
 					press(
 						"Stop guiding",
 						{ kind: "stopGuide" },
-						{ class: "menu-item", role: "menuitem", ...(guideLoading(now, className) ? { "aria-disabled": "true" } : {}) },
+						{ class: "menu-item", role: "menuitem", ...(writing ? { "aria-disabled": "true" } : {}) },
 						h("span", { class: "tile" }, icon("stop")),
-						h("span", { class: "label" }, h("b", { class: "name" }, "Stop guiding"), h("small", {}, "The mode is locked while you are being guided")),
+						h("span", { class: "label" }, h("b", { class: "name" }, "Stop guiding"), h("small", {}, writing ? "Wait for this step, or press Stop first" : "The mode is locked while you are being guided")),
 					),
 			),
 	);

@@ -96,7 +96,9 @@ it needs and draws what comes back.
   guide. While it is under way, Ask again and Guide me through this in that chat only say to stop it
   first. In that chat the mode in the message box shows Guide me and is locked, because what is typed
   is a try at the step. Its menu says so and has Stop guiding. After the guide the mode is the one
-  chosen before it, or since then in another chat. A question from search, Ask about it on the Map and Guide me on another topic open a new
+  chosen before it, or since then in another chat, except that Explain it to me turns Guide me into
+  Answer now. The locked button hides that mode, so it is not used: Explain it to me, and a question
+  from search or the Map, get a plain answer. A question from search, Ask about it on the Map and Guide me on another topic open a new
   chat instead, and Guide me on the same topic goes back to its guide. Explain it to me
   searches the files the guide was on, less any deleted since. A guide follows a moved chat
   and a renamed class. It goes with a deleted one, once Undo can no longer bring it back.
