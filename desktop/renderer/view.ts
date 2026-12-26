@@ -563,7 +563,7 @@ function stopAddButton(now: Workspace, index: number, reply: SavedReply): Child 
 }
 
 function sitsButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin");
+	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin", { "aria-label": "Where this sits on the Map" });
 }
 
 function guideButton(now: Workspace, className: string, reply: SavedReply): Child {
@@ -917,7 +917,7 @@ function composer(now: Workspace, className: string): Node {
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
 				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : unsentWordsKept(now, className) ? "Your unsent words are kept" : trying ? "Type your try, or pick above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
-				"aria-label": "Your question",
+				"aria-label": trying ? "Your try" : "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
 			},
@@ -938,11 +938,11 @@ function composer(now: Workspace, className: string): Node {
 	const writing = guideLoading(now, className);
 	const shownMode = locked ? "guide" : now.mode;
 	const shownName = modes.find((each) => each.mode === shownMode)?.name ?? "Answer now";
-	const lockedMode = locked ? { "aria-label": `${shownName}, locked while you are being guided`, "data-tip": "Locked while you are being guided" } : {};
+	const modeName = { "aria-label": `Mode: ${shownName}${locked ? ", locked while you are being guided" : ""}`, ...(locked ? { "data-tip": "Locked while you are being guided" } : {}) };
 	const mode = h(
 		"div",
 		{ class: "mode" },
-		press(shownName, { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes), ...lockedMode }, h("span", {}, shownName), icon("down", 14)),
+		press(shownName, { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes), ...modeName }, h("span", {}, shownName), icon("down", 14)),
 		now.modes &&
 			h(
 				"div",
@@ -1478,7 +1478,7 @@ function topicRow(file: MapFile, topic: MapTopic, selected: "data-return" | "ari
 		press(
 			topic.title,
 			{ kind: "topic", id: topic.id },
-			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}${linkMark ? ", linked to another file" : ""}`, ...(selected === undefined ? {} : { [selected]: "true" }) },
+			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}, ${topic.questions > 0 ? "asked about" : "not asked yet"}${linkMark ? ", linked to another file" : ""}`, ...(selected === undefined ? {} : { [selected]: "true" }) },
 			h("span", { class: "topic-dot", "data-state": topic.questions > 0 ? "asked" : "new", "aria-hidden": "true" }),
 			h("span", { class: "label", dir: direction(topic.title) }, topic.title),
 			linkMark && h("span", { class: "link-mark", "data-tip": "Linked to another file", "aria-hidden": "true" }, icon("link", 14)),
@@ -1772,7 +1772,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 	const feedback = graded_
 		? keyed("feedback", h(
 				"div",
-				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}` },
+				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}`, role: "group", "aria-label": "Result" },
 				h("b", {}, graded.outcome === "remembered" ? icon("check", 14) : false, gradeLine(graded)),
 				h("p", { class: "quote-line" }, "Your notes say: ", h("q", { class: "quote", dir: direction(graded.quote) }, graded.quote)),
 				press(
@@ -1785,7 +1785,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 			))
 		: false;
 	const actions = phase === "writing"
-		? h("div", { class: "q-actions" }, h("p", { class: "waiting", role: "status", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, "Writing the next question…"))
+		? h("div", { class: "q-actions" }, h("p", { class: "waiting", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, "Writing the next question…"))
 		: graded_
 		? h(
 				"div",
@@ -1803,8 +1803,8 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 				),
 				phase === "checking" && press("Stop checking", { kind: "review", message: { kind: "stopCheck" } }, { class: "quiet-button stop-check", ...(session.stopping ? { disabled: "" } : {}) }, icon("stop", 14), session.stopping ? "Stopping…" : "Stop checking"),
 				phase === "checking" && h("span", { class: "sr-only", role: "status" }, session.stopping ? "Stopping…" : ""),
-				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` }),
-				press("I don\u2019t know", { kind: "review", message: { kind: "answer", answer: null } }, { class: "link-button", ...(phase === "checking" ? { disabled: "" } : {}) }),
+				keyed("show-page", press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` })),
+				keyed("not-known", press("I don\u2019t know", { kind: "review", message: { kind: "answer", answer: null } }, { class: "link-button", ...(phase === "checking" ? { disabled: "" } : {}) })),
 			);
 	return withBehaviour(
 		h(
@@ -1843,7 +1843,7 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 
 function sessionView(now: Workspace, session: ReviewSession): Node {
 	if (session.phase === "starting") {
-		return h("div", { class: "review-session" }, h("p", { class: "waiting", role: "status", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, "Writing questions from your pages…"), keyed("stop-writing", h("div", { class: "q-actions", "data-enter": `stop-writing-${String(session.ticket)}`, "data-enter-delay": "200" }, press("Stop writing", { kind: "review", message: { kind: "end" } }, { class: "quiet-button stop-writing" }, icon("stop", 14), "Stop writing"))));
+		return h("div", { class: "review-session" }, h("p", { class: "waiting", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, "Writing questions from your pages…"), keyed("stop-writing", h("div", { class: "q-actions", "data-enter": `stop-writing-${String(session.ticket)}`, "data-enter-delay": "200" }, press("Stop writing", { kind: "review", message: { kind: "end" } }, { class: "quiet-button stop-writing" }, icon("stop", 14), "Stop writing"))));
 	}
 	if (session.phase === "failed" || (session.phase === "done" && session.again === true)) {
 		return h(
@@ -2008,20 +2008,26 @@ function textPage(source: PageText): Node {
 	);
 }
 
-function headline(citation: Citation, source: SourceView | undefined): string {
-	if (source?.shown !== "source") {
-		return where(citation);
-	}
-	const place = `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}`;
-	return source.part === "notes" ? `${place} · ${speakerNotes}` : place;
+function pageWords(unit: Unit, text: string, pictured: boolean): Child[] {
+	return text.trim() === ""
+		? [h("p", { class: "muted" }, `Fathom found no text on this ${unit}. It may be a scan or a picture.`)]
+		: [pictured && h("p", { class: "reader-label" }, `Text on this ${unit}`), textPage({ before: text, marked: "", after: "" })];
 }
 
-function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number, cited: boolean): Node {
+function turnedWords({ page, texts, drawn }: NonNullable<Workspace["reading"]>): Child[] {
+	const read = texts[page];
+	if (read === undefined) {
+		return [];
+	}
+	return read.shown === "page" ? pageWords(read.unit, read.text, true) : [typeof drawn[page] === "object" && h("p", { class: "muted" }, read.message)];
+}
+
+function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number): Node {
 	const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
 	return h(
 		"figure",
 		{ class: "page-picture", style: `aspect-ratio: ${String(picture.width)} / ${String(picture.height)}` },
-		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: cited ? `The ${unit} that ${file} cites, ${unit} ${String(page)}` : `${unit[0]?.toUpperCase() ?? ""}${unit.slice(1)} ${String(page)} of ${file}`, decoding: "sync" }),
+		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: `${unit[0]?.toUpperCase() ?? ""}${unit.slice(1)} ${String(page)} of ${file}`, decoding: "sync" }),
 		...picture.marks.map((mark) =>
 			h("span", { class: "passage-mark", style: `left: ${percent(mark.left)}; top: ${percent(mark.top)}; width: ${percent(mark.right - mark.left)}; height: ${percent(mark.bottom - mark.top)}`, "aria-hidden": "true" }),
 		),
@@ -2045,6 +2051,20 @@ function pageBox(unit: Unit, page: number, pageCount: number): Node {
 	);
 }
 
+function pageAt(unit: Unit, page: number, pageCount: number): string {
+	return `${unit === "slide" ? "Slide" : "Page"} ${String(page)} of ${String(pageCount)}`;
+}
+
+function pageLine(said: string, box: Node, after: Child): Node {
+	return h("div", { class: "where" }, h("span", { class: "sr-only", id: "beside-page", "aria-live": "polite" }, said), box, after);
+}
+
+function pageArrows(unit: Unit, page: number, pageCount: number): Node[] {
+	const arrow = (by: -1 | 1, tip: string, name: IconName): Node =>
+		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(page + by < 1 || page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
+	return [arrow(-1, `Previous ${unit}`, "prev"), arrow(1, `Next ${unit}`, "next")];
+}
+
 function pageKeys(pageCount: number, waiting: boolean): Readonly<Record<string, Key>> {
 	const turn = (message: Message): Key => ({ message, outsideFields: true, ignoresHeld: waiting });
 	const back = turn({ kind: "stepPage", by: -1 });
@@ -2056,19 +2076,9 @@ function pageArea(file: string): Readonly<Record<string, string>> {
 	return { class: "source-scroll", role: "group", tabindex: "0", "aria-label": `${inPreview(file) ? "Pages" : "Slides"} of ${file}` };
 }
 
-function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
-	const { page } = reading;
-	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
-	return h(
-		"div",
-		{ class: "pager" },
-		iconButton("prev", `Previous ${source.unit}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
-		h("span", { class: "counter sr-only", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
-		pageBox(source.unit, page, source.pageCount),
-		iconButton("next", `Next ${source.unit}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
-		h("span", { class: "spacer" }),
-		press(opener, { kind: "preview" }, { class: "icon-button", "aria-label": opener, "data-tip": opener }, actGlyph("open", 18)),
-	);
+function openButton(file: string): Node {
+	const opener = inPreview(file) ? "Open in Preview" : "Open file";
+	return h("div", { class: "page-acts" }, press(opener, { kind: "preview" }, { class: "icon-button", "aria-label": opener, "data-tip": opener }, actGlyph("open", 18)));
 }
 
 function pictureOf(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
@@ -2076,7 +2086,7 @@ function pictureOf(reading: NonNullable<Workspace["reading"]>, source: Extract<S
 	const cited = page === source.pageOrSlide;
 	const shown = cited ? source.picture : (reading.drawn[page] ?? null);
 	if (typeof shown === "object" && shown !== null) {
-		return pagePicture(shown, source.file, source.unit, page, cited);
+		return pagePicture(shown, source.file, source.unit, page);
 	}
 	const size = source.picture === null ? "" : `aspect-ratio: ${String(source.picture.width)} / ${String(source.picture.height)}`;
 	return h("div", { class: "picture-wait", role: "status", style: size }, shown ?? `Drawing ${source.unit} ${String(page)}…`);
@@ -2107,22 +2117,26 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
-		notes && h("p", { class: "part-label" }, "Speaker notes"),
-		h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)) }, citedWords(source.marked)),
-		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
-		pictured && h("p", { class: "reader-label" }, onCited ? (notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`) : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
-		pictured && pictureOf(reading, source),
-		pictured && keyed("pager", pager(reading, source)),
+		onCited && notes && h("p", { class: "part-label" }, "Speaker notes"),
+		onCited && h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)) }, citedWords(source.marked)),
+		onCited && h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
+		onCited && pictured && h("p", { class: "reader-label" }, notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`),
+		pictured && keyed("picture", pictureOf(reading, source)),
+		pictured && keyed("page-acts", openButton(source.file)),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
-		pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: onCited ? "picture-note" : "note-room" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
+		onCited && pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: "picture-note" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
 		!pictured && textPage(source),
+		...(onCited ? [] : turnedWords(reading)),
 	);
 }
 
 function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): Node {
 	const { citation, page, source } = reading;
 	const file = source?.shown === "source" ? source.file : citation.file;
-	const turning = source?.shown === "source" && source.picture !== null ? pageKeys(source.pageCount, page !== source.pageOrSlide && reading.drawn[page] === undefined) : {};
+	const pictured = source?.shown === "source" && source.picture !== null ? source : undefined;
+	const turning = pictured === undefined ? {} : pageKeys(pictured.pageCount, page !== pictured.pageOrSlide && reading.drawn[page] === undefined);
+	const ofNotes = source?.shown === "source" && source.part === "notes" && page === source.pageOrSlide ? ` · ${speakerNotes}` : "";
+	const place = source?.shown === "source" ? `${pageAt(source.unit, page, source.pageCount)}${ofNotes}` : where(citation);
 	return withBehaviour(
 		h(
 			"aside",
@@ -2130,8 +2144,9 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title", ...headingAt(2), dir: direction(file) }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place" }, headline(citation, source))),
-				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
+				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(file) }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), pictured === undefined ? h("small", { class: source?.shown === "source" ? "where" : "place", id: "beside-page" }, place) : pageLine(place, pageBox(pictured.unit, page, pictured.pageCount), ofNotes !== "" && h("span", { class: "of-class", "aria-hidden": "true" }, ofNotes.trim()))),
+				...(pictured === undefined ? [] : pageArrows(pictured.unit, page, pictured.pageCount)),
+				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "aria-describedby": "beside-name beside-page", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
 			h("div", pageArea(file), source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
 		),
@@ -2218,9 +2233,6 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 	const loaded = page?.shown === "page" ? page : undefined;
 	const pageCount = loaded?.pageCount ?? viewing.pageCount;
 	const { unit } = viewing;
-	const where = `${unit === "slide" ? "Slide" : "Page"} ${String(viewing.page)} of ${String(pageCount)}`;
-	const step = (by: -1 | 1, tip: string, name: IconName): Node =>
-		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(viewing.page + by < 1 || viewing.page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
 	const body =
 		page === undefined
 			? h("p", { class: "waiting", role: "status", "data-enter": `file-${viewing.id}-${String(viewing.page)}`, "data-enter-delay": "200" }, `Opening ${unit} ${String(viewing.page)}\u2026`)
@@ -2229,11 +2241,8 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 				: h(
 						"div",
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
-						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide, false),
-						loaded.picture !== undefined && loaded.text.trim() !== "" && h("p", { class: "reader-label" }, `Text on this ${loaded.unit}`),
-						loaded.text.trim() === ""
-							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
-							: textPage({ before: loaded.text, marked: "", after: "" }),
+						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide),
+						...pageWords(loaded.unit, loaded.text, loaded.picture !== undefined),
 					);
 	return withBehaviour(
 		h(
@@ -2242,10 +2251,9 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title", ...headingAt(2), dir: direction(viewing.file) }, viewing.file), h("div", { class: "where" }, h("span", { class: "sr-only", "aria-live": "polite" }, where), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${apart(viewing.className)}`))),
-				step(-1, `Previous ${unit}`, "prev"),
-				step(1, `Next ${unit}`, "next"),
-				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "data-tip": "Close  Esc" }, icon("close", 16)),
+				h("div", { class: "source-name" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(viewing.file) }, viewing.file), pageLine(pageAt(unit, viewing.page, pageCount), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${apart(viewing.className)}`))),
+				...pageArrows(unit, viewing.page, pageCount),
+				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "aria-describedby": "beside-name beside-page", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
 			h("div", pageArea(viewing.file), body),
 		),
