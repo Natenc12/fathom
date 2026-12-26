@@ -336,7 +336,7 @@ export type Message =
 	| { kind: "guideAnswer" };
 
 export type Voice =
-	| { phase: "starting" }
+	| { phase: "starting"; lastWordsDue?: true }
 	| { phase: "listening"; level: number }
 	| { phase: "finishing" }
 	| { phase: "unavailable"; message: string };
@@ -1539,11 +1539,19 @@ export function hearing(now: Workspace): boolean {
 	return listeningNow(now) || now.voice?.phase === "finishing";
 }
 
+export function lastWordsDue(now: Workspace): boolean {
+	return now.voice?.phase === "finishing" || (now.voice?.phase === "starting" && now.voice.lastWordsDue === true);
+}
+
+function stoppedListening(now: Workspace): Step {
+	return { workspace: { ...now, voice: now.voice?.phase === "listening" || lastWordsDue(now) ? { phase: "finishing" } : undefined }, requests: [{ call: "stopListening" }] };
+}
+
 export function wantsWords(now: Workspace, heard: Heard): boolean {
 	if (heard.heard !== "text") {
 		return false;
 	}
-	return now.voice?.phase === "listening" || (now.voice?.phase === "finishing" && heard.final);
+	return now.voice?.phase === "listening" || (lastWordsDue(now) && heard.final);
 }
 
 export function cannotAsk(now: Workspace, className: string): boolean {
@@ -3626,7 +3634,7 @@ function heard(now: Workspace, what: Heard): Workspace {
 		case "stopped":
 			return listeningNow(now) ? { ...now, voice: undefined } : now;
 		case "text":
-			return wantsWords(now, what) && what.final ? { ...now, voice: undefined } : now;
+			return wantsWords(now, what) && what.final ? { ...now, voice: now.voice?.phase === "starting" ? { phase: "starting" } : undefined } : now;
 	}
 }
 
@@ -4727,14 +4735,14 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return listeningNow(now)
-				? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] }
-				: { workspace: { ...now, voice: { phase: "starting" }, modes: false, adding: undefined }, requests: [{ call: "startListening" }] };
+				? stoppedListening(now)
+				: { workspace: { ...now, voice: { phase: "starting", ...(lastWordsDue(now) ? { lastWordsDue: true } : {}) }, modes: false, adding: undefined }, requests: [{ call: "startListening" }] };
 		case "unlisten":
-			return listeningNow(now) ? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] } : { workspace: now };
+			return listeningNow(now) ? stoppedListening(now) : { workspace: now };
 		case "heard":
 			return { workspace: heard(now, message.heard) };
 		case "listeningEnded":
-			return { workspace: now.voice?.phase === "finishing" ? { ...now, voice: undefined } : now };
+			return { workspace: lastWordsDue(now) ? { ...now, voice: now.voice?.phase === "starting" ? { phase: "starting" } : undefined } : now };
 		case "clock": {
 			const ticked = { ...now, clock: message.clock };
 			const newDay = now.clock !== undefined && new Date(now.clock.at).toDateString() !== new Date(message.clock.at).toDateString();

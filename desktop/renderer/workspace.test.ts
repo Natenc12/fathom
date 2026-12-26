@@ -5323,7 +5323,7 @@ test("voice input (brief): leaving the question box for another tab, Home or Sea
 	const stopped = run(now, { kind: "unlisten" }).workspace;
 	const restarted = run(stopped, clicked(micButton(stopped))).workspace;
 	const late = run(restarted, { kind: "heard", heard: { heard: "level", level: 0.9 } }).workspace;
-	assert.deepEqual(late.voice, { phase: "starting" });
+	assert.deepEqual(late.voice, { phase: "starting", lastWordsDue: true });
 });
 
 test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
@@ -5337,7 +5337,7 @@ test("voice input (approved preview): while listening the suggested question and
 	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
 });
 
-test("voice input (review): words are wanted only from the live session or the last words after a stop, never after a send, a start in progress or leaving the box", () => {
+test("voice input (review): words are wanted only from the live session or the last words after a stop, also when the microphone was pressed again before they came, never after a send, a fresh start in progress or leaving the box", () => {
 	const text = (final: boolean): Message => ({ kind: "heard", heard: { heard: "text", text: "what is base flow", final } });
 	const words = (now: Workspace, final: boolean): boolean => wantsWords(now, { heard: "text", text: "x", final });
 	const live = listening();
@@ -5349,7 +5349,12 @@ test("voice input (review): words are wanted only from the live session or the l
 	assert.equal(run(stopped, text(true)).workspace.voice, undefined);
 
 	const restarted = run(stopped, clicked(micButton(stopped))).workspace;
-	assert.equal(words(restarted, true), false);
+	assert.equal(words(restarted, false), false);
+	assert.equal(words(restarted, true), true);
+	const caughtUp = run(restarted, text(true)).workspace;
+	assert.deepEqual(caughtUp.voice, { phase: "starting" });
+	assert.equal(words(caughtUp, true), false);
+	assert.equal(words(run(restarted, { kind: "listeningEnded" }).workspace, true), false);
 
 	const sentAlready = ask(live, "what is base flow").workspace;
 	assert.equal(words(sentAlready, true), false);
