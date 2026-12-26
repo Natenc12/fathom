@@ -68,6 +68,44 @@ class TestPdfHappyPath:
 
         assert [u.page_or_slide for u in units] == [1, 3]
 
+    @pytest.mark.parametrize(
+        ("drawn", "read"),
+        [
+            ("12 0 (6.02 x 10) 8 4 (23) 12 0 ( items)", "6.02 x 10²³ items"),
+            ("12 0 (about 10) 8 4 (-) 8 4 (15) 12 0 ( m)", "about 10⁻¹⁵ m"),
+            ("12 0 (CO) 8 -2 (2) 12 0 ( gas)", "CO₂ gas"),
+            ("12 0 (SO) 8 -2 (4) 8 4 (2-) 12 0 ( ion)", "SO₄²⁻ ion"),
+            ("12 0 (the 1) 8 4 (st) 12 0 ( page)", "the 1st page"),
+            ("12 0 (x) 8 4 (2n) 12 0 ( up)", "x2n up"),
+            ("12 0 (Figure ) 8 4 (12) 12 0 ( flow)", "Figure 12 flow"),
+            ("12 0 (Room) 8 0 (12) 12 0 ( now)", "Room12 now"),
+            ("12 0 (Room) 12 4 (12) 12 0 ( now)", "Room12 now"),
+            ("12 0 (about 2) 8 4 (1) 12 0 (/) 8 -2 (2) 12 0 ( cups)", "about 21/2 cups"),
+            ("12 0 (about 2) 8 4 (1) 8 -2 (2) 12 0 ( cups)", "about 212 cups"),
+        ],
+    )
+    def test_only_a_small_number_set_against_a_word_reads_as_raised_or_lowered(
+        self, pdf_factory, drawn, read
+    ):
+        path = pdf_factory("raised.pdf", ["words"])
+        writer = PdfWriter(clone_from=path)
+        [page] = writer.pages
+        content = page.get_contents()
+        font = re.search(rb"/\S+(?= [\d.]+ Tf)", content.get_data())[0].decode()
+        pieces = re.findall(r"(\d+) (-?\d+) (\(.*?\))", drawn)
+        moved = 0
+        shown = ""
+        for size, height, text in pieces:
+            shown += f"{font} {size} Tf 0 {int(height) - moved} Td {text} Tj "
+            moved = int(height)
+        content.set_data(f"BT 72 700 Td {shown}ET".encode())
+        page[NameObject("/Contents")] = content
+        writer.write(path)
+
+        [unit] = parse_file(path)
+
+        assert unit.text.strip() == read
+
     @pytest.mark.parametrize("nested", [False, True])
     @pytest.mark.parametrize("found_there", ["nothing", "null", "a number", "an empty page"])
     def test_a_page_that_cannot_be_found_keeps_its_number_as_it_does_where_pages_are_drawn(
@@ -276,6 +314,56 @@ class TestPptxHappyPath:
             "Recharge zone",
         ]
 
+    def test_raised_and_lowered_characters_are_written_as_raised_and_lowered(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        frame = slide.shapes.add_textbox(0, 0, 100, 100).text_frame
+        for number, runs in enumerate(
+            [
+                [("6.02 × 10", 0), ("2", 30000), ("3", 30000), (" and 10", 0), ("-15 ", 30000)],
+                [("CO", 0), ("2", -25000), (" and SO", 0), ("4", -25000), ("2-", 30000)],
+                [("T", 0), ("max", -25000), (", K", 0), ("d", -25000), (", e", 0), ("Qt", 30000)],
+                [("the 1", 0), ("st", 30000), (" river", 0), ("1", 30000), ("2", 30000)],
+                [
+                    ("Acme", 0),
+                    ("®", 30000),
+                    (" lakes", 0),
+                    ("1,2", 30000),
+                    (" x", 0),
+                    ("x²", 30000),
+                ],
+                [("Only small words", 30000)],
+                [("odd", "high"), (" value", "0")],
+            ]
+        ):
+            paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
+            _add_runs(paragraph, runs)
+        table = slide.shapes.add_table(1, 1, 0, 0, 100, 100).table
+        _add_runs(table.cell(0, 0).text_frame.paragraphs[0], [("m", 0), ("3", "30%")])
+        [said_first] = slide.notes_slide.notes_text_frame.paragraphs
+        _add_runs(said_first, [("Say 10", 0), ("5", 30000)])
+        said_first.add_line_break()
+        _add_runs(said_first, [("slowly", 0)])
+        path = tmp_path / "raised.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        own, _, said = unit.text.partition("\n\nSpeaker notes:\n")
+        assert own.split("\n") == [
+            "6.02 × 10²³ and 10⁻¹⁵ ",
+            "CO₂ and SO₄²⁻",
+            "Tₘₐₓ, K_(d), e^(Qt)",
+            "the 1st river¹²",
+            "Acme® lakes^(1,2) x^(x²)",
+            "Only small words",
+            "odd value",
+            "Row 1: m³",
+        ]
+        assert said == "Say 10⁵\vslowly"
+
     def test_a_slide_number_adds_no_text(self, tmp_path):
         from lxml import etree
         from pptx import Presentation as PresentationBuilder
@@ -322,6 +410,14 @@ _DGM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 _A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 _P_URI = "http://schemas.openxmlformats.org/presentationml/2006/main"
+
+
+def _add_runs(paragraph, runs):
+    for text, baseline in runs:
+        run = paragraph.add_run()
+        run.text = text
+        if baseline:
+            run._r.get_or_add_rPr().set("baseline", str(baseline))
 
 
 def _add_equation(paragraph):

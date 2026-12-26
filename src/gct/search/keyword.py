@@ -14,6 +14,8 @@ DEFAULT_K = 5
 
 _WORD = re.compile(r"[^\W_]+")
 
+_SCRIPT = re.compile(r"(?<=\w)(?:[\^_]\((\w+)\)|\^(?=\w))")
+
 _STOP_WORDS = frozenset(
     """
     a about an and any are as at be been being but by could did do does doing for from had has
@@ -74,7 +76,7 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
         index.execute("CREATE VIRTUAL TABLE asked_tokens USING fts5vocab (asked, instance)")
         index.executemany(
             "INSERT INTO class_index (rowid, search_text) VALUES (?, ?)",
-            [(number, passage.search_text) for number, passage in enumerate(passages)],
+            [(number, _level(passage.search_text)) for number, passage in enumerate(passages)],
         )
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
         lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
@@ -124,13 +126,17 @@ def _rarity(pages: int, pages_with_word: int) -> float:
     return rarity if rarity > 0.0 else _LEAST_RARITY
 
 
+def _level(text: str) -> str:
+    return _SCRIPT.sub(r"\1", text)
+
+
 def has_words(question: str) -> bool:
     return bool(_WORD.search(comparable(question)))
 
 
 def _words(question: str) -> list[str]:
     words: dict[str, str] = {}
-    for word in _WORD.findall(_CONTRACTION.sub(" ", comparable(question))):
+    for word in _WORD.findall(_CONTRACTION.sub(" ", _level(comparable(question)))):
         if word.lower() not in _STOP_WORDS or (len(word) > 1 and word.isupper()):
             words.setdefault(word.lower(), word)
     return list(words.values())

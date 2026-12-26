@@ -36,7 +36,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.enum.dml import MSO_THEME_COLOR
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pptx.util import Inches
+from pptx.util import Inches, Pt
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
@@ -709,6 +709,47 @@ def test_a_slide_draws_words_on_either_side_of_a_line_break_apart(tmp_path: Path
     broken = drawn("break.pptx", "Peak\vflow", "Base\vflow\n\v\nEnd")
 
     assert broken == drawn("spaces.pptx", "Peak flow", "Base flow\n\nEnd")
+
+
+def test_a_slide_draws_raised_and_lowered_characters_smaller_and_off_the_line(tmp_path: Path):
+    def ink(baseline: int) -> tuple[int, int]:
+        def add(slide) -> None:
+            box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+            paragraph = box.text_frame.paragraphs[0]
+            paragraph.add_run().text = "."
+            run = paragraph.add_run()
+            run.text = "H"
+            run.font.size = paragraph.runs[0].font.size = Pt(40)
+            run._r.get_or_add_rPr().set("baseline", str(baseline))
+
+        picture = drawn_with(tmp_path / f"script{baseline}.pptx", 6, add).convert("L")
+        dark = picture.point(lambda shade: 255 if shade < 128 else 0).crop((125, 0, 1000, 600))
+        found = dark.getbbox()
+        assert found is not None
+        return found[1], found[3]
+
+    top, bottom = ink(0)
+    raised_top, raised_bottom = ink(30000)
+    lowered_top, lowered_bottom = ink(-25000)
+
+    assert raised_bottom < bottom - 5
+    assert lowered_top > top + 5
+    assert lowered_bottom > bottom + 2
+    assert raised_bottom - raised_top == pytest.approx(0.65 * (bottom - top), abs=2)
+
+
+def test_a_raised_number_costs_a_pdf_passage_none_of_its_marks(tmp_path: Path):
+    path = write_lines(tmp_path / "plain.pdf", "about 10-15 m wide")
+
+    [plain, raised] = [
+        drawing.draw_pages(
+            path.read_bytes(), ".pdf", [1], [drawing.WantedPassage(1, 1, 0, words)]
+        ).marks
+        for words in ("about 10-15 m wide", "about 10⁻¹⁵ m wide")
+    ]
+
+    assert len(plain[1]) == 1
+    assert raised == plain
 
 
 def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):

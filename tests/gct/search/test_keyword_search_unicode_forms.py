@@ -77,6 +77,28 @@ def test_a_plain_question_finds_a_page_in_another_unicode_form(
     assert _texts(library, class_id, question) == [page]
 
 
+@pytest.mark.parametrize(
+    ("page", "question"),
+    [
+        ("Rivers carry CO₂ away.", "CO2"),
+        ("Rivers carry H₂O away.", "What is H2O?"),
+        ("The peak is Tₘₐₓ here.", "Tmax"),
+        ("The constant K_(d) is small.", "Kd"),
+        ("One mole is 6.02 × 10²³ items.", "10^23"),
+        ("One mole is 6.02 × 10²³ items.", "10²³"),
+        ("One mole is 6.02 × 10^23 items.", "10^23"),
+        ("It holds water in the aquifer¹ all year.", "aquifer"),
+        ("It holds water in the aquifer^(1,2) all year.", "aquifer"),
+    ],
+)
+def test_a_plain_question_finds_raised_and_lowered_characters(
+    library: Library, class_id: str, page: str, question: str
+):
+    _save(library, class_id, page)
+
+    assert _texts(library, class_id, question) == [page]
+
+
 def test_a_passage_is_shown_and_cited_exactly_as_extracted(library: Library, class_id: str):
     page = "The area is x\u00b2 + \u00bd y, a modi\ufb01cation of the \ufb01rst rule."
     _save(library, class_id, page)

@@ -4,6 +4,7 @@ import ctypes
 import gc
 import io
 import os
+import re
 import unicodedata
 from collections import deque
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
@@ -28,7 +29,7 @@ from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.picture import Picture
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
-from gct.ingest.parse import paragraph_text, slide_shapes
+from gct.ingest.parse import Piece, joined, paragraph_pieces, slide_shapes
 
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
@@ -80,6 +81,9 @@ _ROUNDING = 0.17
 _LEVEL_INDENT = 1.6
 _BULLET_INDENT = 0.9
 _BULLET_GAP = 0.9
+_SCRIPT_SIZE = 0.65
+_RAISED_BY = 0.33
+_LOWERED_BY = 0.14
 _LINE_GAP_MAX_FRACTION = 0.5
 _COLUMN_GAP_HEIGHTS = 3.0
 _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
@@ -271,7 +275,7 @@ def _comparable_characters(text: Sequence[str]) -> list[tuple[str, int]]:
         if character.isspace() or not character.isprintable() or character in "-\ufffd":
             continue
         for piece in unicodedata.normalize("NFKC", character).casefold():
-            if not piece.isspace():
+            if not piece.isspace() and piece != "\u2212":
                 folded.append((piece, at))
     return folded
 
@@ -770,7 +774,7 @@ def _paint_text(
 
 @dataclass(frozen=True)
 class _Line:
-    text: str
+    pieces: list[Piece]
     top: float
     height: float
     size: int
@@ -794,8 +798,8 @@ def _paint_frame_text(
     centred: bool = False,
     middle: bool = False,
 ) -> None:
-    paragraphs = [(each, paragraph_text(each)) for each in text_frame.paragraphs]
-    if not any(text for _, text in paragraphs):
+    paragraphs = [(each, paragraph_pieces(each._p)) for each in text_frame.paragraphs]
+    if not any(pieces for _, pieces in paragraphs):
         return
     width = max(10.0, box[2] - box[0] - 2 * inset)
     available = box[3] - box[1] - 2 * inset
@@ -823,13 +827,26 @@ def _paint_frame_text(
         font = _font(line.size, line.bold)
         left = box[0] + inset + line.indent
         room = width - line.indent
-        line_width = draw.textlength(line.text, font=font)
+        line_width = _width(line.pieces, line.size, line.bold)
         if line.alignment == PP_ALIGN.CENTER:
             left += (room - line_width) / 2
         elif line.alignment == PP_ALIGN.RIGHT:
             left += room - line_width
         top = box[1] + inset + max(0.0, drop) + line.top
-        draw.text((left, top), line.text, fill=line.colour, font=font)
+        for text, level in line.pieces:
+            if level == 0:
+                draw.text((left, top), text, fill=line.colour, font=font)
+            else:
+                rise = _RAISED_BY if level > 0 else -_LOWERED_BY
+                baseline = top + font.getbbox("x")[1] - font.getbbox("x", anchor="ls")[1]
+                draw.text(
+                    (left, baseline - rise * line.size),
+                    text,
+                    fill=line.colour,
+                    font=_script_font(line.size, line.bold),
+                    anchor="ls",
+                )
+            left += _width([(text, level)], line.size, line.bold)
         if line.bullet is not None:
             draw.text(
                 (box[0] + inset + line.indent - line.size * _BULLET_GAP, top),
@@ -881,7 +898,7 @@ def _layout(
 ) -> list[_Line]:
     lines: list[_Line] = []
     top = 0.0
-    for paragraph, text in paragraphs:
+    for paragraph, pieces in paragraphs:
         run = paragraph.runs[0] if paragraph.runs else None
         level = min(paragraph.level, 8)
         points = default_points
@@ -894,15 +911,14 @@ def _layout(
         size = max(6, round(points * pixels_per_point))
         bold = bool(run is not None and run.font.bold)
         colour = _run_colour(run, palette)
-        font = _font(size, bold)
         line_height = size * 1.25
-        if not text.strip():
+        if not any(text.strip() for text, _ in pieces):
             top += line_height
             continue
         bullet = _bullet(paragraph, shape, level, bulleted)
         indent = level * size * _LEVEL_INDENT + (size * _BULLET_INDENT if bullet else 0.0)
         alignment = _alignment(paragraph, shape, level, centred)
-        for number, wrapped in enumerate(_wrap(text, font, width - indent)):
+        for number, wrapped in enumerate(_wrap(pieces, size, bold, width - indent)):
             lines.append(
                 _Line(
                     wrapped,
@@ -920,11 +936,33 @@ def _layout(
     return lines
 
 
-def _wrap(text: str, font, width: float) -> Iterator[str]:
-    line = ""
-    for word in text.split():
-        candidate = f"{line} {word}" if line else word
-        if line and font.getlength(candidate) > width:
+def _script_font(size: int, bold: bool) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    return _font(round(size * _SCRIPT_SIZE), bold)
+
+
+def _width(pieces: Iterable[Piece], size: int, bold: bool) -> float:
+    return sum(
+        (_script_font(size, bold) if level else _font(size, bold)).getlength(text)
+        for text, level in pieces
+    )
+
+
+def _words(pieces: Iterable[Piece]) -> list[list[Piece]]:
+    words: list[list[Piece]] = [[]]
+    for text, level in pieces:
+        for number, part in enumerate(re.split(r"\s+", text)):
+            if number > 0:
+                words.append([])
+            if part:
+                words[-1].append((part, level))
+    return [word for word in words if word]
+
+
+def _wrap(pieces: Iterable[Piece], size: int, bold: bool, width: float) -> Iterator[list[Piece]]:
+    line: list[Piece] = []
+    for word in _words(pieces):
+        candidate = joined([*line, (" ", 0), *word]) if line else word
+        if line and _width(candidate, size, bold) > width:
             yield line
             line = word
         else:

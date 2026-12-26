@@ -54,6 +54,15 @@ pictures of pages and slides for the window.
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **A raised or lowered character stays raised or lowered in the text.** Otherwise 10²³ reads as 1023.
+  Where every character has a raised or lowered form in Unicode it is written with those (`10²³`,
+  `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `st`, `nd`, `rd`, `th` and marks such as ® stay plain. On
+  a slide PowerPoint says what is raised, and the slide's picture draws it so. A PDF does not say, so
+  only a number of up to three digits, with or without a sign, is written that way: it must be
+  smaller than the text it touches and sit above or below its line. Letters stay plain in a PDF, and so
+  does a number that looks like part of a fraction. Search folds these forms, so `CO2` finds `CO₂`,
+  `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added earlier keep the text
+  they were read with until they are deleted and added again.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
@@ -117,6 +126,8 @@ pictures of pages and slides for the window.
 - `src/gct/library/importer.py`: the import pipeline and its refusals.
 - `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits, and splits a
   slide's stored text at its notes heading.
+- `src/gct/ingest/pdf_text.py`: reads a PDF page's words, and which of its numbers are raised or lowered.
+- `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
