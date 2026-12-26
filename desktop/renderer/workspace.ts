@@ -722,13 +722,13 @@ function cancelledQuestion(now: Workspace, className: string, asked: Omit<Failed
 	const { question, mode, files } = asked;
 	const here = now.chosen === className && now.tab === "ask";
 	const typed = draftOf(now, className).trim();
-	if (typed !== "" && typed !== question) {
+	const elsewhere = now.chosen !== undefined && now.chosen !== className;
+	if ((typed !== "" && typed !== question) || (elsewhere && mode !== now.mode)) {
 		const names = filesOf(now, className).filter((file) => files.includes(file.id)).map((file) => file.filename);
 		const kept: KeptQuestion = { className, conversation: null, question, mode, files: names, stopped: true };
 		return mentioned(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true, leftByQuit: { files: names, withoutFiles: broughtBackWords(now, kept, false, false) } }), here ? "Stopped. Your question is kept in the chat." : `Stopped. Your question is kept in ${className}.`);
 	}
-	const elsewhere = now.chosen !== undefined && now.chosen !== className;
-	const back: Workspace = { ...withDraft(now, className, question), aimed: { ...now.aimed, [className]: files }, mode: mode === "practice" || elsewhere ? now.mode : mode };
+	const back: Workspace = { ...withDraft(now, className, question), aimed: { ...now.aimed, [className]: files }, mode: mode === "practice" ? now.mode : mode };
 	return mentioned(back, `Stopped. Your question is back in the message box${here ? "" : ` in ${className}`}.`);
 }
 
@@ -743,7 +743,8 @@ function cancelledGuide(now: Workspace, className: string, current: Guided): Ste
 	const boxFree = draftOf(now, className).trim() === "";
 	const back: Guided = { ...current, pending: undefined, ...(words === null || boxFree ? {} : { how: "write", typed: words }) };
 	const guides = { ...now.guides, [className]: back };
-	return mentioned(words !== null && boxFree ? withDraft({ ...ended, guides }, className, words) : { ...ended, guides }, "Stopped. The guide is where it was.");
+	const where = now.chosen === className && now.tab === "ask" ? "" : ` in ${className}`;
+	return mentioned(words !== null && boxFree ? withDraft({ ...ended, guides }, className, words) : { ...ended, guides }, `Stopped. The guide${where} is where it was.`);
 }
 
 function guided(now: Workspace, view: GuideView): Step {

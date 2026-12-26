@@ -897,7 +897,8 @@ function composer(now: Workspace, className: string): Node {
 		h("span", {}, voice?.phase === "starting" ? "Starting…" : "Listening"),
 		h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
 	);
-	const stop = (): Node => keyed("stop", press("Stop", { kind: "stopAsk" }, { class: "stop-answer", "aria-label": "Stop", "data-tip": "Stop", ...(now.asking?.stopping === true ? { disabled: "" } : {}) }, icon("stop", 16)));
+	const stops = `Stop ${now.asking?.mode === "practice" ? "writing" : "answering"}${askingIn(now, className) ? "" : ` in ${now.asking?.className ?? ""}`}`;
+	const stop = (): Node => keyed("stop", press(stops, { kind: "stopAsk" }, { class: "stop-answer", "aria-label": stops, "data-tip": stops, ...(now.asking?.stopping === true ? { disabled: "" } : {}) }, icon("stop", 16)));
 	const elsewhere = askingElsewhere(now, className);
 	const stillAnswering = keyedIf("still-answering", elsewhere !== undefined && h("div", { class: "still-answering" }, h("span", { role: "status" }, elsewhere), stop()));
 	const send = askingIn(now, className) ? stop() : keyed("send", h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16)));
@@ -1727,7 +1728,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				{ class: "r-top" },
 				pips(session),
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
-				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
+				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", "data-one-click": "true", ...(busy(session) ? { disabled: "" } : {}) }),
 			),
 			questionCard(session),
 		),

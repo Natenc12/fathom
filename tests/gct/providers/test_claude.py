@@ -551,7 +551,7 @@ def _generating(model):
         except Exception as failure:
             ended.append(failure)
 
-    thread = threading.Thread(target=run)
+    thread = threading.Thread(target=run, daemon=True)
     thread.start()
     return thread, ended
 
@@ -571,7 +571,7 @@ def test_stopping_from_another_thread_ends_the_running_call_and_sends_none_after
 
     started = time.monotonic()
     model.stop()
-    thread.join()
+    thread.join(30)
 
     assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
     [failure] = ended
@@ -580,6 +580,14 @@ def test_stopping_from_another_thread_ends_the_running_call_and_sends_none_after
     assert stub.closed and stub.folder_existed_at_close
     with pytest.raises(ClaudeError, match=claude.STOPPED):
         model.generate(MESSAGES)
+
+
+def test_a_stop_after_the_answer_is_in_does_nothing(fake):
+    fake(_init(), _result("Rain falls [S1]."))
+    model = ClaudeGeneration()
+    assert model.generate(MESSAGES) == "Rain falls [S1]."
+
+    model.stop()
 
 
 def test_an_answer_that_arrived_before_the_stop_is_kept(fake, monkeypatch):

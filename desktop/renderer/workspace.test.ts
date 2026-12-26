@@ -3682,6 +3682,21 @@ test("map (goal): Quiz me in the topic panel opens Review with questions on that
 	assert.deepEqual(moved.requests, [{ call: "reviewOverview" }, { call: "startReview", className: given.hydrology, ticket: 2, scope: { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 } }]);
 });
 
+test("Quiz me on the topic of a quiz that was put aside goes back to it with the answer being typed", () => {
+	const quizOn = (now: Workspace, title: string): ReturnType<typeof run> => {
+		const map = run(now, { kind: "tab", tab: "map" }).workspace;
+		const chosen = run(map, clicked(topicRowNamed(map, title))).workspace;
+		return run(chosen, clicked(button(topicActions(chosen), "Quiz me")));
+	};
+	const asked = (ticket: number, id: number): Message => ({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [{ ...infiltrationCard, id }], total: 1, trouble: null } } });
+	const typing = run(quizOn(onMap().workspace, "Infiltration").workspace, asked(1, 5), { kind: "review", message: { kind: "typed", answer: "soil" } }).workspace;
+	const other = run(quizOn(typing, "Runoff and hydrographs").workspace, asked(2, 6)).workspace;
+	assert.equal(other.review.session?.typed, "");
+	const back = quizOn(other, "Infiltration");
+	assert.deepEqual(back.requests, [{ call: "reviewOverview" }]);
+	assert.equal(back.workspace.review.session, typing.review.session);
+});
+
 test("map (goal): an answer offers Where this sits once the map is known, and it opens the map on the topic its first cited page belongs to", () => {
 	const answeredOnce = run(inHydrology, { kind: "asked", view: given.answered(given.grounded) });
 	assert.equal(nodes(view(answeredOnce.workspace), (each) => each.attrs["aria-label"] === "Where this sits").length, 0);
@@ -6202,7 +6217,7 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 const cancelled: Message = { kind: "asked", view: { shown: "cancelled" } };
 const guideCancelled: Message = { kind: "guided", view: { shown: "cancelled" } };
 const toastWords = (now: Workspace): string[] => withClass(view(now), "toast-text").map(texts);
-const stopButton = (now: Workspace): Node => labelled(view(now), "Stop");
+const stopButton = (now: Workspace): Node => only(withClass(view(now), "stop-answer"));
 
 test("stop: while an answer is made Stop has Send's place, one press asks once and says Stopping…, and nothing else is sent or stopped", () => {
 	const asking = ask(inHydrology, "What is base flow?").workspace;
@@ -6242,8 +6257,34 @@ test("stop: other words in the box stay, and the question is kept on a card with
 	assert.deepEqual(run(typed, clicked(only(askAgainButtons(typed)))).requests.flatMap((each) => (each.call === "ask" ? [each.question] : [])), ["What is base flow?"]);
 });
 
+test("stop: from another class a question asked in another mode than the one shown is kept on its card, which asks again in its own mode", () => {
+	const exampleAsked = ask(run(inHydrology, { kind: "mode", mode: "example" }).workspace, "Sediment loss").workspace;
+	const guideAsked = ask(inGuideMode, "Sediment loss").workspace;
+	for (const [mode, asking, ends] of [["example", exampleAsked, cancelled], ["guide", guideAsked, guideCancelled]] as const) {
+		const away = run(asking, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "answer" }, { kind: "stopAsk" }, ends).workspace;
+		assert.equal(away.mode, "answer", mode);
+		assert.deepEqual(toastWords(away), ["Stopped. Your question is kept in Hydrology."], mode);
+		assert.deepEqual(unanswered(away), { ...leftByQuit, question: "Sediment loss", mode, stopped: true }, mode);
+		const back = run(away, { kind: "pick", className: given.hydrology }).workspace;
+		assert.equal(inBox(back), "", mode);
+		const again = run(back, clicked(only(askAgainButtons(back)))).requests.filter((each) => each.call === "ask" || each.call === "guide");
+		assert.deepEqual(again.map((each) => (each.call === "ask" ? each.mode : each.call)), [mode]);
+	}
+});
+
+test("stop: the button says what it stops, and in another class where", () => {
+	const label = (now: Workspace): (string | undefined)[] => [stopButton(now).attrs["aria-label"], stopButton(now).attrs["data-tip"]];
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	const practising = run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }).workspace;
+	const biology: Message = { kind: "pick", className: given.cellBiology };
+	assert.deepEqual(label(asking), ["Stop answering", "Stop answering"]);
+	assert.deepEqual(label(run(asking, biology).workspace), ["Stop answering in Hydrology", "Stop answering in Hydrology"]);
+	assert.deepEqual(label(practising), ["Stop writing", "Stop writing"]);
+	assert.deepEqual(label(run(practising, biology).workspace), ["Stop writing in Hydrology", "Stop writing in Hydrology"]);
+});
+
 test("stop: in another class the message box says where Fathom is still answering and offers Stop, and the question goes back to its own class", () => {
-	const away = run(ask(inHydrology, "What is base flow?").workspace, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "guide" }).workspace;
+	const away = run(ask(inHydrology, "What is base flow?").workspace, { kind: "pick", className: given.cellBiology }).workspace;
 	const line = (now: Workspace): string => texts(only(withClass(view(now), "still-answering")));
 	assert.equal(line(away), "Still answering your question in Hydrology.");
 	assert.equal(only(withClass(view(away), "send")).attrs["disabled"], "");
@@ -6255,7 +6296,6 @@ test("stop: in another class the message box says where Fathom is still answerin
 	assert.deepEqual(withClass(view(back), "still-answering"), []);
 	assert.equal(inBox(back), "");
 	assert.equal(draftOf(back, given.hydrology), "What is base flow?");
-	assert.equal(back.mode, "guide", "the mode of the class on screen stays");
 	assert.deepEqual(toastWords(back), ["Stopped. Your question is back in the message box in Hydrology."]);
 	const practising = run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, { kind: "pick", className: given.cellBiology }).workspace;
 	assert.equal(line(practising), "Still writing your practice problem in Hydrology.");
@@ -6295,6 +6335,8 @@ test("stop: a later step leaves the guide where it was, and gives back a try tha
 	assert.equal(inBox(chose), "");
 	assert.deepEqual(toastWords(chose), ["Stopped. The guide is where it was."]);
 	assert.equal(unanswered(chose), null);
+	const away = run(guiding, clicked(choiceAt(guiding, 1)), { kind: "pick", className: given.cellBiology }, { kind: "stopAsk" }, guideCancelled).workspace;
+	assert.deepEqual(toastWords(away), ["Stopped. The guide in Hydrology is where it was."]);
 
 	const typed = run(guiding, { kind: "draft", question: "It seeps up" }, { kind: "send", question: "It seeps up" }).workspace;
 	assert.equal(inBox(typed), "");

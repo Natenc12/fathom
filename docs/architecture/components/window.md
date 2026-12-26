@@ -177,13 +177,14 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
   being made, Stop has Send's place. In another class a line in the message box says where Fathom is
-  still answering, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither sends nor stops, and a second press does nothing
-  while the page says Stopping…. The question then goes back in its class's message box, with its mode
-  and picked files; if other words are there, they stay and the question is on its own card with Ask
-  again. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  still answering, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
+  sends nor stops, and a second press does nothing while the page says Stopping…. The question then
+  goes back in its class's message box, with its mode and picked files. If other words are there, or
+  another class is open in another mode, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
   leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
+  Only one question on a card is kept over a quit, so a second stopped one is lost then.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
@@ -276,7 +277,7 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A typed answer is not lost on the way.** What is typed under a worked example or practice problem
   stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
-  A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends.
+  A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
   With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
   it ends the review. End review always ends it.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
