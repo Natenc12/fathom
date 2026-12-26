@@ -2602,8 +2602,8 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
-function asRead(filename: string): string {
-	return filename.toLowerCase().normalize("NFC");
+function asRead(name: string): string {
+	return name.toLowerCase().normalize("NFC");
 }
 
 export function withoutEnding(filename: string): string {
@@ -2917,7 +2917,7 @@ function changeSent(now: Workspace, change: Change, words: string): Step {
 }
 
 function deletedWith(name: string): (held: Pending) => boolean {
-	return ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase();
+	return ({ target }) => target.kind === "class" && asRead(target.name) === asRead(name);
 }
 
 function deleteWaits(now: Workspace, name: string): boolean {
@@ -4530,7 +4530,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return waitForClass(now, owner(target));
 			}
 			if (target.kind === "class") {
-				const taken = (held: Pending): boolean => held.target.kind === "class" && held.target.name.toLowerCase() === next.toLowerCase();
+				const taken = (held: Pending): boolean => held.target.kind === "class" && asRead(held.target.name) === asRead(next);
 				const flushed = commitPending(now, (held) => taken(held) || (busyAnywhere(now) && owner(held.target) === target.name));
 				const sent = changeSent({ ...flushed.workspace, renaming: { target, refused: undefined } }, { renamed: target.name }, "The new name is saved as soon as Fathom finishes what it is doing.");
 				return joined(sent, { workspace: sent.workspace, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] });

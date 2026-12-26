@@ -53,6 +53,7 @@ from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, s
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
 from gct.search.combined import NEEDS_THE_MODEL
+from gct.text_forms import class_as_read
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
@@ -457,12 +458,14 @@ def _command(name: str, place: _Place, *rest: str) -> str:
     return shlex.join([*PROG.split(), name, *library, *rest])
 
 
-def _class(library: Library, place: _Place, name: str) -> LibraryClass:
+def _class(
+    library: Library, place: _Place, name: str, same: Callable[[str], str] = str.casefold
+) -> LibraryClass:
     classes = library.list_classes()
     wanted = name.strip()
     for matches in (
         [found for found in classes if found.name == wanted],
-        [found for found in classes if found.name.casefold() == wanted.casefold()],
+        [found for found in classes if same(found.name) == same(wanted)],
     ):
         if len(matches) == 1:
             return matches[0]
@@ -474,15 +477,15 @@ def _class(library: Library, place: _Place, name: str) -> LibraryClass:
             window=gone,
         )
     names = ", ".join(found.name for found in classes)
-    alike = [found.name for found in classes if found.name.casefold() == wanted.casefold()]
+    alike = [found.name for found in classes if same(found.name) == same(wanted)]
     if len(alike) > 1:
         raise _Stop(
-            f"More than one class matches {name!r}: {', '.join(alike)}. Type one exactly as it "
-            "is written, capital letters included."
+            f"More than one class matches {name!r}: {', '.join(alike)}. Copy the one you mean "
+            "from this list."
         )
     message = f"There is no class called {name!r} in this library. Its classes are: {names}."
-    prefix = f"{wanted} ".casefold()
-    spaced = [found for found in classes if found.name.casefold().startswith(prefix)]
+    prefix = f"{same(wanted)} "
+    spaced = [found for found in classes if same(found.name).startswith(prefix)]
     if spaced:
         message += f'\nA class name with spaces needs quotes around it, like "{spaced[0].name}".'
     raise _Stop(message, window=gone)
@@ -508,17 +511,17 @@ def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: 
     return 0
 
 
-def _refuse_capitals_clash(others: list[LibraryClass], wanted: str) -> None:
+def _refuse_a_name_that_reads_the_same(others: list[LibraryClass], wanted: str) -> None:
     for found in [] if wanted in {each.name for each in others} else others:
-        if found.name.casefold() == wanted.casefold():
+        if class_as_read(found.name) == class_as_read(wanted):
             raise _Stop(
-                f"There is already a class called {found.name!r}. Names that differ only in "
-                "capital letters are too easy to mix up; choose another name."
+                f"There is already a class called {found.name!r}, which reads the same as this "
+                "name. Choose another name."
             )
 
 
 def _new_class(library: Library, name: str) -> LibraryClass:
-    _refuse_capitals_clash(library.list_classes(), name.strip())
+    _refuse_a_name_that_reads_the_same(library.list_classes(), name.strip())
     return library.create_class(name)
 
 
@@ -543,7 +546,7 @@ def _list(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextI
 def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     refused = 0
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         for file in arguments.files:
             imported, message = _import_one(library, target, file)[:2]
             refused += not imported
@@ -598,7 +601,7 @@ def _import_one(
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:
     question = " ".join(arguments.question).strip()
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         asked, model = _asked(
             library,
             arguments.library,
@@ -880,7 +883,7 @@ def _questions(count: int) -> str:
 
 def _conversations(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         found = library.list_conversations(target.id)
     if not found:
         print(f"{target.name} has no conversations yet. Start one with:", file=out)
@@ -900,7 +903,7 @@ def _conversations(arguments: argparse.Namespace, _: Callable[[], Generation], o
 
 def _show(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         _refuse_unknown_conversation(library, arguments.library, target, arguments.number)
         exchanges = library.conversation(target.id, arguments.number)
     print(
