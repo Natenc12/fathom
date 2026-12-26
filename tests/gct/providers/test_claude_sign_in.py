@@ -2,8 +2,9 @@
 
 The window asks whether Claude is signed in on this Mac, and starts Claude's own sign-in when it is
 not. Both run the Claude program that answering uses. Here a small stand-in script plays that
-program, printing what the real one printed when it was probed; the real program never runs, and
-nothing signs in.
+program, printing what the real one printed when it was probed, and nothing signs in. One test runs
+the real program, for its status only, with a throwaway home and no way out, and never on a Mac,
+where it could still find the person's own login.
 """
 
 from __future__ import annotations
@@ -124,6 +125,8 @@ def test_claudes_own_program_names_only_an_address_its_answers_follow(
 ):
     """Answers leave the person's settings.json aside, so an address there is never used."""
     program = claude.claude_program()
+    if sys.platform == "darwin":
+        pytest.skip("on a Mac the program could read the person's own login")
     if program is None:
         pytest.skip("needs the program that comes with the Claude Agent SDK")
     settings = {"env": {"ANTHROPIC_BASE_URL": "http://claude.school.invalid:9"}}
