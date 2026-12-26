@@ -77,15 +77,14 @@ REPORTS_OFF = {
     "OTEL_TRACES_EXPORTER": "none",
     "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
     "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
+    "BUN_CONFIG_VERBOSE_FETCH": "",
 }
 
 CLI_ENV = {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"}
 SKILLS_OFF = ("design", "doctor", "plugin-authoring")
 NOTHING_KEPT = {"no-session-persistence": None}
 UNTITLED = {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
-CLI_SETTINGS = json.dumps(
-    {"skillOverrides": {name: "off" for name in SKILLS_OFF}, "env": REPORTS_OFF}
-)
+CLI_SETTINGS = json.dumps({"skillOverrides": {name: "off" for name in SKILLS_OFF}})
 
 INSTALL_HINT = (
     "The Claude Agent SDK is not installed. In the project folder run `uv sync --extra claude` "
@@ -280,6 +279,7 @@ class ClaudeGeneration:
                 verbatim_prompts=True,
                 extra_args=dict(NOTHING_KEPT),
                 env=options.env | UNTITLED,
+                settings=json.dumps(json.loads(options.settings) | {"env": REPORTS_OFF}),
             )
             try:
                 with anyio.fail_after(self._time_limit):
