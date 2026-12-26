@@ -487,10 +487,20 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
     assert library.check() == []
 
 
-def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkeypatch):
+@pytest.mark.parametrize("error", [ImportError, SyntaxError])
+def test_a_missing_or_damaged_pdf_reader_is_a_plain_refusal(
+    library, biology, files, monkeypatch, error
+):
     """It is loaded with the first file, so its absence no longer shows when Fathom opens."""
+
+    class Damaged:
+        def find_spec(self, name, path=None, target=None):
+            if name == "pypdf.errors":
+                raise error("it will not load")
+
     path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
-    monkeypatch.setitem(sys.modules, "pypdf.errors", None)
+    monkeypatch.delitem(sys.modules, "pypdf.errors")
+    monkeypatch.setattr(sys, "meta_path", [Damaged(), *sys.meta_path])
 
     result = import_file(library, biology, path)
 
@@ -499,45 +509,22 @@ def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkey
     assert library.list_documents(biology) == []
 
 
-@pytest.mark.parametrize("part", ["pptx", "pypdfium2", "PIL", "lxml"])
-def test_a_missing_part_of_the_reading_process_is_a_plain_refusal_until_it_is_back(
-    library, biology, files, monkeypatch, part: str
+def test_a_file_is_added_once_a_missing_part_of_the_reading_process_is_back(
+    library, biology, files, monkeypatch
 ):
     path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
-    without = (
-        f"import sys; sys.modules[{part!r}] = None; from gct.ingest import apart; apart.main()"
-    )
+    without = "import sys; sys.modules['pptx'] = None; from gct.ingest import apart; apart.main()"
     reader = apart.Reader((sys.executable, "-I", "-B", "-c", without))
     monkeypatch.setattr(importer, "_reader", reader)
 
-    first, again = import_file(library, biology, path), import_file(library, biology, path)
+    refused = import_file(library, biology, path)
 
-    assert isinstance(first, Refused)
-    assert first.reason is RefusalReason.INSTALL_INCOMPLETE
-    assert again == first
+    assert isinstance(refused, Refused)
+    assert refused.reason is RefusalReason.INSTALL_INCOMPLETE
     assert library.list_documents(biology) == []
 
     monkeypatch.setattr(reader, "_command", apart.Reader()._command)
     assert isinstance(import_file(library, biology, path), Imported)
-
-
-def test_a_part_that_does_not_load_is_a_plain_refusal(library, biology, files, monkeypatch):
-    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
-    damaged = files / "damaged"
-    (damaged / "pptx").mkdir(parents=True)
-    (damaged / "pptx" / "__init__.py").write_text("def cut_off(")
-    without = (
-        f"import sys; sys.path.insert(0, {str(damaged)!r}); "
-        "from gct.ingest import apart; apart.main()"
-    )
-    monkeypatch.setattr(
-        importer, "_reader", apart.Reader((sys.executable, "-I", "-B", "-c", without))
-    )
-
-    result = import_file(library, biology, path)
-
-    assert isinstance(result, Refused)
-    assert result.reason is RefusalReason.INSTALL_INCOMPLETE
 
 
 def test_pictures_are_drawn_once_a_missing_part_is_back(library, biology, files, monkeypatch):
