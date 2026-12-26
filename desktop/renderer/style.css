@@ -5005,9 +5005,10 @@ button.page-tile:hover {
 	display: none;
 }
 
-@container (width < 420px) {
+@container (width < 400px) {
 	.try .stop-check {
 		flex: none;
+		justify-content: center;
 		width: 36px;
 		padding: 0;
 	}

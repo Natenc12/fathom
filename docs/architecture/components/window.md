@@ -272,13 +272,17 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
-- **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands beside
-  "Checking…" under a worked example and a practice problem. The typed answer stays in its box, ready to
-  check again, and the cursor goes there. While a question is being added to Review, a Stop stands
-  beside that button among the answer's buttons, which stay in sight, and the button is back at Add to
-  Review afterwards. The question is saved whole or not at all. A verdict or question that was already
-  finished is shown. A notice says what was stopped.
-  (`desktop/renderer/workspace.ts`, `desktop/renderer/review.ts`, `desktop/renderer/view.ts`)
+- **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands between
+  the typed answer and "Checking…" under a worked example and a practice problem, so "Checking…" keeps
+  Check's place under the pointer. In a narrow window it is only its icon, so the answer can still be
+  read. The typed answer stays in its box, ready to check again, and the cursor goes there. While a
+  question is being added to Review, a Stop stands last among the answer's buttons, which stay in sight
+  and do not move, and the button is back at Add to Review afterwards. If the work ends while the cursor
+  is on Stop, the cursor goes to the typed answer, to the shown answer when it was right, or to the
+  Review button. The question is saved whole or not at all. A verdict or question that was already
+  finished is shown. A notice says what was stopped, and a new check takes its notice away.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/review.ts`, `desktop/renderer/view.ts`,
+  `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **A Stop that does not get through comes back.** When the call to stop an answer, a check, a question
   being added to Review or adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
   said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
@@ -479,8 +483,8 @@ it needs and draws what comes back.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
   `desktop/renderer/style.css`)
 - **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
-  four icons, New chat in the top bar, a chat's title and the button that hides the class list take
-  one press, so the cursor stays where that press put it, such as in the message box. On any button
+  four icons, New chat in the top bar, a chat's title, the button that hides the class list, and Check
+  under an example with its Stop take one press, so the cursor stays where that press put it, such as in the message box. On any button
   the second press does nothing when the first was on a different one, so a double click on a class on
   Home does not open a source on the page that came up. A button that stays in place, such as Next
   page, counts every press. So do two that move or are drawn anew, which `data-repeats` marks: the ×
