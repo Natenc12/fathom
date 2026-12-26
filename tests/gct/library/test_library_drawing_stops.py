@@ -14,7 +14,7 @@ from gct.ingest.apart import Drawer
 from gct.library import Library, importer, pictures
 
 NEVER_ENDS = "while True: pass"
-TAKES_ALL_MEMORY = "kept = [bytes(20_000_000)]\n            while True: kept.append(kept[0] + b'.')"
+TAKES_MUCH_MEMORY = "kept = [bytearray(b'.') * 20_000_000 for _ in range(50)]; time.sleep(20)"
 CRASHES = "os.abort()"
 
 SLIDES = 5
@@ -36,7 +36,7 @@ def drawer(
             "-I",
             "-c",
             f"""
-import os
+import os, time
 from gct.ingest import apart, pictures
 
 real = pictures.draw_each
@@ -88,11 +88,20 @@ def drawn(library: Library, document_id: str) -> list[int]:
     return [page for page in pages if library.page_picture(document_id, page) is not None]
 
 
-@pytest.mark.parametrize("how", [NEVER_ENDS, TAKES_ALL_MEMORY, CRASHES])
+@pytest.mark.parametrize(
+    ("how", "seconds"),
+    [(NEVER_ENDS, 1), (TAKES_MUCH_MEMORY, 60), (CRASHES, 1)],
+    ids=["never ends", "takes much memory", "crashes"],
+)
 def test_a_slide_that_stops_the_drawing_costs_only_its_own_picture(
-    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+    library: Library,
+    class_id: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    seconds: float,
 ):
-    monkeypatch.setattr(pictures, "_drawer", drawer(stops_at=(2, 4), how=how))
+    monkeypatch.setattr(pictures, "_drawer", drawer(stops_at=(2, 4), how=how, seconds=seconds))
 
     document_id = add_deck(library, class_id, tmp_path)
 
