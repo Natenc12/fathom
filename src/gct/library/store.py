@@ -785,8 +785,8 @@ class Library:
             raise LibraryError(_could_not_open(self.path)) from exc
         try:
             self._enforce_foreign_keys()
-            self._connection.execute("PRAGMA secure_delete = ON")
             self._connection.create_collation("NUMBERED", _natural_order)
+            self._connection.execute("PRAGMA secure_delete = ON")
             self._prepare()
         except BaseException:
             self._connection.close()
