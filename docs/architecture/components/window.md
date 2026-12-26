@@ -174,6 +174,15 @@ it needs and draws what comes back.
   apart from the one described next. A later Guide me step that failed is not such a question: its
   try stays in the guide, ready to send.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
+  being made, Stop has Send's place. In another class a line in the message box says where Fathom is
+  still answering, with the same Stop. Enter neither sends nor stops, and a second press does nothing
+  while the page says Stopping…. The question then goes back in its class's message box, with its mode
+  and picked files; if other words are there, they stay and the question is on its own card with Ask
+  again. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
+  that was already finished is shown and saved.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
   the answer, a refusal or an error the person has seen is in. At the next start a question still

@@ -846,6 +846,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "chat":
 		case "failed-chat":
 		case "askAgain":
+		case "stopAsk":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -1005,6 +1006,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				back.focus({ preventScroll: true });
 			} else if (held !== null && held === page.activeElement && held.getAttribute("disabled") !== null) {
 				owed = held;
+			}
+			if (cursor() === null && inside(held, ".stop-answer")) {
+				questionField()?.focus({ preventScroll: true });
 			}
 			followQuestion(root, before, now);
 		};

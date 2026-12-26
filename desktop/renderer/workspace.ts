@@ -109,6 +109,7 @@ export type Request =
 	| { call: "chooseFiles" }
 	| { call: "importFiles"; className: string; paths: string[]; batch: number }
 	| { call: "ask"; className: string; question: string; conversation: number | null; mode?: ExampleMode; files?: string[] }
+	| { call: "stopAsk" }
 	| { call: "keepQuestion"; question: KeptQuestion | null }
 	| { call: "keptQuestion" }
 	| { call: "keepDrafts"; drafts: Drafts }
@@ -167,7 +168,7 @@ export type Message =
 	| { kind: "guideStart"; question: string; fromAnswer?: true; followUp?: true }
 	| { kind: "send"; question: string }
 	| { kind: "draft"; question: string }
-	| { kind: "say"; text: string }
+	| { kind: "say"; text: string; fromBox?: true }
 	| { kind: "guideHow"; how: GuideHow }
 	| { kind: "guideTyped"; text: string }
 	| { kind: "guideSources" }
@@ -263,6 +264,7 @@ export type Message =
 	| { kind: "drop-over"; over: boolean }
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
+	| { kind: "stopAsk" }
 	| { kind: "addHere"; reply: number; question: string }
 	| { kind: "reask"; question: string; understoodAs: string | null };
 
@@ -301,8 +303,8 @@ export interface Guided {
 	question: string;
 	shown: { step: GuideHint; said: string | null }[];
 	step: GuideHint | undefined;
-	ended: Exclude<GuideView, GuideHint | { shown: "problem" } | { shown: "stopped" }> | undefined;
-	pending: { said: string | null } | undefined;
+	ended: Exclude<GuideView, GuideHint | { shown: "problem" } | { shown: "stopped" } | { shown: "cancelled" }> | undefined;
+	pending: { said: string | null; fromBox?: true } | undefined;
 	failed: string | undefined;
 }
 
@@ -332,6 +334,7 @@ export interface FailedAsk {
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
 	signedOut?: boolean;
+	stopped?: true;
 	fromAnswer?: boolean;
 	followUp?: boolean;
 }
@@ -393,7 +396,7 @@ export interface Workspace {
 	topicShut: Readonly<Record<string, boolean>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
-	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
+	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; stopping?: true; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
 	failedAsks: readonly FailedAsk[];
 	leftByQuit: { className: string; question: string; message: string; withoutFiles: string } | undefined;
 	waiting: KeptQuestion | undefined;
@@ -671,7 +674,7 @@ function stopsListening(now: Workspace): Request[] {
 	return listeningNow(now) ? [{ call: "stopListening" }] : [];
 }
 
-function guideStep(now: Workspace, className: string, guided: Guided, pending: { said: string | null }, move: GuideMove): Step {
+function guideStep(now: Workspace, className: string, guided: Guided, pending: NonNullable<Guided["pending"]>, move: GuideMove): Step {
 	const { step } = guided;
 	if (step === undefined) {
 		return { workspace: now };
@@ -714,6 +717,32 @@ function saidIfAway(now: Workspace, className: string, what: "question" | "pract
 	return now.chosen === className && now.tab === "ask" ? { workspace: now } : mentioned(now, `Your ${what} in ${className} was not answered. Go back to it to try again.`);
 }
 
+function cancelledQuestion(now: Workspace, className: string, asked: Omit<FailedAsk, "id" | "className" | "conversation" | "newChat" | "after" | "message">): Step {
+	const { question, mode, files } = asked;
+	const here = now.chosen === className && now.tab === "ask";
+	const typed = draftOf(now, className).trim();
+	if (typed !== "" && typed !== question) {
+		return mentioned(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true }), here ? "Stopped. Your question is kept in the chat." : `Stopped. Your question is kept in ${className}.`);
+	}
+	const elsewhere = now.chosen !== undefined && now.chosen !== className;
+	const back: Workspace = { ...withDraft(now, className, question), aimed: { ...now.aimed, [className]: files }, mode: mode === "practice" || elsewhere ? now.mode : mode };
+	return mentioned(back, `Stopped. Your question is back in the message box${here ? "" : ` in ${className}`}.`);
+}
+
+function cancelledGuide(now: Workspace, className: string, current: Guided): Step {
+	const ended = { ...now, asking: undefined };
+	const { step, pending, question, fromAnswer, followUp, files = [] } = current;
+	if (step === undefined) {
+		const closed = withoutGuide(ended, className);
+		return fromAnswer ? mentioned(closed, "Stopped.") : cancelledQuestion(closed, className, { question, mode: "guide", files, followUp });
+	}
+	const words = pending?.fromBox === true ? pending.said : null;
+	const boxFree = draftOf(now, className).trim() === "";
+	const back: Guided = { ...current, pending: undefined, ...(words === null || boxFree ? {} : { how: "write", typed: words }) };
+	const guides = { ...now.guides, [className]: back };
+	return mentioned(words !== null && boxFree ? withDraft({ ...ended, guides }, className, words) : { ...ended, guides }, "Stopped. The guide is where it was.");
+}
+
 function guided(now: Workspace, view: GuideView): Step {
 	const { asking } = now;
 	if (asking?.guide !== true) {
@@ -723,6 +752,9 @@ function guided(now: Workspace, view: GuideView): Step {
 	const current = now.guides[className];
 	if (current === undefined) {
 		return { workspace: { ...now, asking: undefined } };
+	}
+	if (view.shown === "cancelled") {
+		return cancelledGuide(now, className, current);
 	}
 	if (view.shown === "problem" || view.shown === "stopped") {
 		const ended = { ...now, asking: undefined, trouble: view.shown === "stopped" ? view.message : now.trouble };
@@ -844,6 +876,9 @@ export function waitingLine(now: Workspace, className: string): string {
 	if (asking === undefined) {
 		return "";
 	}
+	if (asking.stopping === true) {
+		return "Stopping…";
+	}
 	if (asking.begun !== true && importing !== undefined && importing.result === undefined && importing.steps.length > 0) {
 		return `Waiting for the files being added to ${importing.className}…`;
 	}
@@ -865,6 +900,14 @@ export function waitingLine(now: Workspace, className: string): string {
 			}
 			return asking.stage.citations === null || asking.stage.citations === 0 ? "Checking the answer…" : `Checking ${plural(asking.stage.citations, "citation")}…`;
 	}
+}
+
+export function askingElsewhere(now: Workspace, className: string): string | undefined {
+	const { asking } = now;
+	if (asking === undefined || asking.className === className) {
+		return undefined;
+	}
+	return asking.stopping === true ? "Stopping…" : asking.mode === "practice" ? `Still writing your practice problem in ${asking.className}.` : `Still answering your question in ${asking.className}.`;
 }
 
 export function guideLoading(now: Workspace, className: string): boolean {
@@ -945,11 +988,14 @@ function answered(now: Workspace, asked: AskView): Step {
 	const picked = now.asking?.picked;
 	const view: AskView =
 		picked !== undefined && (asked.shown === "answered" || asked.shown === "unsaved") ? { ...asked, reply: { ...asked.reply, pickedFiles: picked } } : asked;
-	if (view.shown === "problem" || view.shown === "stopped") {
+	if (view.shown === "problem" || view.shown === "stopped" || view.shown === "cancelled") {
 		if (now.asking !== undefined) {
 			const { className, question, mode = "answer", picked: names = [] } = now.asking;
 			const files = filesOf(now, className).filter((file) => names.includes(file.filename)).map((file) => file.id);
 			const ended = { ...now, asking: undefined };
+			if (view.shown === "cancelled") {
+				return mode === "practice" ? mentioned(ended, "Stopped. No practice problem was made.") : cancelledQuestion(ended, className, { question, mode, files });
+			}
 			const failed = withFailed(mode === "practice" ? ended : backInBox(ended, className, question), className, { question, message: view.message, mode, files, signedOut: view.shown === "problem" && view.signedOut === true });
 			return saidIfAway(failed, className, mode === "practice" ? "practice problem" : "question");
 		}
@@ -2292,7 +2338,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || current === undefined || text === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			return guideStep(now, chosen, current, { said: text }, "next");
+			return guideStep(now, chosen, current, { said: text, ...(message.fromBox === undefined ? {} : { fromBox: message.fromBox }) }, "next");
 		}
 		case "guideHow": {
 			const current = chosen === undefined ? undefined : now.guides[chosen];
@@ -2355,7 +2401,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || question === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const sent = now.guides[chosen]?.step !== undefined ? apply(now, { kind: "say", text: question }) : now.mode === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(now.guides[chosen]?.failed === undefined ? now : withoutGuide(now, chosen), chosen, question);
+			const sent = now.guides[chosen]?.step !== undefined ? apply(now, { kind: "say", text: question, fromBox: true }) : now.mode === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(now.guides[chosen]?.failed === undefined ? now : withoutGuide(now, chosen), chosen, question);
 			return sent.workspace === now ? sent : { ...sent, workspace: withDraft(sent.workspace, chosen, "") };
 		}
 		case "draft": {
@@ -2915,6 +2961,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return message.over === now.dropping ? { workspace: now } : { workspace: { ...now, dropping: message.over } };
 		case "drop":
 			return dropped(now, message.paths);
+		case "stopAsk":
+			return now.asking === undefined || now.asking.stopping === true ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stopping: true } }, requests: [{ call: "stopAsk" }] };
 		case "stop":
 			return unfinished(now) && !now.stopping ? { workspace: { ...now, stopping: true }, requests: [{ call: "stopImport" }] } : { workspace: now };
 	}

@@ -287,6 +287,43 @@ test("an import passes on which saved file was only partly read, and nothing els
 	assert.deepEqual(steps, [{ ...finished, partlyRead: "d-77e1" }, finished]);
 });
 
+test("Stop names the question that is running, an ask or a guide step, and sends nothing once it is answered", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	await calls.stopAsk();
+	assert.deepEqual(helper.ops(), []);
+
+	const asked = calls.ask("Hydrology", "What is base flow?", null);
+	void calls.stopAsk();
+	assert.deepEqual(helper.sent[1]?.fields, { op: "stop-ask", target: 100 });
+	helper.sent[0]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
+	assert.deepEqual(await asked, { shown: "cancelled" });
+	await calls.stopAsk();
+	assert.deepEqual(helper.ops(), ["ask", "stop-ask"]);
+
+	const guided = calls.guide("Hydrology", "What is base flow?", "next", []);
+	void calls.stopAsk();
+	assert.deepEqual(helper.sent[3]?.fields, { op: "stop-ask", target: 102 });
+	helper.sent[2]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
+	assert.deepEqual(await guided, { shown: "cancelled" });
+});
+
+test("the helper's word for a stopped question reaches the window as cancelled, not as a problem", async () => {
+	const standInProcess = `
+		const lines = require("node:readline").createInterface({ input: process.stdin });
+		lines.on("line", (line) => {
+			const { id } = JSON.parse(line);
+			process.stdout.write(JSON.stringify({ id, type: "reply", ok: false, result: {}, error: "Stopped.", error_kind: "stopped" }) + "\\n");
+		});
+	`;
+	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env }, () => undefined);
+	try {
+		assert.deepEqual(await new LibraryCalls(helper).ask("Hydrology", "What is base flow?", null), { shown: "cancelled" });
+	} finally {
+		await helper.stop();
+	}
+});
+
 test("an import with a refused file comes back done with each file's outcome, not as a problem", async () => {
 	const helper = new StandInHelper();
 	const missing = "/Users/student/Desktop/missing.pdf";
@@ -596,6 +633,7 @@ test("the preload gives the page only the forty-eight named calls, each on its o
 		"startListening",
 		"startReview",
 		"status",
+		"stopAsk",
 		"stopImport",
 		"stopListening",
 		"thumbnails",
@@ -643,6 +681,7 @@ test("the preload gives the page only the forty-eight named calls, each on its o
 	await bridge["startListening"]?.();
 	await bridge["stopListening"]?.();
 	await bridge["stopImport"]?.();
+	await bridge["stopAsk"]?.();
 	await bridge["renameClass"]?.("Hydrology", "Rivers");
 	await bridge["deleteClass"]?.("Hydrology");
 	await bridge["deleteFile"]?.("Hydrology", "d1");
@@ -695,6 +734,7 @@ test("the preload gives the page only the forty-eight named calls, each on its o
 		["tutor:start-listening"],
 		["tutor:stop-listening"],
 		["tutor:stop-import"],
+		["tutor:stop-ask"],
 		["tutor:rename-class", "Hydrology", "Rivers"],
 		["tutor:delete-class", "Hydrology"],
 		["tutor:delete-file", "Hydrology", "d1"],
@@ -1460,6 +1500,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.startListening]: [],
 		[channels.stopListening]: [],
 		[channels.stopImport]: [],
+		[channels.stopAsk]: [],
 		[channels.renameClass]: ["Hydrology", "Rivers"],
 		[channels.deleteClass]: ["Hydrology"],
 		[channels.deleteFile]: ["Hydrology", "d1"],
@@ -1560,6 +1601,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "move-conversation", class: "Hydrology", number: 1, to: "Geology" },
 			{ op: "conversations", class: "Hydrology" },
 			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example" },
+			{ op: "stop-ask", target: 112 },
 			{ op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" },
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },

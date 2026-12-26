@@ -33,7 +33,7 @@ from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, cli, helper, importer, pictures, store
 from gct.library.helper import READS, Helper, _Reply, _Request
 from gct.library.store import Exchange, SavedCitation
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 from gct.search.model import ModelMissingError
 
@@ -68,7 +68,7 @@ CHANGES = {
     "delete-file",
     "delete-conversation",
 }
-NEVER_WAIT = {"library-file", "status", "stop-import"}
+NEVER_WAIT = {"library-file", "status", "stop-import", "stop-ask"}
 
 Reply = dict[str, object]
 
@@ -295,6 +295,149 @@ def test_a_source_opens_while_a_file_is_imported_and_stop_still_stops_the_import
         "Hydrology": 1,
     }
     assert served.rest() == []
+
+
+class EndableModel(HeldModel):
+    """A model whose running reply ends as soon as it is stopped, as Claude's does."""
+
+    def __init__(self, failure: Exception) -> None:
+        super().__init__()
+        self.failure = failure
+        self.asked = 0
+        self.ended = False
+
+    def stop(self) -> None:
+        self.ended = True
+        self.release.set()
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.asked += 1
+        self.wait()
+        raise self.failure
+
+
+ASKING = [
+    ("ask", {"question": "What feeds base flow?"}),
+    ("ask", {"question": "What feeds base flow?", "mode": "example"}),
+    ("ask", {"question": "What feeds base flow?", "mode": "practice"}),
+    ("ask", {"question": "Why?", "conversation": 1}),
+    ("guide", {"question": "What feeds base flow?", "move": "next", "turns": []}),
+]
+ASKING_NAMES = ["answer", "example", "practice", "follow-up", "guide"]
+
+
+def questions_saved(course: Course) -> list[int]:
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        return [each.questions for each in library.list_conversations(hydrology.id)]
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_stopping_a_question_ends_the_running_reply_asks_for_no_other_and_saves_nothing(
+    op: str,
+    fields: dict[str, object],
+    failure: Exception,
+    course: Course,
+    serve: Callable[..., Served],
+):
+    model = EndableModel(failure)
+    served = serve(lambda: model)
+    served.send(op, **HYDROLOGY, **fields)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    replies = {str(each["id"]): each for each in [served.next(), served.next()]}
+
+    assert model.ended
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
+    assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
+    assert questions_saved(course) == [1]
+
+
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_a_reply_that_was_finished_when_stop_came_is_shown_and_saved(
+    op: str, fields: dict[str, object], course: Course, serve: Callable[..., Served]
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    finishing = {**fields, "conversation": None} if "conversation" in fields else fields
+    served.send(op, **HYDROLOGY, **finishing)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    assert served.next()["id"] == "stop-ask"
+    model.release.set()
+    [finished] = served.rest()
+
+    assert (finished["id"], finished["ok"]) == (op, True)
+    assert questions_saved(course) == ([1] if op == "guide" else [1, 1])
+
+
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_a_question_waiting_behind_an_import_is_stopped_at_once_and_never_begins(
+    op: str,
+    fields: dict[str, object],
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+    served.send(op, **HYDROLOGY, **fields)
+
+    served.send("stop-ask", target=op)
+    served.send("stop-ask", target=op)
+    stopped, *acknowledged = [served.next() for _ in range(3)]
+    held.release.set()
+
+    assert (stopped["id"], stopped["ok"], stopped["error_kind"]) == (op, False, "stopped")
+    assert [each["id"] for each in acknowledged] == ["stop-ask", "stop-ask"]
+    assert [each["id"] for each in served.rest()] == ["import"]
+    assert not model.started.is_set()
+    assert questions_saved(course) == [1]
+
+
+def test_stopping_a_question_that_is_not_there_changes_nothing(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+
+    for target in ("nothing", "import"):
+        served.send("stop-ask", target=target)
+        assert served.next()["result"] == {"target": target, "stopping": False}
+    served.send("stop-ask")
+    assert served.next()["ok"] is False
+    held.release.set()
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+
+
+def test_a_question_stopped_as_it_begins_never_reaches_the_model(serve: Callable[..., Served]):
+    choosing, model = Held(), EndableModel(RuntimeError("asked"))
+
+    def generator() -> Generation:
+        choosing.wait()
+        return model
+
+    served = serve(generator)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert choosing.started.wait(WAIT)
+    served.send("stop-ask", target="ask")
+    assert served.next()["id"] == "stop-ask"
+    choosing.release.set()
+    [stopped] = served.rest()
+
+    assert (stopped["id"], stopped["error_kind"]) == ("ask", "stopped")
+    assert model.asked == 0
 
 
 def test_a_read_sent_after_a_change_waits_for_it_even_while_claude_is_answering(

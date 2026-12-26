@@ -117,6 +117,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "ask":
 			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
+		case "stopAsk":
+			void tutor.stopAsk();
+			return;
 		case "keepQuestion":
 			void tutor.keepQuestion(request.question).catch(() => {
 				reply({ kind: "questionProblem", action: request.question === null ? "clear" : "save" });

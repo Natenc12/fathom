@@ -128,6 +128,7 @@ def test_every_new_operation_is_listed(
         "page",
         "rename-file",
         "stop-import",
+        "stop-ask",
     } <= set(listed.split(", "))
 
 
