@@ -192,10 +192,10 @@ def provider() -> str:
     unrequested = claude_unrequested() if choice == CLAUDE else None
     if unrequested is not None:
         raise _Stop(
-            f"This copy of Fathom runs from the git worktree {unrequested}, so it calls "
-            f"Claude only when asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use "
-            f"the free stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on "
-            "purpose."
+            f"This copy of Fathom runs from the git worktree {unrequested}, so it calls Claude "
+            f"only when asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use "
+            f"the free stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's "
+            "login on purpose."
         )
     return choice
 
