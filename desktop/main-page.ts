@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
+import { isDrafts, isKeptQuestion, type Keeping } from "./kept-question.ts";
 import type { KeepingImports } from "./kept-import.ts";
-import { isKeptQuestion, type Keeping } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
@@ -256,6 +256,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			});
 		},
 		[channels.keptQuestion]: () => savedQuestion(() => questions.unanswered(library)),
+		[channels.keepDrafts]: (_event, drafts) =>
+			isDrafts(drafts) ? savedQuestion(() => questions.keepDrafts(drafts)) : refused("Keeping what is typed needs the text for each class."),
+		[channels.keptDrafts]: () => savedQuestion(() => questions.drafts()),
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)

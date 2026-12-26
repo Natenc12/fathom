@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -59,6 +60,7 @@ WEAK_TITLES = frozenset(
 )
 _CONTINUED = re.compile(r"\((?:cont\.?|continued)\)$", re.IGNORECASE)
 _PAGE_NUMBER = re.compile(r"^(?:(?:page|slide|p\.?)\s*)?\d+(?:\s*(?:of|/)\s*\d+)?$", re.IGNORECASE)
+_ENDING = re.compile(r"\.(?:pdf|pptx)\Z")
 _NOT_WORD = re.compile(r"[\W_]+")
 
 
@@ -156,7 +158,8 @@ def _linkable(title: str) -> str | None:
 
 
 def natural_key(filename: str) -> list[tuple[int, int, str]]:
-    parts = re.split(r"(\d+)", filename.casefold())
+    name = unicodedata.normalize("NFC", filename.casefold())
+    parts = re.split(r"(\d+)", _ENDING.sub("", name))
     return [(0, int(part), "") if part.isdecimal() else (1, 0, part) for part in parts]
 
 

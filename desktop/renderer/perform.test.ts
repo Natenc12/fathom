@@ -45,6 +45,8 @@ function standIn(seen: Seen[]): TutorBridge {
 		keepQuestion: answer("keepQuestion"),
 		leftImport: answer("leftImport"),
 		keptQuestion: answer("keptQuestion"),
+		keepDrafts: answer("keepDrafts"),
+		keptDrafts: answer("keptDrafts"),
 		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),
 		showConversation: answer("showConversation"),
@@ -196,6 +198,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
 	leftImport: { call: "leftImport" },
+	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
 	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
@@ -279,7 +282,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -317,7 +320,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
-	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "copy", "startListening", "stopListening"];
+	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
 	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "look", "setLook", "setFrame"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
@@ -433,7 +436,7 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 
 test("failures when saving, clearing or restoring a pending question reach the window without the file path", async () => {
 	const failed = () => Promise.reject(new Error("EIO: /private/folder/question.json"));
-	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed };
+	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed, keepDrafts: failed };
 	const messages: Message[] = [];
 	const send = (request: Request): void => {
 		performOne(request, (message) => messages.push(message), tutor, clipboard, immediate);
@@ -441,11 +444,13 @@ test("failures when saving, clearing or restoring a pending question reach the w
 	send({ call: "keepQuestion", question: { className: "Hydrology", conversation: null, question: "Why?", mode: "answer", files: [] } });
 	send({ call: "keepQuestion", question: null });
 	send({ call: "keptQuestion" });
+	send({ call: "keepDrafts", drafts: { Hydrology: "Why?" } });
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(messages, [
 		{ kind: "questionProblem", action: "save" },
 		{ kind: "questionProblem", action: "clear" },
 		{ kind: "questionProblem", action: "restore" },
+		{ kind: "questionProblem", action: "draft" },
 	]);
 });
 
