@@ -269,7 +269,7 @@ test("screen reader: a review that cannot start and an answer that cannot be che
 	const onAsk = check(run(checking, { kind: "tab", tab: "ask" }).workspace, signedOut);
 	assert.deepEqual([spoken(onAsk), withClass(view(onAsk), "banner").length], ["Not checked.", 1], "away from Review the banner says why");
 	const again = run(check(checking, problem), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
-	assert.equal(spoken(again), "", "a second try leaves the first failure in the line");
+	assert.equal(spoken(again), "Checking your answer. You can stop it.", "a second try leaves the first failure in the line");
 });
 
 test("screen reader: a check that is stopped is said as stopped, once, and a grade for a review put aside, or for one that was ended, is said once with its class", () => {

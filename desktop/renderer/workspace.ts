@@ -4234,6 +4234,9 @@ function reviewWords(before: Workspace, message: ReviewMessage, now: Workspace):
 	if ((message.kind === "graded" || message.kind === "started") && (message.view.shown === "problem" || message.view.shown === "stopped")) {
 		return failureWords(before, now, message.view, message.kind === "graded" ? "Not checked." : "Review did not start.");
 	}
+	if (session.phase === "checking") {
+		return checkingWords;
+	}
 	if (session.phase === "graded" && session.graded !== undefined) {
 		const { graded } = session;
 		return `${gradeLine(graded).replace(" \u00b7 ", ", ")}. Your notes say: \u201c${graded.quote}\u201d From ${graded.file}, ${where({ ...graded, number: 0 })}.`;
@@ -4246,6 +4249,7 @@ function reviewWords(before: Workspace, message: ReviewMessage, now: Workspace):
 	return undefined;
 }
 
+const checkingWords = "Checking your answer. You can stop it.";
 const undoIsThere = "Undo is available.";
 
 function endsSomething(message: Message): boolean {
@@ -4301,6 +4305,8 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): { class
 			const putAside = className === now.chosen && guideHere(now, className)?.id !== guide.id;
 			return { className, words: [putAside ? `Your guide on \u201c${guide.question}\u201d:` : "", guideWords(now, guide), view.notice ?? ""].filter((part) => part !== "").join(" ") };
 		}
+		case "check":
+			return now.worked === before.worked ? undefined : { className: chosen, words: checkingWords };
 		case "checked": {
 			const { className, conversation, view } = message;
 			if (view.shown === "cancelled") {
@@ -4357,7 +4363,8 @@ function movedOn(before: Workspace, message: Message, now: Workspace): boolean {
 	const asks = now.asking !== undefined && before.asking === undefined;
 	const reviewGoesOn = message.kind === "review" && ["begin", "answer", "next", "end"].includes(message.message.kind);
 	const notReadyNow = message.kind === "status" && now.claude?.state !== "ready" && now.announcement.startsWith(readyWords);
-	return now.chosen !== before.chosen || now.tab !== before.tab || notReadyNow || otherChat || asks || reviewGoesOn || message.kind === "removeFailed";
+	const checkEnded = (message.kind === "checked" || (message.kind === "review" && message.message.kind === "graded")) && unmarked(now.announcement).startsWith(checkingWords);
+	return now.chosen !== before.chosen || now.tab !== before.tab || notReadyNow || checkEnded || otherChat || asks || reviewGoesOn || message.kind === "removeFailed";
 }
 
 function keptAtStart(before: Workspace, now: Workspace): { className: string; words: string } | undefined {

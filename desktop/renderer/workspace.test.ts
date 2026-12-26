@@ -1813,11 +1813,14 @@ test("screen reader: shown steps and a checked try are said, and the same words 
 
 	const tried = (now: Workspace, verdict: "correct" | "not yet"): Workspace =>
 		run(now, { kind: "check", reply: 0, answer: "3" }, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict, feedback: "" } }).workspace;
-	const first = tried(example, "not yet");
-	const second = tried(first, "not yet");
+	const notYet = (reply: number): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply, view: { shown: "checked", verdict: "not yet", feedback: "" } });
+	const three = run(afterAnswers(given.solvedExample, given.solvedExample, given.solvedExample), ...[0, 1, 2].map((reply): Message => ({ kind: "check", reply, answer: "3" }))).workspace;
+	const first = run(three, notYet(0)).workspace;
+	const second = run(first, notYet(1)).workspace;
 	assert.equal(spoken(first), "Not yet.");
 	assert.equal(spoken(second), "Not yet.\u00a0");
-	assert.equal(spoken(tried(second, "not yet")), "Not yet.");
+	assert.equal(spoken(run(second, notYet(2)).workspace), "Not yet.");
+	assert.equal(spoken(tried(tried(example, "not yet"), "not yet")), "Not yet.");
 	assert.equal(spoken(tried(second, "correct")), "That is right.");
 	assert.deepEqual(spokenElsewhere(second, "Not yet"), []);
 	const failedTry = run(example, { kind: "check", reply: 0, answer: "3" }, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "problem", message: "Claude is busy." } }).workspace;
@@ -1826,6 +1829,21 @@ test("screen reader: shown steps and a checked try are said, and the same words 
 
 	const checking = run(example, { kind: "check", reply: 0, answer: "3" }, { kind: "fresh" }).workspace;
 	assert.equal(spoken(run(checking, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict: "correct", feedback: "" } }).workspace), "", "a try in a chat that is not open");
+});
+
+test("screen reader: that an answer is being checked and can be stopped is said once (issue 887), and is not said any more once the check has ended", () => {
+	const words = "Checking your answer. You can stop it.";
+	const checking = run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "3" }).workspace;
+	assert.deepEqual([spoken(checking), spokenElsewhere(checking, "Checking")], [words, []]);
+	assert.equal(spoken(run(checking, { kind: "check", reply: 0, answer: "3" }).workspace), words, "pressed again");
+	assert.equal(spoken(run(checking, { kind: "home" }).workspace), "", "elsewhere");
+	const ended = (view: CheckView): string => spoken(run(checking, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view }).workspace);
+	assert.equal(ended({ shown: "checked", verdict: "correct", feedback: "" }), "That is right.");
+	assert.equal(ended({ shown: "cancelled" }), "Stopped. Your answer was not checked.");
+	assert.equal(spoken(run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: " " }).workspace).includes("Checking"), false, "nothing to check");
+	const reviewed = run(reviewing(2), { kind: "review", message: { kind: "answer", answer: "soil" } }).workspace;
+	assert.deepEqual([spoken(reviewed), spokenElsewhere(reviewed, "Checking")], [words, []]);
+	assert.equal(spoken(run(reviewed, { kind: "review", message: { kind: "typed", answer: "x" } }).workspace), words);
 });
 
 test("screen reader: when files are in, how many were added is said once, with where to read about the others", () => {
@@ -9464,7 +9482,7 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 	for (const [work, ends, again] of [[trying, tryStopped, { kind: "check", reply: 0, answer: "0.2 million" }], [toReview, addStopped, reviewAdd]] as const) {
 		const stopped = run(work, deletes, ends).workspace;
 		assert.match(stopped.toast?.text ?? "", /^Deleted .*Stopped\. /);
-		saysOnce(run(stopped, again).workspace, "", `${again.kind} takes the words of the last stop away, and the delete beside them is not said again`);
+		saysOnce(run(stopped, again).workspace, again.kind === "check" ? "Checking your answer. You can stop it." : "", `${again.kind} takes the words of the last stop away, and the delete beside them is not said again`);
 	}
 	const deletesFile: Message = { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-1", filename: "notes.pdf" } };
 	const twoExamples = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "asked", view: given.answered(given.solvedExample, 4) }, deletesFile).workspace;

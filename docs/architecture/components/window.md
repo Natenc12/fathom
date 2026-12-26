@@ -505,7 +505,8 @@ it needs and draws what comes back.
   already in it is often not read out. So one status line, which nobody sees, is always in the page,
   and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
   shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
-  why any of these failed. It names the class when that is not the one on screen, and is
+  why any of these failed. That an answer is being checked, and that it can be stopped, is said when the
+  check starts. It names the class when that is not the one on screen, and is
   emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
   the line says only that it was not answered. A question that failed off screen, and anything that was
