@@ -4177,10 +4177,10 @@ test("a drop that adds files takes away what an earlier drop said, and no drop t
 	const deleted = run(inHydrology, { kind: "remove", target: elsewhere }).workspace;
 	assert.deepEqual(toast(deleted), ["Deleted membranes.pdfUndo"]);
 	const beside = run(deleted, drop("/a/readme.txt"));
-	assert.deepEqual(toast(beside.workspace), [`Deleted membranes.pdf ${onlyThese}Undo`]);
-	assert.deepEqual(toast(run(beside.workspace, drop("/a/readme.txt")).workspace), [`Deleted membranes.pdf ${onlyThese}Undo`]);
-	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf")).workspace), ["Deleted membranes.pdfUndo"]);
-	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf", "/a/readme.txt")).workspace), [`Deleted membranes.pdf ${skipped}Undo`]);
+	assert.deepEqual(toast(beside.workspace), [`Deleted membranes.pdf. ${onlyThese}Undo`]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/readme.txt")).workspace), [`Deleted membranes.pdf. ${onlyThese}Undo`]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf")).workspace), ["Deleted membranes.pdf.Undo"]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf", "/a/readme.txt")).workspace), [`Deleted membranes.pdf. ${skipped}Undo`]);
 	assert.deepEqual(run(beside.workspace, { kind: "undo" }).workspace.pending, []);
 	assert.deepEqual(toast(run(beside.workspace, { kind: "expired", id: deleted.ticket }, { kind: "expired", id: deleted.ticket }).workspace), []);
 });
