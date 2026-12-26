@@ -4517,7 +4517,7 @@ test("a file renamed to the name of one just deleted, in the same or other capit
 		return { id: removed.ticket, step: run(removed, { kind: "rename", name }) };
 	};
 
-	for (const name of ["watershed-notes.pdf", "Watershed-Notes.pdf"]) {
+	for (const name of ["watershed-notes.pdf", "Watershed-Notes.pdf", "Watershed-Notes"]) {
 		const { id, step } = renamedAfter(given.hydrology, name);
 		assert.deepEqual(step.requests, [
 			{ call: "deleteFile", className: given.hydrology, fileId: "d-1c0a", id },

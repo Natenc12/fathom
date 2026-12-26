@@ -795,7 +795,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
-			field?.setSelectionRange?.(0, field.value?.length ?? 0, "none");
+			const name = field?.value ?? "";
+			field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
 			return;
 		}
 		case "command": {
