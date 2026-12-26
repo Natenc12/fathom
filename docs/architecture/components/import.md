@@ -14,7 +14,9 @@ pictures of pages and slides for the window.
 - The helper's import operation calls the importer with the class and the file.
 - The importer checks the file, parses it, splits it into passages, and saves them through the
   library's store. It then prepares the passages for meaning search.
-- The window receives progress events while a file is read.
+- The window receives progress events while a file is read, and then how much of it is ready: the
+  first half is its pictures, the second half its passages prepared for meaning search, with
+  any that an earlier file still had waiting.
 - A file that cannot be read is refused with a plain reason, and nothing from it is saved.
 
 ## Key decisions and why
@@ -107,10 +109,10 @@ pictures of pages and slides for the window.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
-  window find a file by its name, so a different file with a taken name, whatever its capitals, is
-  saved with the next free number: `Lecture 5 (2).pdf`, then `(3)`. The same file added again is
-  recognised by its contents and adds nothing. A class that already holds two files of one name keeps
-  both names until one is renamed.
+  window find a file by its name, so a different file with a taken name, whatever its capitals or
+  the way its accents are stored, is saved with the next free number: `Lecture 5 (2).pdf`, then
+  `(3)`. The same file added again is recognised by its contents and adds nothing. A class that
+  already holds two files of one name keeps both names until one is renamed.
 
 ## Code files
 

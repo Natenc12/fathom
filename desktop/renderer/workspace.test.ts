@@ -954,7 +954,7 @@ test("files being added: the Files heading counts through the files chosen or dr
 	assert.equal(heading(dropped, given.hydrology), "Files2 files · 12 pages · 18 slides · Adding 1 of 2 files", "a dropped file that cannot be added is not counted");
 });
 
-test("a file whose last page is read says it is getting ready to search, with no full bar, until it is in", () => {
+test("a file whose last page is read says it is getting ready to search, then how far it is, until it is in", () => {
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
 	const read = (number: number): Message => ({ kind: "progress", progress: { batch: 1, step: "read", file: lab, unit: "page", number, of: 6 } });
 	const shown = (now: Workspace): { says: string; bar: Record<string, string> } => {
@@ -963,7 +963,13 @@ test("a file whose last page is read says it is getting ready to search, with no
 	};
 	const almost = run(addFiles(inHydrology).workspace, { kind: "chose", paths: [lab] }, read(5)).workspace;
 	assert.deepEqual(shown(almost), { says: "rivers-lab.pdfReading page 5 of 6", bar: { class: "fill", style: "width: 83%" } });
-	assert.deepEqual(shown(run(almost, read(6)).workspace), { says: "rivers-lab.pdfGetting it ready to search…", bar: { class: "fill moving" } });
+	const read6 = run(almost, read(6)).workspace;
+	assert.deepEqual(shown(read6), { says: "rivers-lab.pdfGetting it ready to search…", bar: { class: "fill moving" } });
+	const ready = run(read6, { kind: "progress", progress: { batch: 1, step: "ready", file: lab, percent: 40 } }).workspace;
+	assert.deepEqual(shown(ready), { says: "rivers-lab.pdfGetting it ready to search, 40%", bar: { class: "fill", style: "width: 40%" } });
+	const spoken = only(nodes(only(withClass(view(ready), "loading")), (node) => node.attrs["role"] === "status"));
+	const unspoken = nodes(spoken, (node) => node.attrs["aria-hidden"] === "true").map(texts);
+	assert.deepEqual(unspoken, [", 40%"], "a screen reader isn't told each new percent");
 });
 
 test("re-added file: a file already in the class shows the tutor's words, not Added, and is not counted as added", () => {
@@ -2445,9 +2451,9 @@ test("missing source: a citation whose passage is gone says so and still names t
 
 	const trouble = run(answered, clicked(only(cites(view(answered)))), {
 		kind: "source",
-		view: { shown: "stopped", className: given.hydrology, passageId: given.notesPage9.passageId, message: "The tutor lost touch with your library. Quit the app and open it again." },
+		view: { shown: "stopped", className: given.hydrology, passageId: given.notesPage9.passageId, message: "Fathom lost touch with your library. Quit Fathom and open it again." },
 	}).workspace;
-	assert.match(texts(only(withClass(view(trouble), "source-panel"))), /The tutor lost touch with your library\./);
+	assert.match(texts(only(withClass(view(trouble), "source-panel"))), /Fathom lost touch with your library\./);
 });
 
 test("missing source: a passage that was gone when the chat was opened is asked for again on a click, so a file added back opens", () => {
@@ -2499,7 +2505,7 @@ test("a slide already on screen stays when asking for its new picture meets trou
 	const cite = clicked(only(cites(view(answered)).filter((each) => texts(each) === "2")));
 	for (const trouble of [
 		{ shown: "problem", message: "Another window is using the library; close it and try again." },
-		{ shown: "stopped", message: "The tutor lost touch with your library. Quit the app and open it again." },
+		{ shown: "stopped", message: "Fathom lost touch with your library. Quit Fathom and open it again." },
 	] as const) {
 		const failure = { ...trouble, className: given.hydrology, passageId: given.slide7.passageId };
 		const kept = run(early, cite, { kind: "source", view: failure }).workspace;
@@ -2586,8 +2592,8 @@ test("exact evidence: a source that arrives for a citation no longer open is not
 });
 
 test("failed state: the tutor stopping, a status call that finds trouble, or the library not opening, shows its message in the quiet banner and nothing shows while all is well", () => {
-	const stopped = run(inHydrology, { kind: "stopped", message: "The tutor could not start properly. Quit the app and open it again." }).workspace;
-	assert.match(texts(only(withClass(view(stopped), "banner"))), /The tutor could not start properly\./);
+	const stopped = run(inHydrology, { kind: "stopped", message: "Fathom could not start properly. Quit Fathom and open it again." }).workspace;
+	assert.match(texts(only(withClass(view(stopped), "banner"))), /Fathom could not start properly\./);
 	const problem = run(opening, { kind: "status", view: { shown: "problem", message: "The library file could not be opened.", claude: { state: "unused" } } }).workspace;
 	assert.match(texts(only(withClass(view(problem), "banner"))), /The library file could not be opened\./);
 	const ready = run(inHydrology, { kind: "status", view: { shown: "ready", claude: { state: "unused" } } }).workspace;
@@ -2660,7 +2666,7 @@ test("history (vision 6, approved design): a class with no saved chats shows not
 	newChat(empty);
 	labelled(view(empty), `New chat in ${given.hydrology}`);
 
-	const message = "The conversations could not be listed: the library file is locked by another program.";
+	const message = "The chats could not be listed: the library file is locked by another program.";
 	const refused = listed(inHydrology, given.hydrology, 1, { shown: "problem", message });
 	assert.equal(texts(only(withClass(view(refused), "trouble"))), message);
 	assert.equal(texts(only(withClass(view(run(refused, { kind: "fold", className: given.hydrology }).workspace), "trouble"))), message, "folding hides why the chats are missing");
@@ -2965,7 +2971,7 @@ test("open failure (plan for vision 6): a chat the library cannot open shows the
 	assert.equal(sendButton(failed).attrs["disabled"], "");
 	assert.deepEqual(ask(failed, "Where is the gauge?").requests, []);
 
-	const lost = "The tutor lost touch with your library. Quit the app and open it again.";
+	const lost = "Fathom lost touch with your library. Quit Fathom and open it again.";
 	const stoppedWorkspace = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "stopped", message: lost } }).workspace;
 	const stopped = view(stoppedWorkspace);
 	assert.deepEqual(withClass(only(withClass(stopped, "chat")), "trouble"), []);
@@ -3597,7 +3603,7 @@ test("worked example (brief, prototype): a right answer unlocks every step and t
 	const wrong = after({ ...base, view: { shown: "checked", verdict: "not yet", feedback: "Look at step 2 again." } });
 	assert.match(tryText(wrong), /Not yet\. Look at step 2 again\./);
 	assert.equal(shownSteps(wrong).length, 1);
-	assert.match(tryText(after({ ...base, view: { shown: "problem", message: "The tutor could not check that." } })), /The tutor could not check that\./);
+	assert.match(tryText(after({ ...base, view: { shown: "problem", message: "Fathom could not check that." } })), /Fathom could not check that\./);
 
 	const right = after({ ...base, view: { shown: "checked", verdict: "correct", feedback: "" } });
 	assert.match(tryText(right), /That is right\./);
@@ -6161,6 +6167,9 @@ test("a file renamed to the name of one just deleted, in the same or other capit
 		]);
 		assert.equal(step.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
 	}
+
+	const accented = run(inHydrology, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "Re\u0301sume\u0301.pdf" } }, { kind: "rename-start", target: copy }, { kind: "rename", name: "R\u00e9sum\u00e9" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteFile", "renameFile"], "accents stored another way read the same");
 
 	for (const [className, name] of [[given.hydrology, "week1.pdf"], [given.cellBiology, "watershed-notes.pdf"]] as const) {
 		const { step } = renamedAfter(className, name);
