@@ -2043,15 +2043,17 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
 	const cameAlong = sent !== undefined && "moved" in sent ? sent.words : undefined;
-	const goes = free && draft.trim() !== "" && (undoing ? cameAlong !== undefined && (wasOpen || draft === cameAlong) : wasOpen && now.chosen === from);
+	const notItsOwn = noticesOf(now).some(({ undo }) => undo?.kind === "unmove" && undo.words === undefined && undo.to === from && undo.conversation === number);
+	const goes = free && draft.trim() !== "" && (undoing ? cameAlong !== undefined && (wasOpen || draft === cameAlong) : wasOpen && now.chosen === from && !notItsOwn);
 	if (wasOpen) {
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
 	}
 	if (goes) {
 		next = withDraft(withDraft(next, from, ""), to, draft);
-		const ids = backAt.map(({ id }) => id);
-		next = withNotices(next, noticesOf(next).map((each) => (ids.includes(each.id) && each.undo?.kind === "unmove" ? { ...each, undo: { ...each.undo, words: draft } } : each)));
 	}
+	const ids = backAt.map(({ id }) => id);
+	const inClass = draftOf(next, to);
+	next = withNotices(next, noticesOf(next).map((each) => (ids.includes(each.id) && each.undo?.kind === "unmove" && inClass !== "" && inClass !== each.undo.words ? { ...each, undo: { ...each.undo, words: goes ? inClass : undefined } } : each)));
 	if (wasOpen && now.chosen === from) {
 		step = joined(step, update({ ...next, chosen: to }, { kind: "resume", conversation: view.conversation }));
 	} else {
