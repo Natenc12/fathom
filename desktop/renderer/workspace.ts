@@ -2043,18 +2043,17 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	);
 	const failedAsks = now.failedAsks.map((each) => (each.className === from && each.conversation === number ? { ...each, className: to, conversation: view.conversation } : each));
 	let next: Workspace = { ...step.workspace, failedAsks, worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
-	const { waiting } = now;
-	if (waiting?.className === from && waiting.conversation === number) {
-		const { edited, ...asked } = waiting;
-		const wordsFollow = edited === true && now.chosen === from && talkOf(now, from).conversation === number && draftOf(now, to).trim() === "";
-		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(wordsFollow ? { edited } : {}) } };
-	}
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
 	const cameAlong = sent !== undefined && "moved" in sent ? sent.words : undefined;
 	const notItsOwn = noticesOf(now).some(({ undo }) => undo?.kind === "unmove" && undo.words === undefined && undo.to === from && undo.conversation === number);
 	const goes = free && draft.trim() !== "" && (undoing ? cameAlong !== undefined && (wasOpen || draft === cameAlong) : wasOpen && now.chosen === from && !notItsOwn);
+	const { waiting } = now;
+	if (waiting?.className === from && waiting.conversation === number) {
+		const { edited, ...asked } = waiting;
+		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(goes && edited === true ? { edited } : {}) } };
+	}
 	if (wasOpen) {
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
 	}
