@@ -10041,6 +10041,9 @@ test("a question brought back into the chat on screen is not said to be somewher
 	const beside = broughtBack({ ...kept, stopped: true }, run(inConversation1(), { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace).workspace;
 	assert.equal(spoken(beside), "You stopped this question. Press Ask again to send it.");
 	assert.equal(noticesOf(beside)[0]?.text, "Deleted Medieval Trade");
+	const empty = broughtBack(kept, run(holding(inConversation1(), {}), typing("Other words?")).workspace).workspace;
+	assert.equal(spoken(empty), "Fathom closed before this was answered. Once this class has a file, press Ask again to send it.");
+	assert.ok(texts(view(empty)).includes(spoken(empty)), "the card says the same");
 	assert.equal(spoken(broughtBack(kept, run(inConversation1(), { kind: "pick", className: given.cellBiology }).workspace).workspace), "Fathom closed before your question in Hydrology was answered. Go back to it to try again.");
 	assert.match(broughtBack(kept, run(inConversation1(), { kind: "tab", tab: "files" }).workspace).workspace.toast?.text ?? "", /Go back to it/);
 });
@@ -10051,4 +10054,24 @@ test("a drop refused while its class is being renamed: its words go when the nex
 	assert.equal(refused.toast?.text, "Wait for Hydrology to finish what it is doing, then try again.");
 	const renamed = run(refused, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
 	assert.equal(run(renamed, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace.toast, undefined);
+});
+
+test("the notice that sends a student back, when questions wait in two classes or in two chats of one, says each class once and keeps a class where one still waits", () => {
+	const sentence = (className: string): string => `Your question in ${className} was not answered. Go back to it to try again.`;
+	const fails: Message = { kind: "asked", view: { shown: "problem", message: "Claude is busy." } };
+	const failsIn = (now: Workspace): Workspace => run(ask(now, "And in winter?").workspace, { kind: "home" }, fails).workspace;
+	const toBiology: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	const first = (now: Workspace): string | undefined => noticesOf(now)[0]?.text;
+	const deleted = run(inConversation1(), { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	const one = failsIn(deleted);
+
+	const both = failsIn(pick(one, given.cellBiology).workspace);
+	assert.equal(first(both), `Deleted Medieval Trade. ${sentence(given.hydrology)} ${sentence(given.cellBiology)}`);
+	assert.equal(first(run(both, toBiology).workspace), `Deleted Medieval Trade. ${sentence(given.cellBiology)}`);
+
+	const twoChats = { ...one, failedAsks: one.failedAsks.flatMap((each) => [each, { ...each, id: each.id + 100, conversation: 2 }]) };
+	assert.equal(first(run(twoChats, toBiology).workspace), `Deleted Medieval Trade. ${sentence(given.hydrology)}`);
+
+	const name = "Costs $& $1 $$";
+	assert.equal(first(run(one, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name } }).workspace), `Deleted Medieval Trade. ${sentence(name)}`);
 });

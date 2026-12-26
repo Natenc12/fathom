@@ -960,19 +960,23 @@ function goBackWords(all: { className: string }[]): string[] {
 	return all.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), closedBefore(className), stoppedByStudent(className)]);
 }
 
-function goBackNamed(before: Workspace, message: Message, now: Workspace): Workspace {
+function goBackNamed(message: Message, now: Workspace): Workspace {
 	const [from, to] =
 		message.kind === "renamed-class" && message.view.shown === "renamed"
 			? [message.name, message.view.name]
-			: message.kind === "moved" && message.view.shown === "moved" && awaitingAVisit(before).some((each) => each.className === message.from && each.conversation === message.number)
+			: message.kind === "moved" && message.view.shown === "moved"
 				? [message.from, message.view.className]
 				: [];
 	if (from === undefined || to === undefined || awaitingAVisit(now).some((each) => each.className === from)) {
 		return now;
 	}
 	const named = goBackWords([{ className: to }]);
-	const renamed = (text: string): string => goBackWords([{ className: from }]).reduce((left, words, at) => left.replace(words, () => named[at] ?? words), text);
-	return withNotices(now, noticesOf(now).map((each) => ({ ...each, text: renamed(each.text) })));
+	const renamed = (toast: Toast): Toast[] =>
+		goBackWords([{ className: from }]).reduce<Toast[]>((left, words, at) => {
+			const next = named[at] ?? words;
+			return left.flatMap((each) => (next !== words && each.text.includes(next) ? unsaid(each, words) : [{ ...each, text: each.text.replace(words, () => next) }]));
+		}, [toast]);
+	return withNotices(now, noticesOf(now).flatMap(renamed));
 }
 
 function visited(before: Workspace, now: Workspace): string[] {
@@ -1295,6 +1299,10 @@ export function wantsWords(now: Workspace, heard: Heard): boolean {
 export function cannotAsk(now: Workspace, className: string): boolean {
 	const talk = talkOf(now, className);
 	return now.asking !== undefined || changing(now, className) || talk.opening !== undefined || talk.failed !== undefined || noFiles(now, className);
+}
+
+export function failedWords(now: Workspace, { className, leftByQuit, message }: FailedAsk): string {
+	return leftByQuit !== undefined && noFiles(now, className) ? leftByQuit.withoutFiles : message;
 }
 
 export function noFiles(now: Workspace, className: string): boolean {
@@ -4466,7 +4474,7 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): { class
 		}
 		case "kept": {
 			const card = chosen === undefined || now.chosen !== chosen || now.tab !== "ask" ? undefined : failedHere(now, chosen).find((each) => !before.failedAsks.includes(each) && each.leftByQuit !== undefined);
-			return card === undefined ? undefined : { className: chosen, words: card.message };
+			return card === undefined ? undefined : { className: chosen, words: failedWords(now, card) };
 		}
 		case "status":
 			return (before.claude?.state === "unknown" || before.claude?.state === "signed-out") && now.claude?.state === "ready" && noticesOf(now).every((each) => noticesOf(before).includes(each)) ? { className: now.chosen, words: readyWords } : undefined;
@@ -4531,7 +4539,7 @@ export function update(now: Workspace, message: Message): Step {
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
 	const settled = { ...applied, workspace: withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review }) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
-	const step = { ...signed, workspace: goBackNamed(now, message, announced(now, message, signed.workspace)) };
+	const step = { ...signed, workspace: goBackNamed(message, announced(now, message, signed.workspace)) };
 	const left =
 		hearing(step.workspace) &&
 		(!sameBox(now, step.workspace) ||
