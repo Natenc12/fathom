@@ -747,7 +747,7 @@ function askStage(progress: Progress): AskStage | undefined {
 }
 
 function importStep(progress: Progress): ImportStep | undefined {
-	const { step, file, unit, number, of, imported, message, length } = progress;
+	const { step, file, unit, number, of, percent, imported, message, length } = progress;
 	if (!isText(file)) {
 		return undefined;
 	}
@@ -756,6 +756,9 @@ function importStep(progress: Progress): ImportStep | undefined {
 	}
 	if (step === "read" && isUnit(unit) && isWholeNumber(number) && isWholeNumber(of)) {
 		return { step, file, unit, number, of };
+	}
+	if (step === "ready" && isWholeNumber(percent)) {
+		return { step, file, percent };
 	}
 	const ended = typeof imported === "boolean" && isText(message);
 	if (step === "finished" && ended && isTextOrNull(length)) {
