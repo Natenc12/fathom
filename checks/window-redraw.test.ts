@@ -4214,6 +4214,17 @@ test("Stop counts a press right after Return, right after a click on another par
 		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
 		const asks = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'ask').length");
 		const isBack = `${send} !== null && ${questionBox}.value === "What is base flow?"`;
+			await page.evaluate(`${stop}.focus()`);
+			const held = { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" };
+			await page.send("Input.dispatchKeyEvent", held);
+			await page.waitFor(`${stop} === null`);
+			await page.wait(750);
+			await page.send("Input.dispatchKeyEvent", { ...held, autoRepeat: true });
+			await page.wait(60);
+			assert.equal(await checks(), count + 1, "Return still held down");
+			await page.send("Input.dispatchKeyEvent", { ...held, type: "keyUp", text: undefined });
+			await enter(page);
+			assert.equal(await checks(), count + 2, "pressed afresh");
 		await openChat(page, 2);
 		await page.click(questionBox);
 		await page.type("What is base flow?");
