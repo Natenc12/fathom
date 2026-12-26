@@ -1720,6 +1720,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (message?.kind === "topic" && pressedByKey) {
 				restOnTopicTitle(root);
 			}
+			const shown = message?.kind === "reveal" && pressedByKey ? [...root.querySelectorAll(`[data-reply="${String(message.reply)}"] .is-shown .worked-step`)].at(-1) : undefined;
+			if (shown !== undefined) {
+				rest(shown);
+			}
 			const open = openInList(now);
 			const opens = open !== undefined && (goesFirst(before, now) || (open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message)));
 			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
@@ -2005,6 +2009,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
 				grow(field);
+				if ((message.kind === "asked" || message.kind === "guided") && (message.view.shown === "problem" || message.view.shown === "stopped") && field === root.ownerDocument.activeElement) {
+					field.setSelectionRange?.(0, draft.length, "none");
+				}
 				if (!wasReading && (message.kind === "asked" || message.kind === "guided")) {
 					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
 				}

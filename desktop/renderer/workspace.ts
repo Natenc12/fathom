@@ -1094,6 +1094,16 @@ function backInBox(now: Workspace, className: string, question: string): Workspa
 	return className === now.chosen && draftOf(now, className).trim() === "" ? withDraft(now, className, question) : now;
 }
 
+function saysItIsBack(step: Step, before: Workspace, className: string, question: string): Step {
+	const { workspace } = step;
+	if (workspace.tab !== "ask" || draftOf(workspace, className) !== question || draftOf(before, className) === question) {
+		return step;
+	}
+	const words = "Your question is back in the message box.";
+	const others = workspace.questionsBack.filter((each) => each.className !== className);
+	return joined(step, toasted({ ...workspace, questionsBack: [...others, { className, question, here: true, words }] }, words));
+}
+
 function withoutFailed(now: Workspace, className: string, question: string, mode: FailedAsk["mode"]): Workspace {
 	const talk = talkOf(now, className);
 	const sentAgain = (each: FailedAsk): boolean =>
@@ -1294,7 +1304,7 @@ function guided(now: Workspace, view: GuideView): Step {
 		const failed = { question, message: view.message, mode: "guide" as const, files, fromAnswer, followUp, ...ahead };
 		if (here) {
 			const boxed = fromAnswer ? closed : backInBox(closed, className, question);
-			return saidIfAway(withFailed(boxed === closed ? closed : { ...boxed, mode: "guide" }, className, failed), className, "question");
+			return saysItIsBack(saidIfAway(withFailed(boxed === closed ? closed : { ...boxed, mode: "guide" }, className, failed), className, "question"), closed, className, question);
 		}
 		return saidIfAway(withFailed(closed, className, failed, current), className, "question", false);
 	}
@@ -1904,7 +1914,7 @@ function answered(now: Workspace, asked: AskView): Step {
 				return mode === "practice" ? toldIn(ended, "Stopped. No practice problem was made.") : cancelledQuestion(ended, className, { question, mode, files }, chat);
 			}
 			const failed = withFailed(mode === "practice" || away !== undefined ? ended : backInBox(ended, className, question), className, { question, message: view.message, mode, files, signedOut: view.shown === "problem" && view.signedOut === true }, chat);
-			return saidIfAway(failed, className, mode === "practice" ? "practice problem" : "question", away === undefined);
+			return saysItIsBack(saidIfAway(failed, className, mode === "practice" ? "practice problem" : "question", away === undefined), ended, className, question);
 		}
 		return { workspace: view.shown === "stopped" ? { ...now, trouble: view.message } : now };
 	}
@@ -4514,7 +4524,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return className === chosen ? update(now, { kind: "tab", tab: "ask" }) : picked(now, className);
 			}
 			const into = className === chosen ? { workspace: { ...now, tab: "ask" as const, modes: false, adding: undefined } } : picked(now, className);
-			const modeHidden = chosen === undefined ? now.guides.some((each) => each.ended === undefined) : guiding(now, chosen);
+			const modeHidden = chosen === undefined || guiding(now, chosen);
 			const asked = update(modeHidden && !cannotAsk(into.workspace, className) ? { ...into.workspace, mode: "answer" } : into.workspace, { kind: "ask", question });
 			return { workspace: asked.workspace, requests: [...(into.requests ?? []), ...(asked.requests ?? [])] };
 		}
@@ -5262,7 +5272,7 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 				return undefined;
 			}
 			const shown = stepsShown(example, workedOf(now, chosen, message.reply));
-			return { className: chosen, words: shown > example.steps.length ? "The answer is shown." : `Step ${String(shown)} is shown.` };
+			return { className: chosen, words: shown > example.steps.length ? `Answer: ${example.answer.text}` : `Step ${String(shown)}: ${example.steps[shown - 1]?.text ?? ""}` };
 		}
 		case "classes":
 		case "made":
@@ -5333,8 +5343,19 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 	return { ...now, announcement: words === now.announcement ? `${words}${soTheSameWordsAreSaidAgain}` : words, announcedNotice: changed.at(-1)?.id };
 }
 
+function newChatInAnswerNow(before: Workspace, message: Message, now: Workspace): Workspace {
+	const { chosen, mode } = now;
+	if (chosen === undefined || mode === "answer" || message.kind === "renamed-class" || !nothingSaid(now, chosen) || draftOf(now, chosen).trim() !== "") {
+		return now;
+	}
+	const [was, is] = [talkOf(before, chosen), talkOf(now, chosen)];
+	const opened = chosen !== before.chosen || was.conversation !== is.conversation || was.newChat !== is.newChat || was.replies !== is.replies;
+	return opened ? { ...now, mode: "answer" } : now;
+}
+
 export function update(now: Workspace, message: Message): Step {
-	const next = filesReady(now, undosBackInTime(now, deletesWithoutUndo(fileDeletesFirst(apply(now, message)))));
+	const done = apply(now, message);
+	const next = filesReady(now, undosBackInTime(now, deletesWithoutUndo(fileDeletesFirst({ ...done, workspace: newChatInAnswerNow(now, message, done.workspace) }))));
 	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const answered = readySeen(now, wordsLeftHere(replied(now, message, applied.workspace)));
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);

@@ -723,18 +723,15 @@ def _print_failure(
     failed: Failed,
     model: _Watched,
     out: TextIO,
-    *,
-    said: Callable[[Exception], str] = str,
-    notice: Callable[[str], str] = _with_fetch,
 ) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
     print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
-    failure = failed.error.message if model.failure is None else said(model.failure)
+    failure = failed.error.message if model.failure is None else str(model.failure)
     print(f"\n{failure}", file=out)
     if asked.notice:
-        print(f"\n{notice(asked.notice)}", file=out)
+        print(f"\n{_with_fetch(asked.notice)}", file=out)
 
 
 def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:

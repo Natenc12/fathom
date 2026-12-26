@@ -1457,7 +1457,7 @@ test("screen reader: the line that says how a question ended is the same element
 	assert.equal(before.textContent, "");
 	dispatch({ kind: "asked", view: { shown: "problem", message: "Claude is busy." } });
 	assert.equal(region(), before);
-	assert.equal(before.textContent, "Claude is busy.");
+	assert.equal(before.textContent, "Claude is busy. Your question is back in the message box.");
 });
 
 test("question box: a Guide me try typed there is back in the box when the step fails, grown to fit it, and Enter sends it as the try again", () => {

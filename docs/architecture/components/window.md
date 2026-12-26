@@ -348,6 +348,21 @@ it needs and draws what comes back.
   failed has no card: its try stays in the guide, ready to send, until the guide is closed, also after a quit.
   The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **A failed question that is back in the box says so.** When its words could go back, a notice and the hidden
+  line say "Your question is back in the message box.", until it is changed, erased or sent. With the cursor in
+  the box the question is selected, so the next words typed replace it, and an arrow key or a click edits it; it
+  also stands on its card with Ask again. After Stop it is not selected, because the box may be the only place
+  that has it. The reason starts with what happened. Only the Terminal puts "ERROR: no answer." before it, and
+  only there does an unclear follow-up speak of the model's reply.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`, `src/gct/library/helper.py`)
+- **A new chat starts in Answer now.** That holds however an empty chat is opened: New chat, a class not asked
+  yet, or after the open chat was deleted. A mode picked in the empty chat stays, and so does one that goes with
+  unsent words in the box. A chat asked before opens in the mode the box shows, as before.
+  (`desktop/renderer/workspace.ts`)
+- **A shown step is said and has the cursor.** Show step and Show the answer say the words that came, not only
+  that they came. From the keyboard the cursor is then on the step, so a second Return shows nothing more and Tab
+  goes on through its sources to the next button. After a click it stays on the button.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
   being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
   sends nor stops, and a second press does nothing while the page says Stopping…. The question then
