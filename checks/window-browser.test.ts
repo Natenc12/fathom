@@ -167,7 +167,8 @@ test("a check whose Chrome crashes fails by itself, and the next one gets a Chro
 	assert.deepEqual(await withWindow(t, "set=small", () => Promise.resolve(runningChromes())), first, "windows share one Chrome");
 	await assert.rejects(
 		withWindow(t, "set=small", async (page) => {
-			killOutright({ pid: first[0] ?? 0, isBrowser: true });
+			assert.ok(first[0] !== undefined);
+			killOutright({ pid: first[0], isBrowser: true });
 			await page.evaluate("new Promise(() => {})");
 		}),
 		/Chrome closed the debugging connection/,
