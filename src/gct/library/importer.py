@@ -305,6 +305,8 @@ def _import(
         except BaseException as exc:
             if _drop(library, class_id, imported) or not isinstance(exc, Exception):
                 raise
+            if isinstance(exc, _Refusal):
+                imported = replace(imported, unsearchable=count)
     return imported
 
 
