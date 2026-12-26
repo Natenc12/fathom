@@ -21,7 +21,7 @@ interface Sent {
 }
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
-const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined };
+const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined };
 const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), stopping: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
@@ -1413,6 +1413,7 @@ for (const action of ["save", "clear", "restore"] as const) {
 			},
 			saveDrafts: () => undefined,
 			classGone: () => undefined,
+			wordsGone: () => undefined,
 		};
 		const calls = pageCalls(new LibraryCalls(new StandInHelper()), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
 		const call = calls[action === "restore" ? channels.keptQuestion : channels.keepQuestion];
@@ -1467,6 +1468,26 @@ test("the page's class calls tell the kept questions of a rename and a delete on
 		await call;
 	}
 	assert.deepEqual(gone, [["Hydrology", "Rivers"], ["Rivers"]]);
+});
+
+test("typed answers are told of a chat that was moved or deleted and a question that was graded once the helper has done it, and not of one it refused", async () => {
+	const helper = new StandInHelper();
+	const gone: unknown[] = [];
+	const questions: Keeping = { ...noQuestions, wordsGone: (...words) => gone.push(words) };
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const each = (): (Promise<unknown> | undefined)[] => [page[channels.moveConversation]?.(event, "Hydrology", 1, "Biology"), page[channels.deleteConversation]?.(event, "Hydrology", 2), page[channels.checkReview]?.(event, "Hydrology", 3, "soil")];
+	const calls = [...each(), ...each()];
+	helper.answer(0, true, { class: "Biology", conversation: 4 });
+	helper.answer(1, true, {});
+	helper.answer(2, true, { class: "Hydrology", question: 3, outcome: "missed", quote: "Soil.", file: "a.pdf", unit: "page", page_or_slide: 1, passage_id: "p", days: 1 });
+	for (const at of [3, 4, 5]) {
+		helper.answer(at, false, null, "No.");
+	}
+	for (const call of calls) {
+		await call;
+	}
+	assert.deepEqual(gone, [["Hydrology\u00001", "Biology\u00004"], ["Hydrology\u00002"], ["Hydrology\u0000?3"]]);
 });
 
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
@@ -1544,6 +1565,7 @@ test("every page call is refused from any other page or with malformed arguments
 			},
 			saveDrafts: () => undefined,
 			classGone: () => undefined,
+			wordsGone: () => undefined,
 		},
 		noImports,
 	);
