@@ -53,6 +53,8 @@ LOGIN_OVERRIDES = (
 
 CLI_ENV = {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"}
 SKILLS_OFF = ("design", "doctor", "plugin-authoring")
+NOTHING_KEPT = {"no-session-persistence": None}
+UNTITLED = {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
 CLI_SETTINGS = json.dumps({"skillOverrides": {name: "off" for name in SKILLS_OFF}})
 
 INSTALL_HINT = (
@@ -238,7 +240,12 @@ class ClaudeGeneration:
         unreached = 0
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
-            options = replace(options, verbatim_prompts=True)
+            options = replace(
+                options,
+                verbatim_prompts=True,
+                extra_args=dict(NOTHING_KEPT),
+                env=options.env | UNTITLED,
+            )
             try:
                 stream = sdk.query(prompt=prompt, options=options)
                 if not isinstance(stream, _Closable):

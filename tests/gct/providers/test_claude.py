@@ -6,8 +6,11 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 import claude_agent_sdk as sdk
 import pytest
@@ -48,7 +51,12 @@ LOCKED_DOWN = {
     "skills": [],
     "permission_mode": "dontAsk",
     "max_turns": 1,
-    "env": {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"},
+    "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
+        "DISABLE_DOCTOR_COMMAND": "1",
+        "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+    },
+    "extra_args": {"no-session-persistence": None},
     "verbatim_prompts": True,
 }
 
@@ -193,16 +201,97 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
 def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
     """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
 
-    The option is added after `request`, whose result recorded replies are matched on: every
-    recorded prompt is sent the same with or without it.
+    That option, and the two that leave no session behind, are added after `request`, whose result
+    recorded replies are matched on: every recorded prompt is sent the same with or without them.
     """
     stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
     ClaudeGeneration().generate(MESSAGES)
 
     [call] = stub.calls
     _, matched_on = claude.request(sdk, "sonnet", MESSAGES, call["options"].cwd)
-    assert call["options"] == dataclasses.replace(matched_on, verbatim_prompts=True)
+    assert call["options"] == dataclasses.replace(
+        matched_on,
+        verbatim_prompts=True,
+        extra_args={"no-session-persistence": None},
+        env=matched_on.env | {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"},
+    )
     assert not matched_on.verbatim_prompts
+    assert matched_on.extra_args == {}
+
+
+class PretendClaude(BaseHTTPRequestHandler):
+    """Answers every request the Claude program makes, on this machine, with "Rain falls [S1]."."""
+
+    protocol_version = "HTTP/1.1"
+    asked: ClassVar[list[bytes]]
+
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        self._reply(b"")
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self.asked.append(self.rfile.read(int(self.headers.get("content-length", 0))))
+        message = {"id": "m", "type": "message", "role": "assistant", "model": "m", "content": []}
+        usage = {"input_tokens": 1, "output_tokens": 1}
+        text = {"type": "text_delta", "text": "Rain falls [S1]."}
+        events = [
+            {"type": "message_start", "message": message | {"usage": usage}},
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+            {"type": "content_block_delta", "index": 0, "delta": text},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": usage},
+            {"type": "message_stop"},
+        ]
+        lines = [f"event: {each['type']}\ndata: {json.dumps(each)}\n\n" for each in events]
+        self._reply("".join(lines).encode())
+
+    def _reply(self, body):
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="on a Mac the Claude program could find the owner's own login"
+)
+def test_the_claude_program_sends_a_question_once_and_keeps_no_copy_of_it(tmp_path, monkeypatch):
+    """The program itself runs, with no login, an empty home folder and no way to the internet."""
+    program = claude.claude_program()
+    assert program is not None
+    PretendClaude.asked = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), PretendClaude)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    for name in list(os.environ):
+        if name.startswith(("CLAUDE", "ANTHROPIC")) or name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
+    here = {
+        "HOME": str(tmp_path),
+        "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}",
+        "ANTHROPIC_API_KEY": "not-a-key",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "NO_PROXY": "127.0.0.1",
+    }
+    monkeypatch.setattr(claude, "CLI_ENV", claude.CLI_ENV | here)
+    try:
+        assert ClaudeGeneration(model="sonnet").generate(MESSAGES) == "Rain falls [S1]."
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert [b"Rain falls." in each for each in PretendClaude.asked] == [True]
+    kept = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert kept
+    assert [path for path in kept if b"Rain falls" in path.read_bytes()] == []
 
 
 def test_the_real_sdk_turns_the_options_into_a_command_with_no_tools_settings_or_servers(tmp_path):
