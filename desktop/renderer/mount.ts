@@ -1552,6 +1552,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (now.listOver && !inside(event.target as PageElement | null, ".sidebar, .sidebar-button, .popup, .menu-scrim, .toast")) {
 			dispatch({ kind: "list-away" });
 		}
+		if (!inside(event.target as PageElement | null, ".review-screen")) {
+			owed = inside(owed ?? null, ".review-screen") ? undefined : owed;
+		}
 	});
 	root.ownerDocument.addEventListener?.("keydown", (event) => {
 		const beside = openBeside(now);

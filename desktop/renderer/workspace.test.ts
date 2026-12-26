@@ -1384,10 +1384,6 @@ function spokenElsewhere(now: Workspace, words: string): Node[] {
 	return nodes(view(now), (each) => each.key !== "announcement" && ["status", "alert"].includes(each.attrs["role"] ?? "") && texts(each).includes(words));
 }
 
-function noticeStatus(now: Workspace): number {
-	return nodes(only(withClass(view(now), "toast")), (each) => each.attrs["role"] === "status").length;
-}
-
 function said(now: Workspace): string[] {
 	return nodes(view(now), (each) => each.attrs["role"] === "status" || each.attrs["role"] === "alert").map(texts).filter((words) => words !== "");
 }
@@ -1410,7 +1406,7 @@ test("screen reader: each way a question can end is said once, in a line that is
 		["an unsaved answer", asked({ shown: "unsaved", className: given.hydrology, notice: null, reply: { ...given.grounded, citations: [] }, message: "Not saved." }), "Answer ready. Not saved."],
 		["a notice", asked({ shown: "answered", className: given.hydrology, conversation: 4, notice: "Searched by words only.", reply: { ...given.grounded, citations: [] } }), "Answer ready. Searched by words only."],
 		["a failure", asked(problem), "Claude is busy."],
-		["a hint", guideOver(baseFlowStep), "Hint ready."],
+		["a hint", guideOver(baseFlowStep), `Hint ready. ${baseFlowStep.question}`],
 		["a guide the files do not cover", guideOver({ shown: "refusal", className: given.hydrology, notice: null, gaps: [] }), "Not answered. Nothing in your files for this class covers this question, so there is nothing to guide you through."],
 		["an unchecked step", guideOver({ shown: "unchecked", className: given.hydrology, notice: null, reasons: [] }), "Not checked. This step could not be checked against your pages, so it is not shown."],
 		["a failed step", guideOver(problem), "Claude is busy."],
@@ -1431,7 +1427,7 @@ test("screen reader: an outcome in a class that is not on screen names the class
 	assert.equal(spoken(ask(afterAnswers(given.grounded), "And quick flow?").workspace), "");
 });
 
-test("screen reader: a question that failed off screen is said once, in the words of its notice, and other notices are still a status of their own", () => {
+test("screen reader: a question that failed off screen is said once, in the words of its notice, and a later notice is said too", () => {
 	const words = "Your question in Hydrology was not answered. Go back to it to try again.";
 	const problem = { shown: "problem", message: "Claude is busy." } as const;
 	const asking = ask(inHydrology, "What is base flow?").workspace;
@@ -1447,16 +1443,60 @@ test("screen reader: a question that failed off screen is said once, in the word
 			assert.deepEqual(spokenElsewhere(back, "Claude is busy"), []);
 			assert.ok(button(view(back), "Ask again"));
 			const later = run(away, { kind: "questionProblem", action: "clear" }).workspace;
-			assert.equal(noticeStatus(later), 1);
+			assert.equal(spoken(later), "Fathom couldn’t clear the saved question. It may appear again next time.");
 		}
 	}
 	const deleted = run(run(asking, { kind: "pick", className: given.cellBiology }).workspace, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, { kind: "asked", view: problem }).workspace;
 	assert.equal(texts(only(withClass(view(deleted), "toast-text"))), `Deleted Medieval Trade. ${words}`);
 	assert.equal(spoken(deleted), words);
 	assert.deepEqual(spokenElsewhere(deleted, words), []);
-	for (const next of [{ kind: "questionProblem", action: "clear" }, { kind: "classes", view: problem }] satisfies Message[]) {
-		assert.equal(noticeStatus(run(deleted, next).workspace), 1, `a notice added after it is not said: ${next.kind}`);
+	for (const [next, added] of [[{ kind: "questionProblem", action: "clear" }, "Fathom couldn’t clear the saved question. It may appear again next time."], [{ kind: "classes", view: problem }, "Claude is busy."]] satisfies [Message, string][]) {
+		assert.equal(spoken(run(deleted, next).workspace), added, `a notice added after it is not said: ${next.kind}`);
 	}
+});
+
+test("screen reader: a passing notice is said in the line and is no status itself, with its Undo, and not once the Undo has gone", () => {
+	const deleted = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	assert.equal(spoken(deleted), "Deleted Medieval Trade. Undo is available.");
+	assert.deepEqual(spokenElsewhere(deleted, "Deleted"), []);
+	assert.equal(spoken(run(deleted, { kind: "undo" }).workspace), "");
+	assert.equal(spoken(run(deleted, { kind: "expired", id: deleted.toast?.id ?? -1 }).workspace), "");
+	assert.equal(spoken(run(deleted, { kind: "home" }).workspace), "", "said again on Home");
+	const again = run(deleted, { kind: "remove", target: { kind: "class", name: given.cellBiology } }).workspace;
+	assert.equal(spoken(again), `Deleted ${given.cellBiology}. Undo is available.`);
+	const refused = run(inHydrology, { kind: "drop", paths: ["/a/notes.txt"] }).workspace;
+	assert.equal(spoken(refused), "Only PDF and PowerPoint files can be added.");
+	assert.equal(spoken(run(refused, { kind: "drop", paths: ["/a/notes.txt"] }).workspace), "Only PDF and PowerPoint files can be added.\u00a0", "the same notice again");
+	assert.equal(spoken(run(refused, { kind: "expired", id: refused.toast?.id ?? -1 }).workspace), "", "the words stay after their notice has gone");
+	const waiting = run({ ...deleted, toast: deleted.toast && { ...deleted.toast, undo: { kind: "unmove", from: given.hydrology, to: given.cellBiology, number: 1, conversation: 7, words: undefined } }, changing: [{ renamed: given.hydrology }] }, { kind: "undo" }).workspace;
+	assert.equal(spoken(waiting), "Wait for this class to finish what it is doing, then press Undo again.");
+	const gone: Message = { kind: "expired", id: waiting.toast?.id ?? -1 };
+	assert.equal(run(waiting, gone).workspace.toast?.text, spoken(waiting), "the notice has seven seconds more for its new words");
+	assert.equal(spoken(run(waiting, gone, gone).workspace), "");
+	const answered = run(ask(deleted, "What is base flow?").workspace, { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }) }).workspace;
+	assert.equal(spoken(answered), "Answer ready.", "an Undo that still shows is said again with the answer");
+	assert.equal(spoken(run(answered, { kind: "expired", id: answered.toast?.id ?? -1 }).workspace), "Answer ready.", "a notice that goes takes later words with it");
+});
+
+test("screen reader: signing in to Claude is said in one place, once, and so is Claude being ready after Try again", () => {
+	const roles = (now: Workspace): unknown => only(withClass(view(now), "claude-foot")).attrs["role"];
+	const out = checkedAs(loaded, { state: "signed-out" });
+	const waiting = run(out, { kind: "signIn" }).workspace;
+	const ready: Message = { kind: "status", view: { shown: "ready", claude: { state: "ready", email: null, plan: null } } };
+	const back = run(waiting, { kind: "signInEnded", end: "signed-in" }, ready).workspace;
+	assert.deepEqual([out, waiting, back].map(roles), [undefined, undefined, undefined], "the banner or the notice already says it");
+	assert.equal(spoken(back), "Signed in to Claude. Fathom is ready to answer.");
+	const later = run(back, { kind: "expired", id: back.toast?.id ?? -1 }).workspace;
+	assert.equal(roles(later), undefined, "the foot becomes a status when the notice goes, and is read out late");
+	assert.equal(spoken(later), "");
+	const rechecked = run(checkedAs(loaded, { state: "unknown" }), { kind: "recheck" }, ready).workspace;
+	assert.deepEqual([spoken(rechecked), roles(rechecked)], ["Claude is ready.", undefined]);
+	const elsewhere = run(out, { kind: "recheck" }, ready).workspace;
+	assert.equal(spoken(elsewhere), "Claude is ready.", "a sign-in made outside Fathom is not said");
+	for (const claude of [{ state: "signed-out" }, { state: "unknown" }] as const) {
+		assert.equal(spoken(checkedAs(elsewhere, claude)), "", "the line still says Claude is ready");
+	}
+	assert.equal(spoken(run(back, { kind: "expired", id: back.toast?.id ?? -1 }, { kind: "recheck" }, ready).workspace), "", "a check that finds nothing new is said");
 });
 
 test("screen reader: removing a failed question takes back what was said about it", () => {
@@ -1534,7 +1574,7 @@ test("screen reader: when files are in, how many were added is said once, with w
 	const whole: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "scan.pdf", imported: true, message: "", length: "3 pages" } };
 	const unread = run(empty, whole, { kind: "imported", view: { ...allIn, files: [...allIn.files] } }, { kind: "classes", view: { shown: "problem", message: "The list could not be read." } }).workspace;
 	assert.equal(unread.tab, "files");
-	assert.equal(spoken(unread), "1 of 1 file added.", "opening Files when the list cannot be read wipes the count");
+	assert.equal(spoken(unread), "1 of 1 file added. The list could not be read.", "the count or the notice that shows with it is not said");
 });
 
 test("screen reader: the page is the window's main part, and each question, a practice problem, an open source or file and each file on the Map is a heading", () => {
@@ -5050,15 +5090,14 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	assert.deepEqual(moving.toast, { ...deleted.toast, holds: 2, name: deleted.toast?.text, text: `${deleted.toast?.text ?? ""}. This chat moves as soon as Fathom finishes what it is doing.` });
 	assert.deepEqual(run(moving, { kind: "undo" }).workspace.pending, []);
 	const alreadySaid = { ...both, toast: deleted.toast && { ...deleted.toast, told: "Your question was not answered." } };
-	assert.equal(noticeStatus(alreadySaid), 0);
 	const added = run({ ...alreadySaid, toast: alreadySaid.toast && { ...alreadySaid.toast, attended: true, holds: 2 } }, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace;
-	assert.equal(noticeStatus(added), 1, "the added words are read aloud");
+	assert.equal(spoken(added), "This chat moves as soon as Fathom finishes what it is doing.", "the added words are read aloud");
 	assert.deepEqual([added.toast?.attended, added.toast?.holds], [true, 3], "the notice stays while it is read, and seven seconds more for the added words");
 
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
 	assert.equal(run({ ...done, importing: adding.importing }, { kind: "undo" }).workspace.toast?.text, "This chat moves back as soon as Fathom finishes what it is doing.");
 	const failedSaid = { ...done, toast: done.toast && { ...done.toast, told: "Your question was not answered." }, changing: [{ renamed: given.hydrology }] };
-	assert.equal(noticeStatus(run(failedSaid, { kind: "undo" }).workspace), 1, "why Undo waits is read aloud");
+	assert.equal(spoken(run(failedSaid, { kind: "undo" }).workspace), "Wait for this class to finish what it is doing, then press Undo again.", "why Undo waits is read aloud");
 
 	const checking = run(reviewing(1), answerCard).workspace;
 	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
@@ -7797,11 +7836,12 @@ test("screen reader: a step for a guide put aside, or in another class, is said 
 	const asking = ask(inGuideMode, "What is base flow?").workspace;
 	const guiding = run(asking, { kind: "guided", view: baseFlowStep }).workspace;
 	const later = run(guiding, clicked(choiceAt(guiding, 1))).workspace;
+	const ready = `Hint ready. ${baseFlowStep.question}`;
 	const notAnswered = "Your question in Hydrology was not answered. Go back to it to try again.";
 	const ends: [string, Workspace, Extract<Message, { kind: "guided" }>["view"], string, string][] = [
-		["a first step", asking, baseFlowStep, "Hint ready.", "Your guide on \u201cWhat is base flow?\u201d: Hint ready."],
-		["a later step", later, baseFlowStep, "Hint ready.", "Your guide on \u201cWhat is base flow?\u201d: Hint ready."],
-		["a later step with a notice", later, { ...baseFlowStep, notice: "Searched by words only." }, "Hint ready. Searched by words only.", "Your guide on \u201cWhat is base flow?\u201d: Hint ready. Searched by words only."],
+		["a first step", asking, baseFlowStep, ready, `Your guide on \u201cWhat is base flow?\u201d: ${ready}`],
+		["a later step", later, baseFlowStep, ready, `Your guide on \u201cWhat is base flow?\u201d: ${ready}`],
+		["a later step with a notice", later, { ...baseFlowStep, notice: "Searched by words only." }, `${ready} Searched by words only.`, `Your guide on \u201cWhat is base flow?\u201d: ${ready} Searched by words only.`],
 		["a later step that could not be checked", later, { shown: "unchecked", className: given.hydrology, notice: null, reasons: [] }, "The next step could not be checked against your pages, so it is not shown. You can try this one again.", notAnswered],
 		["a later step that failed", later, { shown: "problem", message: "Claude is busy." }, "Claude is busy.", notAnswered],
 	];
@@ -7824,39 +7864,38 @@ test("screen reader: a question that failed and is back in the box is said once,
 
 test("screen reader: being signed out in the middle of a question, a step or a check is said once", () => {
 	const reason = "Claude is signed out.";
-	const besideTheSidebar = (now: Workspace): string[] => said(now).filter((words) => words !== "Not signed inSign in");
 	const view = { shown: "problem", message: reason, signedOut: true } as const;
 	const banner = "Fathom can\u2019t answer yet: Claude isn\u2019t signed in on this Mac.";
-	assert.deepEqual(besideTheSidebar(run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view }).workspace), [reason], "a question");
+	assert.deepEqual(said(run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view }).workspace), [reason], "a question");
 	const guiding = run(ask(inGuideMode, "What is base flow?").workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const step = run(guiding, clicked(choiceAt(guiding, 1)), { kind: "guided", view }).workspace;
-	assert.deepEqual(besideTheSidebar(step).map((words) => words.startsWith(banner) || words), [true, "Not answered."], "a step, where the banner says why");
+	assert.deepEqual(said(step).map((words) => words.startsWith(banner) || words), [true, "Not answered."], "a step, where the banner says why");
 	const tried = run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "3" }, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view }).workspace;
-	assert.deepEqual(besideTheSidebar(tried).map((words) => words.startsWith(banner) || words), [true, "Not checked."], "a try, where the banner says why");
+	assert.deepEqual(said(tried).map((words) => words.startsWith(banner) || words), [true, "Not checked."], "a try, where the banner says why");
 	const checking = run(reviewing(1), { kind: "tab", tab: "review" }, answerCard);
 	const checked = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: checking.workspace.review.ticket, view } }).workspace;
-	assert.deepEqual(besideTheSidebar(checked), [reason], "a check in Review");
+	assert.deepEqual(said(checked), [reason], "a check in Review");
 });
 
-test("screen reader: with two Undo notices up, what is said beside one of them is said once and the other stays as it was", () => {
+test("screen reader: with two Undo notices up, what is said beside one of them is said once and the other is not said again", () => {
 	const remove = (name: string): Message => ({ kind: "remove", target: { kind: "class", name } });
 	const two = run(ask(inHydrology, "What is base flow?").workspace, remove(given.cellBiology), remove("Medieval Trade")).workspace;
 	assert.equal(withClass(view(two), "toast").length, 2);
-	const statuses = (now: Workspace): string[] => said(now).filter((words) => words.startsWith("Deleted"));
-	assert.equal(statuses(two).length, 2);
+	assert.deepEqual(said(two).filter((words) => words.startsWith("Deleted")), ["Deleted Medieval Trade. Undo is available."]);
 	const stopped = run(two, { kind: "stopAsk" }, cancelled).workspace;
-	assert.equal(stopped.announcement, "Stopped. Your question is back in the message box.");
-	assert.deepEqual(statuses(stopped), ["Deleted Cell Biology Undo is available."], "only the notice nothing was added to is still a status");
+	assert.deepEqual(said(stopped), ["Stopped. Your question is back in the message box."]);
+	assert.equal(spoken(run(stopped, { kind: "expired", id: two.earlier[0]?.id ?? -1 }).workspace), spoken(stopped), "the words stay while the notice they stand in does");
 	const older = run(stopped, { kind: "undo" }).workspace;
-	assert.deepEqual(statuses(older), ["Deleted Cell Biology Undo is available."]);
+	assert.deepEqual(said(older), [], "the words go with the notice they stood in");
 	const next = run(ask(older, "What is base flow?").workspace, { kind: "home" }, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
-	assert.equal(next.announcement, "Your question in Hydrology was not answered. Go back to it to try again.");
-	assert.deepEqual(statuses(next), []);
+	assert.deepEqual(said(next), ["Your question in Hydrology was not answered. Go back to it to try again."]);
 	const back = run(next, { kind: "pick", className: given.hydrology }, { kind: "send", question: "And quick flow?" }, { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }) }).workspace;
 	assert.equal(back.toast?.told, next.announcement);
 	assert.equal(back.announcement, "Answer ready.", "words said earlier of a notice that is still up are not said again");
-	const onlyTheOlder = { ...two, toast: two.toast && { ...two.toast, next: 99 } };
-	assert.equal(run(onlyTheOlder, { kind: "stopAsk" }, cancelled).workspace.announcement, "Stopped. Your question is back in the message box.", "words added to the older notice are found there");
+	const onlyTheOlder = { ...two, toast: two.toast && { ...two.toast, next: 99, undo: { kind: "unmove" as const, from: given.hydrology, to: "Medieval Trade", number: 1, conversation: 7, words: undefined } } };
+	const beside = run(onlyTheOlder, { kind: "stopAsk" }, cancelled).workspace;
+	assert.equal(spoken(beside), "Stopped. Your question is back in the message box.", "words added to the older notice are found there");
+	assert.equal(spoken(run(beside, { kind: "late" }).workspace), spoken(beside), "they stay while that notice does");
 });
 
 test("screen reader: a solved problem that is not found, and Answer now after it, are each said once", () => {

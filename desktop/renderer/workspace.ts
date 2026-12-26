@@ -34,6 +34,7 @@ import type {
 	MovedView,
 	PageView,
 	RenamedView,
+	ReviewClass,
 	SavedReply,
 	ShownFile,
 	SignInEnd,
@@ -49,8 +50,8 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { busy, changeReviewFile, changeSessions, dayWords, hidesSignInBanner, noReview, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
-import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
+import { busy, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
+import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
 export type Tab = "ask" | "files" | "review" | "map";
@@ -468,6 +469,7 @@ export interface Workspace {
 	dropping: boolean;
 	stopping: boolean;
 	announcement: string;
+	announcedNotice: number | undefined;
 }
 
 export interface Step {
@@ -538,6 +540,7 @@ export const opening: Workspace = {
 	dropping: false,
 	stopping: false,
 	announcement: "",
+	announcedNotice: undefined,
 	addedFrom: undefined,
 };
 
@@ -1734,8 +1737,7 @@ function offeredLast(now: Workspace): Toast | undefined {
 }
 
 function saidBeside(toast: Toast, words: string): Toast {
-	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
-	return toast.text.includes(words) ? toast : reworded({ ...toast, name: toast.name ?? toast.text }, `${said} ${words}`);
+	return toast.text.includes(words) ? toast : reworded({ ...toast, name: toast.name ?? toast.text }, `${sentence(toast.text)} ${words}`);
 }
 
 function attended(now: Workspace, on: boolean): Step {
@@ -3600,6 +3602,40 @@ function answerWords(said: Said): string {
 	return unsaved === null ? outcome() : `${outcome()} ${unsaved}`;
 }
 
+function sentence(text: string): string {
+	return /[.?!…]”?$/.test(text) ? text : `${text}.`;
+}
+
+export function nextLine(info: ReviewClass): string {
+	if (info.due > 0) {
+		return `${String(info.due)} more ${info.due === 1 ? "is" : "are"} due today.`;
+	}
+	return info.next === null ? "Nothing else is scheduled yet." : `Next review ${info.next.label} · ${plural(info.next.count, "question")}`;
+}
+
+export function isCaughtUp(info: ReviewClass): boolean {
+	return info.due === 0 && info.topics.some((topic) => topic.questions > 0);
+}
+
+export function reviewEnd(now: Workspace, session: ReviewSession): { heading: string; summary: string } {
+	const latest = now.review.overviews[session.className];
+	const info = latest === session.outdated ? undefined : latest;
+	if (session.cards.length === 0) {
+		if (session.topic !== undefined) {
+			return { heading: "Nothing to review yet", summary: `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.` };
+		}
+		return session.message === undefined && info !== undefined && isCaughtUp(info)
+			? { heading: "All caught up", summary: sentence(nextLine(info)) }
+			: { heading: "Nothing to review yet", summary: sentence(session.message ?? "There is nothing to review in this class yet.") };
+	}
+	const good = remembered(session);
+	const back = session.cards.length - good;
+	const score = `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.`;
+	const next = info === undefined ? [] : [sentence(nextLine(info).replace(" \u00b7 ", ", "))];
+	const why = session.message === undefined ? [] : [sentence(session.message)];
+	return { heading: info !== undefined && info.due > 0 ? "Done for now" : "Done for today", summary: [score, ...next, ...why].join(" ") };
+}
+
 function guideWords(guided: Guided): string {
 	switch (guided.ended?.shown) {
 		case "refusal":
@@ -3607,7 +3643,7 @@ function guideWords(guided: Guided): string {
 		case "unchecked":
 			return `Not checked. ${uncheckedStep}`;
 		case undefined:
-			return guided.failed ?? "Hint ready.";
+			return guided.failed ?? (guided.step === undefined ? "Hint ready." : `Hint ready. ${guided.step.question}`);
 	}
 }
 
@@ -3625,7 +3661,55 @@ function importWords(importing: NonNullable<Workspace["importing"]>): string | u
 	return [words, added < total ? `The Files screen says ${why}.` : "", partly ? "Some pages cannot be searched: the Files screen says which." : ""].filter((part) => part !== "").join(" ");
 }
 
-function outcomeOf(before: Workspace, message: Message, now: Workspace): { className: string; words: string } | undefined {
+function reviewOf(message: ReviewMessage, now: Workspace): ReviewSession | undefined {
+	return "ticket" in message ? sessionWith(now.review, message.ticket) : now.review.session;
+}
+
+function reviewWords(before: Workspace, message: ReviewMessage, now: Workspace): string | undefined {
+	const session = reviewOf(message, now);
+	if (session === undefined || session.phase === sessionWith(before.review, session.ticket)?.phase) {
+		return undefined;
+	}
+	if ((message.kind === "graded" || message.kind === "started") && (message.view.shown === "problem" || message.view.shown === "stopped")) {
+		return failureWords(before, now, message.view, message.kind === "graded" ? "Not checked." : "Review did not start.");
+	}
+	if (session.phase === "graded" && session.graded !== undefined) {
+		const { graded } = session;
+		return `${gradeLine(graded).replace(" \u00b7 ", ", ")}. Your notes say: \u201c${graded.quote}\u201d From ${graded.file}, ${where({ ...graded, number: 0 })}.`;
+	}
+	if (session.phase === "done") {
+		const bannerSaysWhy = session.message !== noMoreLine && (saysSignedOut(now) || session.message === now.trouble);
+		const { heading, summary } = reviewEnd(now, bannerSaysWhy ? { ...session, message: undefined } : session);
+		return `${heading}. ${summary}`;
+	}
+	return undefined;
+}
+
+const undoIsThere = "Undo is available.";
+
+function endsSomething(message: Message): boolean {
+	return message.kind === "asked" || message.kind === "guided" || (message.kind === "review" && message.message.kind === "graded");
+}
+
+function noticeWords(was: Toast | undefined, is: Toast, ends: boolean): string | undefined {
+	if (is === was) {
+		return undefined;
+	}
+	if (ends && is.told !== undefined) {
+		return is.told;
+	}
+	if (was === undefined) {
+		return is.undo === undefined ? is.text : `${sentence(is.text)} ${undoIsThere}`;
+	}
+	if (is.text === was.text) {
+		return undefined;
+	}
+	return is.text.startsWith(was.text) ? is.text.slice(was.text.length).replace(/^[.\s]+/, "") : is.text;
+}
+
+const readyWords = "Claude is ready.";
+
+function outcomeOf(before: Workspace, message: Message, now: Workspace): { className: string | undefined; words: string } | undefined {
 	const { asking, chosen } = before;
 	switch (message.kind) {
 		case "asked": {
@@ -3678,28 +3762,41 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): { class
 			const words = importing.result.shown === "done" ? importWords(importing) : failureWords(before, now, importing.result, "Adding files did not finish.");
 			return words === undefined ? undefined : { className: importing.className, words };
 		}
+		case "status":
+			return (before.claude?.state === "unknown" || before.claude?.state === "signed-out") && now.claude?.state === "ready" && noticesOf(now).every((each) => noticesOf(before).includes(each)) ? { className: now.chosen, words: readyWords } : undefined;
+		case "review": {
+			const words = reviewWords(before, message.message, now);
+			const className = reviewOf(message.message, now)?.className;
+			return words === undefined || className === undefined ? undefined : { className, words };
+		}
 		default:
 			return undefined;
 	}
 }
 
-function justTold(before: Workspace, message: Message, now: Workspace): string | undefined {
-	const ends = message.kind === "asked" || message.kind === "guided" || (message.kind === "review" && message.message.kind === "graded");
-	return ends ? noticesOf(now).findLast((each) => each.told !== undefined && !noticesOf(before).includes(each))?.told : undefined;
+function movedOn(before: Workspace, message: Message, now: Workspace): boolean {
+	const [was, is] = now.chosen === undefined ? [] : [talkOf(before, now.chosen), talkOf(now, now.chosen)];
+	const otherChat = was?.conversation !== is?.conversation || was?.newChat !== is?.newChat;
+	const asks = now.asking !== undefined && before.asking === undefined;
+	const reviewGoesOn = message.kind === "review" && ["begin", "answer", "next", "end"].includes(message.message.kind);
+	const notReadyNow = message.kind === "status" && now.claude?.state !== "ready" && now.announcement.startsWith(readyWords);
+	return now.chosen !== before.chosen || now.tab !== before.tab || notReadyNow || otherChat || asks || reviewGoesOn || message.kind === "removeFailed";
 }
 
 function announced(before: Workspace, message: Message, now: Workspace): Workspace {
 	const outcome = outcomeOf(before, message, now);
-	const words = justTold(before, message, now) ?? (outcome === undefined || outcome.className === now.chosen ? outcome?.words : `${outcome.className}: ${outcome.words}`);
-	if (words === undefined) {
-		const [was, is] = now.chosen === undefined ? [] : [talkOf(before, now.chosen), talkOf(now, now.chosen)];
-		const otherChat = was?.conversation !== is?.conversation || was?.newChat !== is?.newChat;
-		const asks = now.asking !== undefined && before.asking === undefined;
-		const movedOn = now.chosen !== before.chosen || now.tab !== before.tab || otherChat || asks || message.kind === "removeFailed";
-		return movedOn && now.announcement !== "" ? { ...now, announcement: "" } : now;
+	const changed = noticesOf(now).flatMap((is) => {
+		const words = noticeWords(noticesOf(before).find((each) => each.id === is.id), is, endsSomething(message));
+		return words === undefined ? [] : [{ id: is.id, words, told: words === is.told }];
+	});
+	if (outcome === undefined && changed.length === 0) {
+		const noticeGone = now.announcedNotice !== undefined && !noticesOf(now).some((each) => each.id === now.announcedNotice);
+		return now.announcement !== "" && (noticeGone || movedOn(before, message, now)) ? { ...now, announcement: "", announcedNotice: undefined } : now;
 	}
+	const ended = outcome === undefined || changed.some((each) => each.told) ? undefined : outcome.className === now.chosen ? outcome.words : `${outcome.className ?? ""}: ${outcome.words}`;
+	const words = [ended, ...changed.map((each) => each.words)].filter((part) => part !== undefined).join(" ");
 	const soTheSameWordsAreSaidAgain = "\u00a0";
-	return { ...now, announcement: words === now.announcement ? `${words}${soTheSameWordsAreSaidAgain}` : words };
+	return { ...now, announcement: words === now.announcement ? `${words}${soTheSameWordsAreSaidAgain}` : words, announcedNotice: changed.at(-1)?.id };
 }
 
 export function update(now: Workspace, message: Message): Step {

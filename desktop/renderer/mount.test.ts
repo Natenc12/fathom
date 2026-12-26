@@ -1942,7 +1942,7 @@ test("quiz answer box (goal): an answer typed in a Review question is still in i
 	leaveAndReturn(open);
 	assert.equal(answerBox(open.root)?.value, "groundwater", "after Check");
 	assert.equal(answerBox(open.root)?.getAttribute("readonly"), "", "after Check");
-	assert.ok(open.root.querySelectorAll('[role="status"]').some((each) => each.getAttribute("class") === "feedback ok"), "after Check");
+	assert.ok(open.root.querySelectorAll(".feedback").some((each) => each.getAttribute("class") === "feedback ok"), "after Check");
 });
 
 test("quiz answer box (goal): the next question, one still being written when Next is pressed, and a topic quiz started while a Review question holds a typed answer each open with an empty box", () => {

@@ -147,6 +147,10 @@ export function dayWords(days: number): string {
 	return days === 1 ? "tomorrow" : `in ${String(days)} days`;
 }
 
+export function gradeLine({ outcome, days }: Graded): string {
+	return `${outcome === "remembered" ? "Remembered" : "Not yet"} \u00b7 back ${dayWords(days)}`;
+}
+
 function moreFor(session: ReviewSession): ReviewRequest {
 	return { call: "moreReview", className: session.className, ticket: session.ticket, ...scopeOf(session.topic) };
 }

@@ -1,5 +1,5 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, needsSignIn, remembered, halfTyped } from "./review.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { noSolvedProblem, signedOutHere, aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, talkOf, unfinished, where, workedOf, paletteSelected, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -7,7 +7,7 @@ import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { dropTarget, openBeside, plural, shutting, sidebarShown } from "./workspace.ts";
+import { dropTarget, isCaughtUp, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
 import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace, Toast } from "./workspace.ts";
 
 export interface Point {
@@ -306,13 +306,13 @@ function claudeFoot(now: Workspace): Node | false {
 	}
 	const dot = h("span", { class: "dot", "aria-hidden": "true" });
 	if (signingIn(now)) {
-		return h("div", { class: "claude-foot signing-in", role: "status" }, dot, h("span", {}, "Signing in\u2026"));
+		return h("div", { class: "claude-foot signing-in" }, dot, h("span", {}, "Signing in\u2026"));
 	}
 	switch (claude.state) {
 		case "ready":
-			return h("div", { class: "claude-foot ready", role: "status" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email)));
+			return h("div", { class: "claude-foot ready" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email)));
 		case "signed-out":
-			return h("div", { class: "claude-foot signed-out", role: "status" }, dot, h("span", {}, "Not signed in"), press("Sign in", { kind: "signIn" }, { class: "act" }));
+			return h("div", { class: "claude-foot signed-out" }, dot, h("span", {}, "Not signed in"), press("Sign in", { kind: "signIn" }, { class: "act" }));
 		case "unknown":
 			return h("div", { class: "claude-foot unknown", role: "status" }, dot, h("span", {}, "Couldn\u2019t check"), press("Try again", { kind: "recheck" }, { class: "act", ...(now.checking ? { disabled: "" } : {}) }));
 	}
@@ -1380,20 +1380,9 @@ function reviewRing(outcomes: (ReviewOutcome | undefined)[], total: number, cent
 	);
 }
 
-function sentence(text: string): string {
-	return text.endsWith(".") ? text : `${text}.`;
-}
-
 function sessionLength(now: Workspace, info: ReviewClass): string {
 	const [questions, minutes] = now.claude?.state === "signed-out" ? [Math.min(info.due, info.daily), info.minutes] : [info.total, info.totalMinutes];
 	return `${plural(questions, "question")} · about ${plural(minutes, "minute")}`;
-}
-
-function nextLine(info: ReviewClass): string {
-	if (info.due > 0) {
-		return `${String(info.due)} more ${info.due === 1 ? "is" : "are"} due today.`;
-	}
-	return info.next === null ? "Nothing else is scheduled yet." : `Next review ${info.next.label} · ${plural(info.next.count, "question")}`;
 }
 
 function beginButton(className: string, label: string, disabled: boolean, topic?: QuizTopic): Node {
@@ -1577,10 +1566,6 @@ function mapScreen(now: Workspace, className: string): Node {
 	);
 }
 
-function isCaughtUp(info: ReviewClass): boolean {
-	return info.due === 0 && info.topics.some((topic) => topic.questions > 0);
-}
-
 function reviewStart(now: Workspace, className: string): Node {
 	const info = now.review.overviews[className];
 	const files = filesOf(now, className).length;
@@ -1642,6 +1627,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 				rows: "2",
 				placeholder: "Answer from memory",
 				"aria-label": "Your answer",
+				"aria-describedby": "review-question",
 				...(phase === "asking" ? { "data-autofocus": "true" } : {}),
 				...(graded_ || phase === "checking" ? { readonly: "" } : {}),
 			},
@@ -1650,10 +1636,10 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 		{ input: (answer) => ({ kind: "review", message: { kind: "typed", answer } }), keys: { "Meta+Enter": { submit: true } } },
 	);
 	const feedback = graded_
-		? h(
+		? keyed("feedback", h(
 				"div",
-				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, role: "status", "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}` },
-				h("b", {}, graded.outcome === "remembered" ? icon("check", 14) : false, graded.outcome === "remembered" ? `Remembered · back ${dayWords(graded.days)}` : `Not yet · back ${dayWords(graded.days)}`),
+				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}` },
+				h("b", {}, graded.outcome === "remembered" ? icon("check", 14) : false, gradeLine(graded)),
 				h("p", { class: "quote-line" }, "Your notes say: ", h("q", { class: "quote" }, graded.quote)),
 				press(
 					label,
@@ -1662,7 +1648,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 					h("span", { class: `cover-thumb ${unit === "slide" ? "slides" : ""}`.trim() }, icon("page", 12)),
 					h("span", { class: "label" }, h("b", {}, file), h("span", { class: "place" }, ` · ${place}`)),
 				),
-			)
+			))
 		: false;
 	const actions = phase === "writing"
 		? h("div", { class: "q-actions" }, h("p", { class: "waiting", role: "status", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, "Writing the next question…"))
@@ -1691,9 +1677,9 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 			"form",
 			{ class: "q-card", "data-enter": `card-${String(session.ticket)}-${String(card.id)}` },
 			h("p", { class: "q-source" }, icon("page", 13), h("span", {}, `From ${label}`)),
-			h("h3", {}, card.question),
+			h("h3", { id: "review-question" }, card.question),
 			field,
-			session.message !== undefined && status("trouble", session.message),
+			session.message !== undefined && h("p", { class: "trouble" }, session.message),
 			feedback,
 			actions,
 		),
@@ -1703,17 +1689,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 
 function doneCard(now: Workspace, session: ReviewSession): Node {
 	const total = session.cards.length;
-	const good = remembered(session);
-	const latest = now.review.overviews[session.className];
-	const info = latest === session.outdated ? undefined : latest;
-	const back = total - good;
-	const empty = total === 0;
-	const caughtUp = empty && session.topic === undefined && session.message === undefined && info !== undefined && isCaughtUp(info);
-	const summary = empty
-		? session.topic !== undefined
-			? `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.`
-			: sentence(caughtUp ? nextLine(info) : (session.message ?? "There is nothing to review in this class yet."))
-		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
+	const { heading, summary } = reviewEnd(now, session);
 	const buttons = h(
 		"div",
 		{ class: "q-actions center" },
@@ -1721,14 +1697,11 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 		press("Back to Ask", { kind: "tab", tab: "ask" }, needsSignIn(session) ? { class: "quiet-button" } : { class: "big-button", "data-autofocus": "true" }),
 		press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 	);
-	if (!empty && info !== undefined && info.due > 0) {
-		return h("div", { class: "done", "data-enter": `done-${String(session.ticket)}` }, reviewRing(session.results, total, [icon("check", 18)]), h("h2", {}, "Done for now"), h("p", { class: "muted" }, summary), buttons);
-	}
 	return h(
 		"div",
 		{ class: "done", "data-enter": `done-${String(session.ticket)}` },
 		reviewRing(session.results, total, [icon("check", 18)]),
-		h("h2", {}, caughtUp ? "All caught up" : empty ? "Nothing to review yet" : "Done for today"),
+		h("h2", {}, heading),
 		h("p", { class: "muted" }, summary),
 		buttons,
 	);
@@ -1742,7 +1715,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 		return h(
 			"div",
 			{ class: "review-session" },
-			status("trouble", session.message ?? "The questions could not be made."),
+			h("p", { class: "trouble" }, session.message ?? "The questions could not be made."),
 			h("div", { class: "q-actions" }, againButton(now, session), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
 		);
 	}
@@ -2190,9 +2163,8 @@ function toastsView(now: Workspace): Node | false {
 	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast) => toastView(toast)));
 }
 
-function toastView({ id, text, name = text, undo, told }: Toast): Node {
-	const words = h("span", told === undefined ? { role: "status" } : {}, h("span", { class: "toast-text" }, text), undo !== undefined && h("span", { class: "sr-only" }, " Undo is available."));
-	return keyed(`toast-${String(id)}`, h("div", { class: "toast", "data-enter": `toast-${String(id)}` }, words, undo !== undefined && press("Undo", { kind: "undo", id }, { class: "toast-undo", "aria-label": `Undo: ${name}` }, icon("undo", 14), h("span", {}, "Undo"))));
+function toastView({ id, text, name = text, undo }: Toast): Node {
+	return keyed(`toast-${String(id)}`, h("div", { class: "toast", "data-enter": `toast-${String(id)}` }, h("span", { class: "toast-text" }, text), undo !== undefined && press("Undo", { kind: "undo", id }, { class: "toast-undo", "aria-label": `Undo: ${name}` }, icon("undo", 14), h("span", {}, "Undo"))));
 }
 
 function dropOverlay(now: Workspace): Node | false {
