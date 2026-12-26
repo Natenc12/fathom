@@ -39,9 +39,18 @@ it needs and draws what comes back.
   button asks the same question as a plain one, on the same files. It does not say
   there is none, because a request reads only the best matching pages. The library does not save
   which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
-  too, says only that Fathom did not find what was asked for. The
-  button opens the Files screen's file picker and shows the import under that refusal, so the person
-  stays in their chat. Red marks that nothing was answered; the words and the button keep it calm and
+  too, says only that Fathom did not find what was asked for in the files it searched. Once a file
+  was added after the question the sentence names the files it searched too, not the class's.
+  "Add files that cover it" opens the Files screen's file picker and shows the import under that refusal, so the person
+  stays in their chat. "Ask again" stands before it, and after "Answer now", where the files searched may not be the files of
+  the class now: once a file was added after the question, and in a chat opened again, because the
+  library does not save that a chat was moved from another class. Right after a refusal it is not
+  there, since the same files would be searched. It asks the question as it was understood, at the
+  end of the chat, in the mode the message box shows. It searches what the message box
+  shows, unless that leaves out every file added since. Then a question that searched the whole class
+  searches the whole class again, and the picked files are taken off; one limited to picked files
+  takes the added files along, if the box still has the ones the refusal names that are left in the
+  class. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
@@ -168,7 +177,7 @@ it needs and draws what comes back.
 - **Coming back shows the place you left.** A chat, Files, the Map and Review each open where they were
   last scrolled to. For a chat that is a message and how far into it, so it holds when the page is
   wider than before. If an answer came in meanwhile, the chat opens on that answer, once. A chat
-  with a guide under way opens on the guide's step instead of the place left. Where this
+  with a guide under way opens on the guide's step, or its card when there is no step to show, instead of the place left. Where this
   sits still opens the Map on its topic, and adding files opens Files at its top. A place follows its
   class through a rename and its chat to another class, and goes when either is deleted. Scrolling
   while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.
@@ -236,8 +245,9 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
   its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
-  same chat, limited to the picked files the class still has. Once it has none of them, the card
-  says that Ask again searches all its files. If Claude is signed out it offers the sign-in first.
+  same chat, limited to the picked files the class still has, also under a new name. Once it
+  has none of them, the card says that Ask again searches all its files. If Claude is signed out it
+  offers the sign-in first.
   Remove takes the question away for good, also from the next start, and empties the message box if
   that still holds just its words. The words also go back in the message box when that class is open
   and the box is empty. Sending them from the box in the same chat takes the card away, so one press
@@ -262,6 +272,13 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
+- **A Stop that does not get through comes back.** When the call to stop an answer, a check in Review or
+  adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
+  said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
+  go when Stop is pressed again or the work ends. The cursor
+  goes to the message box, the answer or, on the Files screen, its heading when Stop is pressed, and
+  stays there.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/perform.ts`, `desktop/renderer/mount.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and lets it go
   once the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -295,6 +312,14 @@ it needs and draws what comes back.
   and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
   room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **Cmd-Z takes back what came last.** Cmd-Z and Edit > Undo press the newest Undo on screen, also
+  behind Search, and the tooltip of that button names the key. If words were typed since then in the
+  field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
+  on screen it only undoes typing in that field. Words that Fathom put in a box or took out of it stay so, as when
+  another class shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  still where the delete left it, it goes to what came back. While a panel of the system has the
+  keyboard, such as the file chooser, Cmd-Z goes to that panel.
+  (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
 - **The top bar has four icons and the chat's title.** The icons are Ask, Review, Map and Files, in
   that order, which is also the order of Cmd-1 to Cmd-4, the View menu and search. They show no words:
   the name and the shortcut are in the tooltip, and Review's name says how many questions are due, as
@@ -355,7 +380,9 @@ it needs and draws what comes back.
   (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
   other than Review's answer box, or while Search or a menu is open. The cursor goes back to what
-  opened it, also when it was on the sidebar's edge, which goes too. Shutting a source opened from
+  opened it, also when it was on the sidebar's edge, which goes too. Return on a topic takes the
+  cursor to the title of its panel, where a second Return does nothing, and a click leaves it on the topic
+  in the list, except below 520px, where the list is out of sight and the title takes it too. Shutting a source opened from
   the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
@@ -381,6 +408,8 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
+  in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
@@ -388,6 +417,12 @@ it needs and draws what comes back.
   slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
   moves an element beside it, because an edge that is taken out and put back loses the pointer that
   drags it. (`desktop/renderer/mount.ts`)
+- **What a person or a file wrote decides its own direction.** Hebrew and Arabic run from right to left, in
+  an answer, a quote or a name, when most of its words are Hebrew or Arabic (`direction` in
+  `desktop/renderer/prose.ts`), and the first letter decides when neither has more. In a field, and in
+  each line of a question once it is sent, the first letter decides, so sending never moves it to the other
+  side. A list keeps its bullets on one side. A name keeps its place in the layout, which stays as it is,
+  and inside one of Fathom's sentences it is kept apart, so that it cannot reorder the words around it.
 - **What moves the window goes by the order of the page.** Where an area that moves the window and one
   that does not overlap, the later one decides, whatever is drawn on top. So the strip
   along the top that moves the window comes first of all, each edge comes after the headers it lies
@@ -419,7 +454,9 @@ it needs and draws what comes back.
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
   the line says only that it was not answered. A question that failed off screen, and anything that was
   stopped, is said in the words of its notice, which is then not a status itself. A step for a guide
-  that was put aside is said with the guide's question. How many files were added is said only once the
+  that was put aside is said with the guide's question. A Stop that was refused is said once; when its
+  words are taken away again, nothing else in that notice is said a second time. What Undo brings back
+  is said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. How many files were added is said only once the
   class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **Questions are headings.** A screen reader can go from question to question in a chat, and to the
@@ -437,11 +474,16 @@ it needs and draws what comes back.
   the list and tied to the class's place in it, so it moves as the list scrolls or folds, and a
   scroll bar that takes room does not cut it off from the page. A class's name opens the class with
   the chat last open there. The name of the class you are in goes to its new chat page, or to the
-  question on its way there. A double click on a class or a chat counts as one click, because the
-  first click changes what lies under the second. Only the arrow after the name folds: it never
-  changes the page, a class without chats has none, and in a folded class the open chat stays in the
-  list. A row with an arrow always keeps room for its buttons, so the arrow does not move when the
-  pointer comes to it. A new chat gets its row with its first question.
+  question on its way there. Under it stands the chat used last first; new chats whose first
+  question failed stand above it. A chat goes first when a question is sent in it, not when the
+  answer comes: the cursor is at the message box then, and the class's chats cannot be pressed until
+  the answer is there, so no row moves under the pointer. If the question fails or is stopped, the chat stays
+  first until Fathom is quit; after that its last saved question counts. Opening, renaming or moving
+  a chat, or being guided in it, does not change its place in the order. A double click on a class or a chat counts as one
+  click, because the first click changes what lies under the second. Only the arrow after the name
+  folds: it never changes the page, a class without chats has none, and in a folded class the open
+  chat stays in the list. A row with an arrow always keeps room for its buttons, so the arrow does
+  not move when the pointer comes to it. A new chat gets its row with its first question.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
   `desktop/renderer/style.css`)
 - **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
@@ -471,7 +513,7 @@ it needs and draws what comes back.
   `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
-  the name field, and a class that its new name has moved. A hidden list that comes back shows the
+  the name field, a class that its new name has moved, and the open chat when a question puts it first. A hidden list that comes back shows the
   row of the open chat, or of its class. A row already in sight stays where it is, so what is pressed
   in the list does not move under the pointer. Deleting or moving a chat, an answer that comes in,
   another page of the same class, and choosing in Search what is already open do not scroll the

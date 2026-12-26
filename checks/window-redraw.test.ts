@@ -285,6 +285,42 @@ test("Guide me kept: a guided chat opens on its step, not at the place it was le
 	}),
 );
 
+test("Guide me kept: a guided chat with no step to show opens on the guide's card: a first step still being written, and one refused or not checked while Home was open", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const home = async (): Promise<void> => {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		};
+		const comesBack = async (shows: string): Promise<void> => {
+			await page.click(byText(".class-toggle", "Hydrology"));
+			await page.waitFor(`${q(".guide-card")}?.textContent.includes(${JSON.stringify(shows)}) && ${sidebarsRest}`);
+			await page.wait(50);
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-card"))), true, shows);
+		};
+		const endings = {
+			"so there is nothing to guide you through": `{ shown: "refusal", gaps: ["volcanoes"] }`,
+			"This step could not be checked": `{ shown: "unchecked", reasons: ["No page says so."] }`,
+		};
+		await openChat(page, 12);
+		for (const [shows, view] of Object.entries(endings)) {
+			await page.evaluate(guideReplies(view));
+			await holdReplies(page);
+			await page.evaluate(`${guideMeThrough}.click()`);
+			await page.waitFor(q(".guide-card .waiting"));
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await comesBack("Stop guiding");
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await releaseReply(page);
+			await page.waitFor("__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0] === null");
+			await comesBack(shows);
+			await page.click(byText(".guide-card button", "Stop guiding"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		}
+	}),
+);
+
 test("Guide me kept: a step that arrives while Files is open leaves the class's other chat, the open one, at the place it was left", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		await page.evaluate(guideReplies(hintStep));
@@ -1124,6 +1160,57 @@ test("Stop checking puts the cursor back in the answer with its words", { skip }
 	}),
 );
 
+test("a Stop that is refused comes back with a word, for an answer, a check and adding files, and the cursor is never lost", { skip }, async (t: TestContext) => {
+	const refuses = "for (const each of ['stopAsk', 'stopCheck', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
+	const refusedStop = async (page: WindowPage, stop: string, cursor: string): Promise<void> => {
+		await page.evaluate(refuses);
+		await page.waitFor(stop);
+		for (const time of ["first", "second"]) {
+			await page.evaluate(`${stop}.focus()`);
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+			await page.waitFor(`${stop.replace(/"Stop checking"/, '"Stopping"')}?.disabled === true`);
+			assert.equal(await page.evaluate(cursorOn(cursor)), true, `the cursor while the ${time} stop is on its way`);
+			await page.evaluate("__refuse()");
+			await page.waitFor(`${stop}?.disabled === false`);
+			assert.equal(await page.evaluate(cursorOn(cursor)), true, `the cursor once the ${time} stop is refused`);
+			assert.match(await page.evaluate<string>(`${q(".toast-text")}.textContent`), /^Fathom could not stop /);
+		}
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate("document.activeElement !== document.body"), true);
+	};
+	await t.test("an answer", (each) =>
+		withWindow(each, "set=small&askDelay=60000", async (page) => {
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await page.key("Enter", "Enter", 13);
+			await refusedStop(page, q(".composer .stop-answer"), questionBox);
+		}),
+	);
+	for (const [name, start] of [["a typed answer's check", "Check"], ["the check of an answer that is not known", "I don"]] as const) {
+		await t.test(name, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await openQuestion(page);
+				await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
+				if (start !== "Check") {
+					await page.evaluate(`${answerBox}.select()`);
+					await page.key("Backspace", "Backspace", 8);
+				}
+				await page.click(byText(".q-card button", start));
+				await refusedStop(page, byText(".q-card .quiet-button", "Stop checking"), answerBox);
+			}),
+		);
+	}
+	await t.test("adding files", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await startImport(page);
+			await refusedStop(page, stopAdding, q(".files-title h2"));
+			await stopImport(page);
+		}),
+	);
+});
+
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
@@ -1810,6 +1897,274 @@ test("several Undo notices stand one above the other, the newest lowest, each wi
 	}),
 );
 
+const commandZ = (page: WindowPage): Promise<void> => page.evaluate("for (const listener of __harness.listeners.command) listener('undo')");
+const undosShown = (page: WindowPage): Promise<number> => page.evaluate<number>("document.querySelectorAll('.toast-undo').length");
+const typedIn = (field: string): string => `${field}.value`;
+
+test("Cmd-Z presses the newest Undo on screen and takes the cursor to what came back, and with none on screen it does nothing", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.class[data-chosen] .chat-row')].map((each) => each.textContent)");
+		const [first = "", second = ""] = names;
+		await commandZ(page);
+		await chooseByKey(page, chatMore, "Delete");
+		await chooseByKey(page, chatMore, "Delete");
+		assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.toast-undo')].map((each) => [each.getAttribute('data-tip'), each.getAttribute('aria-keyshortcuts')])"), [["Undo  ⌘Z", "Meta+Z"], [null, null]], "only the newest answers the key");
+		await commandZ(page);
+		await page.waitFor(cursorAt(".chat-item", second));
+		assert.equal(await undosShown(page), 1);
+		assert.equal(await page.evaluate(`${undoButton}.getAttribute("aria-keyshortcuts")`), "Meta+Z");
+		await commandZ(page);
+		await page.waitFor(cursorAt(".chat-item", first));
+		assert.equal(await undosShown(page), 0);
+		await commandZ(page);
+		assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-row')].map((each) => each.textContent)"), names);
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${q(".search")}.focus()`);
+		await commandZ(page);
+		assert.equal(await undosShown(page), 0);
+		assert.equal(await page.evaluate(cursorOn(q(".search"))), true, "a cursor that was moved since the delete stays");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await pressByKey(page, chatMore);
+		await page.waitFor(q(".popup"));
+		await commandZ(page);
+		assert.equal(await undosShown(page), 0);
+		assert.equal(await page.evaluate(`${q(".popup")} === null`), true, "an open menu closes, as for the other commands");
+	}),
+);
+
+test("Cmd-Z takes back what came last: words typed after a delete before the delete, and the delete before words typed earlier", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const box = typedIn(questionBox);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is");
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(box)], [0, "What is"], "the delete came later");
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "", "then the words");
+		await page.evaluate("document.execCommand('redo')");
+		assert.equal(await page.evaluate(box), "What is", "and redo brings them again");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type(" base flow?");
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(box)], [1, "What is"], "the words came later");
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(box)], [0, "What is"], "then the delete");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type(" runoff?");
+		await openSearch(page);
+		await page.waitFor(cursorOn(q("input[name=query]")));
+		await page.type("map");
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(typedIn(q("input[name=query]")))], [1, ""], "the words in Search came last");
+		await commandZ(page);
+		assert.equal(await undosShown(page), 0, "Search has none left");
+		assert.equal(await page.evaluate(`${q("input[name=query]")} !== null && ${cursorOn(q("input[name=query]"))}`), true, "Search stays open with the cursor in it");
+		assert.equal(await page.evaluate(box), "What is runoff?", "the message box is left alone");
+	}),
+);
+
+test("Cmd-Z goes through words typed and deleted after a delete before it brings the chat back, and a press that changes another field leaves the Undo", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const box = typedIn(questionBox);
+		const state = async (): Promise<unknown> => [await undosShown(page), await page.evaluate(box)];
+		const afterZ = async (): Promise<unknown> => {
+			await commandZ(page);
+			return state();
+		};
+		const clear = async (): Promise<void> => {
+			await page.evaluate(`${questionBox}.select()`);
+			await page.key("Backspace", "Backspace", 8);
+		};
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is");
+		await clear();
+		await page.type("How");
+		await clear();
+		assert.deepEqual(await state(), [1, ""]);
+		assert.deepEqual([await afterZ(), await afterZ(), await afterZ()], [[1, "How"], [1, "What is"], [1, ""]]);
+		assert.deepEqual(await afterZ(), [0, ""], "then the chat");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		for (const words of ["How", "What", "How"]) {
+			await page.type(words);
+			await clear();
+		}
+		assert.deepEqual([await afterZ(), await afterZ(), await afterZ(), await afterZ()], [[1, "How"], [1, "What"], [1, "How"], [1, ""]], "the same words typed twice");
+		assert.deepEqual(await afterZ(), [0, ""]);
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("Why");
+		await page.click(q("[aria-label='New class']"));
+		const name = q("input[name=name]");
+		await page.waitFor(cursorOn(name));
+		await page.type("Soil");
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.deepEqual(await afterZ(), [1, "Why"]);
+		assert.equal(await page.evaluate(typedIn(name)), "", "one press undoes one thing");
+	}),
+);
+
+test("Cmd-Z after a question was sent brings back the class deleted before, not the words that were sent, and moves a chat back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is");
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type(" base flow?");
+		await enter(page);
+		await page.waitFor(`${typedIn(questionBox)} === ""`);
+		assert.equal(await undosShown(page), 1);
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(typedIn(questionBox))], [0, ""]);
+		await page.waitFor(q(".replies .answer"));
+
+		await page.evaluate("(() => { const move = tutor.moveConversation; window.__moves = []; tutor.moveConversation = (...given) => { window.__moves.push(given.slice(0, 3)); return move(...given); }; })()");
+		await chooseByKey(page, chatMore, "Move to another class");
+		await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+		await enter(page);
+		await page.waitFor(undoButton);
+		await commandZ(page);
+		await page.waitFor("window.__moves.length === 2");
+		assert.deepEqual(await page.evaluate("[window.__moves[1][0], window.__moves[1][2]]"), ["Cell Biology", "Hydrology"]);
+	}),
+);
+
+test("Cmd-Z in a box whose words Fathom changed: once a failed question's words are back in it one press brings back the class, and words typed after a question was sent go first", { skip }, async (t: TestContext) => {
+	const deletedThenTyped = async (page: WindowPage): Promise<() => Promise<unknown>> => {
+		await openHydrology(page);
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("How");
+		await page.evaluate(`${questionBox}.select()`);
+		await page.key("Backspace", "Backspace", 8);
+		await page.type("What is base flow?");
+		return async () => {
+			await commandZ(page);
+			return [await undosShown(page), await page.evaluate(typedIn(questionBox))];
+		};
+	};
+	await withWindow(t, "set=small", async (page) => {
+		const afterZ = await deletedThenTyped(page);
+		await page.evaluate("__harness.askSignedOut = true");
+		await enter(page);
+		await page.waitFor(`${typedIn(questionBox)} === ""`);
+		await page.waitFor(`${typedIn(questionBox)} === "What is base flow?"`);
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.deepEqual(await afterZ(), [0, "What is base flow?"]);
+	});
+	await withWindow(t, "set=small", async (page) => {
+		const afterZ = await deletedThenTyped(page);
+		await enter(page);
+		await page.waitFor(`${typedIn(questionBox)} === ""`);
+		await page.type("Why");
+		assert.deepEqual([await afterZ(), await afterZ()], [[1, ""], [0, ""]]);
+	});
+});
+
+test("Cmd-Z takes back only what was typed in the box since Fathom last changed it: after another class was opened, and after Stop put the question back", { skip }, async (t: TestContext) => {
+	const pressing = (page: WindowPage) => async (): Promise<unknown> => {
+		await commandZ(page);
+		return [await undosShown(page), await page.evaluate(typedIn(questionBox))];
+	};
+	const typeAndClear = async (page: WindowPage, words: string): Promise<void> => {
+		await page.type(words);
+		await page.evaluate(`${questionBox}.select()`);
+		await page.key("Backspace", "Backspace", 8);
+	};
+	await withWindow(t, "set=small", async (page) => {
+		const afterZ = pressing(page);
+		await openHydrology(page);
+		await chooseByKey(page, q("[aria-label='More for Medieval Trade']"), "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await typeAndClear(page, "Why");
+		await page.type("How do rivers");
+		await openCellBiology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("cells");
+		assert.deepEqual([await afterZ(), await afterZ(), await afterZ()], [[1, ""], [0, ""], [0, ""]]);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(`${typedIn(questionBox)} === "How do rivers"`);
+		await page.evaluate(`${questionBox}.select()`);
+		await page.key("Backspace", "Backspace", 8);
+		await openCellBiology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.deepEqual(await afterZ(), [0, ""], "words cleared in one class do not come back in another");
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("How do rivers");
+		await openCellBiology(page);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(`${typedIn(questionBox)} === "How do rivers"`);
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.deepEqual(await afterZ(), [0, "How do rivers"], "the words of the other class stay as they were");
+		await page.type(" rise");
+		assert.deepEqual([await afterZ(), await afterZ()], [[0, "How do rivers"], [0, "How do rivers"]]);
+		await page.evaluate(`${questionBox}.blur()`);
+		assert.deepEqual(await afterZ(), [0, "How do rivers"], "with the cursor outside the box too");
+	});
+	await withWindow(t, "set=small&askDelay=5000", async (page) => {
+		const afterZ = pressing(page);
+		await openHydrology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await typeAndClear(page, "Why");
+		await page.type("What is base flow?");
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await enter(page);
+		await page.waitFor(q(".stop-answer"));
+		await pressByKey(page, q(".stop-answer"));
+		await page.waitFor(`${typedIn(questionBox)} === "What is base flow?" && ${cursorOn(questionBox)}`);
+		assert.deepEqual([await afterZ(), await afterZ()], [[0, "What is base flow?"], [0, "What is base flow?"]]);
+		await page.type(" Now");
+		assert.deepEqual([await afterZ(), await afterZ()], [[0, "What is base flow?"], [0, "What is base flow?"]]);
+	});
+});
+
+test("Cmd-Z in a guide's half-typed try takes back its last words, then the delete, and leaves the try when its chat was left and opened again", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const answer = q(".guide-free [name=answer]");
+		const seen = async (): Promise<unknown> => {
+			await commandZ(page);
+			return [await undosShown(page), await page.evaluate(typedIn(answer))];
+		};
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		await page.evaluate(`document.querySelector(".how-pick[aria-checked=false]")?.click()`);
+		await page.waitFor(answer);
+		await page.evaluate(`${answer}.focus()`);
+		await page.type("The water");
+		await chooseByKey(page, q("[aria-label='More for Medieval Trade']"), "Delete");
+		await page.evaluate(`${answer}.focus()`);
+		await page.type(" table");
+		assert.deepEqual([await seen(), await seen(), await seen()], [[1, "The water"], [0, "The water"], [0, ""]]);
+		await page.type("It sinks");
+		await openCellBiology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("cells");
+		await openChat(page, 2);
+		await page.waitFor(`${typedIn(answer)} === "It sinks"`);
+		await page.evaluate(`${answer}.focus()`);
+		assert.deepEqual([await seen(), await seen()], [[0, "It sinks"], [0, "It sinks"]]);
+	}));
+
 test("the cursor goes with a chat moved to another class and back with Undo, and to a class that was renamed", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
@@ -1902,16 +2257,142 @@ test("taking a picked file off the question with its x leaves the cursor on the 
 	}),
 );
 
-test("after files were added from the Add files tile, the cursor is back on the tile", { skip }, (t: TestContext) =>
+test("after files were added from the Add files tile, the cursor is back on the tile, also when the class list was hidden meanwhile", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openFiles(page);
 		await page.evaluate("Object.assign(__harness, { importPagesPerFile: 3, chosen: ['/fictional/new-a.pdf', '/fictional/new-b.pdf'] })");
 		const tile = q(".add-tile");
 		await pressByKey(page, tile);
 		await page.waitFor(`${tile}.disabled`);
+		await page.waitFor("document.activeElement === document.body");
+		await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('toggle-sidebar'); })");
 		await page.waitFor(`!${tile}.disabled && ${byText(".file-card .file-name", "new-b.pdf")} !== undefined`);
 		await page.wait(100);
 		assert.equal(await page.evaluate(cursorOn(tile)), true);
+	}),
+);
+
+const sendCommand = (page: WindowPage, command: string): Promise<void> => page.evaluate(`__harness.listeners.command.forEach((listener) => { listener(${JSON.stringify(command)}); })`);
+const heading = (words: string): string => `(${q(".main h2")}.textContent === ${JSON.stringify(words)} && ${cursorOn(q(".main h2"))})`;
+
+test("Return on a Map topic takes the cursor into the topic's panel and Esc back to the topic, also from a linked topic, and a click on either leaves it on the topic in the list", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Map]"));
+		const row = (at: number): string => `document.querySelectorAll('.topic-row')[${String(at)}]`;
+		const close = q(".topic-panel .back");
+		const title = q(".topic-panel h2");
+		await page.waitFor(row(3));
+		await pressByKey(page, row(3));
+		await page.waitFor(cursorOn(title));
+		assert.equal(await page.evaluate(`${q(".topic-panel h2")}.textContent === ${row(3)}.querySelector(".label").textContent`), true);
+		await enter(page);
+		assert.equal(await page.evaluate(cursorOn(title)), true, "a second or held Return does not shut the topic");
+		await pressEsc(page);
+		await page.waitFor(`${close} === null && ${cursorOn(row(3))}`);
+
+		await pressByKey(page, row(3));
+		await page.waitFor(cursorOn(title));
+		const linked = await page.evaluate<string>(`${q(".link-row b")}.textContent`);
+		await pressByKey(page, q(".link-row"));
+		await page.waitFor(`${q(".topic-panel h2")}.textContent === ${JSON.stringify(linked)} && ${cursorOn(title)}`);
+		await pressEsc(page);
+		await page.waitFor(cursorOn(q(".topic-row[data-return]")));
+		assert.equal(await page.evaluate("document.activeElement.querySelector('.label').textContent"), linked);
+
+		await page.waitFor(sidebarsRest);
+		await page.click(row(1));
+		await page.waitFor(close);
+		assert.equal(await page.evaluate(cursorOn(row(1))), true, "a click leaves the cursor on the topic");
+		await page.click(row(3));
+		await page.waitFor(`${title}.textContent === ${row(3)}.querySelector(".label").textContent && ${sidebarsRest}`);
+		await page.click(q(".link-row"));
+		await page.waitFor(`${title}.textContent === ${JSON.stringify(linked)}`);
+		assert.equal(await page.evaluate(cursorOn(q(".topic-row[aria-current]"))), true, "a click on a linked topic puts it on that topic in the list");
+	}),
+);
+
+test("Files, Map and Review opened by shortcut from the message box put the cursor on their heading, or in the answer box of a review that is going on, and a cursor in the class list stays there", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openChat(page, 3);
+		for (const [command, words] of [["tab-files", "Files"], ["tab-map", "Map"]] as const) {
+			await page.evaluate(`${questionBox}.focus()`);
+			await sendCommand(page, command);
+			await page.waitFor(heading(words));
+			await sendCommand(page, "tab-ask");
+			await page.waitFor(cursorOn(questionBox));
+		}
+		await openQuestion(page);
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "tab-review");
+		await page.waitFor(cursorOn(answerBox));
+		await pressByKey(page, q("[aria-label='End review']"));
+		await sendCommand(page, "tab-ask");
+		await sendCommand(page, "tab-review");
+		await page.waitFor(heading("Today\u2019s review"));
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+
+		await sendCommand(page, "tab-ask");
+		const chat = q(".class[data-chosen] .chat-row");
+		await page.evaluate(`${chat}.focus()`);
+		await sendCommand(page, "tab-files");
+		await page.waitFor(q(".files-screen"));
+		assert.equal(await page.evaluate(cursorOn(chat)), true);
+
+		await sendCommand(page, "tab-ask");
+		await sendCommand(page, "search");
+		await page.waitFor(cursorOn(q("input[name=query]")));
+		await page.type("files");
+		await page.waitFor(`${q("#palette-results [aria-selected=true] .label")}?.textContent === "Files"`);
+		await enter(page);
+		await page.waitFor(heading("Files"));
+	}),
+);
+
+test("File > Add files leaves the cursor where it was when the chooser closes without files, and on Files' heading when files take the page there or its button away", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openChat(page, 3);
+		await page.evaluate("(() => { tutor.chooseFiles = () => new Promise((chosen) => { window.__choose = chosen; }); Object.assign(__harness, { importPagesPerFile: 3 }); })()");
+		const chooses = async (files: string[], from: string): Promise<void> => {
+			await sendCommand(page, "add-files");
+			assert.equal(await page.evaluate(cursorOn(from)), true, "while the chooser is open");
+			await page.evaluate(`window.__choose(${JSON.stringify(files)})`);
+		};
+		const chat = q(".class[data-chosen] .chat-row");
+		for (const from of [questionBox, chat]) {
+			await page.evaluate(`${from}.focus()`);
+			await chooses([], from);
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(from)), true);
+		}
+		const added = (name: string): Promise<void> => page.waitFor(`${byText(".file-card .file-name", name)} !== undefined && ${q(".add-tile")}.disabled === false`);
+		await page.evaluate(`${questionBox}.focus()`);
+		await chooses(["/fictional/new-a.pdf"], questionBox);
+		await page.waitFor(heading("Files"));
+		await added("new-a.pdf");
+		assert.equal(await page.evaluate(heading("Files")), true, "it stays there while the file is read");
+
+		const card = q(".file-card .file-open");
+		await page.evaluate(`${card}.focus()`);
+		await chooses(["/fictional/new-b.pdf"], card);
+		await added("new-b.pdf");
+		assert.equal(await page.evaluate(cursorOn(card)), true, "a cursor on a file stays on it");
+
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "add-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("window.__choose([])");
+
+		await pressByKey(page, q(".files-head .quiet-button"));
+		await page.evaluate("window.__choose(['/fictional/new-c.pdf'])");
+		await page.waitFor(heading("Files"));
+		await added("new-c.pdf");
 	}),
 );
 
