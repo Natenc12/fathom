@@ -193,7 +193,7 @@ export function changeReviewFile(now: ReviewState, className: string, change: Fi
 		};
 	}
 	if (active && topic !== undefined && session.phase !== "starting") {
-		const close = session.phase === "asking" || session.phase === "failed";
+		const close = session.phase === "asking" || session.phase === "failed" || session.again === true;
 		return { ...now, session: close ? undefined : lastInTopic(changed) };
 	}
 	const answered = session.phase === "asking" ? at : at + 1;

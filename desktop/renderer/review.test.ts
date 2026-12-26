@@ -809,6 +809,11 @@ test("a review that could write no question yet offers to try again, and a short
 	assert.match(texts(view(failed)), /No question could be written from the pages Fathom tried\. Try again\./);
 	assert.deepEqual(run(failed, clicked(button(view(failed), "Try again"))).requests, [{ call: "startReview", className: given.hydrology, ticket: 2, scope: infiltration.scope }]);
 
+	const target = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: infiltration.scope.file } as const;
+	const deleting = run(failed, { kind: "remove", target }).workspace;
+	const [held] = deleting.pending;
+	assert.ok(held !== undefined);
+	assert.equal(run(deleting, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "done" } }).workspace.review.session, undefined);
 	const whole = run(onReview.workspace, overview(tomorrow), { kind: "review", message: { kind: "begin", className: given.hydrology } }, none).workspace;
 	const oneDue = run(whole, overview({ ...tomorrow, due: 1, minutes: 1, total: 1, totalMinutes: 1 })).workspace;
 	assert.equal(texts(only(withClass(view(oneDue), "rv-text"))), "Today’s review1 question · about 1 minuteStart review");
