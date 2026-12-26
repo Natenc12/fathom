@@ -67,9 +67,11 @@ def test_an_example_with_very_many_empty_lines_is_read_at_once(chunks, scripted)
 
 
 def test_a_check_with_many_empty_lines_is_read_at_once(scripted):
+    lines = "\n" * 60_000
+    without_verdict, whole = f"{lines}x", f"VERDICT: not yet{lines}x"
     began = time.process_time()
 
-    judged = check_answer("p", "4", "5", generator=scripted("\n" * 20_000 + "VERDICT: not yet"))
+    judged = check_answer("p", "4", "5", generator=scripted(without_verdict, whole))
 
     assert time.process_time() - began < SECONDS_ALLOWED
     assert isinstance(judged, Judged)
