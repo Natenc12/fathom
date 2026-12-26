@@ -9,6 +9,7 @@ import type {
 	ClassesView,
 	ConversationsView,
 	QuestionsView,
+	PagesView,
 	ConversationView,
 	Frame,
 	GuideView,
@@ -66,6 +67,7 @@ const deleteConversation: Channels["deleteConversation"] = "tutor:delete-convers
 const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const askedQuestions: Channels["askedQuestions"] = "tutor:asked-questions";
+const findPages: Channels["findPages"] = "tutor:find-pages";
 const ask: Channels["ask"] = "tutor:ask";
 const stopAsk: Channels["stopAsk"] = "tutor:stop-ask";
 const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
@@ -165,6 +167,7 @@ const bridge: TutorBridge = {
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	askedQuestions: () => ipcRenderer.invoke(askedQuestions) as Promise<QuestionsView>,
+	findPages: (query, className) => ipcRenderer.invoke(findPages, query, className ?? null) as Promise<PagesView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,

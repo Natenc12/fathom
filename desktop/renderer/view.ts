@@ -1,14 +1,14 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { dropTarget, isCaughtUp, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
-import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing } from "./workspace.ts";
+import type { FailedAsk, GuideHow, Guided, Message, Mode, Pick as Found, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing } from "./workspace.ts";
 
 export interface Point {
 	x: number;
@@ -2203,6 +2203,23 @@ function paletteIcon(message: Message): IconName {
 	}
 }
 
+function rowName({ label, hint, chat, page }: Found): Record<string, string> {
+	if (page !== undefined) {
+		return { "aria-label": [apart(label), apart(page.file), page.place, ...(page.elsewhere ? [apart(hint)] : [])].join(", ") };
+	}
+	return chat === undefined ? {} : { "aria-label": `${apart(label)}, asked in the chat \u201c${apart(chat)}\u201d, ${apart(hint)}` };
+}
+
+function pageRow({ title, snippet, file, place }: NonNullable<Found["page"]>): Node {
+	const line = (name: string, pieces: string[]): Node | false => pieces.length > 0 && h("span", { class: name, dir: direction(pieces.join("")) }, ...pieces.map((piece, at) => (at % 2 === 1 ? h("mark", {}, piece) : piece)));
+	return h(
+		"span",
+		{ class: "asked" },
+		h("span", { class: "page-words" }, line("page-title", title), title.length > 0 && snippet.length > 0 && " ", line("page-snippet", snippet)),
+		h("span", { class: "page-place" }, h("span", { class: "page-file", dir: direction(file) }, file), h("span", {}, ` \u00b7 ${place}`)),
+	);
+}
+
 function searchPalette(now: Workspace): Node | false {
 	const { palette } = now;
 	if (palette === undefined) {
@@ -2211,7 +2228,10 @@ function searchPalette(now: Workspace): Node | false {
 	const results = paletteResults(now);
 	const selected = paletteSelected(now);
 	const blocked = whyNotAsked(now);
-	const none = results.length > 0 || blocked !== undefined ? "" : palette.questions === undefined ? "Looking through your questions…" : "Nothing matches";
+	const readingQuestions = results.length === 0 && blocked === undefined && palette.questions === undefined ? "Looking through your questions…" : "";
+	const nothing = foundNothing(now) ? "Nothing matches" : "";
+	const none = readingQuestions || (results.length === 0 && blocked === undefined && lookingInFiles(now) ? "Looking through your files…" : nothing);
+	const firstPage = results.findIndex((result) => result.page !== undefined);
 	const field = withBehaviour(
 		h("input", { name: "query", dir: "auto", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
 		{
@@ -2238,24 +2258,27 @@ function searchPalette(now: Workspace): Node | false {
 					"ul",
 					{ id: "palette-results", role: "listbox" },
 					blocked !== undefined && h("li", { class: "none", role: "presentation" }, h("span", { id: "palette-blocked", role: "status" }, blocked)),
-					...results.map((result, at) =>
+					...results.flatMap((result, at) => [
+						...(at === firstPage ? [keyed("in-your-files", h("li", { class: "heading", role: "presentation" }, "In your files"))] : []),
 						keyed(rowKey(result), withBehaviour(
 								h(
 									"li",
-									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected), ...(result.chat === undefined ? {} : { "aria-label": `${apart(result.label)}, asked in the chat \u201c${apart(result.chat)}\u201d, ${apart(result.hint)}` }) },
+									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected), ...rowName(result) },
 									icon(paletteIcon(result.message), 14),
-									result.chat === undefined
+									result.page !== undefined
+										? pageRow(result.page)
+										: result.chat === undefined
 										? h("span", { class: "label", dir: direction(result.label) }, result.label)
 										: h("span", { class: "asked" }, h("span", { class: "label", dir: direction(result.label) }, result.label), h("span", { class: "in-chat" }, `in \u201c${apart(result.chat)}\u201d`)),
-									h("small", { dir: direction(result.hint) }, result.hint),
+									result.page?.elsewhere !== false && h("small", { dir: direction(result.hint) }, result.hint),
 									at === selected && h("kbd", { "aria-hidden": "true" }, "↵"),
 								),
 								{ click: { kind: "choose", at } },
 							)),
-					),
+					]),
 					none !== "" && h("li", { class: "none", "aria-hidden": "true" }, none),
 				),
-				h("p", { class: "sr-only", "aria-live": "polite" }, none),
+				h("p", { class: "sr-only", "aria-live": "polite" }, readingQuestions || nothing),
 			),
 		),
 		{ click: { kind: "search", open: false } },

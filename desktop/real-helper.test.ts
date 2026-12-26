@@ -283,6 +283,16 @@ test("real helper: an answer arrives with its stages, its citation, the file pic
 	]);
 });
 
+test("real helper: the pages that hold a word still being typed come back with their file and page, the open class first, and other words find none", async () => {
+	const { pages } = as(await calls.findPages("base fl", "Hydrology"), "pages");
+	const [page] = pages;
+	assert.deepEqual([page?.fileId, page?.page], [await fileId("Hydrology"), 1]);
+	const words = [...(page?.title ?? []), ...(page?.snippet ?? [])];
+	assert.equal(words.join(""), baseFlow);
+	assert.ok(words.includes("base") && words.includes("flow"), "the words found are pieces of their own");
+	assert.deepEqual(as(await calls.findPages("asdf"), "pages").pages, []);
+});
+
 test("real helper: a refusal, a bracketed number that is no citation and a citation of speaker notes each reach the window as what they are", async () => {
 	const { reply: refusal } = as(await calls.ask("Hydrology", "Who won the 1998 election?", null), "answered");
 	assert.deepEqual([refusal.state, refusal.nothingMatched, refusal.citations, refusal.gaps.length], ["REFUSAL", true, [], 1]);

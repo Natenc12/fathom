@@ -18,6 +18,8 @@ import type {
 	AskedQuestion,
 	ConversationsView,
 	QuestionsView,
+	FoundPage,
+	PagesView,
 	ConversationSummary,
 	ConversationView,
 	ExampleBody,
@@ -218,6 +220,16 @@ function askedQuestion(found: unknown): AskedQuestion | undefined {
 	}
 	const { class: className, conversation, reply, question } = found;
 	return isText(className) && isWholeNumber(conversation) && isWholeNumber(reply) && isText(question) ? { className, conversation, reply, question } : undefined;
+}
+
+function foundPage(found: unknown): FoundPage | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { file: fileId, page_or_slide: page } = found;
+	const title = texts(found["title"]);
+	const snippet = texts(found["snippet"]);
+	return isText(fileId) && isWholeNumber(page) && title !== undefined && snippet !== undefined ? { fileId, page, title, snippet } : undefined;
 }
 
 function citation(found: unknown): Citation | undefined {
@@ -434,6 +446,11 @@ function conversationsView(outcome: Outcome): ConversationsView {
 function questionsView(outcome: Outcome): QuestionsView {
 	const questions = shownList(answered(outcome)?.["questions"], askedQuestion);
 	return questions === undefined ? failed(outcome) : { shown: "questions", questions };
+}
+
+function pagesView(outcome: Outcome): PagesView {
+	const pages = shownList(answered(outcome)?.["pages"], foundPage);
+	return pages === undefined ? failed(outcome) : { shown: "pages", pages };
 }
 
 function understoodIn(found: Record<string, unknown>): { understoodAs?: string } | undefined {
@@ -997,6 +1014,10 @@ export class LibraryCalls {
 
 	async askedQuestions(): Promise<QuestionsView> {
 		return questionsView(await this.#helper.request({ op: "questions" }));
+	}
+
+	async findPages(query: string, className?: string): Promise<PagesView> {
+		return pagesView(await this.#helper.request({ op: "find-pages", query, ...(className === undefined ? {} : { class: className }) }));
 	}
 
 	async #asked(fields: Record<string, unknown>, onStage: (stage: AskStage) => void): Promise<Outcome> {

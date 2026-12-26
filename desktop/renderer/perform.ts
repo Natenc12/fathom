@@ -1,5 +1,5 @@
 import type { TutorBridge } from "./contract.ts";
-import { askPaced, orUnfinished, realTimers } from "./pacing.ts";
+import { askPaced, orUnfinished, pauseInTyping, realTimers } from "./pacing.ts";
 import type { Timers } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
@@ -228,6 +228,16 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "askedQuestions":
 			void orUnfinished(tutor.askedQuestions()).then((view) => {
 				reply({ kind: "questionsRead", view });
+			});
+			return;
+		case "pauseInTyping":
+			timers.after(pauseInTyping, () => {
+				reply({ kind: "typingPaused", query: request.query });
+			});
+			return;
+		case "findPages":
+			void orUnfinished(tutor.findPages(request.query, request.className)).then((view) => {
+				reply({ kind: "pagesFound", query: request.query, view });
 			});
 			return;
 		case "showConversation":

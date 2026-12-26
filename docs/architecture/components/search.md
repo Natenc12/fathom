@@ -7,7 +7,10 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 Given a question and a class, finds the passages most likely to answer it. It ranks the class's
 passages two ways, by the words in the question and by meaning, then combines the two rankings and
 keeps the best few, at most one per page, where a slide's speaker notes count as a place of their
-own. The page that fits best by meaning is always one of them. It always searches one class only.
+own. The page that fits best by meaning is always one of them. This search sees one class only.
+
+It also finds pages for the window's Search while the words are typed, in every class. That is a list
+of pages to open, never an answer, and it is a way of its own through the same words and vectors.
 
 ## How it connects
 
@@ -58,7 +61,27 @@ own. The page that fits best by meaning is always one of them. It always searche
   leaves out "what's", "don't" and "we're" whole. Split at the apostrophe, "what's" would leave an
   "s" that matches every "river's" in the class, and "don't" a "don" and a "t". A possessive ("the
   river's") and a name in capitals ("the WHO's") are still searched.
-- **Retrieval is always scoped to one class.** A search never sees another class's passages.
+- **Retrieval is always scoped to one class.** A search for an answer never sees another class's
+  passages. Finding pages for Search looks in every class, and nothing it finds goes to Claude.
+- **Search lists a page only when it holds the words or is really close in meaning.** A page has to hold
+  every word, small words aside; the last one may be unfinished, so "kreb" finds Krebs. Words match as
+  in keyword search: by their stem, in one Unicode form, without accents ("resume" finds "Résumé" and
+  the other way round) and in any script. A word in another language finds only pages that hold it. Six pages
+  at most come back, one row for each page, where a slide's speaker notes count as the slide: finished words before longer words that start
+  the same, then pages with the words in their title, then the open class, then the shortest title,
+  then how often the words are there. Room that is left goes to pages at least 0.36 alike in meaning, and
+  no more than 0.1 below the closest one. On the practice courses and a biology course, 73 words
+  and phrases that had nothing to do with them stayed below 0.36, and 13 of 20 questions in other words than their page's still
+  found it, with one wrong page for every two questions.
+- **Finding pages writes nothing and keeps the words of the pages in memory.** Each file's words are read
+  once and dropped when the file is gone; files added since are read at the next search. A plain look
+  through them is quicker than building an index for each letter typed. Opening Search asks with no words, which
+  reads the files and starts loading the model, so the first letters do not wait. Pages that hold the
+  words never wait for the model; when none does, the first search waits until it is loaded. Without the
+  model the words alone are used, and nothing says so. Passages that are not prepared yet are left
+  out, not prepared.
+- **What a found page shows is the page's own words.** Its title, when its first line is one, and one
+  line of about 90 characters around the match, cut between words. For a page found by meaning, the line is where the closest passage starts.
 - **A question can be limited to picked files.** When the person picks files in the message box, only
   those files' passages are ranked, so the best few come from them alone; a file from another class is
   refused. Answer now, Worked example (with its Practice problem) and Guide me all take the same list. A saved answer remembers the files it was limited to, so a reopened
@@ -91,9 +114,10 @@ own. The page that fits best by meaning is always one of them. It always searche
 - `src/gct/search/meaning.py`: meaning ranking, preparing a class's passages, and reading passages
   again that were cut short.
 - `src/gct/search/model.py`: the pinned model, its folder, its checks and its download command.
+- `src/gct/search/pages.py`: finds pages for Search in every class, and the line each one shows.
 - `src/gct/search/passages.py`: reads a class's passages from the library.
 - Tests: `tests/gct/search/test_keyword_search.py`, `tests/gct/search/test_keyword_search_unicode_forms.py`,
   `tests/gct/search/test_model_root.py`, `tests/gct/search/test_one_page_one_place.py`,
-  `tests/gct/search/test_closest_page.py`,
+  `tests/gct/search/test_closest_page.py`, `tests/gct/search/test_find_pages.py`,
   `tests/gct/search/test_search_by_meaning.py`, `tests/gct/search/test_search_model.py`,
   `tests/gct/library/test_library_slides.py`, fixture `tests/gct/search/minilm_fixed_sentence.json`.

@@ -8,6 +8,8 @@ export const stillWorkingAfter = 10_000;
 export const unfinished =
 	"Something went wrong and this was not finished. Try again, and if it keeps happening, quit Fathom and open it again.";
 
+export const pauseInTyping = 150;
+
 export function holdBeforeShowing(elapsed: number): number {
 	return elapsed < lineAppearsAfter ? 0 : Math.max(0, lineAppearsAfter + lineStaysFor - elapsed);
 }

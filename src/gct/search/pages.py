@@ -89,11 +89,12 @@ class PageFinder:
 
     def find(self, library: Library, query: str, here: str | None = None) -> list[FoundPage]:
         words = _asked_words(query)
-        if not words:
-            return []
         with self._one_at_a_time:
             with _snapshot(library) as connection:
                 files = self._files(connection, here)
+                if not words:
+                    self._model(wait=False)
+                    return []
                 pages = (page for each in files for page in self._pages[each])
                 held = _holding(pages, words, _still_typed(query))
                 best = _in_order(held, words, files)[:MOST_PAGES]

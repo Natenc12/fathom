@@ -65,6 +65,11 @@ function points({ label, hint = "", within, asked }: Entry, query: string, words
 	return words.length === 1 && initials(plain(label)).includes(query) ? 1 : 0;
 }
 
+export function holds(text: string, query: string): boolean {
+	const held = plain(text);
+	return wordsOf(plain(query)).every((word) => startsAWord(held, word));
+}
+
 export function rank<T extends Entry>(items: T[], query: string): T[] {
 	const wanted = plain(query.trim());
 	if (wanted === "") {

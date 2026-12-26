@@ -14,6 +14,7 @@ import type {
 	ConversationView,
 	ExampleBody,
 	ExampleMode,
+	FoundPage,
 	GuideHint,
 	GuideMove,
 	GuideTurn,
@@ -37,6 +38,7 @@ import type {
 	MapTopic,
 	MapView,
 	MovedView,
+	PagesView,
 	PageView,
 	RenamedView,
 	ReviewClass,
@@ -54,7 +56,7 @@ import type {
 } from "./contract.ts";
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { rank } from "./palette.ts";
+import { holds, rank } from "./palette.ts";
 import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview, writingAgain } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
@@ -183,6 +185,8 @@ export type Request =
 	| { call: "moveConversation"; className: string; conversation: number; to: string; undoing: boolean; want?: number }
 	| { call: "listConversations"; className: string; ticket: number }
 	| { call: "askedQuestions" }
+	| { call: "pauseInTyping"; query: string }
+	| { call: "findPages"; query: string; className?: string }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
 
@@ -284,6 +288,8 @@ export type Message =
 	| { kind: "peeked"; view: SourceView }
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "questionsRead"; view: QuestionsView }
+	| { kind: "typingPaused"; query: string }
+	| { kind: "pagesFound"; query: string; view: PagesView }
 	| { kind: "openReady"; id: number }
 	| { kind: "question"; className: string; conversation: number; reply: number }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
@@ -455,6 +461,9 @@ export interface Palette {
 	picked: string | undefined;
 	questions?: AskedQuestion[];
 	late?: AskedQuestion[];
+	sought?: string | undefined;
+	pages?: { query: string; found: FoundPage[] };
+	nothing?: boolean;
 }
 
 export interface Copied {
@@ -2244,6 +2253,7 @@ export interface Pick {
 	within?: string;
 	asked?: true;
 	chat?: string;
+	page?: FoundPage & { file: string; place: string; elsewhere: boolean };
 	message: Message;
 }
 
@@ -2322,6 +2332,7 @@ const shownResults = 12;
 const shownAsks = 4;
 const matchesUnderAsks = 3;
 const shownOfOneChat = 3;
+const fewestLettersToFind = 2;
 
 function questionItems(now: Workspace): Pick[] {
 	const byChat = new Map<string, AskedQuestion[]>();
@@ -2391,11 +2402,41 @@ function withLate({ late, ...palette }: Palette): Palette {
 	return late === undefined ? palette : { ...palette, questions: late };
 }
 
+function pageItems(now: Workspace): Pick[] {
+	const { query = "", sought, pages } = now.palette ?? {};
+	if (sought === undefined || pages === undefined) {
+		return [];
+	}
+	return pages.found
+		.filter(({ title, snippet }) => pages.query === query || holds([...title, " ", ...snippet].join(""), query))
+		.flatMap((page) =>
+			classNamed(now).flatMap((className) =>
+				filesOf(now, className)
+					.filter((file) => file.id === page.fileId)
+					.map(({ id, filename, unit }): Pick => ({
+						label: (page.title.length > 0 ? page.title : page.snippet).join(""),
+						hint: className,
+						page: { ...page, file: filename, place: `${unit} ${String(page.page)}`, elsewhere: className !== now.chosen },
+						message: { kind: "open-file", className, id, page: page.page },
+					})),
+			),
+		);
+}
+
+export function lookingInFiles(now: Workspace): boolean {
+	const { sought, pages } = now.palette ?? {};
+	return sought !== undefined && pages?.query !== sought;
+}
+
+export function foundNothing(now: Workspace): boolean {
+	return now.palette?.questions !== undefined && paletteResults(now).length === 0 && whyNotAsked(now) === undefined && (!lookingInFiles(now) || now.palette.nothing === true);
+}
+
 const foundIn = new WeakMap<Workspace, Pick[]>();
 
 export function paletteResults(now: Workspace): Pick[] {
 	const known = foundIn.get(now);
-	const found = known ?? paletteFound(now);
+	const found = known ?? [...paletteFound(now), ...pageItems(now)];
 	foundIn.set(now, found);
 	return found;
 }
@@ -2449,8 +2490,8 @@ export function whyNotAsked(now: Workspace): string | undefined {
 	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
 }
 
-export function rowKey({ label, message }: Pick): string {
-	return JSON.stringify([label, message]);
+export function rowKey({ label, message, page }: Pick): string {
+	return JSON.stringify(page === undefined ? [label, message] : message);
 }
 
 export function paletteSelected(now: Workspace): number {
@@ -2468,6 +2509,26 @@ export function paletteSelected(now: Workspace): number {
 		return -1;
 	}
 	return !isQuestion(question) || first.message.kind === "askIn" || isAsked(now, first, question) ? 0 : -1;
+}
+
+function returnOpens(now: Workspace): string | undefined {
+	const row = paletteResults(now)[paletteSelected(now)];
+	return row && rowKey(row);
+}
+
+function findingPages(now: Workspace, query: string): Request[] {
+	return classesWithFiles(now).length === 0 ? [] : [{ call: "findPages", query, ...(now.chosen === undefined ? {} : { className: now.chosen }) }];
+}
+
+function typedInSearch(now: Workspace, query: string): Step {
+	if (now.palette === undefined) {
+		return { workspace: now };
+	}
+	const seeks = query.trim().length >= fewestLettersToFind && classesWithFiles(now).length > 0;
+	return {
+		workspace: { ...now, palette: { ...withLate(now.palette), query, picked: undefined, sought: seeks ? query : undefined, nothing: foundNothing(now) } },
+		requests: seeks ? [{ call: "pauseInTyping", query }] : [],
+	};
 }
 
 const undoWindow = 7000;
@@ -4369,11 +4430,11 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "search":
 			if (message.open) {
 				const open = listMissing({ ...now, palette: now.palette ?? { query: "", picked: undefined }, menu: undefined, modes: false, adding: undefined, making: false });
-				return now.palette === undefined ? joined(open, { workspace: open.workspace, requests: [{ call: "askedQuestions" }] }) : open;
+				return now.palette === undefined ? joined(open, { workspace: open.workspace, requests: [{ call: "askedQuestions" }, ...findingPages(now, "")] }) : open;
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { ...withLate(now.palette), query: message.query, picked: undefined } } };
+			return typedInSearch(now, message.query);
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };
@@ -4392,7 +4453,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const chosenItem = results[message.at ?? paletteSelected(now)];
 			const closed = { ...now, palette: undefined };
 			if (chosenItem === undefined) {
-				return { workspace: results.length === 0 && now.palette.questions !== undefined && whyNotAsked(now) === undefined ? closed : now };
+				return { workspace: results.length === 0 && !lookingInFiles(now) && now.palette.questions !== undefined && whyNotAsked(now) === undefined ? closed : now };
 			}
 			return update(closed, chosenItem.message);
 		}
@@ -4405,14 +4466,24 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (view.shown !== "questions") {
 				return troubled({ ...now, palette: { ...palette, questions: palette.questions ?? [] } }, view);
 			}
-			const returnOpens = (each: Workspace): string | undefined => {
-				const row = paletteResults(each)[paletteSelected(each)];
-				return row && rowKey(row);
-			};
 			const row = returnOpens(now);
 			const found: Workspace = { ...now, palette: { ...palette, questions: view.questions, picked: row ?? palette.picked } };
 			const same = paletteResults(now).length === 0 || returnOpens(found) === row;
 			return { workspace: same ? found : { ...now, palette: { ...palette, questions: [], late: view.questions } } };
+		}
+		case "typingPaused":
+			return { workspace: now, requests: now.palette?.sought === message.query && lookingInFiles(now) ? findingPages(now, message.query) : [] };
+		case "pagesFound": {
+			const { palette } = now;
+			const { query, view } = message;
+			if (palette?.sought !== query) {
+				return { workspace: now };
+			}
+			const row = returnOpens(now);
+			const known = { ...palette, pages: { query, found: view.shown === "pages" ? view.pages : [] } };
+			const found = { ...now, trouble: view.shown === "stopped" ? view.message : now.trouble, palette: known };
+			const stays = paletteResults(found).some((each) => rowKey(each) === row);
+			return { workspace: stays ? { ...found, palette: { ...known, picked: row } } : found };
 		}
 		case "openReady": {
 			const ready = now.ready.find((each) => each.id === message.id);
