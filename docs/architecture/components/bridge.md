@@ -136,9 +136,8 @@ closed on.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
-- Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
 - `desktop/kept-import.ts`: keeps the names of the files still to be added.
-- Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
+- Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
   `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,
   `desktop/kept-import.test.ts`.
