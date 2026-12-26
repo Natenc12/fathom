@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, hidesSignInBanner, needsSignIn, remembered, halfTyped } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, finishedWithNothingAdded, importCounts, importsOf, outcomesOf, queuedPaths, } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, finishedWithNothingAdded, importCounts, latestImports, importsOf, outcomesOf, queuedPaths, } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
@@ -1360,7 +1360,7 @@ function comingCard(kind: string, path: string, state: string, bar: Child = fals
 }
 
 function troubleNote(imports: Importing[]): Node | false {
-	const message = imports.flatMap(({ result }) => (result === undefined || result.shown === "done" ? [] : [result.message])).at(-1);
+	const message = latestImports(imports).flatMap(({ result }) => (result === undefined || result.shown === "done" ? [] : [result.message])).at(-1);
 	return message !== undefined && status("trouble", message);
 }
 

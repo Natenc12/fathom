@@ -2,7 +2,7 @@ import fs, { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { writePrivate } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
-import type { ImportStep, ImportView, LeftImport, ShownFile, WaitingFiles } from "./preload-bridge.ts";
+import type { ClassesView, ImportStep, ImportView, LeftImport, ShownFile, WaitingFiles } from "./preload-bridge.ts";
 
 export interface KeptImport {
 	step: (step: ImportStep) => void;
@@ -10,15 +10,15 @@ export interface KeptImport {
 }
 
 export interface KeepingImports {
-	begin: (className: string, files: readonly string[]) => KeptImport;
+	begin: (className: string, files: readonly string[], library: Listing) => KeptImport;
 	waiting: (lots: readonly WaitingFiles[]) => void;
-	stopping: () => void;
+	stopping: () => () => void;
 	closing: () => void;
-	left: (library: Pick<LibraryCalls, "listClasses">) => Promise<LeftImport | null>;
+	left: (library: Listing) => Promise<LeftImport | null>;
 }
 
 interface Saved extends LeftImport {
-	began: number;
+	held?: string[];
 	added: number;
 }
 
@@ -33,8 +33,7 @@ function isLot(value: unknown): value is { className: string; files: string[] } 
 function isSaved(value: unknown): value is Saved {
 	return (
 		isLot(value) &&
-		"began" in value &&
-		typeof value.began === "number" &&
+		(!("held" in value) || (Array.isArray(value.held) && value.held.every((id) => typeof id === "string"))) &&
 		"added" in value &&
 		typeof value.added === "number" &&
 		(!("waiting" in value) || (Array.isArray(value.waiting) && value.waiting.every(isLot)))
@@ -50,20 +49,26 @@ function savedIn(file: string): Record<string, Saved> {
 	}
 }
 
-function addedSince(began: number, files: readonly ShownFile[]): number {
-	return files.filter((each) => each.addedAt !== null && Date.parse(each.addedAt) >= began).length;
+type Listing = Pick<LibraryCalls, "listClasses">;
+
+function filesOf(listed: ClassesView, className: string): ShownFile[] | undefined {
+	return listed.shown === "classes" ? (listed.classes.find((each) => each.name === className)?.files ?? []) : undefined;
+}
+
+function newSince(held: string[] | undefined, files: readonly ShownFile[]): number {
+	return held === undefined ? 0 : files.filter(({ id }) => !held.includes(id)).length;
 }
 
 export function keepingImportsIn(folder: string, library: string): KeepingImports {
 	const file = importFile(folder);
 	let closing = false;
 	let lost = false;
-	let noting = 0;
-	let told = false;
-	let current: Saved | null = null;
+	let before = savedIn(file)[library];
+	let current: (Saved & { stopped: boolean }) | null = null;
 	let waiting: { className: string; files: string[] }[] = [];
 	const save = (): void => {
-		const left = current === null || current.files.length === 0 ? (waiting.length === 0 ? null : { className: "", files: [], began: 0, added: 0, waiting }) : { ...current, waiting };
+		const noted = current === null || current.stopped || current.files.length === 0 ? null : { className: current.className, files: current.files, added: current.added, ...(current.held === undefined ? {} : { held: current.held }) };
+		const left: Saved | null = noted === null && waiting.length === 0 ? null : { ...(noted ?? { className: "", files: [], added: 0 }), waiting };
 		const others = Object.entries(savedIn(file)).filter(([each]) => each !== library);
 		const all = left === null ? others : [...others, [library, left]];
 		try {
@@ -78,39 +83,47 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 		}
 	};
 	return {
-		begin: (className, files) => {
+		begin: (className, files, calls) => {
 			if (lost || closing) {
 				return { step: () => undefined, ended: () => undefined };
 			}
-			noting += 1;
-			const mine = noting;
-			const began = Math.floor(Date.now() / 1000) * 1000;
 			const cutOff: string[] = [];
 			let coming = files.map((each) => path.basename(each));
-			let added = 0;
-			current = { className, files: coming, began, added };
+			const lot: NonNullable<typeof current> = { className, files: coming, added: 0, stopped: false };
+			current = lot;
 			save();
+			const heldBeforeItIsSent = calls.listClasses();
+			void heldBeforeItIsSent.then(
+				(listed) => {
+					const held = filesOf(listed, className);
+					if (current === lot && held !== undefined) {
+						lot.held = held.map(({ id }) => id);
+						save();
+					}
+				},
+				() => undefined,
+			);
 			return {
 				step: (step) => {
-					if (step.step !== "finished" || mine !== noting) {
+					if (step.step !== "finished" || current !== lot) {
 						return;
 					}
 					const [done, ...rest] = coming;
 					if (step.imported && step.length !== null) {
-						added += 1;
+						lot.added += 1;
 					}
 					if (closing && !step.imported && done !== undefined) {
 						cutOff.push(done);
 					}
 					coming = rest;
-					current = { className, files: [...cutOff, ...coming], began, added };
+					lot.files = [...cutOff, ...coming];
 					save();
 				},
 				ended: (view) => {
-					if (mine !== noting || closing) {
+					if (current !== lot || closing) {
 						return;
 					}
-					if (view.shown === "stopped") {
+					if (view.shown === "stopped" && !lot.stopped) {
 						lost = true;
 					} else {
 						current = null;
@@ -120,35 +133,42 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			};
 		},
 		waiting: (lots) => {
-			told = true;
 			if (!lost && !closing) {
 				waiting = lots.map(({ className, paths }) => ({ className, files: paths.map((each) => path.basename(each)) }));
 				save();
 			}
 		},
 		stopping: () => {
+			const lot = current;
 			if (!lost) {
-				noting += 1;
-				current = null;
 				waiting = [];
+				if (lot !== null) {
+					lot.stopped = true;
+				}
 				save();
 			}
+			return () => {
+				if (lot !== null && current === lot && !lost && !closing) {
+					lot.stopped = false;
+					save();
+				}
+			};
 		},
 		closing: () => {
 			closing = true;
 		},
 		left: async (calls) => {
-			const saved = savedIn(file)[library];
-			if (saved === undefined || noting > 0 || told) {
+			if (before === undefined) {
 				return null;
 			}
 			const listed = await calls.listClasses();
 			if (listed.shown !== "classes") {
 				return null;
 			}
+			const saved = before;
+			before = undefined;
 			save();
-			const held = listed.classes.find((each) => each.name === saved.className);
-			const files = held === undefined ? [] : saved.files.slice(Math.max(0, addedSince(saved.began, held.files) - saved.added));
+			const files = listed.classes.some((each) => each.name === saved.className) ? saved.files.slice(Math.max(0, newSince(saved.held, filesOf(listed, saved.className) ?? []) - saved.added)) : [];
 			const later = (saved.waiting ?? []).filter((lot) => lot.files.length > 0 && listed.classes.some((each) => each.name === lot.className));
 			const [first, ...rest] = files.length === 0 ? later : [{ className: saved.className, files }, ...later];
 			return first === undefined ? null : { ...first, ...(rest.length === 0 ? {} : { waiting: rest }) };

@@ -7660,7 +7660,12 @@ test("quit while files were being added: the next start asks which were left, sa
 	assert.equal(run(loaded, { kind: "leftImport", left: null }).workspace, loaded);
 	assert.equal(run(loaded, { kind: "leftImport", left: { ...left, className: "Gone" } }).workspace, loaded);
 	const adding = run(inHydrology, { kind: "drop", paths: ["/a/new.pdf"] }).workspace;
-	assert.equal(run(adding, { kind: "leftImport", left }).workspace, adding, "the notice took the place of an import that is running");
+	const told = run(adding, { kind: "leftImport", left }).workspace;
+	assert.equal(told.importing, adding.importing, "the notice took the place of an import that is running");
+	assert.equal(withClass(filesPage(told, given.hydrology), "failed").length, 2, "the names were lost to files dropped before they were read");
+	assert.deepEqual(toastWords(told), toastWords(back));
+	const oneAgain = run(inHydrology, { kind: "drop", paths: ["/a/week-6.pdf"] }, { kind: "leftImport", left }).workspace;
+	assert.equal(oneAgain.toast?.text, `Fathom closed before it added \u201cweek-7.pptx\u201d to ${given.hydrology}. See Files in that class.`);
 });
 
 test("quit while Claude answered: a question from an old chat opens that chat, with the mode and the picked files it was asked with", () => {
@@ -8900,4 +8905,36 @@ test("what a drop says goes with the next drop that adds files, also from beside
 	const beside = run({ ...inHydrology, ticket: 92, earlier: [deleted], toast: movedOn }, { kind: "drop", paths: ["/a/notes.txt"] }).workspace;
 	assert.deepEqual(noticesOf(beside).map((each) => each.text), ["Deleted ports.pdf. Only PDF and PowerPoint files can be added.", "Moved to Cell Biology"]);
 	assert.deepEqual(noticesOf(run(beside, { kind: "drop", paths: ["/a/one.pdf"] }).workspace).map((each) => each.text), ["Deleted ports.pdf", "Moved to Cell Biology"]);
+});
+
+const notAdded = (now: Workspace, className: string): string[] => withClass(filesPage(now, className), "failed").map((each) => texts(only(withClass(each, "name"))));
+
+test("files not added stay listed when others are added later: in another class, in the same class, and until that file itself is added again, one for each of that name", () => {
+	const left = { className: given.hydrology, files: ["week-6.pdf", "notes.pdf"], waiting: [{ className: medieval, files: ["towns.pdf"] }, { className: given.hydrology, files: ["notes.pdf", "week-7.pdf"] }] };
+	const back = run(loaded, { kind: "leftImport", left }).workspace;
+	const elsewhere = run(dropping(back, given.cellBiology, "/a/cells.pdf").workspace, finishedStep(1, "/a/cells.pdf"), endOf(given.cellBiology, ["/a/cells.pdf"])).workspace;
+	assert.deepEqual([notAdded(elsewhere, given.hydrology), notAdded(elsewhere, medieval)], [["week-6.pdf", "notes.pdf", "notes.pdf", "week-7.pdf"], ["towns.pdf"]]);
+	assert.match(filesTitle(elsewhere, given.hydrology), /Stopped\. 0 of 4 files added\.$/);
+	const again = run(dropping(elsewhere, given.hydrology, "/b/notes.pdf", "/b/new.pdf").workspace, finishedStep(2, "/b/notes.pdf"), finishedStep(2, "/b/new.pdf"), endOf(given.hydrology, ["/b/notes.pdf", "/b/new.pdf"])).workspace;
+	assert.deepEqual([notAdded(again, given.hydrology), notAdded(again, medieval)], [["week-6.pdf", "notes.pdf", "week-7.pdf"], ["towns.pdf"]]);
+	assert.match(filesTitle(again, given.hydrology), /\u00b7 2 of 2 files added\.$/, "files left by the quit are counted with those added now");
+	const failsAgain = run(dropping(again, given.hydrology, "/b/week-6.pdf").workspace, finishedStep(3, "/b/week-6.pdf", false), endOf(given.hydrology, ["/b/week-6.pdf"])).workspace;
+	assert.deepEqual(notAdded(failsAgain, given.hydrology).toSorted(), ["notes.pdf", "week-6.pdf", "week-7.pdf"]);
+
+	const refused = run(dropping(loaded, given.hydrology, "/a/broken.pdf").workspace, finishedStep(1, "/a/broken.pdf", false), endOf(given.hydrology, ["/a/broken.pdf"])).workspace;
+	const later = run(dropping(refused, medieval, "/a/towns.pdf", "/a/ports.pdf").workspace, finishedStep(2, "/a/towns.pdf"));
+	assert.deepEqual(notAdded(later.workspace, given.hydrology), ["broken.pdf"]);
+	const sameNameElsewhere = dropping(refused, given.hydrology, "/other/broken.pdf").workspace;
+	assert.deepEqual(notAdded(sameNameElsewhere, given.hydrology), ["broken.pdf"], "another file of that name hides one whose folder is known");
+	const stopped = run(pick(later.workspace, given.cellBiology).workspace, { kind: "stop" }, { kind: "imported", view: { shown: "done", stopped: true, className: medieval, files: [{ file: "/a/towns.pdf", imported: true, message: "" }, { file: "/a/ports.pdf", imported: false, message: "" }] } }).workspace;
+	assert.deepEqual(toastWords(stopped), ["Stopped. The file already added stays, and 1 was not added."], "files of before are counted as stopped now");
+});
+
+test("why a whole lot was not added stays in its class while files are added to another, and goes once others are added there", () => {
+	const full: Message = { kind: "imported", view: { shown: "problem", message: "The disk is full." } };
+	const failed = run(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, full).workspace;
+	const elsewhere = run(dropping(failed, medieval, "/a/towns.pdf").workspace, endOf(medieval, ["/a/towns.pdf"])).workspace;
+	assert.match(texts(filesPage(elsewhere, given.hydrology)), /The disk is full\./);
+	assert.doesNotMatch(texts(filesPage(elsewhere, medieval)), /The disk is full\./);
+	assert.doesNotMatch(texts(filesPage(dropping(elsewhere, given.hydrology, "/a/two.pdf").workspace, given.hydrology)), /The disk is full\./);
 });

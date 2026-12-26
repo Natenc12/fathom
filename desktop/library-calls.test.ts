@@ -22,7 +22,7 @@ interface Sent {
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined };
-const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, stopping: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -1460,6 +1460,7 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 		},
 		stopping: () => {
 			told.push("stopping");
+			return () => told.push("goes on");
 		},
 		closing: () => undefined,
 		left: () => Promise.resolve(null),
@@ -1474,6 +1475,18 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 	helper.answer(0, false, null, "No.");
 	await adding;
 	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "started", ["waiting", [{ className: "Geology", paths: ["/b.pdf"] }]], "stopping", ["ended", "problem"]]);
+	told.splice(0);
+	const going = page[channels.importFiles]?.(event, "Hydrology", ["/a.pdf"], 2);
+	await new Promise((resolve) => setImmediate(resolve));
+	const refused = page[channels.stopImport]?.(event);
+	await new Promise((resolve) => setImmediate(resolve));
+	const [again, stop] = [helper.sent.length - 2, helper.sent.length - 1];
+	assert.deepEqual(helper.ops().slice(again), ["import", "stop-import"]);
+	helper.answer(stop, false, null, "No.");
+	await assert.rejects(refused ?? Promise.resolve());
+	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "stopping", "goes on"]);
+	helper.answer(again, false, null, "No.");
+	await going;
 });
 
 test("the page's class calls tell the kept questions of a rename and a delete once the helper has done them, and not of one it refused", async () => {

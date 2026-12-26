@@ -421,6 +421,7 @@ export interface Importing extends Batch {
 	steps: ImportStep[];
 	result: ImportView | undefined;
 	listing?: boolean;
+	earlier?: true;
 }
 
 interface Refusal {
@@ -1193,9 +1194,21 @@ export function outcomesOf(now: Workspace, className?: string): Importing[] {
 			return [];
 		}
 		const later = [...lots.slice(at + 1), ...now.queue].flatMap((lot) => (lot.className === each.className ? lot.paths : []));
-		const steps = each.steps.filter((step) => step.step !== "finished" || step.imported || !later.includes(step.file));
+		const names = later.map((path) => path.split("/").pop());
+		const kept = <Outcome extends { file: string; imported: boolean }>(outcomes: Outcome[]): Outcome[] => {
+			const unnamed = [...names];
+			return outcomes.filter(({ file, imported }) => {
+				if (imported && each.earlier !== true) {
+					return true;
+				}
+				const at = file.includes("/") ? -1 : unnamed.indexOf(file);
+				return at === -1 ? !later.includes(file) : unnamed.splice(at, 1).length === 0;
+			});
+		};
+		const finished = kept(each.steps.filter((step) => step.step === "finished"));
+		const steps = each.steps.filter((step) => step.step !== "finished" || finished.includes(step));
 		const { result } = each;
-		return [{ ...each, steps, result: result?.shown === "done" ? { ...result, files: result.files.filter(({ file, imported }) => imported || !later.includes(file)) } : result }];
+		return [{ ...each, steps, result: result?.shown === "done" ? { ...result, files: kept(result.files) } : result }];
 	});
 }
 
@@ -1203,8 +1216,13 @@ export function queuedPaths(now: Workspace, className?: string): string[] {
 	return now.queue.filter((each) => (className === undefined || each.className === className) && !isGone(now, { kind: "class", name: each.className })).flatMap((each) => each.paths);
 }
 
+export function latestImports(imports: readonly Importing[]): readonly Importing[] {
+	const latest = imports.filter((each) => each.earlier !== true);
+	return latest.length === 0 ? imports : latest;
+}
+
 export function importCounts(imports: readonly Importing[]): { added: number; total: number; stopped: boolean } | undefined {
-	const done = imports.flatMap(({ steps, result }) => (result?.shown === "done" ? [{ steps, result }] : []));
+	const done = latestImports(imports).flatMap(({ steps, result }) => (result?.shown === "done" ? [{ steps, result }] : []));
 	const total = done.flatMap(({ result }) => result.files).length;
 	if (total === 0) {
 		return undefined;
@@ -1243,7 +1261,7 @@ function notingWaiting(before: Workspace, step: Step): Step {
 }
 
 function stopSays(now: Workspace): Step {
-	const all = outcomesOf(now);
+	const all = outcomesOf(now).filter((each) => each.earlier !== true);
 	const last = all.at(-1);
 	const counts = importCounts(all);
 	const saidHere = now.chosen === last?.className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom !== undefined && now.addedFrom.batch === last?.batch));
@@ -2572,7 +2590,7 @@ function queued(now: Workspace, batch: Batch, says: string[] = []): Step {
 	const twice = only === undefined ? [] : [again.length === 1 ? `\u201c${apart(only.split("/").pop() ?? only)}\u201d is already being added.` : `${String(again.length)} of these files are already being added.`];
 	const words = [...twice, ...says].join(" ");
 	const flushed: Step = paths.length === 0 ? { workspace: now } : commitFileDeletes(now, batch.className);
-	const started = unfinished(now) || now.queue.length > 0 || paths.length === 0 ? {} : { importing: undefined, imported: [] };
+	const started = unfinished(now) || now.queue.length > 0 || paths.length === 0 ? {} : { importing: undefined, imported: importsOf(now).map((each) => ({ ...each, earlier: true as const })) };
 	const step: Step = { workspace: { ...flushed.workspace, ...started, queue: paths.length === 0 ? now.queue : [...now.queue, { ...batch, paths }] }, requests: flushed.requests ?? [] };
 	return words === "" ? step : joined(step, dropSays(step.workspace, words));
 }
@@ -2597,21 +2615,23 @@ const notAddedByQuit = "Not added: Fathom closed before this file was finished. 
 
 function leftByQuit(now: Workspace, left: LeftImport | null): Step {
 	const names = classNamed(now);
-	const lots = left === null ? [] : [left, ...(left.waiting ?? [])].filter(({ className }) => names.includes(className));
-	const imports = lots.map(({ className, files: paths }): Importing => {
+	const lots = left === null ? [] : [left, ...(left.waiting ?? [])];
+	const found = names.flatMap((className): Importing[] => {
+		const paths = lots.filter((each) => each.className === className).flatMap((each) => each.files);
 		const files = paths.map((file) => ({ file, imported: false, message: notAddedByQuit }));
-		return { className, batch: now.batch, paths, steps: files.map((each) => ({ step: "finished", length: null, ...each }) as const), result: { shown: "done", className, files, stopped: true } };
+		return paths.length === 0 ? [] : [{ className, batch: 0, paths, steps: files.map((each) => ({ step: "finished", length: null, ...each }) as const), result: { shown: "done", className, files, stopped: true }, earlier: true }];
 	});
-	const importing = imports.at(-1);
-	if (importing === undefined || importsOf(now).length > 0 || now.queue.length > 0) {
+	const listed: Workspace = { ...now, imported: [...found, ...now.imported] };
+	const lost = outcomesOf(listed).slice(0, found.length).filter((each) => each.steps.length > 0);
+	const files = lost.flatMap((each) => each.steps.map((step) => step.file));
+	if (files.length === 0) {
 		return { workspace: now };
 	}
-	const files = lots.flatMap((each) => each.files);
 	const [only] = files;
-	const [first = "", second, third] = [...new Set(lots.map((each) => each.className))].map(apart);
+	const [first = "", second, third] = [...new Set(lost.map((each) => each.className))].map(apart);
 	const what = files.length === 1 && only !== undefined ? `\u201c${apart(only)}\u201d` : `${String(files.length)} files`;
 	const where = second === undefined ? `${first}. See Files in that class.` : third === undefined ? `${first} and ${second}. See Files in each class.` : `${first} and other classes. See Files in each class.`;
-	return toasted({ ...now, importing, imported: imports.slice(0, -1) }, `Fathom closed before it added ${what} to ${where}`, undefined, undoWindow);
+	return toasted(listed, `Fathom closed before it added ${what} to ${where}`, undefined, undoWindow);
 }
 
 function commandMessage(command: string): Message | undefined {

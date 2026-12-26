@@ -187,7 +187,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			if (!isText(className) || !isTextList(paths) || typeof batch !== "number") {
 				return refused("An import needs a class name, a list of paths and a batch number.");
 			}
-			const kept = imports.begin(className, paths);
+			const kept = imports.begin(className, paths, library);
 			return library.importFiles(className, paths, (step) => {
 				kept.step(step);
 				if (!event.sender.isDestroyed()) {
@@ -207,8 +207,11 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			return Promise.resolve();
 		},
 		[channels.stopImport]: () => {
-			imports.stopping();
-			return library.stopImport();
+			const goesOn = imports.stopping();
+			return library.stopImport().catch((error: unknown) => {
+				goesOn();
+				throw error;
+			});
 		},
 		[channels.renameClass]: (_event, className, name) =>
 			isText(className) && isText(name)

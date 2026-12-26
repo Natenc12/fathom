@@ -227,8 +227,10 @@ it needs and draws what comes back.
   its Ask page while it has no files. A file already on its way to the class is not added twice. They
   follow a renamed class, wait while the class's delete, or that of one of its files, can still be
   undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
-  stopping does, and what was not added then says why. What was not added stays listed until files are
-  added after all of them have ended, or until that file is added again. Closing Fathom drops the ones
+  stopping does, and what was not added then says why. What was not added stays listed in its class until
+  that file is added again or Fathom closes, whatever is added to this or another class meanwhile. A
+  file left by a quit is known by its name alone, so one file of that name takes one off the list. The
+  count of files added is that of the latest lots in the class. Closing Fathom drops the ones
   waiting; the window tells the bridge which wait each time that changes, so the next start can name them.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or

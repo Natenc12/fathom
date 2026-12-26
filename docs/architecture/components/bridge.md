@@ -76,8 +76,10 @@ closed on.
   being added it holds the class and the names of those still to come, and of those the window has
   waiting behind them for this or other classes, without their folders. Stop,
   and an import that ends while Fathom is open with none waiting, delete the entry; quitting, a crash or a helper that
-  died leaves it. The next start deletes it, leaves out a file that went in after all, and says the
-  rest once.
+  died leaves it. A Stop that does not get through brings it back for the lot that goes on. It also
+  holds which files the class had when the lot began, asked of the helper just before the lot is sent,
+  so a file that went in after all is known without comparing times. The next start deletes the entry,
+  leaves out such a file, and says the rest once, also when other files were dropped before that.
   (`desktop/kept-import.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
   with the words for each of its classes. The page hands them over as they change; Fathom writes them
