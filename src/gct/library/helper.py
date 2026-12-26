@@ -157,6 +157,7 @@ class _Asked:
     begun: bool = False
     stopped: bool = False
     model: cli._Watched | None = None
+    answered: Future[None] | None = None
 
 
 @dataclass(frozen=True)
@@ -509,6 +510,9 @@ class Helper:
                 elif parsed is not None and op in ON_THE_ASKER and reads_wait_for is not None:
                     answered = asker.submit(self._answer_after, reads_wait_for, line)
                     answers.append((answered, parsed))
+                    with self._stopping:
+                        if parsed.id in self._asks:
+                            self._asks[parsed.id].answered = answered
                     self._answering = [*self._answering, answered]
                     continue
                 elif parsed is not None and op in READS and reads_wait_for is not None:
@@ -563,6 +567,8 @@ class Helper:
             if waiting:
                 self._pending.discard(target)
             model = None if asked is None else asked.model
+            if waiting and asked is not None and asked.answered and asked.answered.cancel():
+                del self._asks[target]
         if model is not None:
             model.stop()
         if waiting:
