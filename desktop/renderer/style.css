@@ -208,7 +208,8 @@ kbd {
 
 /* The page keeps 360px. When both sidebars do not fit beside it, the class list narrows first, to 220px, and then the
    right sidebar, to 300px, or further in a small window that is zoomed in. Below 880px the class list steps aside while
-   the right sidebar is open (workspace.ts). */
+   the right sidebar is open (workspace.ts). Below 520px, a small window zoomed in, there is room for one of the three:
+   see the end of this file. */
 .app {
 	--panel-shown: clamp(0px, 100vw - 360px, var(--panel-width));
 	display: grid;
@@ -713,6 +714,7 @@ kbd {
 .tree [data-tip]::after,
 .head-actions [data-tip]::after,
 .link-list [data-tip]::after,
+.r-top [data-tip]::after,
 .back[data-tip]::after {
 	left: auto;
 	right: 0;
@@ -1666,12 +1668,20 @@ kbd {
 	box-shadow: 0 4px 12px -6px rgba(20, 20, 15, 0.25);
 }
 
+.source-card .label {
+	display: flex;
+	white-space: pre;
+}
+
 .source-card .label b {
+	overflow: hidden;
+	text-overflow: ellipsis;
 	font-weight: 500;
 	color: var(--t1);
 }
 
 .source-card .place {
+	flex: none;
 	color: var(--t3);
 }
 
@@ -2007,6 +2017,8 @@ kbd {
 .plus,
 .mode {
 	position: relative;
+	anchor-name: --menu-button;
+	anchor-scope: --menu-button;
 }
 
 .plus-button {
@@ -2113,11 +2125,12 @@ kbd {
 }
 
 .menu {
-	position: absolute;
+	position: fixed;
 	z-index: 47;
-	left: 0;
-	bottom: calc(100% + 6px);
-	width: 300px;
+	--wide: min(300px, anchor-size(--page width) - 24px);
+	left: min(anchor(--menu-button left), anchor(--page right) - var(--wide) - 12px);
+	bottom: calc(anchor(--menu-button top) + 6px);
+	width: var(--wide);
 	padding: 4px;
 	border: 1px solid var(--ln);
 	border-radius: 12px;
@@ -2127,17 +2140,10 @@ kbd {
 
 /* On a new chat the menus open below the message box, or above it when there is no room below
    (a small window, or a long question). */
-.begin :is(.plus, .mode) {
-	anchor-name: --menu-button;
-	anchor-scope: --menu-button;
-}
-
 .begin .menu {
-	position: fixed;
 	position-anchor: --box-in-the-middle;
 	position-area: bottom span-all;
 	position-try-fallbacks: flip-block;
-	left: anchor(--menu-button left);
 	bottom: auto;
 	justify-self: start;
 	margin-top: 6px;
@@ -2332,7 +2338,7 @@ kbd {
 	margin-bottom: 16px;
 }
 
-.files-head + .file-list {
+.files-screen .file-list {
 	margin: 0 0 16px;
 }
 
@@ -2583,6 +2589,7 @@ kbd {
 }
 
 .card-name {
+	overflow-wrap: anywhere;
 	font-size: 14px;
 	font-weight: 600;
 }
@@ -2758,12 +2765,14 @@ kbd {
 }
 
 .file-name {
+	display: -webkit-box;
 	overflow: hidden;
 	padding-right: 20px;
 	font-size: 12.5px;
 	font-weight: 500;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 }
 
 .file-meta small {
@@ -3272,8 +3281,12 @@ mark {
 .palette li small {
 	margin-left: auto;
 	flex: none;
+	max-width: 45%;
+	overflow: hidden;
 	color: var(--t3);
 	font-size: 11.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .palette li kbd {
@@ -4119,6 +4132,7 @@ button.page-tile:hover {
 .review-screen {
 	display: flex;
 	flex-direction: column;
+	min-width: 0;
 	min-height: 0;
 	flex: 1;
 }
@@ -4256,7 +4270,7 @@ button.page-tile:hover {
 
 .rv-grid {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
+	grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 	gap: 14px;
 	margin-top: 14px;
 }
@@ -4468,11 +4482,11 @@ button.page-tile:hover {
 	background: var(--s2);
 }
 
-.feedback.ok b {
+.feedback.ok > b {
 	color: var(--ok);
 }
 
-.feedback b {
+.feedback > b {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -4934,4 +4948,49 @@ button.page-tile:hover {
 	font-size: 12.5px;
 	text-align: center;
 	color: var(--t3);
+}
+
+/* With less than 300px left beside the class list, the page has the whole window. The class list lies over it while it is
+   asked for, and what opens on the right takes the page's place under the top bar (workspace.ts). */
+@media (width < 520px) {
+	.app,
+	.app[data-slides="true"] {
+		grid-template-columns: 0 minmax(0, 1fr) 0;
+		transition: none;
+	}
+
+	.app[data-slides="true"] > .sidebar {
+		transition: none;
+	}
+
+	.app > .sidebar {
+		z-index: 2;
+		justify-self: start;
+		width: 220px;
+		box-shadow: var(--float);
+	}
+
+	.app .head {
+		--window-buttons: 68px;
+		--sidebar-button: 40px;
+		--names: 160px;
+	}
+
+	.app > .drag-edge {
+		display: none;
+	}
+
+	.app[data-panel="open"] > .main > :not(.head) {
+		visibility: hidden;
+	}
+
+	.source-panel,
+	.topic-panel {
+		position: fixed;
+		inset: var(--bar) 0 0;
+		z-index: 1;
+		width: auto;
+		border-top: 1px solid var(--ln);
+		border-left: 0;
+	}
 }

@@ -1140,7 +1140,7 @@ test("in a narrow window the Map keeps its topic names and the class list's butt
 				{ width: 879, beside: [0, 519, 360], parts: ["mini-bar", "span"] },
 				{ width: smallest.width, beside: [0, 400, 360], parts: ["mini-bar", "span"] },
 				{ width: 600, beside: [0, 360, 240], parts: ["span"] },
-				{ width: 500, beside: [0, 360, 140], parts: ["span"] },
+				{ width: 520, beside: [0, 360, 160], parts: ["span"] },
 			];
 			for (const { width, beside, parts } of cases) {
 				await sizeTo(width);
@@ -1158,8 +1158,8 @@ test("in a narrow window the Map keeps its topic names and the class list's butt
 				assert.ok(await page.waitUntil(shows(beside)), `at ${String(width)}px a click on a topic opens it beside the Map`);
 			}
 			await page.click(q("[aria-label='Show or hide sidebar']"));
-			assert.ok(await page.waitUntil(shows([220, 280, 0])));
-			assert.deepEqual(await page.evaluate<string[]>(keptParts), [], "a row in a 280px Map drops its pages too");
+			assert.ok(await page.waitUntil(shows([220, 300, 0])));
+			assert.deepEqual(await page.evaluate<string[]>(keptParts), [], "a row in a 300px Map drops its pages too");
 			assert.ok((await page.evaluate<number>(shortestName)) >= 100, "and its name keeps 100px");
 			assert.deepEqual(await page.evaluate<number[]>(rowHeights), oneLine, "on one line");
 			const mark = await page.evaluate<Box>(`(() => { const r = ${q(".topic-row .link-mark")}.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
@@ -1526,6 +1526,133 @@ for (const scrollBars of ["always", "when-scrolling"] as const) {
 		),
 	);
 }
+
+const oneWordClass = "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaften";
+const longFile = "GEOG 4711 Advanced Watershed Hydrology and Water Resources Management - Lecture 04 - Unit hydrographs (final version 3).pdf";
+const longNamesAndAReview = `(() => {
+	const { showConversation } = tutor;
+	const file = ${JSON.stringify(longFile)};
+	tutor.showConversation = async (...given) => {
+		const view = await showConversation(...given);
+		Object.assign(view.replies.at(-1), { state: "PARTIAL", gaps: ["how base flow is measured in karst"] });
+		return view;
+	};
+	const week = ["Today", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"].map((label, day) => ({ date: "2026-06-0" + (day + 1), label, count: day }));
+	const info = { name: "Hydrology", due: 1, minutes: 1, total: 6, totalMinutes: 5, daily: 6, week, next: null, topics: [{ file, questions: 1, strength: 0.4 }] };
+	tutor.reviewOverview = async () => ({ shown: "overview", classes: [info] });
+	const card = { id: 1, question: "What is a unit hydrograph?", file, unit: "page", pageOrSlide: 10, passageId: "p-1" };
+	tutor.startReview = async () => ({ shown: "started", className: "Hydrology", cards: [card], total: 1, trouble: null });
+	tutor.checkReview = async () => ({ shown: "result", className: "Hydrology", question: 1, outcome: "remembered", quote: "The direct runoff from one unit of rain.", file, unit: "page", pageOrSlide: 10, passageId: "p-1", days: 3, overview: info });
+})()`;
+
+test("long names and zoom (goal): in the smallest window, at 150% and at 200%, Send, Close, Undo, the + menu and the class list stay in the window, a review's card and its page do too, and the class list steps aside while less than 300px is left beside it", { skip }, async (t: TestContext) => {
+	for (const width of [760, 550, 506, 380]) {
+		const size = { width, height: Math.round((width / smallest.width) * smallest.height) };
+		await withWindow(
+			t,
+			"set=small&replies=2",
+			async (page) => {
+				const at = `in a ${String(width)}px window`;
+				const reached = async (selector: string): Promise<void> => {
+					await page.waitFor(q(selector));
+					await page.waitUntil(sidebarsRest);
+					const { left, right, top, bottom, hit } = await page.evaluate<Box & { hit: boolean }>(`(() => { const e = ${q(selector)}; const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom, hit: e.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)) }; })()`);
+					assert.ok(hit && left >= 0 && right <= width && top >= 0 && bottom <= size.height, `${selector} is whole and takes a press ${at}: ${JSON.stringify({ left, right, top, bottom, hit })}`);
+				};
+				const noneSideways = async (selector: string): Promise<void> => {
+					assert.deepEqual(await page.evaluate(`(() => { const e = ${q(selector)}; return e.scrollWidth - e.clientWidth; })()`), 0, `${selector} does not scroll sideways ${at}`);
+				};
+				const withList = async (): Promise<void> => {
+					if (width < 520) await page.click(q(".sidebar-button"));
+					await page.waitFor(classListShows(true));
+				};
+				await page.waitFor(classListShows(width >= 520));
+				await page.evaluate(longNamesAndAReview);
+				await withList();
+				if (width < 520) {
+					await pressEsc(page);
+					await page.waitFor(`${classListShows(false)} && ${cursorOn(q(".sidebar-button"))}`);
+					await withList();
+					await page.evaluate(`${q(".main")}.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
+					await page.waitFor(classListShows(false));
+					await withList();
+				}
+				await page.click(byText(".class-toggle", "Hydrology"));
+				await page.waitFor(q("[role=tab][aria-label=Files]"));
+				assert.equal(await page.evaluate<boolean>(classListShows(width >= 520)), true, `choosing a class puts the list away ${at}`);
+
+				await withList();
+				await page.waitFor(byText(".chat-row", "What is base flow"));
+				await page.click(byText(".chat-row", "What is base flow"));
+				await page.waitFor(q(".partly-line"));
+				const line = await page.evaluate<{ sources: number; partly: number }>(`(() => ({ sources: Math.max(...[...${q(".replies > li:last-child .sources-line")}.children].map((e) => e.getBoundingClientRect().right)), partly: ${q(".partly-line")}.getBoundingClientRect().left }))()`);
+				assert.ok(line.sources <= line.partly, `the sources end before Partly answered ${at}: ${JSON.stringify(line)}`);
+				await reached(".composer .send");
+				await reached(".head .tab:last-child");
+				for (const menu of [".plus", ".mode"]) {
+					await page.click(q(`${menu}-button`));
+					await reached(`${menu} .menu`);
+					await page.click(q(`${menu}-button`));
+				}
+				await page.evaluate(`${q(".replies .cite")}.click()`);
+				await reached(".source-head .back");
+				await pressEsc(page);
+				await page.waitFor(`${q(".source-panel")} === null`);
+				await reached(".composer .send");
+
+				await page.click(q("[role=tab][aria-label^=Review]"));
+				await page.waitFor(q(".rv-grid"));
+				await noneSideways(".review-screen .scroll");
+				await page.click(q(".rv-text .big-button"));
+				await page.waitFor(q(".q-card textarea"));
+				await page.type("runoff");
+				await page.evaluate(`${q(".q-card [type=submit]")}.click()`);
+				await page.waitFor(q(".source-card"));
+				await noneSideways(".review-screen .scroll");
+				await page.evaluate(`${q(".source-card")}.scrollIntoView({ block: "center" })`);
+				await reached(".source-card .place");
+				assert.equal(await page.evaluate<string>(`getComputedStyle(${q(".source-card .label b")}).textOverflow`), "ellipsis");
+
+				await withList();
+				await page.evaluate(`${byText(".chat-row", "What is base flow")}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 }))`);
+				await page.waitFor(q(".popup"));
+				await page.click(byText(".popup .menu-item", "Delete"));
+				await reached(".toast-undo");
+			},
+			size,
+		);
+	}
+});
+
+test("long names (goal): a class of one long word stays in its card on Home, a file's name takes two lines before its dots, and in Search a chat's title keeps more room than its class", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small",
+		async (page) => {
+			await page.click(q(".section-head [aria-label='New class']"));
+			await page.waitFor(q(".make input"));
+			await page.type(oneWordClass);
+			await page.evaluate(`${q(".make input")}.form.requestSubmit()`);
+			await page.waitFor(byText(".class-toggle", oneWordClass));
+			await page.click(byText(".nav-row", "Home"));
+			const name = byText(".card-name", oneWordClass);
+			await page.waitFor(name);
+			assert.equal(await page.evaluate<number>(`(() => { const e = ${name}; return Math.max(0, e.scrollWidth - e.clientWidth) + Math.max(0, e.getBoundingClientRect().right - e.closest('.class-card').getBoundingClientRect().right); })()`), 0);
+			await openFiles(page);
+			const lines = await page.evaluate<number>(`(() => { const e = ${q(".file-name")}; e.textContent = ${JSON.stringify(longFile)}; return Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)); })()`);
+			assert.equal(lines, 2);
+			await openSearch(page);
+			await page.type("base");
+			await page.waitFor(q(".palette li small"));
+			const row = await page.evaluate<{ title: number; className: number; list: number; sideways: number }>(
+				`(() => { const small = ${q(".palette li small")}; small.textContent = ${JSON.stringify(longFile)}; const list = ${q(".palette ul")}; const wide = (e) => e.getBoundingClientRect().width; const title = small.parentElement.querySelector(".label"); title.textContent = small.textContent; return { title: wide(title), className: wide(small), list: list.clientWidth, sideways: list.scrollWidth - list.clientWidth }; })()`,
+			);
+			assert.equal(row.sideways, 0);
+			assert.ok(row.className < row.list / 2 && row.title > row.list / 3, JSON.stringify(row));
+		},
+		smallest,
+	),
+);
 
 test("a source with a long file name keeps its slide number inside the chat beside an open source, in the smallest window and where the chat is narrowest", { skip }, (t: TestContext) =>
 	withWindow(
