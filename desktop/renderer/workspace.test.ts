@@ -3677,6 +3677,15 @@ test("Guide me (issue 846): a guide the files do not cover offers Add files that
 	assert.deepEqual(waysOn(run(again.workspace, notCoveredGuide).workspace), ["Add files that cover it", "Stop guiding"], "the new file was searched this time");
 });
 
+test("Guide me (issue 846): Ask again while more files are being added keeps the import and its Stop adding on the guide's card", () => {
+	const added = withNewFile(run(started().workspace, notCoveredGuide).workspace);
+	const adding = run(added, clicked(button(guideCard(added), "Add files that cover it")), { kind: "chose", paths: ["/Users/student/lakes.pdf"] }).workspace;
+	const again = run(adding, clicked(button(guideCard(adding), "Ask again"))).workspace;
+	assert.match(texts(guideCard(again)), /Adding files: 0 of 1 read…Stop adding/, "also while the first step is written");
+	assert.match(texts(guideCard(run(again, notCoveredGuide).workspace)), /Adding files: 0 of 1 read…Stop adding/);
+	assert.match(texts(guideCard(run(again, { kind: "guided", view: baseFlowStep }).workspace)), /Adding files: 0 of 1 read…Stop adding/);
+});
+
 test("Guide me (issue 846): a guide on picked files that was not covered takes the files added since along when asked again", () => {
 	const picked = run(inGuideMode, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
 	const refused = run(ask(picked, "What is base flow?").workspace, notCoveredGuide).workspace;

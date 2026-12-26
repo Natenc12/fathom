@@ -2231,6 +2231,49 @@ test("Add files that cover it (issue 846): while the files are added the cursor 
 	}
 });
 
+for (const [how, take] of [
+	["pressing \u2318L", (page: WindowPage) => page.evaluate("__harness.listeners.command.forEach((listener) => { listener('focus-question'); })")],
+	["pressing an arrow key", (page: WindowPage) => page.key("ArrowLeft", "ArrowLeft", 37)],
+	["selecting its words", (page: WindowPage) => page.evaluate(`${questionBox}.select()`)],
+] satisfies [string, (page: WindowPage) => Promise<unknown>][]) {
+	test(`the cursor waiting in the message box (issue 846) stays there after ${how}, when the files are in and when the step has come`, { skip }, (t: TestContext) =>
+		withWindow(t, "set=small&replies=2", async (page) => {
+			const cover = byText(".cover-button", "Add files that cover it");
+			await page.evaluate("__harness.refuseQuestions = true; __harness.chosen = ['/fictional/rivers.pdf']");
+			await openChat(page, 2);
+			await page.click(questionBox);
+			await page.type("Who first described the water cycle");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(cover);
+			await page.type("Lakes");
+			await page.evaluate(`${cover}.focus()`);
+			await press(page, "Enter", "Enter", "\r");
+			await page.waitFor(`${q(".import-here")} && ${cursorOn(questionBox)}`);
+			await take(page);
+			await page.evaluate("__harness.finishFileAfterNextPage = true");
+			await page.waitFor(`${byText(".refused-acts button", "Ask again")} && !${cover}.disabled`);
+			await page.wait(50);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "once the files are in");
+
+			await page.evaluate(guideReplies(hintStep));
+			await page.evaluate(`${guideMeThrough}.click()`);
+			await page.waitFor(onStep(1));
+			await page.click(questionBox);
+			await page.type("Then");
+			await holdReplies(page);
+			await page.click(q("[aria-label='Free response']"));
+			await page.type("rain");
+			await press(page, "Enter", "Enter", "\r");
+			await page.waitFor(`${q(".guide-card .waiting")} && ${cursorOn(questionBox)}`);
+			await take(page);
+			await releaseReply(page);
+			await page.waitFor(`${onStep(2)} && ${q(".guide-card .waiting")} === null`);
+			await page.wait(50);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "once the step has come");
+		}),
+	);
+}
+
 test("Guide me's try (issue 817): the message box shows the words of the guide or of the class with the chat that opens, fits them, and Cmd-Z there never brings the other's", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const box = `${questionBox}.value`;

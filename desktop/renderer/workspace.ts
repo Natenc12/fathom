@@ -3201,7 +3201,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const added = filesOf(now, chosen).filter((file) => !guide.searched.includes(file.id));
 			const aimed = aimedWith(now, chosen, added, guide.files === undefined ? undefined : guideFiles(now, guide));
-			return startsGuide(aimed, chosen, guide.question, aimedFiles(aimed, chosen), guide);
+			const again = startsGuide(aimed, chosen, guide.question, aimedFiles(aimed, chosen), guide);
+			const started = guideHere(again.workspace, chosen);
+			const { addedFrom } = again.workspace;
+			return addedFrom?.reply !== -guide.id || started === undefined ? again : { ...again, workspace: { ...again.workspace, addedFrom: { ...addedFrom, reply: -started.id } } };
 		}
 		case "guideAnswer": {
 			const guide = chosen === undefined ? undefined : guideHere(now, chosen);

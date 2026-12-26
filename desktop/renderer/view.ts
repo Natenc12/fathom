@@ -780,8 +780,8 @@ function addThatCover(now: Workspace, reply: number, question: string): Node {
 	return press("Add files that cover it", { kind: "addHere", reply, question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it");
 }
 
-function addedUnder(now: Workspace, className: string, reply: number, question: string): Child[] {
-	return now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === reply && now.addedFrom.question === question ? [importHere(now, className), partlyRead(now, className)] : [];
+function addedUnder(now: Workspace, className: string, reply: number, question?: string): Child[] {
+	return now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === reply && (question === undefined || now.addedFrom.question === question) ? [importHere(now, className), partlyRead(now, className)] : [];
 }
 
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
@@ -1084,7 +1084,7 @@ function waysOn(now: Workspace, className: string, guided: Guided, { answer, aga
 			again && askAgain(now, className, { kind: "guideAgain" }),
 			refused && addThatCover(now, -guided.id, guided.question),
 		),
-		...(refused ? addedUnder(now, className, -guided.id, guided.question) : []),
+		...(refused ? addedUnder(now, className, -guided.id) : []),
 	];
 }
 
@@ -1109,7 +1109,7 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
 			guided.notice !== undefined && status("note", guided.notice),
 			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.shown.length)}` }, waitingLine(now, className)),
-			...(guided.ended === undefined ? [] : waysOn(now, className, guided, ways)),
+			...(guided.ended === undefined ? addedUnder(now, className, -guided.id) : waysOn(now, className, guided, ways)),
 			step === undefined && h("div", { class: "acts" }, press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) })),
 		),
 	);

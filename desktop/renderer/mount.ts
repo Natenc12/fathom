@@ -1428,7 +1428,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (waitsInBox !== undefined && (message?.kind === "guided" || waitsInBox.from.getAttribute("disabled") === null || !waitsInBox.from.isConnected)) {
 				const { box, from } = waitsInBox;
 				waitsInBox = undefined;
-				if (page.activeElement === box && page.getSelection?.()?.isCollapsed !== false) {
+				if (page.activeElement === box && box.selectionStart === box.selectionEnd && page.getSelection?.()?.isCollapsed !== false) {
 					(message?.kind === "guided" ? root.querySelector('.guide-free [name="answer"]') : from)?.focus({ preventScroll: true });
 				}
 			}
@@ -1507,6 +1507,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	};
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === "command" && message.command === "focus-question") {
+			waitsInBox = undefined;
+		}
 		if (message.kind === "command" && message.command === "undo") {
 			undoLast();
 			return;
@@ -1657,6 +1660,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			typed.push(value);
 			typed.splice(0, typed.length - editsKept);
+		}
+	}, true);
+	root.addEventListener("keydown", (event) => {
+		if (event.repeat !== true && event.target === waitsInBox?.box) {
+			waitsInBox = undefined;
 		}
 	}, true);
 	root.addEventListener("pointerdown", (event) => {
