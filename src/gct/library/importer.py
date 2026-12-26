@@ -338,7 +338,7 @@ def _parse(
     except ReadingStoppedError as exc:
         raise _Refusal(
             RefusalReason.TOO_LONG,
-            f"{name} took too much time or memory to read, so the tutor stopped. "
+            f"{name} took too much time or memory to read, so Fathom stopped. "
             f"{kind.split} Saving a fresh copy first may also help.",
         ) from exc
     except NotStartedError as exc:
