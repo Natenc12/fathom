@@ -544,6 +544,31 @@ def test_an_answer_whose_check_finished_after_the_quit_is_not_checked_again(
     assert attempts(library) == [(first, given)]
 
 
+def test_a_corrected_answer_counts_when_the_check_from_before_the_quit_saves_a_miss_first(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    remembered = Scripted("VERDICT: remembered\nQUOTE: none")
+    session.answer(library, class_id, only.id, "sand", remembered, NOON)
+    later = NOON + timedelta(days=4)
+
+    def missed_first() -> None:
+        with Library(library.path) as other:
+            missed = Scripted("VERDICT: missed\nQUOTE: none")
+            session.answer(other, class_id, only.id, "clay", missed, later)
+
+    checked = AnsweredMeanwhile("remembered", missed_first)
+    told = session.answer(library, class_id, only.id, "sand", checked, later)
+
+    assert isinstance(told, session.Result)
+    due_on = later.date() + timedelta(days=3)
+    assert (told.outcome, told.streak, told.due_on) == ("remembered", 1, due_on)
+    saved = library.review_question(class_id, only.id)
+    assert (saved.streak, saved.due_on) == (1, due_on)
+    assert attempts(library)[1:] == [("missed", "clay"), ("remembered", "sand")]
+
+
 def test_a_new_try_after_a_miss_and_the_same_answer_on_another_day_each_count(
     hydrology: tuple[Library, str],
 ):

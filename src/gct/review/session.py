@@ -180,21 +180,25 @@ def answer(
     verdict = check(passage.text, asked.question, asked.reference, given, generator)
     if isinstance(verdict, Unchecked):
         return verdict
-    streak, due_on = (
-        after_remembered(asked.streak, today)
-        if verdict.outcome == "remembered"
-        else after_missed(today)
-    )
-    saved_first = library.record_review(
-        class_id,
-        question_id,
-        after=last,
-        outcome=verdict.outcome,
-        given=given.strip(),
-        answered_at=now,
-        streak=streak,
-        due_on=due_on,
-    )
-    if saved_first is not None:
-        return _saved(saved_first)
-    return Result(verdict.outcome, verdict.quote, streak, due_on)
+    while True:
+        streak, due_on = (
+            after_remembered(asked.streak, today)
+            if verdict.outcome == "remembered"
+            else after_missed(today)
+        )
+        saved_first = library.record_review(
+            class_id,
+            question_id,
+            after=last,
+            outcome=verdict.outcome,
+            given=given.strip(),
+            answered_at=now,
+            streak=streak,
+            due_on=due_on,
+        )
+        if saved_first is None:
+            return Result(verdict.outcome, verdict.quote, streak, due_on)
+        last = library.last_review_attempt(question_id)
+        if saved_first.streak or last is None or last.given == given.strip():
+            return _saved(saved_first)
+        asked = saved_first
