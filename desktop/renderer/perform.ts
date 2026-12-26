@@ -132,6 +132,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				},
 			);
 			return;
+		case "keepDrafts":
+			void tutor.keepDrafts(request.drafts).catch(() => {
+				reply({ kind: "questionProblem", action: "draft" });
+			});
+			return;
 		case "leftImport":
 			void tutor.leftImport().then((left) => {
 				reply({ kind: "leftImport", left });

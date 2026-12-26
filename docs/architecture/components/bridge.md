@@ -78,6 +78,11 @@ closed on.
   died leaves it. The next start deletes it, leaves out a file that went in after all, and says the
   rest once.
   (`desktop/kept-import.ts`)
+- **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
+  with the words for each of its classes. The page hands them over as they change; Fathom writes them
+  once typing pauses for half a second, and at once when it closes. A save that failed is tried again
+  when Fathom closes. The page asks for them before it
+  first draws. Words of a class the library no longer lists are dropped. (`desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is

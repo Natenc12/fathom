@@ -361,6 +361,8 @@ export type Command =
 	| "toggle-sidebar"
 	| "back";
 
+export type Drafts = Readonly<Record<string, string>>;
+
 export interface KeptQuestion {
 	className: string;
 	conversation: number | null;
@@ -401,6 +403,8 @@ export interface TutorBridge {
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
+	keepDrafts: (drafts: Drafts) => Promise<void>;
+	keptDrafts: () => Promise<Drafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
