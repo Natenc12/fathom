@@ -65,6 +65,7 @@ class _Told(TypedDict, total=False):
     marks: list[tuple[int, list[tuple[float, float, float, float]]]]
     done: bool
     failed: str
+    missing: str
 
 
 class DrawingStoppedError(Exception):
@@ -284,6 +285,8 @@ class Drawer(_Apart):
         try:
             for text, picture in self._replies(note, data, stop):
                 told: _Told = json.loads(text)
+                if "missing" in told:
+                    raise NotStartedError(told["missing"])
                 if "failed" in told:
                     raise DrawingStoppedError(told["failed"])
                 if "done" in told:
@@ -380,9 +383,9 @@ def main() -> None:
         os.dup2(nothing.fileno(), 1)
     try:
         from gct.ingest.pictures import Original, draw_each
-    except (ImportError, OSError) as exc:
+    except Exception as exc:
         _receive(requests, sys.maxsize)
-        _send(replies, {"missing": str(exc), "failed": str(exc)})
+        _send(replies, {"missing": str(exc)})
         return
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
