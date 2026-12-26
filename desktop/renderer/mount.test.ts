@@ -2438,15 +2438,14 @@ test("Cmd-Z goes back through every edit of a box, one at a time or many in one 
 	assert.deepEqual(undoneAfter(9, 1, 1_000_000), { undone: 1, left: 8 }, "9 and 8 million characters are kept, 7 more are not");
 });
 
-test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
+test("Esc right after typing the first words of a review answer puts the cursor on the question, keeps the words and does not end the review", () => {
 	const { root } = quizAsking([baseFlowQuestion]);
 	const endTip = (): string | null | undefined => root.querySelector('[aria-label="End review"]')?.getAttribute("data-tip");
 	assert.match(endTip() ?? "", /Esc/);
 	typeAnswer(root, "ground");
 	assert.doesNotMatch(endTip() ?? "", /Esc/);
-	let left = false;
-	root.querySelector(".review-session")?.fire("keydown", { key: "Escape", target: { blur: () => (left = true) }, preventDefault: () => undefined });
-	assert.equal(left, true);
+	root.querySelector(".review-session")?.fire("keydown", { key: "Escape", preventDefault: () => undefined });
+	assert.equal(focused(root)?.getAttribute("id"), "review-question");
 	assert.equal(answerBox(root)?.value, "ground");
 });
 

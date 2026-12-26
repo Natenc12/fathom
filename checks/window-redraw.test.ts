@@ -3894,7 +3894,7 @@ test("Return on a Map topic takes the cursor into the topic's panel and Esc back
 	}),
 );
 
-test("Files, Map and Review opened by shortcut from the message box put the cursor on their heading, or in the answer box of a review that is going on, and a cursor in the class list stays there", { skip }, (t: TestContext) =>
+test("Files, Map and Review opened by shortcut from the message box put the cursor on their heading, or in the answer box of a review that is going on, also from the class list", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3", async (page) => {
 		await openChat(page, 3);
 		for (const [command, words] of [["tab-files", "Files"], ["tab-map", "Map"]] as const) {
@@ -3924,8 +3924,7 @@ test("Files, Map and Review opened by shortcut from the message box put the curs
 		const chat = q(".class[data-chosen] .chat-row");
 		await page.evaluate(`${chat}.focus()`);
 		await sendCommand(page, "tab-files");
-		await page.waitFor(q(".files-screen"));
-		assert.equal(await page.evaluate(cursorOn(chat)), true);
+		await page.waitFor(heading("Files"));
 
 		await sendCommand(page, "tab-ask");
 		await sendCommand(page, "search");
@@ -3934,6 +3933,141 @@ test("Files, Map and Review opened by shortcut from the message box put the curs
 		await page.waitFor(`${q("#palette-results [aria-selected=true] .label")}?.textContent === "Files"`);
 		await enter(page);
 		await page.waitFor(heading("Files"));
+	}),
+);
+
+test("Home by its shortcut puts the cursor on Home's heading from the message box and from the class list, and Esc in New class there puts it on the button that opened it (issue 963)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		const homeHeading = cursorOn(q(".home h2"));
+		await openChat(page, 3);
+		for (const from of [questionBox, q(".class[data-chosen] .chat-row"), q(".home-place .nav-row")]) {
+			await page.evaluate(`${from}.focus()`);
+			await sendCommand(page, "home");
+			await page.waitFor(homeHeading);
+			await openChat(page, 3);
+		}
+		await sendCommand(page, "home");
+		await page.waitFor(homeHeading);
+		const card = q(".class-card .new-open");
+		for (const button of [card, q("[aria-label='New class']")]) {
+			await pressByKey(page, button);
+			await page.waitFor(cursorOn(q("input[name=name]")));
+			await pressEsc(page);
+			await page.waitFor(cursorOn(button));
+		}
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "new-class");
+		await page.waitFor(cursorOn(q("input[name=name]")));
+		await pressEsc(page);
+		await page.waitFor(cursorOn(card));
+	}),
+);
+
+test("Esc in a half-typed Review answer puts the cursor on the question, where the next word typed goes on in the answer, a second Esc ends nothing, and a result still takes the cursor on (issue 963)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const question = cursorOn(q("#review-question"));
+		await openQuestion(page);
+		await pressEsc(page);
+		await page.waitFor(question);
+		await pressEsc(page);
+		assert.equal(await page.evaluate(question), true);
+		await press(page, "s", "KeyS", "s");
+		assert.deepEqual(await page.evaluate(`[${cursorOn(answerBox)}, ${answerBox}.value]`), [true, "my answers"]);
+		await page.evaluate("tutor.checkReview = (className, question) => new Promise((done) => { window.__grade = () => done({ shown: 'result', className, question, outcome: 'remembered', quote: 'Groundwater feeds base flow.', file: 'hydrology-week-01.pdf', unit: 'page', pageOrSlide: 3, passageId: 'p-hydrology-week-01.pdf-3', days: 3 }); })");
+		await pressByKey(page, byText(".q-card .big-button", "Check"));
+		await pressEsc(page);
+		await page.waitFor(question);
+		await page.evaluate("__grade()");
+		await page.waitFor(cursorOn(byText(".q-card .big-button", "See how it went")));
+	}),
+);
+
+test("Practice problem pressed by keyboard waits in the message box and lands on the new problem, unless the student typed meanwhile, and a mouse press leaves the cursor in the box (issue 963)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [] });
+			tutor.ask = async (...given) => {
+				if (given[3] === "practice") await new Promise((done) => { window.__deliver = done; });
+				const view = await ask(...given);
+				return { ...view, reply: { ...view.reply, example: { kind: given[3] ?? "example", problem: part("Find the flux."), steps: [part("Write it down."), part("Multiply.")], answer: part("0.2 metres per day") } } };
+			};
+		})()`);
+		await openChat(page, 3);
+		await page.click(questionBox);
+		await page.type("Darcy flux");
+		await enter(page);
+		const practice = "[...document.querySelectorAll('.practice-button')].at(-1)";
+		const problems = "document.querySelectorAll('.worked.made-up').length";
+		await page.waitFor(`${practice} !== undefined && !${practice}.disabled`);
+		await pressByKey(page, practice);
+		await page.waitFor(cursorOn(questionBox));
+		await page.evaluate("__deliver()");
+		await page.waitFor(`${problems} === 1 && ${cursorOn(q(".worked.made-up"))}`);
+
+		await pressByKey(page, practice);
+		await page.waitFor(cursorOn(questionBox));
+		await page.type("next");
+		await page.evaluate("__deliver()");
+		await page.waitFor(`${problems} === 2`);
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "next"]);
+
+		await page.evaluate(`${practice}.scrollIntoView({ block: "center" })`);
+		await page.waitFor(settledUnderPointer(practice));
+		await page.click(practice);
+		await page.waitFor(cursorOn(questionBox));
+		await page.evaluate("__deliver()");
+		await page.waitFor(`${problems} === 3`);
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+	}),
+);
+
+test("Page Up and Page Down in the message box move the conversation by what is shown of it, unless the box has more words than it shows (issue 963)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const turn = async (key: "PageUp" | "PageDown"): Promise<number> => {
+			const from = await scrollOf(page, "#scroll");
+			await page.key(key, key, key === "PageUp" ? 33 : 34);
+			await page.wait(100);
+			return (await scrollOf(page, "#scroll")) - from;
+		};
+		await openChat(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await scrollChatTo(page, 1500);
+		const seen = await page.evaluate<number>(`${q(".composer .box")}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top`);
+		const [up, down] = [await turn("PageUp"), await turn("PageDown")];
+		assert.ok(Math.abs(up + down) < 2, `${String(up)} and ${String(down)}`);
+		assert.ok(down > seen * 0.8 && down < seen, `${String(down)} of ${String(seen)}`);
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		await page.evaluate(`(() => { const box = ${questionBox}; box.value = "line\\n".repeat(30); box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		await page.waitFor(`${questionBox}.scrollHeight > ${questionBox}.clientHeight`);
+		assert.equal(await turn("PageUp"), 0);
+	}),
+);
+
+test("Back after Where this sits on the Map returns to that answer, with the cursor on its button, also after a page was opened there (issue 963)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=6", async (page) => {
+		const second = "document.querySelectorAll('.replies > li')[1].querySelector('[aria-label^=Where]')";
+		await openChat(page, 6);
+		await page.waitFor(`${second} !== null`);
+		await page.evaluate(`${second}.scrollIntoView({ block: "center" })`);
+		const top = await scrollOf(page, "#scroll");
+		await pressByKey(page, second);
+		await page.waitFor(q(".topic-panel"));
+		await page.click(q(".topic-panel .page-tile"));
+		await page.waitFor(q(".source-panel"));
+		await sendCommand(page, "back");
+		await page.waitFor(`${q(".source-panel")} === null && ${q(".topic-panel")} !== null`);
+		await sendCommand(page, "back");
+		await page.waitFor(`${q(".topic-panel")} === null && ${cursorOn(second)}`);
+		assert.ok(Math.abs((await scrollOf(page, "#scroll")) - top) < 2);
+
+		await pressByKey(page, second);
+		await page.waitFor(q(".topic-panel"));
+		await sendCommand(page, "tab-ask");
+		await sendCommand(page, "tab-map");
+		await page.waitFor(heading("Map"));
+		await sendCommand(page, "back");
+		assert.equal(await page.evaluate(heading("Map")), true, "the Map opened from its own button has nothing to go back to");
 	}),
 );
 

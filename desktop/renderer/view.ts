@@ -473,7 +473,7 @@ function preview(now: Workspace, className: string, citation: Citation): Node {
 }
 
 function citeButton(now: Workspace, className: string, citation: Citation, reply: number): Node {
-	const at = (place: { reply: number; citation: Citation } | undefined): boolean => place?.reply === reply && place.citation.number === citation.number;
+	const at = (place: { reply: number; citation?: Citation } | undefined): boolean => place?.reply === reply && place.citation?.number === citation.number;
 	return h(
 		"span",
 		{ class: "cite-wrap" },
@@ -574,7 +574,7 @@ function stopAddButton(now: Workspace, index: number, reply: SavedReply): Child 
 }
 
 function sitsButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin", { "aria-label": "Where this sits on the Map" });
+	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin", { "aria-label": "Where this sits on the Map", ...(now.returnTo?.reply === index && now.returnTo.citation === undefined ? { "data-return": "true" } : {}) });
 }
 
 function guideButton(now: Workspace, className: string, reply: SavedReply): Child {

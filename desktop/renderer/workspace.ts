@@ -438,10 +438,13 @@ export interface Listing {
 	arrived?: Readonly<Record<number, string>> | undefined;
 }
 
-export interface Place {
+interface Answer {
 	className: string;
 	conversation: number | null;
 	reply: number;
+}
+
+export interface Place extends Answer {
 	citation: Citation;
 }
 
@@ -526,7 +529,8 @@ export interface Workspace {
 	imported: readonly Importing[];
 	addedFrom: ({ batch: number } & RefusalInChat) | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; texts: Readonly<Record<number, PageView>>; opened: number | undefined }) | undefined;
-	returnTo: Place | undefined;
+	returnTo: (Answer & { citation?: Citation }) | undefined;
+	sitsFrom: Answer | undefined;
 	refusedName: string | undefined;
 	namesWaiting: string[];
 	nameOpen: boolean;
@@ -623,6 +627,7 @@ export const opening: Workspace = {
 	imported: [],
 	reading: undefined,
 	returnTo: undefined,
+	sitsFrom: undefined,
 	refusedName: undefined,
 	namesWaiting: [],
 	nameOpen: false,
@@ -3007,6 +3012,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 		note: place(now.note),
 		reading: place(now.reading),
 		returnTo: place(now.returnTo),
+		sitsFrom: place(now.sitsFrom),
 		viewing: place(now.viewing),
 		pending: now.pending.map((held) => ({ ...held, target: retargeted(held.target, from, to) })),
 		renaming: now.renaming === undefined ? undefined : { ...now.renaming, target: retargeted(now.renaming.target, from, to) },
@@ -3927,7 +3933,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
-			const moved = { ...now, tab: message.tab, palette: undefined, menu: undefined, modes: false, adding: undefined };
+			const moved = { ...now, tab: message.tab, sitsFrom: message.tab === now.tab ? now.sitsFrom : undefined, palette: undefined, menu: undefined, modes: false, adding: undefined };
 			if (message.tab === "review") {
 				return { workspace: moved, requests: [{ call: "reviewOverview" }] };
 			}
@@ -4294,9 +4300,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "gaps":
 			return { workspace: chosen === undefined ? now : withSaid(now, chosen, message.reply, (said) => ({ ...said, gapsOpen: said.gapsOpen !== true })) };
 		case "back": {
-			const { reading } = now;
+			const { reading, sitsFrom } = now;
 			if (reading === undefined) {
-				return { workspace: now };
+				const here = sitsFrom !== undefined && now.tab === "map" && chosen === sitsFrom.className && talkOf(now, chosen).conversation === sitsFrom.conversation;
+				return { workspace: here ? { ...now, tab: "ask", returnTo: sitsFrom, sitsFrom: undefined } : now };
 			}
 			const { className, conversation, reply, citation } = reading;
 			const returnTo = { className, conversation, reply, citation };
@@ -4692,7 +4699,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || placed === undefined) {
 				return { workspace: now };
 			}
-			const moved: Workspace = { ...sidebarRenameClosed(now), tab: "map", topics: { ...now.topics, [chosen]: placed.topic.id }, topicShut: { ...now.topicShut, [chosen]: false }, reading: undefined, returnTo: undefined, palette: undefined, modes: false, adding: undefined };
+			const moved: Workspace = { ...sidebarRenameClosed(now), tab: "map", topics: { ...now.topics, [chosen]: placed.topic.id }, topicShut: { ...now.topicShut, [chosen]: false }, reading: undefined, returnTo: undefined, sitsFrom: { className: chosen, conversation: talkOf(now, chosen).conversation, reply: message.reply }, palette: undefined, modes: false, adding: undefined };
 			return { workspace: moved, requests: wantedThumbnails(moved, chosen, placed) };
 		}
 		case "openPage": {

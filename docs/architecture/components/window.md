@@ -506,8 +506,9 @@ it needs and draws what comes back.
   was left, it is in sight and the message box is empty. Otherwise, and always with ⌘L, the cursor is
   in the message box. A rename or a move that ends does not move it.
   A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
-  With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
-  it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
+  With an answer typed but not checked, Esc ends nothing, so a stray press never closes the review over typed
+  words: it puts the cursor on the question, a second one leaves it there, and the next letter typed goes on in
+  the answer. Otherwise it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
   checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
   it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
   the review, and stops what Claude is still doing for it: checking an answer or writing the next
@@ -516,6 +517,17 @@ it needs and draws what comes back.
   Stop writing goes back to the start of Review. If that stop is refused, the writing is shown again
   with its Stop writing, and a notice says so.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
+- **Page Up and Page Down in the message box move the conversation.** The step is most of what is shown of it above
+  the box, as in the readers' own scrolling, and the cursor stays in the box. When the box holds more words than it
+  shows, the keys are its own.
+  (`desktop/renderer/mount.ts`)
+- **Back returns from Where this sits.** Go > Back closes an open source first. On the Map that Where this sits
+  opened it then goes back to the answer, with the cursor on that button. Once another tab was opened there is
+  nothing to go back to.
+  (`desktop/renderer/workspace.ts`)
+- **The message box shows that it has the cursor.** It has a 2px edge in the accent color, as other fields do, and
+  no more than that, because it has the cursor most of the time. A button in it has its own ring instead.
+  (`desktop/renderer/style.css`)
 - **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
   item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and
   Tab closes it and goes on from the button that opened it. Ask, Review, Map and Files, and a Guide me
@@ -530,8 +542,12 @@ it needs and draws what comes back.
   When Rename or Move from a menu has to wait, it goes back to the row, or to the chat's title in the top bar
   if the menu was opened there and the class list is hidden. If another name is being typed, it goes back to that
   name, with nothing selected anew.
-  Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
-  in a review that is going on it goes to the answer box.
+  Home, Files, Map or Review opened by the menu or its shortcut always puts the cursor on its heading, also from the
+  class list, so that a screen reader says where it is; in a review that is going on it goes to the answer box. A
+  click on a tab leaves it on the tab. Opened from Search, and Files once files were chosen, do the same when the
+  cursor would be lost. Esc in New class opened from nowhere on Home puts it on the New class button there.
+  Practice problem waits in the message box too. Pressed from the keyboard it then goes to the start of the new
+  problem, unless the student did something there meanwhile; after a click it stays in the box.
   While a Guide me step is written, or files are added with "Add files that cover it", it is in the
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
