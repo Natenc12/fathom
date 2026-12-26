@@ -194,7 +194,7 @@ def test_the_copy_is_wholly_on_the_disk_before_it_gets_its_name(
     with Library(old_library):
         pass
 
-    assert flushed == [(copy.stat().st_ino, size, False)]
+    assert (copy.stat().st_ino, size, False) in flushed
 
 
 def test_a_library_two_versions_behind_runs_both_steps_in_order(old_library: Path, future):

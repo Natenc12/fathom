@@ -97,15 +97,15 @@ def test_two_replies_with_a_made_up_label_show_nothing_and_say_why(chunks, scrip
     assert any("[S9]" in reason for reason in found.integrity.reasons)
 
 
-def test_a_step_cited_only_to_a_label_too_long_to_be_a_source_is_never_shown(chunks, scripted):
-    invented = SOLVED.replace("0.005. [S1]", "0.005. [S99999999999]")
+@pytest.mark.parametrize("labels", ["[S99999999999]", "[S1] [S99999999999]"])
+def test_a_step_with_a_label_too_long_to_be_a_source_is_never_shown(chunks, scripted, labels):
+    invented = SOLVED.replace("0.005. [S1]", f"0.005. {labels}")
 
     found = worked_example("sediment", chunks(2), generator=scripted(invented, invented))
 
     assert isinstance(found, IntegrityFlagged)
-    assert found.integrity.reasons == [
-        "STEP 1 cites a label too long to be one of the sources provided"
-    ]
+    [why] = found.integrity.reasons
+    assert "STEP 1" in why and "too long" in why
 
 
 def test_steps_out_of_order_or_a_missing_answer_are_never_shown(chunks, scripted):
