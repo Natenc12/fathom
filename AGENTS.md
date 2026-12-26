@@ -63,9 +63,9 @@ request, or a line in the vision.
   bare `uv run pytest` runs a test that calls Claude on the owner's login. With `GCT_PROVIDERS`
   unset or `claude`, any command that generates an answer (`tutor ask`, the recorder) calls Claude
   on the owner's login even with no `claude` on `PATH`, because the Claude Agent SDK bundles its
-  own copy. From a git worktree an unset `GCT_PROVIDERS` is refused instead, and only `claude`
-  calls it. Test those cases through the provider selection function, the command overview or
-  `--help`, never through `ask`.
+  own copy. From a git worktree, an unset `GCT_PROVIDERS` is refused, and Claude is called only when
+  it is set to `claude`. Test the unset and `claude` cases through the provider selection function,
+  the command overview or `--help`, never through `ask`.
 - Do not open the desktop window (`npm run desktop`, or an app that `npm run build-app` built)
   from an automated run: it opens on the owner's screen. Test desktop code without a window.
 
