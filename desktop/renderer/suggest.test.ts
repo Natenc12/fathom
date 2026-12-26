@@ -26,6 +26,38 @@ test("the number a copy's name ends with is left out of its suggested question",
 	]);
 });
 
+test("a file whose name only says what kind of file it is, which copy or when gives no question, and the next file does", () => {
+	const saysNothing = [
+		"Lecture 1 slides.pptx", "lecture_03_handout.pdf", "Final.pdf", "final_FINAL_v2 (1).pdf", "Copy of Lecture 5.pdf", "Lecture1Slides.pdf", "LectureNotes.pdf", "Chapter 3.pdf",
+		"BIO101.pdf", "BIO 101 syllabus.pdf", "2024-03-12 notes.pdf", "Fall 2023 Midterm Solutions.pdf", "Lecture 5.1 slides.pdf", "IMG_2031.pdf", "Microsoft Word - Document1.pdf", "Part B.pdf", "1706.03762.pdf",
+	];
+	for (const filename of saysNothing) {
+		assert.deepEqual(suggestFromFiles([filename]), [], filename);
+	}
+	assert.deepEqual(suggestFromFiles([...saysNothing, "Week 2 - Infiltration.pdf"]), ["What are the main ideas in Infiltration?"]);
+});
+
+test("a name that says what the file is about keeps its question, also with a word like notes, final or second in it", () => {
+	const subjects: Record<string, string> = {
+		"Week 3 - Water balance slides.pptx": "Water balance slides",
+		"CO2 notes.pdf": "CO2 notes",
+		"The Second Sex.pdf": "The Second Sex",
+		"Chapter 3 Enzymes.pdf": "Chapter 3 Enzymes",
+		"01. Glaciers.pdf": "Glaciers",
+		"Lecture 5.1 Glaciers.pdf": "Glaciers",
+		"Lecture 12 \u2013 Entropy.pptx": "Entropy",
+		"Biology 101.pdf": "Biology",
+		"\u05d7\u05dc\u05d7\u05d5\u05dc \u05d4\u05de\u05d9\u05dd.pdf": "\u05d7\u05dc\u05d7\u05d5\u05dc \u05d4\u05de\u05d9\u05dd",
+	};
+	for (const [filename, subject] of Object.entries(subjects)) {
+		assert.deepEqual(suggestFromFiles([filename]), [`What are the main ideas in ${subject}?`], filename);
+	}
+});
+
+test("a heading that only says what part of the file it stands over is no topic", () => {
+	assert.deepEqual(suggestFromSource({ file: "s.pdf", before: "Aquifers\n\nLecture notes\n", marked: "x", after: "\n\nSummary\n" }, []), ["What does the material say about aquifers?"]);
+});
+
 test("a follow-up is picked from the heading beside the cited passage, not from its sentences or the passage itself", () => {
 	assert.deepEqual(suggestFromSource(page3, []), ["What does the material say about stream flow and its parts?"]);
 });
