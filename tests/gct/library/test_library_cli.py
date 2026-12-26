@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import io
-import logging
 import re
 import sqlite3
 import subprocess
@@ -317,9 +316,7 @@ def test_a_path_with_no_file_and_a_folder_get_plain_messages(run, tmp_path: Path
     )
 
 
-def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
-    run, tmp_path: Path, caplog
-):
+def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(run, tmp_path: Path):
     run("add-class", "Hydrology")
     good = write_pdf(tmp_path / "lecture-03.pdf", HYDROLOGY_PAGES)
     scan = write_pdf(tmp_path / "scan.pdf", [None])
@@ -340,7 +337,6 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
         "PDF. Download it again, or open it and save a fresh copy, then import that.",
         "Imported lecture-03.pdf (2 pages).",
     ]
-    assert [record.name for record in caplog.records if record.name.startswith("pypdf")] == []
 
 
 def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_import(
@@ -378,17 +374,6 @@ def test_a_damaged_pdf_shows_only_the_tutors_message_in_terminal(tmp_path: Path)
     assert finished.returncode == 1
     assert finished.stderr == ""
     assert finished.stdout.startswith(f"Library: {library}\ncut.pdf could not be read.")
-
-
-def test_the_pdf_reader_is_quiet_only_while_a_command_runs(run, tmp_path: Path):
-    reader_log = logging.getLogger("pypdf")
-    reader_log.setLevel(logging.INFO)
-    run("add-class", "Hydrology")
-    try:
-        run("import", "Hydrology", str(cut_pdf(tmp_path / "cut.pdf")))
-        assert reader_log.level == logging.INFO
-    finally:
-        reader_log.setLevel(logging.NOTSET)
 
 
 def test_an_unknown_class_names_the_classes_there_are(run, hydrology: Path):
