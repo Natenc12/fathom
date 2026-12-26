@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding } from "./workspace.ts";
+import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -726,11 +726,12 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	}
 	switch (message?.kind) {
 		case "undo": {
-			const restored = before.pending.find((held) => held.id === before.toast?.id)?.target;
+			const pressed = noticesOf(before).find((each) => each.id === (message.id ?? before.toast?.id));
+			const restored = before.pending.find((held) => held.id === pressed?.id)?.target;
 			if (restored !== undefined) {
 				return () => [...rowOf(root, restored, now.chosen === undefined), ...ownerAndHeading(root, restored)];
 			}
-			const undone = before.toast?.undo;
+			const undone = pressed?.undo;
 			return undone?.kind === "unmove" ? () => rowOf(root, { kind: "chat", className: undone.to, conversation: undone.conversation }, false) : undefined;
 		}
 		case "moved": {
@@ -1321,7 +1322,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let pointed = false;
 	const attend = (): void => {
 		const on = pointed || inside(root.ownerDocument.activeElement, ".toast");
-		if (now.toast?.undo !== undefined && on !== (now.toast.attended === true)) {
+		const held = heldByAttention(now);
+		if (held !== undefined && on !== held) {
 			dispatch({ kind: "attend", on });
 		}
 	};
