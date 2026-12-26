@@ -1834,6 +1834,15 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 			await cursor(listButton, "Esc in the class list puts the cursor on its button");
 			await page.click(listButton);
 			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
+			const command = (name: string): Promise<void> => page.evaluate(`__harness.listeners.command.forEach((listener) => { listener("${name}"); })`);
+			await page.evaluate(`${q(".chat-row")}.focus()`);
+			await command("add-files");
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(q(".chat-row"))), true, "Add files closed without files leaves the cursor in the class list");
+			await command("tab-files");
+			await cursor(q(".main h2"), "a page opened by shortcut from the class list takes the cursor to its heading");
+			await page.click(listButton);
+			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
 			await page.click(byText(".nav-row", "Home"));
 			await cursor(listButton, "so does opening Home from it");
 
@@ -1843,9 +1852,26 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 			await page.evaluate(`${q(".topic-panel .back")}?.click()`);
 			await page.waitFor(`${q(".topic-panel")} === null`);
 			await page.evaluate(`(() => { const row = ${q(".topic-row")}; row.focus(); row.click(); })()`);
-			await cursor(q(".topic-panel .back"), "a topic opened with the keyboard takes the cursor");
+			const title = q(".topic-panel h2");
+			const returnKey = (): Promise<unknown> => page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+			await cursor(title, "a topic opened with the keyboard takes the cursor");
+			await returnKey();
+			assert.equal(await page.evaluate(cursorOn(title)), true, "a second Return does not shut it");
 			await pressEsc(page);
 			await cursor(q(".topic-row"), "and gives it back");
+			await page.click(q(".topic-row"));
+			await cursor(title, "a click takes it there too, as the list is out of sight");
+
+			await pressEsc(page);
+			await page.waitFor(`${q(".topic-panel")} === null`);
+			await page.click(q("[role=tab][aria-label^=Ask]"));
+			const sits = q('.replies > li:last-child [aria-label="Where this sits"]');
+			await page.waitFor(sits);
+			await page.evaluate(`${sits}.focus()`);
+			await returnKey();
+			await cursor(title, "Where this sits does the same");
+			await returnKey();
+			assert.equal(await page.evaluate(cursorOn(title)), true, "a second Return does not shut it");
 		},
 		{ width: 600, height: smallest.height },
 	),
