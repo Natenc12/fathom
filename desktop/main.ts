@@ -13,7 +13,7 @@ import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } fro
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { openOnceReady } from "./opening.ts";
 import { channels } from "./preload-bridge.ts";
-import { keepFile, removeUnfinished } from "./saved-files.ts";
+import { keepFile, removeUnfinishedNowAndSoon } from "./saved-files.ts";
 import { limitLookups, openLimited } from "./window-limits.ts";
 import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, stateFile, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
 
@@ -28,7 +28,7 @@ if (sandboxFolder !== undefined) {
 function writePreload(): string {
 	const folder = app.getPath("userData");
 	const file = path.join(folder, "preload.js");
-	removeUnfinished(folder, [file, stateFile(folder), questionFile(folder), draftsFile(folder), importFile(folder)]);
+	removeUnfinishedNowAndSoon(folder, [file, stateFile(folder), questionFile(folder), draftsFile(folder), importFile(folder)]);
 	keepFile(file, source("preload.ts", true));
 	return file;
 }

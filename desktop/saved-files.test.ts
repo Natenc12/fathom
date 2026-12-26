@@ -4,7 +4,7 @@ import fs, { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimes
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { keepFile, removeUnfinished, replaceFile } from "./saved-files.ts";
+import { keepFile, removeUnfinished, removeUnfinishedNowAndSoon, replaceFile } from "./saved-files.ts";
 
 const words = "the page's own calls, as this version of Fathom has them";
 
@@ -117,4 +117,22 @@ test("an unfinished copy that cannot be removed does not keep the others, and a 
 	assert.equal(readdirSync(folder).length, 1);
 	removeUnfinished(path.join(folder, "not there"), ["drafts.json"]);
 	assert.equal(logged.mock.callCount(), 2);
+});
+
+test("a copy left just before a restart is removed a little later, and the wait for it keeps nothing running", (t) => {
+	const folder = scratchFolder(t, "saved-files-");
+	const file = path.join(folder, `drafts.json.${randomUUID()}.tmp`);
+	writeFileSync(file, words);
+	utimesSync(file, new Date(5_000_000), new Date(5_000_000));
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5_001_000 });
+
+	removeUnfinishedNowAndSoon(folder, ["drafts.json"]);
+	assert.deepEqual(readdirSync(folder), [path.basename(file)]);
+	t.mock.timers.tick(100_000);
+
+	assert.deepEqual(readdirSync(folder), []);
+	t.mock.timers.reset();
+	const started = t.mock.method(globalThis, "setTimeout");
+	removeUnfinishedNowAndSoon(folder, ["drafts.json"]);
+	assert.deepEqual(started.mock.calls.map((call) => call.result?.hasRef()), [false]);
 });

@@ -48,6 +48,13 @@ export function removeUnfinished(folder: string, files: readonly string[], now =
 	});
 }
 
+export function removeUnfinishedNowAndSoon(folder: string, files: readonly string[]): void {
+	removeUnfinished(folder, files);
+	setTimeout(() => {
+		removeUnfinished(folder, files);
+	}, 1.5 * longestSave).unref();
+}
+
 function holds(file: string, text: string): boolean {
 	try {
 		return readFileSync(file, "utf8") === text;
