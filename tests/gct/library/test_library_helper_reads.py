@@ -1189,7 +1189,7 @@ def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
     """A class deleted before its chat has moved out takes the chat with it."""
-    monkeypatch.setattr(helper, "ANSWER_SECONDS_AT_QUIT", WAIT)
+    monkeypatch.setattr(helper, "SLOW_WORK_SECONDS_AT_QUIT", WAIT)
     with Library(course.path) as library:
         library.create_class("Geology")
         library.create_class("Physics")
@@ -1250,55 +1250,57 @@ def _hydrology_chats(course: Course) -> list[str]:
 
 
 @pytest.mark.usefixtures("geology")
-@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
-def test_a_delete_behind_a_refused_change_is_saved_soon_after_the_quit_and_the_answer_is_stopped(
-    op: str, fields: dict[str, object], course: Course, serve: Callable[..., Served]
+@pytest.mark.parametrize("running", ["ask", "guide", "review-start", "import"])
+def test_a_delete_behind_a_refused_change_does_not_wait_for_slow_work_at_the_quit(
+    running: str, course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
-    model = EndableModel(RuntimeError("ended"))
-    served = serve(lambda: model)
-    served.send(op, **HYDROLOGY, **fields)
-    assert model.started.wait(WAIT)
-    _quit_with_a_refused_rename_and_a_delete(served)
-
-    assert model.was_stopped()
-    replies = [(each["id"], each["ok"]) for each in served.rest()]
-    assert replies == [(op, False), ("rename-class", False), ("delete-conversation", True)]
-    assert model.asked == 1
-    assert _hydrology_chats(course) == []
-
-
-@pytest.mark.usefixtures("geology")
-def test_a_delete_at_the_quit_does_not_wait_for_a_stopped_answer_that_is_slow_to_end(
-    course: Course, serve: Callable[..., Served]
-):
-    class SlowToEnd(EndableModel):
-        def stop(self) -> None:
-            self.ended = True
-
-    model = SlowToEnd(RuntimeError("ended"))
-    served = serve(lambda: model)
-    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
-    assert model.started.wait(WAIT)
+    served = serve()
+    held = hold(monkeypatch, running)
+    served.send(running)
+    assert held.started.wait(WAIT)
     _quit_with_a_refused_rename_and_a_delete(served)
     try:
         early = [served.replies.get(timeout=10) for _ in range(2)]
-        assert model.ended
+        assert _hydrology_chats(course) == []
     finally:
-        model.release.set()
+        held.release.set()
 
     assert [(each["id"], each["ok"]) for each in early] == [
         ("rename-class", False),
         ("delete-conversation", True),
     ]
-    assert [(each["id"], each["ok"]) for each in served.rest()] == [("ask", False)]
-    assert _hydrology_chats(course) == []
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [(running, True)]
+
+
+@pytest.mark.usefixtures("geology")
+def test_an_answer_that_ends_after_a_refused_change_was_tried_again_is_still_saved(
+    course: Course, serve: Callable[..., Served]
+):
+    class Answers(EndableModel):
+        def generate(self, messages: Sequence[Message]) -> str:
+            self.wait()
+            return StandInGeneration().generate(messages)
+
+    model = Answers(RuntimeError("never raised"))
+    served = serve(lambda: model)
+    served.send("ask", **HYDROLOGY, question="What slows the recharge?")
+    assert model.started.wait(WAIT)
+    served.send("rename-class", **HYDROLOGY, name="Geology")
+    served.send("quit")
+    model.release.wait(2.5)
+    model.release.set()
+
+    assert not model.ended
+    replies = {each["id"]: each["ok"] for each in served.rest()}
+    assert replies == {"rename-class": False, "ask": True}
+    assert "What slows the recharge?" in _hydrology_chats(course)
 
 
 @pytest.mark.usefixtures("geology")
 def test_an_answer_that_ends_soon_after_the_quit_is_saved_before_the_changes_behind_it(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(helper, "ANSWER_SECONDS_AT_QUIT", WAIT)
+    monkeypatch.setattr(helper, "SLOW_WORK_SECONDS_AT_QUIT", WAIT)
     model = HeldModel()
     served = serve(lambda: model)
     served.send("ask", **HYDROLOGY, question="What slows the recharge?")
@@ -1319,7 +1321,7 @@ def test_an_answer_that_ends_soon_after_the_quit_is_saved_before_the_changes_beh
 def test_quitting_does_not_stop_an_answer_that_no_change_waits_for(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(helper, "ANSWER_SECONDS_AT_QUIT", 0.0)
+    monkeypatch.setattr(helper, "SLOW_WORK_SECONDS_AT_QUIT", 0.0)
     model = EndableModel(RuntimeError("ended"))
     served = serve(lambda: model)
     served.send("ask", **HYDROLOGY, question="What feeds base flow?")

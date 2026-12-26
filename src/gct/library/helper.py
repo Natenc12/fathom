@@ -114,8 +114,7 @@ COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
 STOPPED_READING = "Not added: stopped while reading this file."
 THREAD_SWITCH_SECONDS_AT_QUIT = 0.0001
-ANSWER_SECONDS_AT_QUIT = 2.0
-STOPPED_ANSWER_SECONDS_AT_QUIT = 0.25
+SLOW_WORK_SECONDS_AT_QUIT = 1.0
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 _BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
@@ -525,10 +524,11 @@ class Helper:
         for sent, line in changes:
             if not sent.done():
                 held_classes |= _parsed(line).classes_named()
+        behind_a_change = bool(held_classes)
         for line in waiting:
             reader.submit(self._save_or_hold, line, held, held_classes)
-        answer_until = time.monotonic() + ANSWER_SECONDS_AT_QUIT
-        reader.submit(self._end_the_answer, worker, held, answer_until)
+        until = None if behind_a_change else time.monotonic() + SLOW_WORK_SECONDS_AT_QUIT
+        reader.submit(self._wait_for_slow_work, worker, held, until)
         reader.submit(self._save_held, held)
 
     def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
@@ -542,27 +542,12 @@ class Helper:
         for line in held:
             self.handle(line)
 
-    def _end_the_answer(
-        self, answering: ThreadPoolExecutor, held: Sequence[bytes], answer_until: float
+    def _wait_for_slow_work(
+        self, working: ThreadPoolExecutor, held: Sequence[bytes], until: float | None
     ) -> None:
-        running = threading.Thread(target=answering.shutdown)
-        running.start()
-        if held:
-            running.join(max(0.0, answer_until - time.monotonic()))
-            if self._stop_running_answer():
-                running.join(STOPPED_ANSWER_SECONDS_AT_QUIT)
-                return
-        running.join()
-
-    def _stop_running_answer(self) -> bool:
-        with self._stopping:
-            running = [each for each in self._asks.values() if each.begun]
-            for each in running:
-                each.stopped = True
-        for each in running:
-            if each.model is not None:
-                each.model.stop()
-        return bool(running)
+        ending = threading.Thread(target=working.shutdown)
+        ending.start()
+        ending.join(max(0.0, until - time.monotonic()) if held and until is not None else None)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
