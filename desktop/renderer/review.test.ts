@@ -1642,7 +1642,7 @@ test("the numbers without a deleted file: six questions at most with their minut
 	assert.match(start({ ...notesTopic, due: 5 }, { ...other, due: 4 }), /^Today\u2019s review6 of the 9 questions due \u00b7 about 5 minutes\./);
 	assert.match(start({ ...notesTopic, due: 3, left: 0 }), /^Today\u2019s review3 questions \u00b7 about 2 minutes/);
 	const signedOut = run(onReview.workspace, overview(reviewOfFiles({ ...notesTopic, due: 2, left: 6 })), { kind: "remove", target: slides }).workspace;
-	assert.match(texts(only(withClass(view({ ...signedOut, claude: { state: "signed-out" } as ClaudeView }), "rv-text"))), /^Today\u2019s review2 questions \u00b7 about 2 minutes\./);
+	assert.match(texts(only(withClass(view({ ...signedOut, claude: { state: "signed-out" } }), "rv-text"))), /^Today\u2019s review2 questions \u00b7 about 2 minutes\./);
 	const sunday = { date: "2026-12-20", label: "Sunday", count: 2 };
 	const later = { date: "2027-01-02", label: "in 15 days", count: 7 };
 	assert.match(start({ ...notesTopic, next: later }, { ...other, next: sunday }, { ...other, documentId: "d-4", next: { ...sunday, count: 3 } }), /Next review Sunday \u00b7 5 questions/);
