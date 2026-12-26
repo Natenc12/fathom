@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import logging
 import os
 import re
 import shlex
@@ -248,8 +247,7 @@ def main(
         print(f"Library: {arguments.library.path}", file=out, flush=True)
         if (second := arguments.library.second_library) is not None:
             print(second, file=out, flush=True)
-        with _pdf_reader_quiet():
-            return arguments.command(arguments, generator, out)
+        return arguments.command(arguments, generator, out)
     except (_Stop, LibraryError) as exc:
         print(exc, file=err)
         return 1
@@ -396,17 +394,6 @@ def _number(text: str) -> int:
     if not text.isascii() or not text.isdigit() or int(text) < 1:
         raise argparse.ArgumentTypeError(f"{text!r} is not a conversation number")
     return int(text)
-
-
-@contextmanager
-def _pdf_reader_quiet() -> Iterator[None]:
-    reader_log = logging.getLogger("pypdf")
-    level = reader_log.level
-    reader_log.setLevel(logging.CRITICAL + 1)
-    try:
-        yield
-    finally:
-        reader_log.setLevel(level)
 
 
 def _refuse_the_place_it_left(place: _Place) -> None:

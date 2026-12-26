@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import itertools
 import json
-import logging
 import os
 import queue
 import re
@@ -801,51 +800,6 @@ def test_an_ask_is_answered_while_the_status_is_still_checking_claude(
     assert (answered["id"], answered["ok"]) == ("ask", True)
     assert status["id"] == "status"
     assert not thread.is_alive()
-
-
-@pytest.fixture
-def pdf_reader_log() -> Iterator[logging.Logger]:
-    log = logging.getLogger("pypdf")
-    original = log.level
-    log.setLevel(logging.WARNING)
-    yield log
-    log.setLevel(original)
-
-
-def test_a_status_that_ends_after_an_ask_leaves_the_pdf_readers_log_level_as_it_was(
-    course: tuple[Path, Path], tmp_path: Path, pdf_reader_log: logging.Logger
-):
-    """#418: the status runs beside asks, and every other operation quiets the PDF reader's shared
-    log level and restores it after. A status that did so too, ending after an ask that began
-    before it, would put back the quieted level and silence the PDF reader for good."""
-    pdf, _ = course
-    library = tmp_path / "busy.sqlite3"
-    assert terminal(library, "add-class", "Hydrology")[0] == 0
-    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
-    waiting, check = Waiting(), SlowCheck()
-    replies: queue.Queue[Reply] = queue.Queue()
-    helper = Helper(
-        cli._place(str(library)),
-        lambda: waiting,
-        lambda text: replies.put(json.loads(text)),
-        claude_state=check,
-    )
-    lines, thread = serving(helper)
-
-    asking = {"id": "ask", "op": "ask", **HYDROLOGY, "question": "What is base flow?"}
-    lines.put(json.dumps(asking).encode())
-    assert waiting.asked.wait(WAIT)
-    lines.put(json.dumps({"id": "status", "op": "status"}).encode())
-    assert check.checking.wait(WAIT)
-    waiting.release.set()
-    answered = next_reply(replies)
-    check.release.set()
-    status = next_reply(replies)
-    lines.put(None)
-    thread.join(WAIT)
-
-    assert [answered["id"], status["id"]] == ["ask", "status"]
-    assert pdf_reader_log.level == logging.WARNING
 
 
 def test_a_request_for_no_such_operation_gets_the_unfinished_reply_and_the_next_is_answered(
