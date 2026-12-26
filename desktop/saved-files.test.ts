@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import fs, { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import fs, { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { keepFile } from "./saved-files.ts";
+import { keepFile, removeUnfinished, replaceFile } from "./saved-files.ts";
 
 const words = "the page's own calls, as this version of Fathom has them";
 
@@ -53,4 +54,67 @@ test("a disk that fills up part way through a write says so, keeps the older fil
 	assert.equal(readFileSync(path.join(folder, "preload.js"), "utf8"), "an older version");
 	assert.deepEqual(readdirSync(folder).sort(), ["new", "preload.js"]);
 	assert.deepEqual(readdirSync(path.join(folder, "new")), []);
+});
+
+test("every file Fathom saves for itself can be read by this user only, also one that others could read before", (t) => {
+	const file = path.join(scratchFolder(t, "saved-files-"), "window.json");
+	writeFileSync(file, "{}", { mode: 0o644 });
+	replaceFile(file, "{}");
+	assert.equal(statSync(file).mode & 0o777, 0o600);
+});
+
+test("unfinished copies of Fathom's own files are removed, but no fresh one, no link, no folder and nothing with another name", (t) => {
+	const folder = scratchFolder(t, "saved-files-");
+	const minute = 60_000;
+	const now = Date.now();
+	const place = (name: string, age: number, make: (file: string) => void = (file) => { writeFileSync(file, words); }): string => {
+		make(path.join(folder, name));
+		utimesSync(path.join(folder, name), new Date(now - age), new Date(now - age));
+		return name;
+	};
+	const copy = (of: string): string => `${of}.${randomUUID()}.tmp`;
+	const outside = path.join(scratchFolder(t, "saved-files-"), "outside");
+	writeFileSync(outside, words);
+	utimesSync(outside, new Date(0), new Date(0));
+	const kept = [
+		place("drafts.json", 9 * minute),
+		place(copy("drafts.json"), minute / 2),
+		place(copy("another.json"), 9 * minute),
+		place(copy("my drafts.json"), 9 * minute),
+		place("drafts.json.old.tmp", 9 * minute),
+		place(`${copy("drafts.json")}.txt`, 9 * minute),
+		place(copy("drafts.json"), 9 * minute, mkdirSync),
+		place(copy("drafts.json"), 9 * minute, (file) => { symlinkSync(outside, file); }),
+	];
+	for (const name of ["drafts.json", "drafts.json", "preload.js"]) {
+		place(copy(name), 2 * minute);
+	}
+
+	removeUnfinished(folder, [path.join(folder, "drafts.json"), path.join(folder, "preload.js")], now);
+
+	assert.deepEqual(readdirSync(folder).sort(), kept.sort());
+	assert.equal(readFileSync(outside, "utf8"), words);
+});
+
+test("an unfinished copy that cannot be removed does not keep the others, and a folder that is not there yet stops nothing", (t) => {
+	const folder = scratchFolder(t, "saved-files-");
+	for (let made = 0; made < 3; made += 1) {
+		const file = path.join(folder, `drafts.json.${randomUUID()}.tmp`);
+		writeFileSync(file, words);
+		utimesSync(file, new Date(0), new Date(0));
+	}
+	const logged = t.mock.method(console, "error", () => undefined);
+	const unlink = fs.unlinkSync;
+	let refused = false;
+	t.mock.method(fs, "unlinkSync", (file: fs.PathLike) => {
+		if (!refused) {
+			refused = true;
+			throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+		}
+		unlink(file);
+	});
+	removeUnfinished(folder, ["drafts.json"]);
+	assert.equal(readdirSync(folder).length, 1);
+	removeUnfinished(path.join(folder, "not there"), ["drafts.json"]);
+	assert.equal(logged.mock.callCount(), 2);
 });

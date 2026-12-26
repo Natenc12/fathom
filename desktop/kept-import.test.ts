@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import fs, { existsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
@@ -166,4 +166,18 @@ test("the names are kept apart for each library, without their folders and for t
 	const logged = t.mock.method(console, "error", () => undefined);
 	keepingImportsIn(blocked, "").begin("Hydrology", paths).step(finished("one.pdf", true));
 	assert.ok(logged.mock.callCount() > 0);
+});
+
+test("a note that cannot be read just now is not taken for an empty one, so another library keeps its names", async (t) => {
+	const folder = appFolder(t);
+	keepingImportsIn(folder, "/one.sqlite3").begin("Hydrology", paths);
+	const logged = t.mock.method(console, "error", () => undefined);
+	const unreadable = t.mock.method(fs, "readFileSync", () => {
+		throw Object.assign(new Error("Read failed"), { code: "EIO" });
+	});
+	keepingImportsIn(folder, "/two.sqlite3").begin("Hydrology", ["/b/other.pdf"]);
+	assert.equal(await keepingImportsIn(folder, "/one.sqlite3").left(holding()), null);
+	unreadable.mock.restore();
+	assert.equal(logged.mock.callCount(), 2);
+	assert.deepEqual((await keepingImportsIn(folder, "/one.sqlite3").left(holding()))?.files, ["one.pdf", "two.pdf", "three.pptx"]);
 });

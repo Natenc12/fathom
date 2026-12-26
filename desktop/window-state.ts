@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Frame } from "./renderer/contract.ts";
 import { firstFrame, fits } from "./renderer/frame.ts";
-import { replaceFile } from "./saved-files.ts";
+import { isRecord, replaceFile } from "./saved-files.ts";
 
 export interface Rectangle {
 	x: number;
@@ -25,10 +25,6 @@ const fileName = "window.json";
 
 function isNumber(value: unknown): value is number {
 	return typeof value === "number" && Number.isFinite(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function rectangleOf(found: unknown): Rectangle | undefined {

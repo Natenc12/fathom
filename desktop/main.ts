@@ -3,8 +3,8 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
-import { keepingImportsIn } from "./kept-import.ts";
-import { keepingIn } from "./kept-question.ts";
+import { importFile, keepingImportsIn } from "./kept-import.ts";
+import { draftsFile, keepingIn, questionFile } from "./kept-question.ts";
 import { restartAfterCrash } from "./main-crash.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
@@ -13,9 +13,9 @@ import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } fro
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { openOnceReady } from "./opening.ts";
 import { channels } from "./preload-bridge.ts";
-import { keepFile } from "./saved-files.ts";
+import { keepFile, removeUnfinished } from "./saved-files.ts";
 import { limitLookups, openLimited } from "./window-limits.ts";
-import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
+import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, stateFile, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
 
 const repositoryRoot = path.dirname(import.meta.dirname);
 
@@ -26,7 +26,9 @@ if (sandboxFolder !== undefined) {
 }
 
 function writePreload(): string {
-	const file = path.join(app.getPath("userData"), "preload.js");
+	const folder = app.getPath("userData");
+	const file = path.join(folder, "preload.js");
+	removeUnfinished(folder, [file, stateFile(folder), questionFile(folder), draftsFile(folder), importFile(folder)]);
 	keepFile(file, source("preload.ts", true));
 	return file;
 }

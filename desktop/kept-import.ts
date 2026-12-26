@@ -1,8 +1,7 @@
-import fs, { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { writePrivate } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ImportStep, ImportView, LeftImport, ShownFile } from "./preload-bridge.ts";
+import { isRecord, savedForLibrary } from "./saved-files.ts";
 
 export interface KeptImport {
 	step: (step: ImportStep) => void;
@@ -26,28 +25,11 @@ export function importFile(folder: string): string {
 }
 
 function isSaved(value: unknown): value is Saved {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		"className" in value &&
-		typeof value.className === "string" &&
-		"files" in value &&
-		Array.isArray(value.files) &&
-		value.files.every((file) => typeof file === "string") &&
-		"began" in value &&
-		typeof value.began === "number" &&
-		"added" in value &&
-		typeof value.added === "number"
-	);
-}
-
-function savedIn(file: string): Record<string, Saved> {
-	try {
-		const found: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-		return typeof found === "object" && found !== null ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
-	} catch {
-		return {};
+	if (!isRecord(value)) {
+		return false;
 	}
+	const { className, files, began, added } = value;
+	return typeof className === "string" && Array.isArray(files) && files.every((file) => typeof file === "string") && typeof began === "number" && typeof added === "number";
 }
 
 function addedSince(began: number, files: readonly ShownFile[]): number {
@@ -55,22 +37,23 @@ function addedSince(began: number, files: readonly ShownFile[]): number {
 }
 
 export function keepingImportsIn(folder: string, library: string): KeepingImports {
-	const file = importFile(folder);
+	const kept = savedForLibrary(importFile(folder), library, isSaved);
 	let closing = false;
 	let lost = false;
 	let noting = 0;
 	const save = (left: Saved | null): void => {
-		const others = Object.entries(savedIn(file)).filter(([each]) => each !== library);
-		const all = left === null || left.files.length === 0 ? others : [...others, [library, left]];
 		try {
-			if (all.length === 0) {
-				rmSync(file, { force: true });
-				return;
-			}
-			mkdirSync(folder, { recursive: true });
-			writePrivate(file, JSON.stringify(Object.fromEntries(all)));
+			kept.write(left === null || left.files.length === 0 ? undefined : left);
 		} catch (error) {
 			console.error("The files still to be added could not be noted.", error);
+		}
+	};
+	const read = (): Saved | undefined => {
+		try {
+			return kept.read();
+		} catch (error) {
+			console.error("The files still to be added could not be read.", error);
+			return undefined;
 		}
 	};
 	return {
@@ -122,7 +105,7 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			closing = true;
 		},
 		left: async (calls) => {
-			const saved = savedIn(file)[library];
+			const saved = read();
 			if (saved === undefined || noting > 0) {
 				return null;
 			}

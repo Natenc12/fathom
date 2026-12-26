@@ -141,7 +141,8 @@ closed on.
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
-- `desktop/saved-files.ts`: writes a small file whole or not at all.
+- `desktop/saved-files.ts`: writes a small file whole or not at all, for this user only, keeps one entry
+  for each library in it, and clears unfinished copies at a start.
 - `desktop/opening.ts`: says in plain words why the app cannot open.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added.
