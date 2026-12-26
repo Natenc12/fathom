@@ -168,8 +168,9 @@ it needs and draws what comes back.
   the answer comes. Checking an answer to a question already on screen sends no delete, and while a
   file delete waits in the class under review, the next review question is not written ahead, only
   once the person asks for it. Guide me drops a picked file that has been deleted, and searches the
-  whole class when none is left. Deleting something else, renaming a class and closing the window
-  send any waiting delete. (`desktop/renderer/workspace.ts`)
+  whole class when none is left. Renaming a class first sends the waiting delete of a class with the
+  new name. Deleting something else sends no other delete, and closing the window sends them all.
+  (`desktop/renderer/workspace.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class says "Adding files…" while its first files are being added, and otherwise shows what
   to add and an Add files button that opens the same file picker as the + menu's Add files (issue
@@ -241,8 +242,8 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
   right up to the box's top edge and stops before its lower corners, so no words show below it.
-  Scrolled to its end, the last message stops 26px above the box, or 58px while a notice such as
-  Undo sits there. The box is as tall as its words, up to 160px, and fits them again whenever the page
+  Scrolled to its end, the last message stops a little above the box, and higher while notices such
+  as Undo sit there. The box is as tall as its words, up to 160px, and fits them again whenever the page
   gets narrower or wider. The window measures how much the box covers whenever the box changes height,
   and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
