@@ -54,8 +54,8 @@ it needs and draws what comes back.
   class's own number. It asks the same question of the whole class, in the mode it was asked in, and
   takes the picked files off that chat. The box of a partly answered reply and a guide that the picked
   files did not cover have it as well. It is offered only while the class has a file that was not
-  searched, also after a rename, and reads "Ask your other file" when that is the only file left. In a chat opened again it stands instead of "Ask again", unless
-  a file was added since. Red marks that nothing was answered; the words and the button keep it calm and
+  searched, also after a rename, and reads "Ask your other file" when that is the only file left. In a
+  chat opened again it stands instead of "Ask again", unless a file was added since. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
