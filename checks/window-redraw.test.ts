@@ -418,6 +418,25 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 	}),
 );
 
+test("the previews of a chat's sources take no layout until one is pointed at or reached with the keyboard, and then show their words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=6", async (page) => {
+		await openChat(page, 6);
+		await page.waitFor(q(".preview-text"));
+		const laidOut = "[...document.querySelectorAll('.preview')].filter((each) => each.getClientRects().length > 0)";
+		assert.equal(await page.evaluate<number>(`${laidOut}.length`), 0);
+		const shown = `${laidOut}.map((each) => [getComputedStyle(each).opacity, each.textContent.length > 20].join())`;
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.scrollIntoView({ block: "center" })`);
+		const chip = await page.centreOf(q(".replies > li:last-child .cite"));
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...chip });
+		await page.waitFor(`${shown}.join() === "1,true"`);
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+		await page.waitFor(`${laidOut}.length === 0`);
+		await page.key("Tab", "Tab", 9);
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.focus({ focusVisible: true })`);
+		await page.waitFor(`${shown}.join() === "1,true"`);
+	}),
+);
+
 test("selected text stays selected across an unrelated update", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await startImport(page);
@@ -931,6 +950,25 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
+test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopCheck = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(byText(".q-card .quiet-button", "Stop checking"));
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(byText(".q-card .quiet-button", "Stop checking"))), true, "Tab from the answer goes to Stop checking");
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(byText(".q-card .quiet-button", "Stopping"));
+		assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the cursor is back in the answer while the check is being stopped");
+		await page.evaluate("__stopped()");
+		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
+		await page.type(" and more");
+		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
+	}),
+);
+
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
@@ -1151,6 +1189,9 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await pressEsc(page);
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(`${answerBox}?.value`), "my answer", "Esc in the answer box closes the page first, not the review");
+		await page.click(answerBox);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${answerBox}?.value, ${cursorOn(answerBox)}]`), ["my answer", false], "Esc again leaves the answer box and keeps the review");
 
 		await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
 		await page.click(byText(".q-card .big-button", "Check"));
@@ -1922,9 +1963,63 @@ test("after Send is pressed with the mouse, the next question can be typed at on
 		await page.waitFor("__harness.calls.some((each) => each.call === 'ask')");
 		await pressKeys("How is it ");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it ", "the question box takes the typing while the first question is being answered");
-		await page.waitFor(`${q(".composer .send")}.disabled === false`);
+		await page.waitFor(`${q(".composer .send")}?.disabled === false`);
 		await pressKeys("measured?");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it measured?", "the question box still takes the typing after the answer is in");
+	}),
+);
+
+test("Stop is reached with Tab, puts the question back with the cursor in the box, and from another class puts it back in its own", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&askDelay=60000", async (page) => {
+		const stop = q('.composer [aria-label^="Stop answering"]');
+		const typed = `${questionBox}.value`;
+		const enter = (): Promise<void> => page.key("Enter", "Enter", 13);
+		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await enter();
+		assert.equal(await stops(), 0, "Enter in the message box does not stop the answer");
+		for (let tabs = 0; tabs < 6 && !(await page.evaluate<boolean>(cursorOn(stop))); tabs += 1) {
+			await page.key("Tab", "Tab", 9);
+		}
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(`${stop} === null && ${typed} === "What is base flow?"`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Stopped. Your question is back in the message box.");
+
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".still-answering span")}?.textContent === "Still answering your question in Hydrology."`);
+		await page.click(stop);
+		await page.waitFor(`${q(".still-answering")} === null`);
+		assert.equal(await page.evaluate<string>(typed), "");
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await stops(), 2);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(`${typed} === "What is base flow?"`);
+	}),
+);
+
+test("an answer that takes Stop away from under the cursor leaves the cursor in the message box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const stop = q(".stop-answer");
+		await openHydrology(page);
+		await holdReplies(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${stop} !== null`);
+		await page.evaluate(`${stop}.focus()`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await releaseReply(page);
+		await page.waitFor(`${stop} === null`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 	}),
 );
 
@@ -2423,7 +2518,7 @@ test("sign-in to Claude (issue #418's plan): on the real page, a question that f
 );
 
 const edgeChip = "window.__edgeChip";
-const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.querySelector('.preview').getBoundingClientRect().right - a.querySelector('.preview').getBoundingClientRect().right)[0]`;
+const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0]`;
 const conversationArea = `(() => { const s = ${q("#conversation .scroll")}; const r = s.getBoundingClientRect(); return { left: r.left, visibleRight: r.left + s.clientLeft + s.clientWidth, scrollLeft: s.scrollLeft, scrollTop: s.scrollTop, roomBelow: s.scrollHeight - s.clientHeight - s.scrollTop }; })()`;
 
 const untilChromeTakesTheNextSwipeAsItsOwn = 1_000;
@@ -2442,8 +2537,8 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 				await page.waitFor(sidebarsRest);
 				await page.evaluate(`${pickEdgeChip}; ${edgeChip}.scrollIntoView({ block: "center" })`);
 				const area = await page.evaluate<{ left: number; visibleRight: number; scrollLeft: number; scrollTop: number; roomBelow: number }>(conversationArea);
-				const reach = await page.evaluate<number>(`${edgeChip}.querySelector('.preview').getBoundingClientRect().right`);
-				assert.ok(reach > area.visibleRight, `${layout.name}: a hidden preview reaches past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
+				const reach = await page.evaluate<number>(`(() => { const chip = ${edgeChip}.getBoundingClientRect(); return (chip.left + chip.right + parseFloat(getComputedStyle(${edgeChip}.querySelector('.preview')).width)) / 2; })()`);
+				assert.ok(reach > area.visibleRight, `${layout.name}: a preview in the middle under its source button would reach past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
 
 				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
 				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
