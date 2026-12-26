@@ -28,6 +28,10 @@ closed on.
 - **Isolation on.** The window runs with its own context, without Node access, and with the sandbox
   on. New windows are refused, and navigation outside the app's own page is blocked. This keeps a
   compromised page from reaching the file system.
+- **The page gets only what it uses.** Of all the permissions a web page can ask for, it may only copy
+  text; the microphone belongs to the separate voice listener. Before the page opens, its connections
+  are pointed at an address that answers nothing and no name is looked up, because everything it shows comes from the app
+  itself and its content policy does not cover every kind of connection.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
@@ -58,6 +62,12 @@ closed on.
   written. A width outside its limits is refused, and one that is missing or wrong in the file is read as
   the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
+- **A disk that cannot be written does not leave the app without a window.** At launch the app needs
+  `preload.js` in its data folder. It is written only when it does not already hold this version's
+  text, under another name first and then renamed, so a full disk never leaves half of it. If that
+  fails, a message says what is wrong and the app quits. The window's position, look and sidebars
+  are written the same way, and when they cannot be saved nothing is said.
+  (`desktop/saved-files.ts`, `desktop/opening.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder. Each library has its own entry. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
@@ -67,6 +77,13 @@ closed on.
   Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
   If the question changed during this check, Fathom leaves the new entry alone.
   (`desktop/kept-question.ts`)
+- **Files that were not added when Fathom closed are named at the next start.** `import.json` sits
+  beside `question.json`, private in the same way, with an entry for each library. While files are
+  being added it holds the class and the names of those still to come, without their folders. Stop,
+  and an import that ends while Fathom is open, delete the entry; quitting, a crash or a helper that
+  died leaves it. The next start deletes it, leaves out a file that went in after all, and says the
+  rest once.
+  (`desktop/kept-import.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is
@@ -112,7 +129,11 @@ closed on.
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
+- `desktop/saved-files.ts`: writes a small file whole or not at all.
+- `desktop/opening.ts`: says in plain words why the app cannot open.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
+- `desktop/kept-import.ts`: keeps the names of the files still to be added.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
-  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`.
+  `desktop/window-state.test.ts`, `desktop/saved-files.test.ts`, `desktop/opening.test.ts`,
+  `desktop/kept-question.test.ts`, `desktop/kept-import.test.ts`.

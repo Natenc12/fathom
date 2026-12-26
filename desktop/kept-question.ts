@@ -62,7 +62,7 @@ function savedIn(file: string): Record<string, Saved> {
 	return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
 }
 
-function writePrivate(file: string, text: string): void {
+export function writePrivate(file: string, text: string): void {
 	const temporary = `${file}.${randomUUID()}.tmp`;
 	const handle = fs.openSync(temporary, "wx", 0o600);
 	try {
