@@ -1609,6 +1609,122 @@ test("without a class the menu's commands put the cursor in the new class's name
 	}
 });
 
+test("in Ask, a letter pressed on a button or on nothing goes to the message box, after the words there, and shortcuts, Space, page keys, open menus and fields keep theirs", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		const back = q(".source-panel .back");
+		const words = `${questionBox}.value`;
+		const typesOn = async (place: string, key: string): Promise<void> => {
+			await page.evaluate(place === "nothing" ? "document.activeElement.blur()" : `${place}.focus()`);
+			await press(page, key, "", key);
+		};
+		await openChat(page, 3);
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor(`${cursorOn(back)} && ${sidebarsRest}`);
+		await press(page, "W", "KeyW", "W");
+		assert.deepEqual(await page.evaluate(`[${words}, ${cursorOn(questionBox)}]`), ["W", true], "the first letter is there");
+		await page.type("hy");
+		assert.equal(await page.evaluate(words), "Why");
+		await typesOn("nothing", "7");
+		await typesOn(back, "\u0645");
+		assert.equal(await page.evaluate(words), "Why7\u0645");
+		await page.evaluate(`(${questionBox}.select(), ${back}.focus())`);
+		await press(page, "s", "KeyS", "s");
+		assert.equal(await page.evaluate(words), "Why7\u0645s", "words selected before are not typed over");
+
+		const stays = async (what: string, place: string): Promise<void> => {
+			assert.deepEqual(await page.evaluate(`[${words}, ${cursorOn(place)}]`), ["Why7\u0645s", true], what);
+		};
+		await page.evaluate(`${back}.focus()`);
+		for (const modifiers of [1, 2, 4, 3]) {
+			await page.key("j", "KeyJ", 74, modifiers);
+		}
+		for (const given of ["{ key: 'Dead' }", "{ key: 'n', isComposing: true }", "{ key: 'n', repeat: true }"]) {
+			await page.evaluate(`${back}.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...${given} }))`);
+		}
+		await page.key("ArrowRight", "ArrowRight", 39);
+		await stays("shortcuts, an accent, composing, a held key and a page key", back);
+		const mode = q(".mode-button");
+		await page.evaluate(`${mode}.focus()`);
+		await press(page, " ", "Space", " ");
+		await page.waitFor(q(".mode-menu"));
+		await press(page, "g", "KeyG", "g");
+		await stays("an open menu", q(".mode-menu [aria-checked=true]"));
+		await pressEsc(page);
+		await openSearch(page);
+		await page.waitFor(cursorOn(q("input[name=query]")));
+		await page.type("x");
+		await stays("Search", q("input[name=query]"));
+		await pressEsc(page);
+		for (const name of ["Files", "Map", "Review"]) {
+			const tab = q(`[role=tab][aria-label^=${name}]`);
+			await page.click(tab);
+			await page.evaluate(`${tab}.focus()`);
+			await press(page, "k", "KeyK", "k");
+			assert.equal(await page.evaluate(cursorOn(tab)), true, name);
+		}
+	}),
+);
+
+test("Return in Review checks the answer once, Shift-Return adds a line, a held Return and an empty answer check nothing, and the page shown for a question closes when the next one comes", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const held = async (): Promise<void> => {
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, autoRepeat: true });
+		};
+		await openQuestion(page);
+		await page.evaluate(`(() => {
+			window.__checked = [];
+			const start = tutor.startReview;
+			tutor.startReview = async (...given) => ({ ...(await start(...given)), total: 2 });
+			tutor.moreReview = (className) => Promise.resolve({ shown: "more", className, card: { id: 2, question: "What is recharge?", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 4, passageId: "p-hydrology-week-01.pdf-4" } });
+			tutor.checkReview = (className, question, answer) => { window.__checked.push(answer); return Promise.resolve({ shown: "result", className, question, outcome: "missed", quote: "Groundwater.", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3", days: 1 }); };
+		})()`);
+		await page.click(q("[aria-label='End review']"));
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(cursorOn(answerBox));
+		await page.evaluate(`${answerBox}.select()`);
+		await page.key("Backspace", "Backspace", 8);
+		await press(page, "Enter", "Enter", "\r");
+		await page.type("rain");
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 8 });
+		await page.type("snow");
+		await held();
+		assert.deepEqual(await page.evaluate(`[${answerBox}.value, window.__checked]`), ["rain\nsnow", []]);
+
+		await page.click(byText(".q-card .quiet-button", "Show the page"));
+		await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+		await page.evaluate(`${answerBox}.focus()`);
+		await press(page, "Enter", "Enter", "\r");
+		const next = byText(".q-card .big-button", "Next question");
+		await page.waitFor(cursorOn(next));
+		assert.deepEqual(await page.evaluate(`[window.__checked, ${q(".source-panel")} !== null]`), [["rain\nsnow"], true]);
+		await enterTwice(page);
+		await page.waitFor(`${q(".source-panel")} === null && ${cursorOn(answerBox)}`);
+		assert.deepEqual(await page.evaluate(`[${q("#review-question")}.textContent, ${answerBox}.value, window.__checked.length]`), ["What is recharge?", "", 1]);
+	}),
+);
+
+test("a second Return that follows the cursor from a button to a half-typed answer sends nothing, and a later one does", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const own = q("[aria-label='Free response']");
+		const tryBox = q(".guide-free textarea[name=answer]");
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		await page.click(own);
+		await page.waitFor(cursorOn(tryBox));
+		await page.type("my try");
+		await page.click(q("[aria-label='Multiple choice']"));
+		await page.waitFor(`${tryBox} === null`);
+		await page.evaluate(`${own}.focus()`);
+		await enterTwice(page);
+		assert.deepEqual(await page.evaluate(`[${tryBox}?.value, ${cursorOn(tryBox)}, ${onStep(1)}]`), ["my try", true, true]);
+		await page.wait(800);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(onStep(2));
+	}),
+);
+
 test("Search and a row menu opened during a Review question take the typing and Esc, and the question keeps its half-typed answer", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
@@ -5564,7 +5680,7 @@ test("Check pressed with the source page open, and Next while a question is stil
 			await reply();
 			await page.waitFor(cursorOn(answerBox));
 			await page.evaluate("window.__reply = undefined");
-			await page.click(q(".source-panel .back"));
+			await page.waitFor(`${q(".source-panel")} === null`);
 		}
 	}),
 );

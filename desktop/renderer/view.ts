@@ -670,7 +670,7 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 					{ class: "try-form" },
 					withBehaviour(h("input", { name: `answer-${String(index)}`, class: "tryi", dir: "auto", value: typed, placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(halfTyped ? { "data-half-typed": "" } : {}), ...(unsaved ? { disabled: "" } : {}) }), {
 						input: (answer) => ({ kind: "tried", reply: index, answer }),
-						keys: { Enter: { ignoresHeld: true } },
+						keys: { Enter: { submit: true, ignoresHeld: true } },
 					}),
 					pending && keyed("stop-try", press(stopWords, { kind: "stopTry", reply: index }, { class: "quiet-button stop-check", "data-one-click": "true", "aria-label": stopWords, "data-tip": stopWords, "data-tip-above": "", ...(attempt.stopping !== undefined ? { disabled: "" } : {}) }, icon("stop", 14), h("span", { class: "stop-words" }, stopWords))),
 					h("button", { type: "submit", class: "main-button check-button", "data-one-click": "true", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
@@ -1100,7 +1100,7 @@ function freeResponse(now: Workspace, className: string, guided: Guided): Node {
 		h(
 			"form",
 			{ class: "guide-free" },
-			withBehaviour(h("textarea", { name: "answer", dir: "auto", rows: "3", placeholder: "Answer in your own words", "aria-label": "Your answer", ...(ready ? { "data-half-typed": "" } : {}), ...off }, guided.typed), { input: (text) => ({ kind: "guideTyped", text }), keys: { Enter: { submit: true } } }),
+			withBehaviour(h("textarea", { name: "answer", dir: "auto", rows: "3", placeholder: "Answer in your own words", "aria-label": "Your answer", ...(ready ? { "data-half-typed": "" } : {}), ...off }, guided.typed), { input: (text) => ({ kind: "guideTyped", text }), keys: { Enter: { submit: true, ignoresHeld: true } } }),
 			h("button", { type: "submit", class: "guide-send", "aria-label": "Send your answer", "data-tip": "Send  ↵", ...(ready ? { "data-ready": "" } : {}), ...off }, icon("send", 16)),
 		),
 		{ submit: (fields) => ({ kind: "say", text: fields["answer"] ?? "" }) },
@@ -1794,7 +1794,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 			},
 			session.typed,
 		),
-		{ input: (answer) => ({ kind: "review", message: { kind: "typed", answer } }), keys: { "Meta+Enter": { submit: true } } },
+		{ input: (answer) => ({ kind: "review", message: { kind: "typed", answer } }), keys: { Enter: { submit: true, ignoresHeld: true } } },
 	);
 	const feedback = graded_
 		? keyed("feedback", h(
@@ -1825,8 +1825,8 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 				keyed(
 					"check",
 					needsSignIn(session)
-						? signInFirst(now, h("button", { type: "submit", class: "big-button" }, "Try again", h("kbd", {}, "⌘↵")))
-						: h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+						? signInFirst(now, h("button", { type: "submit", class: "big-button" }, "Try again", h("kbd", {}, "↵")))
+						: h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "↵")),
 				),
 				phase === "checking" && press("Stop checking", { kind: "review", message: { kind: "stopCheck" } }, { class: "quiet-button stop-check", ...(session.stopping ? { disabled: "" } : {}) }, icon("stop", 14), session.stopping ? "Stopping…" : "Stop checking"),
 				phase === "checking" && h("span", { class: "sr-only", role: "status" }, session.stopping ? "Stopping…" : ""),

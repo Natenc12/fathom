@@ -538,6 +538,13 @@ it needs and draws what comes back.
   When a Stop button goes because its work ended, a Return pressed in the next moment without typing first is taken as
   meant for it, so it neither checks an answer again, nor starts a review again, nor sends what is in the box. After Stop checking or
   Stop writing was pressed it is the same; after an answer was stopped, Return sends the question that came back.
+  The same goes when a button puts the cursor in an answer box: Return pressed again at once does not send a half-typed answer.
+  A page opened from a Review question closes when the next question comes, or the review ends.
+  Return sends what is typed everywhere: a question, an answer in Review, one in a Guide me step and one to a worked example.
+  ⌘Return does too, and Shift-Return adds a line where the box has room for more. A held Return sends nothing.
+  In Ask, a letter, digit or sign typed while the cursor is on a button or on nothing goes to the message box, after what is
+  there, and the cursor with it. Space, keys with ⌘, Control or Option, and accents still being composed stay where they are,
+  and so does everything while a menu, Search or a name field is open or something covers the box.
   A menu command that needs a class says "Make a class first." and opens the name field when there is
   none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
   While an answer is checked the cursor is in its box, while Review questions are written on the line
