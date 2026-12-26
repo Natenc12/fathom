@@ -30,7 +30,7 @@ Two front doors to the same library code.
   for packing or a clean-up that is under way, but never for an import. A
   change sent after it that names its class, or names no class, waits for the answer, and so does an
   import or a pack. Any other change goes ahead, so tidying up one class while Claude answers in another
-  holds nothing up.
+  holds nothing up. A review overview that is still waiting its turn there holds no change up either.
 - A file that is still being added is left out of answers and new review questions until it is
   completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.

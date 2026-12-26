@@ -1960,6 +1960,25 @@ def test_a_clean_up_waits_for_no_answer_that_waits_for_work_behind_it(
     ]
 
 
+def test_a_review_overview_waiting_behind_an_answer_holds_no_change_up(
+    course: Course, serve: Serve
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("review")
+    served.send("add-class", name="Geology")
+    served.send("review")
+    served.send("rename-class", **{"class": "Geology"}, name="Rocks")
+
+    ahead = [served.next()["id"] for _ in range(2)]
+    model.release.set()
+
+    assert ahead == ["add-class", "rename-class"]
+    assert [each["id"] for each in served.rest()] == ["ask", "review", "review"]
+
+
 def test_packing_the_library_waits_for_the_answer_and_for_nothing_that_went_ahead_of_it(
     course: Course, serve: Serve
 ):

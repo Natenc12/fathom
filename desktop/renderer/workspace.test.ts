@@ -6431,7 +6431,7 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	const failedSaid = { ...done, toast: done.toast && { ...done.toast, told: "Your question was not answered." }, changing: [{ renamed: given.hydrology }] };
 	assert.equal(spoken(run(failedSaid, { kind: "undo" }).workspace), "Wait for Hydrology to finish what it is doing, then press Undo again.", "why Undo waits is read aloud");
 
-	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
+	const renamed = run(checking, { kind: "rename-start", target: classTarget(given.hydrology) }, { kind: "rename", name: "Water" });
 	assert.equal(renamed.workspace.toast?.text, "The new name is saved as soon as Fathom finishes what it is doing.");
 });
 
@@ -6502,17 +6502,90 @@ test("Undo of a chat move waits for a question that is being answered in either 
 	}
 });
 
-test("a rename says that it waits while a worked example in another class is being checked", () => {
-	const checking = run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+function deleteHeldBehind(start: Workspace, ...asks: Message[]): Workspace {
+	const removed = run(start, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 2 } }).workspace;
+	const held = run(removed, ...asks, { kind: "expired", id: removed.ticket });
+	assert.ok(held.requests.some((each) => each.call === "deleteConversation"));
+	return held.workspace;
+}
+
+function askingHoldsADelete(): Workspace {
+	return deleteHeldBehind(inConversation1(), { kind: "ask", question: "And in winter?" });
+}
+
+const atWorkInHydrology = (): [string, Workspace][] => [
+	["an answer", askingInConversation1()],
+	["a guide", run(inHydrology, { kind: "guideStart", question: "What is recharge?" }).workspace],
+	["a worked example being checked", run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "0.2 million" }).workspace],
+	["review questions being written", run(inHydrology, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace],
+	["a review answer being checked", run(reviewing(1), answerCard).workspace],
+	["a review question being added", run(inHydrology, { kind: "review", message: { kind: "add", className: given.hydrology, passageId: "p-1" } }).workspace],
+];
+
+test("a new class, and a rename, move or delete in other classes, are sent at once and say nothing while Claude is at work in one class", () => {
+	const naming: Message = { kind: "making", open: true };
+	const chat = { kind: "chat", className: given.cellBiology, conversation: 1 } as const;
+	for (const [what, busy] of atWorkInHydrology()) {
+		const quiet = { ...busy, toast: undefined };
+		const made = run(quiet, naming, { kind: "make", name: "Geology" });
+		const renamed = run(quiet, { kind: "rename-start", target: classTarget(given.cellBiology) }, { kind: "rename", name: "Cells" });
+		const moving = run(quiet, { kind: "move-chat", className: given.cellBiology, conversation: 1, to: trade });
+		for (const [step, call] of [[made, "addClass"], [renamed, "renameClass"], [moving, "moveConversation"]] as const) {
+			assert.deepEqual([step.requests.map((each) => each.call), step.workspace.toast], [[call], undefined], `${what}: ${call}`);
+		}
+		assert.deepEqual(withClass(view(made.workspace), "coming"), [], what);
+		const removed = run(quiet, { kind: "remove", target: chat }).workspace;
+		const deleted = run(removed, { kind: "expired", id: removed.ticket });
+		assert.deepEqual([deleted.requests.map((each) => each.call), deleted.workspace.toast], [["deleteConversation"], undefined], what);
+		assert.equal(run(deleted.workspace, naming, { kind: "make", name: "Geology" }).workspace.toast, undefined, `${what}: a delete in another class holds nothing up`);
+	}
+});
+
+test("a change that names the class in which Claude is at work holds the later ones up, which say so until Claude is done there", () => {
+	const naming: Message = { kind: "making", open: true };
+	const geology: Message = { kind: "make", name: "Geology" };
+	const waits = "The new class is made as soon as Fathom finishes what it is doing.";
+	const renameTo = (name: string, to: string): Message[] => [{ kind: "rename-start", target: classTarget(name) }, { kind: "rename", name: to }];
+	const chat = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const file = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } as const;
+	const asking = askingInConversation1();
+	const checking = run(reviewing(1), answerCard).workspace;
+	const adding = run(inHydrology, { kind: "review", message: { kind: "add", className: given.hydrology, passageId: "p-1" } }).workspace;
+	const holds: [string, Workspace, Message[]][] = [
+		["a class rename behind Review", checking, renameTo(given.hydrology, "Water")],
+		["a class rename behind Add to Review", adding, renameTo(given.hydrology, "Water")],
+		["a move out behind Review", checking, [{ kind: "move-chat", className: given.hydrology, conversation: 1, to: trade }]],
+		["a chat rename behind Review", checking, [{ kind: "rename-start", target: chat }, { kind: "rename", name: "Winter" }]],
+		["a file rename behind Review", checking, [{ kind: "rename-start", target: file }, { kind: "rename", name: "week 1" }]],
+		["a rename to the name of the class", asking, renameTo(given.cellBiology, "hydrology")],
+	];
+	for (const [what, busy, change] of holds) {
+		const waiting = run({ ...run(busy, ...change).workspace, toast: undefined }, naming, geology);
+		assert.deepEqual([waiting.requests.filter((each) => each.call === "addClass"), waiting.workspace.toast?.text], [[], waits], what);
+		assert.deepEqual(withClass(view(waiting.workspace), "coming").map(texts), ["GeologyWaiting"], what);
+	}
+	assert.equal(run(asking, naming, { kind: "make", name: "hydrology" }).workspace.toast?.text, waits, "a new class with the name of the class");
+
+	for (const [target, name, kind] of [[chat, "Winter", { kind: "renamed-chat", className: given.hydrology }], [file, "week 1", { kind: "renamed-file", className: given.hydrology, id: file.id }]] as const) {
+		const twice = run(checking, { kind: "rename-start", target }, { kind: "rename", name }, { kind: "rename-start", target }, { kind: "rename", name: `${name}b` });
+		const answered: Message = { ...kind, view: { shown: "renamed", name } };
+		const once = run(twice.workspace, answered);
+		assert.deepEqual(run(once.workspace, naming, geology).requests.filter((each) => each.call === "addClass"), [], "one of two is still held");
+		assert.equal(run(once.workspace, answered, naming, geology).requests.filter((each) => each.call === "addClass").length, 1, "nothing is held any more");
+	}
+});
+
+test("a rename says that it waits while a worked example in another class is being checked and holds a delete there", () => {
+	const checking = deleteHeldBehind(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "0.2 million" });
 	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
 	assert.equal(renamed.workspace.toast?.text, "The new name is saved as soon as Fathom finishes what it is doing.");
 });
 
-test("a new class named while an answer is written says that it waits (issue 873), also beside an Undo; Return again asks for it once, and the words go when it is made or refused", () => {
+test("a new class named while an answer holds a change up says that it waits (issue 873), also beside an Undo; Return again asks for it once, and the words go when it is made or refused", () => {
 	const waits = "The new class is made as soon as Fathom finishes what it is doing.";
 	const named: Message = { kind: "make", name: "Geology" };
 	const adds = (requests: Request[]): Request[] => requests.filter((each) => each.call === "addClass");
-	const waiting = run(askingInConversation1(), { kind: "making", open: true }, named);
+	const waiting = run(askingHoldsADelete(), { kind: "making", open: true }, named);
 	assert.deepEqual([waiting.workspace.toast?.text, waiting.workspace.announcement, adds(waiting.requests).length], [waits, waits, 0]);
 	const again = run(waiting.workspace, { kind: "make", name: " Geology " });
 	assert.deepEqual([again.workspace.toast?.text, noticesOf(again.workspace).length, adds(again.requests)], [waits, 1, []]);
@@ -6524,7 +6597,7 @@ test("a new class named while an answer is written says that it waits (issue 873
 		assert.equal(run(waiting.workspace, answered, ends).workspace.toast, undefined, ends.kind);
 	}
 	assert.equal(adds(run(run(waiting.workspace, answered, refused).workspace, named).requests).length, 1, "after a refusal the same name is asked for again");
-	const deleted = run(askingInConversation1(), { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }).workspace;
+	const deleted = run(askingHoldsADelete(), { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }).workspace;
 	const beside = run(deleted, { kind: "making", open: true }, named).workspace;
 	assert.equal(beside.toast?.text, `${deleted.toast?.text ?? ""}. ${waits}`);
 	const gone = run(beside, answered, made).workspace;
@@ -6540,9 +6613,9 @@ test("a new class whose name is changed while it waits is made once, under the l
 	const adds = (requests: Request[]): string[] => requests.flatMap((each) => (each.call === "addClass" ? [each.name] : []));
 	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
 	const ends: [string, Workspace, Message][] = [
-		["an answer being written", askingInConversation1(), answered],
-		["a review answer being checked", run(reviewing(1), answerCard).workspace, gradedNow],
-		["Fathom being closed", askingInConversation1(), { kind: "closing" }],
+		["an answer being written", askingHoldsADelete(), answered],
+		["a review answer being checked", deleteHeldBehind(reviewing(1), answerCard), gradedNow],
+		["Fathom being closed", askingHoldsADelete(), { kind: "closing" }],
 	];
 	for (const [what, busy, free] of ends) {
 		const waiting = run(busy, naming, make("Geolgy"), make("Geology"), make(" Geology "));
@@ -6551,11 +6624,11 @@ test("a new class whose name is changed while it waits is made once, under the l
 		assert.deepEqual(adds(freed.requests), ["Geology"], what);
 		assert.deepEqual(adds(run(freed.workspace, make("Geology")).requests), [], `${what}: Return again while it is made`);
 	}
-	const busy = run(askingInConversation1(), naming, make("Geolgy"), make("Geology")).workspace;
+	const busy = run(askingHoldsADelete(), naming, make("Geolgy"), make("Geology")).workspace;
 	assert.deepEqual(withClass(view(busy), "coming").map(texts), ["GeologyWaiting"]);
-	const back = run(askingInConversation1(), naming, make("Geolgy"), make("Geology"), make("Geolgy")).workspace;
+	const back = run(askingHoldsADelete(), naming, make("Geolgy"), make("Geology"), make("Geolgy")).workspace;
 	assert.deepEqual(adds(run(back, answered).requests), ["Geolgy"]);
-	const blank = run(askingInConversation1(), naming, make("Geology"), make("")).workspace;
+	const blank = run(askingHoldsADelete(), naming, make("Geology"), make("")).workspace;
 	assert.deepEqual(adds(run(blank, answered).requests), ["Geology"], "a blank name does not take the class away");
 });
 
@@ -6567,8 +6640,8 @@ test("new classes named one after the other, the form closed between them, all w
 	const coming = (now: Workspace): string[] => withClass(view(now), "coming").flatMap((list) => list.children.map((each) => texts(each as Node)));
 	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
 	const ends: [string, Workspace, Message][] = [
-		["an answer being written", askingInConversation1(), answered],
-		["a review answer being checked", run(reviewing(1), answerCard).workspace, gradedNow],
+		["an answer being written", askingHoldsADelete(), answered],
+		["a review answer being checked", deleteHeldBehind(reviewing(1), answerCard), gradedNow],
 	];
 	for (const [what, busy, free] of ends) {
 		const waiting: Workspace = run(busy, naming, make("Biology"), shut, naming, make("Chemisty"), make("Chemistry")).workspace;
@@ -6614,7 +6687,8 @@ test("a class made or refused while the open form holds another name leaves the 
 
 test("new classes that wait are asked for before each further set of files, also while an answer is being written (issue 894)", () => {
 	const queued = dropping(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, "Medieval Trade", "/a/towns.pdf").workspace;
-	const adding = { ...queued, asking: askingInConversation1().asking };
+	const { asking, pending } = askingHoldsADelete();
+	const adding = { ...queued, asking, pending };
 	const waiting = run(adding, { kind: "making", open: true }, { kind: "make", name: "Biology" }).workspace;
 	const next = run(waiting, finishedStep(1, "/a/one.pdf"), endOf(given.hydrology, ["/a/one.pdf"])).requests;
 	assert.deepEqual(next.flatMap((each) => (each.call === "noteWaiting" || each.call === "addClass" || each.call === "importFiles" ? [each.call] : [])), ["noteWaiting", "addClass", "importFiles"]);
@@ -7216,7 +7290,7 @@ test("a class renamed while a delete is held keeps the Undo of the delete, which
 	const renamed = run(early.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
 	assert.deepEqual(run(renamed.workspace, { kind: "undo" }).workspace.pending, []);
 	assert.deepEqual(run(renamed.workspace, over).requests, [{ call: "deleteConversation", className: "Rivers", conversation: 1, id }]);
-	const busy = run(run(reviewing(1), answerCard).workspace, { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
+	const busy = run(deleteHeldBehind(reviewing(1), answerCard), { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
 	assert.deepEqual(busy.requests.map((each) => each.call).filter((call) => call !== "hold"), ["deleteConversation", "renameClass"], "a rename that has to wait lets the delete go first, so quitting meanwhile does not lose it");
 	assert.deepEqual(renamed.workspace.pending.map((each) => each.target), [{ kind: "chat", className: "Rivers", conversation: 1 }]);
 

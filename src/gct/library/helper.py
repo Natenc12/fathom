@@ -345,7 +345,7 @@ def _answers_before(
     return [
         answered
         for answered, request in answers
-        if not named or not request.classes_named() or named & request.classes_named()
+        if request.classes_named() and (not named or named & request.classes_named())
     ]
 
 
