@@ -280,7 +280,9 @@ class ClaudeGeneration:
             asyncio.run(self._ask(messages, answered))
         except BaseException as err:
             if answered.done():
-                _log.warning("Claude's program did not close well after its answer: %r", err)
+                _log.warning(
+                    "Claude's program did not close well after its answer: %s", type(err).__name__
+                )
             else:
                 answered.set_exception(err)
 

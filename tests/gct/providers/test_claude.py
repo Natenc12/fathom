@@ -763,6 +763,8 @@ def test_a_program_that_closes_badly_after_its_answer_is_only_logged(fake, monke
     with caplog.at_level("WARNING", logger="gct.providers"):
         assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
         _until(lambda: "did not close well" in caplog.text)
+    assert "ClaudeError" in caplog.text
+    assert "Command failed" not in caplog.text
 
 
 def test_the_claude_program_is_gone_when_python_ends_right_after_an_answer(
