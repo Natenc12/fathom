@@ -28,8 +28,9 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 import gct.ingest.parse as parse
+from gct.ingest import apart
 from gct.ingest.pictures import count_with_pictures
-from gct.library import Imported, Library, RefusalReason, Refused, import_file
+from gct.library import Imported, Library, RefusalReason, Refused, import_file, importer
 from gct.library.importer import MAX_FILE_BYTES, MAX_PDF_PAGES, MAX_SLIDES
 from gct.search import keyword
 
@@ -495,6 +496,38 @@ def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkey
     assert isinstance(result, Refused)
     assert result.reason is RefusalReason.INSTALL_INCOMPLETE
     assert library.list_documents(biology) == []
+
+
+@pytest.mark.parametrize("part", ["pptx", "pypdfium2", "PIL", "lxml"])
+def test_a_missing_part_of_the_reading_process_is_a_plain_refusal_until_it_is_back(
+    library, biology, files, monkeypatch, part: str
+):
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+    without = (
+        f"import sys; sys.modules[{part!r}] = None; from gct.ingest import apart; apart.main()"
+    )
+    reader = apart.Reader((sys.executable, "-I", "-B", "-c", without))
+    monkeypatch.setattr(importer, "_reader", reader)
+
+    first, again = import_file(library, biology, path), import_file(library, biology, path)
+
+    assert isinstance(first, Refused)
+    assert first.reason is RefusalReason.INSTALL_INCOMPLETE
+    assert again == first
+    assert library.list_documents(biology) == []
+
+    monkeypatch.setattr(reader, "_command", apart.Reader()._command)
+    assert isinstance(import_file(library, biology, path), Imported)
+
+
+def test_pictures_wait_when_a_part_of_the_drawing_process_is_missing():
+    without = "import sys; sys.modules['PIL'] = None; from gct.ingest import apart; apart.main()"
+    drawer = apart.Drawer((sys.executable, "-I", "-B", "-c", without))
+
+    for _ in range(2):
+        with pytest.raises(apart.DrawingStoppedError, match="PIL"):
+            drawer.draw("a", lambda: b"", ".pdf", [1])
+    drawer.stop()
 
 
 def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, files):

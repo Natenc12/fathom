@@ -374,12 +374,16 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
 
 
 def main() -> None:
-    from gct.ingest.pictures import Original, draw_each
-
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:
         os.dup2(nothing.fileno(), 0)
         os.dup2(nothing.fileno(), 1)
+    try:
+        from gct.ingest.pictures import Original, draw_each
+    except (ImportError, OSError) as exc:
+        _receive(requests, sys.maxsize)
+        _send(replies, {"missing": str(exc), "failed": str(exc)})
+        return
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     threading.Thread(target=_keep_within, args=(MOST_MEMORY, os.getppid()), daemon=True).start()
