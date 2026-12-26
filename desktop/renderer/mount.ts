@@ -1246,7 +1246,11 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
-function startAtPageTop(root: PageRoot, { reading: was }: Workspace, { reading: is }: Workspace): void {
+function startAtPageTop(root: PageRoot, { reading: was }: Workspace, { reading: is }: Workspace, message: Message | undefined): void {
+	if (message?.kind === "open" || message?.kind === "showPage") {
+		root.querySelector(".source-body")?.scrollIntoView({ block: "start" });
+		return;
+	}
 	const label = root.querySelector(".source-body .reader-label");
 	const area = root.querySelector(".source-scroll");
 	const topOf = (each: PageElement): number => each.getBoundingClientRect?.().top ?? 0;
@@ -1638,7 +1642,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
 			keepPickedInSight(root, before, now);
-			startAtPageTop(root, before, now);
+			startAtPageTop(root, before, now, message);
 		};
 		paint();
 	};
