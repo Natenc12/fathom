@@ -404,6 +404,9 @@ def write_pictures_and_lines(path: Path, pages: list[tuple[object, list[str]]]) 
             [(WHOLE_PAGE, ["i"]), (WHOLE_PAGE, []), (WHOLE_PAGE, ["- iii -"])],
             id="small roman numbers",
         ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(n)]) for n in range(113, 121)], id="pages 113 to 120 of a book"
+        ),
         pytest.param([(STRIPS, [FOOTER])] * 3, id="scans saved in strips"),
         pytest.param([("in a form", [FOOTER])] * 3, id="scans enlarged inside a form"),
     ],
@@ -475,6 +478,14 @@ def test_a_scan_with_only_a_printed_line_on_its_pages_is_refused_as_a_scan(
             [(WHOLE_PAGE, [year]) for year in ("1914", "1918", "1939", "1945")],
             0,
             id="slides titled only by a year",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(year)]) for year in range(1914, 1919)],
+            5,
+            id="numbers in a row that may be years",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(n)]) for n in (12, 40, 77, 81)], 0, id="numbers in no order"
         ),
         pytest.param(
             [(WHOLE_PAGE, ["The Kell Reservoir"]), (None, ["Chapter 1"]), (None, ["Chapter 2"])],
@@ -606,6 +617,27 @@ def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
         "" if number in broken else text for number, text in enumerate(texts, start=1)
     ]
     assert library.check() == []
+
+
+def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, biology, files):
+    path = write_pdf(files / "Reader.pdf", ["One", "Two", "Three", "Four"])
+    writer = PdfWriter(clone_from=path)
+    whole = writer.pages[1]["/Contents"].get_object().get_data()
+    for number, content in ((2, whole[: whole.rindex(b"ET")]), (3, b"BT (")):
+        stream = DecodedStreamObject()
+        stream.set_data(content)
+        writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        "Imported Reader.pdf (4 pages). Page 3 could not be read, so its words are not "
+        "searchable. Page 2 could be read only in part, so some of its words are not searchable."
+    )
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == ["One", "Two", "", "Four"]
 
 
 def test_a_broken_page_is_told_apart_from_scans(library, biology, files):

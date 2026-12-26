@@ -208,6 +208,37 @@ class TestPdfForm:
         left = [f"Left text, line {at}, about base flow" for at in range(4)]
         assert [line for line in lines if line.startswith("Left")] == left
 
+    def test_an_answer_goes_under_a_question_a_little_higher_not_into_the_other_column(
+        self, tmp_path
+    ):
+        def draw(pdf, form):
+            for at in range(6):
+                pdf.drawString(50, 700 - 20 * at, f"left column text line {at}, on base flow")
+            pdf.drawString(320, 712, "2. Explain diffusion")
+            form.textfield(name="two", x=320, y=670, width=200, height=22, value="It spreads")
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        lines = [line.strip() for line in unit.text.splitlines()]
+        assert lines[lines.index("2. Explain diffusion") + 1] == "It spreads"
+
+    def test_an_answer_in_a_table_stays_on_its_row_under_a_heading(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(200, 706, "Rate")
+            for at, name in enumerate(("Runoff", "Seepage", "Rainfall")):
+                pdf.drawString(50, 686 - 18 * at, name)
+                form.textfield(
+                    name=name, x=200, y=682 - 18 * at, width=90, height=14, value=f"{at} mm"
+                )
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        lines = [line.strip() for line in unit.text.splitlines()]
+        assert [lines[lines.index(name) + 1] for name in ("Seepage", "Rainfall")] == [
+            "1 mm",
+            "2 mm",
+        ]
+
     def test_an_answer_never_splits_the_question_it_stands_under(self, tmp_path):
         def draw(pdf, form):
             x = 50
@@ -941,6 +972,89 @@ class TestTerminalFailures:
 
         if seen is ParseError:
             assert exc_info.value.reason == "too_long"
+
+
+def _packed(data, name="/FlateDecode"):
+    stream = DecodedStreamObject()
+    stream.set_data(data)
+    stream[NameObject("/Filter")] = NameObject(name)
+    return stream
+
+
+def _plain(data):
+    stream = DecodedStreamObject()
+    stream.set_data(data)
+    return stream
+
+
+def _in_a_form(writer, page, stream):
+    form = stream(b"BT /F1 12 Tf 72 700 Td (Words in a form) Tj ET")
+    form.update({NameObject("/Type"): NameObject("/XObject")})
+    form[NameObject("/Subtype")] = NameObject("/Form")
+    form[NameObject("/BBox")] = ArrayObject([NumberObject(n) for n in (0, 0, 612, 792)])
+    fonts = page["/Resources"]["/Font"]
+    form[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+    forms = DictionaryObject({NameObject("/Fm0"): writer._add_object(form)})
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): fonts, NameObject("/XObject"): forms}
+    )
+    return _plain(b"q /Fm0 Do Q")
+
+
+LINES = b"".join(b"BT /F1 12 Tf 72 %d Td (Line %d) Tj ET\n" % (700 - 20 * n, n) for n in range(20))
+CUT = LINES[: LINES.index(b"(Line 9)") + len(b"(Line 9)")]
+WHOLE = zlib.compress(LINES)
+
+
+@pytest.mark.parametrize("pages", [[2], [1, 2, 3]], ids=["one page", "every page"])
+@pytest.mark.parametrize(
+    ("content", "found"),
+    [
+        pytest.param(lambda *_: _packed(b"\x01garbage\xff" * 40), "nothing", id="garbage"),
+        pytest.param(lambda *_: _packed(WHOLE[:12]), "nothing", id="cut off early"),
+        pytest.param(lambda *_: _packed(WHOLE[:-20]), "part", id="cut off late"),
+        pytest.param(lambda *_: None, "nothing", id="missing"),
+        pytest.param(lambda *_: NumberObject(4), "nothing", id="not content"),
+        pytest.param(lambda *_: _plain(b"BT /F1 12 Tf (never closed"), "nothing", id="unclosed"),
+        pytest.param(
+            lambda *at: _in_a_form(*at, lambda data: _packed(zlib.compress(data)[:8])),
+            "nothing",
+            id="a form cut off",
+        ),
+        pytest.param(lambda *_: _plain(CUT), "part", id="stops inside its text"),
+        pytest.param(lambda *_: _packed(WHOLE), "all", id="whole"),
+        pytest.param(lambda *_: _packed(WHOLE[:-4]), "all", id="without its checksum"),
+        pytest.param(lambda *_: _packed(WHOLE + b"\r\n"), "all", id="with a line end after it"),
+        pytest.param(lambda *at: _in_a_form(*at, _plain), "all", id="a form"),
+        pytest.param(lambda *_: _plain(b""), "blank", id="blank"),
+        pytest.param(lambda *_: _packed(zlib.compress(b"q Q")), "blank", id="blank and packed"),
+        pytest.param(lambda *_: ArrayObject(), "blank", id="blank with no content listed"),
+    ],
+)
+def test_a_damaged_page_is_told_apart_from_a_blank_one(pdf_factory, pages, content, found):
+    path = pdf_factory("lecture.pdf", ["One", "Two", "Three"])
+    writer = PdfWriter(clone_from=path)
+    for number in pages:
+        page = writer.pages[number - 1]
+        made = content(writer, page)
+        page[NameObject("/Contents")] = (
+            IndirectObject(9999, 0, writer) if made is None else writer._add_object(made)
+        )
+    writer.write(path)
+    if len(pages) == 3 and found in ("nothing", "blank"):
+        with pytest.raises(ParseError) as refused:
+            parse_file(path)
+        assert refused.value.reason == ("unparseable" if found == "nothing" else "empty")
+        return
+
+    units = [unit for unit in parse_file(path) if unit.page_or_slide == 2]
+
+    assert [unit.unreadable for unit in units] == {
+        "nothing": [True],
+        "part": [True, False],
+        "all": [False],
+        "blank": [],
+    }[found]
 
 
 def _break_pages(path, numbers):

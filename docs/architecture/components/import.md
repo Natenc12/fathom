@@ -70,15 +70,20 @@ pictures of pages and slides for the window.
   still added, and the message says how many of its pages answers cannot use. Handwriting (ink), a shape
   filled with a picture, and a chart or embedded object whose words cannot be read, count as pictures on
   a slide; blank pages, other drawn shapes and empty tables are not counted. A PDF page also counts when
-  a picture covers at least half of it and its only words are its own page number, the name of a
+  a picture covers at least half of it and its only words are its page number, the name of a
   scanner's app ("Scanned with …") or a few short lines, 60 letters at most, that stand on four fifths
   of the file's pages with text, three at least. The file is refused as a scan only when no page has
-  more than the first two. Once the import ends, the
+  more than the first two. A page number may
+  start anywhere if it goes up by one from page to page; numbers from 1,000 that do so may be years, so
+  they lead to the message, not to a refusal. Once the import ends, the
   window shows the message above the class's files, or under the refusal the files were added from,
   until the file is deleted, more files are added or the app closes.
 - **A PDF page that cannot be read costs only itself.** The other pages are added under their own
   numbers. The message names each broken page, or counts them when there are more than five, apart from
-  any scans. Nothing about it is stored: opened later, such a page says that no text was found and that
+  any scans. pypdf often gives a damaged page back as an empty one, so the import checks for itself that
+  the page's content is there, unpacks to its end and does not stop inside a run of text; a blank page
+  passes. When some words of a damaged page were read they are kept, and the message says that the page
+  could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
   it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
   passes a limit.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost

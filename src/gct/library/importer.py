@@ -43,7 +43,7 @@ NEARLY_EVERY_PAGE = 4 / 5
 FEWEST_REPEATS = 3
 LONGEST_REPEATED = 60
 
-_PAGE_NUMBER = re.compile(r"\W*(?:page|pg|p)?\W*(\d+|[ivxlc]+)\W*(?:(?:of\W*)?\d+)?\W*")
+_PAGE_NUMBER = re.compile(r"\W*(?:page|pg|p)?\W*(\d{1,6}|[ivxlc]+)\W*(?:(?:of\W*)?\d+)?\W*")
 _SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
@@ -71,6 +71,7 @@ class Imported:
     document: Document
     already_in_class: bool
     unreadable: tuple[int, ...] = ()
+    cut_short: tuple[int, ...] = ()
     unsearchable: int = 0
     reads_differently_now: bool = False
 
@@ -90,9 +91,11 @@ class Imported:
         imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
         if self.unreadable:
             imported = f"{imported} {_could_not_be_read(self.unreadable, kind.unit)}"
+        if self.cut_short:
+            imported = f"{imported} {_read_only_in_part(self.cut_short, kind.unit)}"
         if not self.unsearchable:
             return imported
-        cannot = "also cannot" if self.unreadable else "cannot"
+        cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
         return (
             f"{imported} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
             f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
@@ -101,15 +104,26 @@ class Imported:
         )
 
 
-def _could_not_be_read(pages: tuple[int, ...], unit: str) -> str:
-    if len(pages) == 1:
-        return (
-            f"{unit.capitalize()} {pages[0]:,} could not be read, so its words are not searchable."
-        )
+def _named(pages: tuple[int, ...], unit: str) -> str:
     numbers = [f"{page:,}" for page in pages]
-    named = f"{unit.capitalize()}s {', '.join(numbers[:-1])} and {numbers[-1]}"
-    which = named if len(pages) <= MOST_PAGES_NAMED else _units(len(pages), unit)
-    return f"{which} could not be read, so their words are not searchable."
+    if len(pages) == 1:
+        return f"{unit.capitalize()} {numbers[0]}"
+    if len(pages) > MOST_PAGES_NAMED:
+        return _units(len(pages), unit)
+    return f"{unit.capitalize()}s {', '.join(numbers[:-1])} and {numbers[-1]}"
+
+
+def _could_not_be_read(pages: tuple[int, ...], unit: str) -> str:
+    whose = "its" if len(pages) == 1 else "their"
+    return f"{_named(pages, unit)} could not be read, so {whose} words are not searchable."
+
+
+def _read_only_in_part(pages: tuple[int, ...], unit: str) -> str:
+    whose = "its" if len(pages) == 1 else "their"
+    return (
+        f"{_named(pages, unit)} could be read only in part, so some of {whose} words are not "
+        "searchable."
+    )
 
 
 @dataclass(frozen=True)
@@ -229,9 +243,12 @@ def _import(
     with _working_copy(name), _installed(name):
         snapshot = FileSnapshot(name, original)
         count, units = _parse(snapshot, kind, read, stop)
+    texts = [unit for unit in units if not unit.unreadable]
+    with_text = {unit.page_or_slide for unit in texts}
+    broken = [unit.page_or_slide for unit in units if unit.unreadable]
     try:
         free = _free_name(library, class_id, name)
-        saved = library.save_document(class_id, free, original, count, units)
+        saved = library.save_document(class_id, free, original, count, texts)
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -242,8 +259,12 @@ def _import(
         ) from exc
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
-    unreadable = tuple(unit.page_or_slide for unit in units if unit.unreadable)
-    imported = Imported(saved.document, saved.already_in_class, unreadable=unreadable)
+    imported = Imported(
+        saved.document,
+        saved.already_in_class,
+        unreadable=tuple(page for page in broken if page not in with_text),
+        cut_short=tuple(page for page in broken if page in with_text),
+    )
     if not saved.already_in_class:
         try:
             imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
@@ -320,13 +341,6 @@ def _draw_pictures(
             return
 
 
-def _is_stamp(line: str, page: int) -> bool:
-    if _SCANNER_NAME.fullmatch(line):
-        return True
-    number = _PAGE_NUMBER.fullmatch(line.casefold())
-    return number is not None and number[1] in (str(page), _roman(page))
-
-
 def _roman(number: int) -> str:
     written = ""
     for value, letters in ((100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x")):
@@ -339,22 +353,53 @@ def _printed(unit: ParsedUnit) -> str:
     return unit.printed if isinstance(unit, FormUnit) else unit.text
 
 
+_ROMAN = {_roman(number): number for number in range(1, 200)}
+
+
+def _page_number(line: str) -> int | None:
+    found = _PAGE_NUMBER.fullmatch(line.casefold())
+    if found is None:
+        return None
+    return int(found[1]) if found[1].isdecimal() else _ROMAN.get(found[1])
+
+
 def _pages_with_only_printed_lines(
     filename: str, units: list[ParsedUnit]
 ) -> tuple[set[int], set[int]]:
     if is_slide_deck(filename):
         return set(), set()
-    lines: dict[int, set[str]] = {}
-    for unit in units:
-        page = unit.page_or_slide
-        each_line = {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
-        lines[page] = {line for line in each_line if not _is_stamp(line, page)}
-    repeats = Counter(line for each in lines.values() for line in each)
+    lines = {
+        unit.page_or_slide: {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
+        for unit in units
+    }
     enough = max(FEWEST_REPEATS, len(units) * NEARLY_EVERY_PAGE)
-    stamped = {page for page, each in lines.items() if not each}
+    shifts: Counter[int] = Counter()
+    for page, each in lines.items():
+        numbers = {_page_number(line) for line in each}
+        shifts.update({number - page for number in numbers if number is not None})
+
+    def number_on(page: int, line: str) -> int | None:
+        number = _page_number(line)
+        if number is None or (number != page and shifts[number - page] < enough):
+            return None
+        return number
+
+    words: dict[int, set[str]] = {}
+    like_years: set[int] = set()
+    for page, each in lines.items():
+        known = {line: number_on(page, line) for line in each}
+        words[page] = {
+            line
+            for line, number in known.items()
+            if number is None and not _SCANNER_NAME.fullmatch(line)
+        }
+        if any(number != page and number >= 1000 for number in known.values() if number):
+            like_years.add(page)
+    repeats = Counter(line for each in words.values() for line in each)
+    stamped = {page for page, each in words.items() if not each} - like_years
     repeated = {
         page
-        for page, each in lines.items()
+        for page, each in words.items()
         if sum(len(line) for line in each) <= LONGEST_REPEATED
         and all(repeats[line] >= enough for line in each)
     }
