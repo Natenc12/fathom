@@ -210,7 +210,7 @@ class Reader(_Apart):
                             if "found" not in told:
                                 raise _theirs(told)
                             return units, told["found"]
-                except _Ended, ValueError:
+                except _Ended:
                     if heard or not reused:
                         break
                 except Interrupted as interrupted:
