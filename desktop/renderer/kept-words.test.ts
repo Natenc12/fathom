@@ -68,8 +68,8 @@ function failing(now: Workspace, question: string): Workspace {
 	return run(send(now, question), { kind: "asked", view: given.askProblem }, { kind: "draft", question: "" }).workspace;
 }
 
-function questionsToAskAgain(now: Workspace): string[] {
-	return withClass(now, "reply").filter((each) => nodes(each, ({ tag }) => tag === "button").some((each) => texts(each) === "Ask again")).flatMap((each) => nodes(each, ({ attrs }) => attrs["class"] === "question").map(texts));
+function failedQuestions(now: Workspace): string[] {
+	return withClass(now, "reply").filter(({ attrs }) => attrs["data-reply"] === undefined).filter((each) => nodes(each, ({ tag }) => tag === "button").some((each) => texts(each) === "Ask again")).flatMap((each) => nodes(each, ({ attrs }) => attrs["class"] === "question").map(texts));
 }
 
 function chat(shown: ConversationView): ConversationView & { shown: "conversation" } {
@@ -93,11 +93,11 @@ const listed = withChatsListed(loaded);
 
 test("a failed question is there to ask again only in the chat it was asked in, not in another chat of its class or in the chat with the same number in another class", () => {
 	const failed = failing(openChat(listed, hydrology1), "And in winter?");
-	assert.deepEqual(questionsToAskAgain(failed), ["And in winter?"]);
-	assert.deepEqual(questionsToAskAgain(openChat(failed, hydrology2)), []);
+	assert.deepEqual(failedQuestions(failed), ["And in winter?"]);
+	assert.deepEqual(failedQuestions(openChat(failed, hydrology2)), []);
 	const inBiology = openChat(failed, biology1);
-	assert.deepEqual(questionsToAskAgain(inBiology), []);
-	assert.deepEqual(questionsToAskAgain(openChat(inBiology, hydrology1)), ["And in winter?"]);
+	assert.deepEqual(failedQuestions(inBiology), []);
+	assert.deepEqual(failedQuestions(openChat(inBiology, hydrology1)), ["And in winter?"]);
 });
 
 test("a failed question stays in its own class when another class gets a new name", () => {
@@ -105,7 +105,7 @@ test("a failed question stays in its own class when another class gets a new nam
 	const renaming = pressMenu(failed, { kind: "class", name: given.cellBiology }, "Rename").workspace;
 	const renamed = run(renaming, { kind: "rename", name: "Cells" }, { kind: "renamed-class", name: given.cellBiology, view: { shown: "renamed", name: "Cells" } }).workspace;
 	assert.equal(withClass(renamed, "class-toggle").filter((each) => texts(each) === "Cells").length, 1);
-	assert.deepEqual(questionsToAskAgain(renamed), ["And in winter?"]);
+	assert.deepEqual(failedQuestions(renamed), ["And in winter?"]);
 });
 
 test("deleting a chat takes only its own failed question along, not one in another chat of the class or in the chat with the same number in another class", () => {
@@ -114,8 +114,8 @@ test("deleting a chat takes only its own failed question along, not one in anoth
 	const held = deleting.requests.find((each) => each.call === "hold");
 	assert.ok(held);
 	const deleted = run(deleting.workspace, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "done" } }).workspace;
-	assert.deepEqual(questionsToAskAgain(openChat(deleted, hydrology2)), ["Asked in Hydrology 2?"]);
-	assert.deepEqual(questionsToAskAgain(openChat(deleted, biology1)), ["Asked in Cell Biology 1?"]);
+	assert.deepEqual(failedQuestions(openChat(deleted, hydrology2)), ["Asked in Hydrology 2?"]);
+	assert.deepEqual(failedQuestions(openChat(deleted, biology1)), ["Asked in Cell Biology 1?"]);
 	assert.deepEqual(deleted.failedAsks.map((each) => each.question), ["Asked in Hydrology 2?", "Asked in Cell Biology 1?"]);
 });
 
@@ -123,8 +123,8 @@ test("moving a chat to another class leaves the failed question of another chat,
 	const failedIn = [hydrology2, biology1].reduce((now, each) => failing(openChat(now, each), `Asked in ${each.className} ${String(each.conversation)}?`), listed);
 	const moving = pressMenu(failedIn, { kind: "chat", className: given.hydrology, conversation: 1 }, "Move to another class", "Medieval Trade").workspace;
 	const moved = run(moving, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
-	assert.deepEqual(questionsToAskAgain(openChat(moved, hydrology2)), ["Asked in Hydrology 2?"]);
-	assert.deepEqual(questionsToAskAgain(openChat(moved, biology1)), ["Asked in Cell Biology 1?"]);
+	assert.deepEqual(failedQuestions(openChat(moved, hydrology2)), ["Asked in Hydrology 2?"]);
+	assert.deepEqual(failedQuestions(openChat(moved, biology1)), ["Asked in Cell Biology 1?"]);
 });
 
 test("a question Fathom was closed on is there to ask again in its old chat when another class was opened first, also with other words waiting in the message box", () => {
@@ -134,7 +134,7 @@ test("a question Fathom was closed on is there to ask again in its old chat when
 		const back = run(start, { kind: "kept", question: kept }).workspace;
 		assert.deepEqual(withClass(back, "toast-text").map(texts), ["Fathom closed before your question in Hydrology was answered. Go back to it to try again."]);
 		const there = openChat(back, hydrology1);
-		assert.deepEqual(questionsToAskAgain(there), ["What is base flow?"]);
+		assert.deepEqual(failedQuestions(there), ["What is base flow?"]);
 		assert.deepEqual(nodes(view(there), (each) => each.attrs["name"] === "question").map(texts), [words]);
 	}
 });
@@ -143,9 +143,9 @@ test("an answer in one new chat leaves the failed question of another new chat i
 	const failed = failing(pick(listed, given.hydrology).workspace, "What is base flow?");
 	const asked = send(run(failed, { kind: "fresh" }).workspace, "What is recharge?");
 	const answered = run(asked, { kind: "asked", view: given.answered({ ...given.grounded, question: "What is recharge?" }) }).workspace;
-	assert.deepEqual(questionsToAskAgain(answered), []);
+	assert.deepEqual(failedQuestions(answered), []);
 	const row = only(withClass(answered, "draft-row").filter((each) => texts(each) === "What is base flow?"));
-	assert.deepEqual(questionsToAskAgain(press(answered, row).workspace), ["What is base flow?"]);
+	assert.deepEqual(failedQuestions(press(answered, row).workspace), ["What is base flow?"]);
 });
 
 test("answers half typed in the reviews of three classes are all there on the way back", () => {
