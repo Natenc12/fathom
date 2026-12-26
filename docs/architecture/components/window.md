@@ -451,6 +451,27 @@ it needs and draws what comes back.
   that of a new class. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
+- **One hidden line tells a screen reader how things ended.** A line that arrives with its words
+  already in it is often not read out. So one status line, which nobody sees, is always in the page,
+  and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
+  shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
+  why any of these failed. It names the class when that is not the one on screen, and is
+  emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
+  are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
+  the line says only that it was not answered. A question that failed off screen, and anything that was
+  stopped, is said in the words of its notice. The words of every passing notice go in the line too,
+  with that Undo is there, until the notice goes, and no notice is a status itself. A step for a guide
+  that was put aside is said with the guide's question. A Review question is not put in the line: it
+  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
+  are taken away again, nothing else in that notice is said a second time. What Undo brings back is
+  said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
+  quote is said there too. Search has a hidden line of its own, which says once that nothing matches.
+  How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **Questions are headings.** A screen reader can go from question to question in a chat, and to the
+  name of an open source or file and of each file on the Map. A practice problem shows no question,
+  so its own top line is its heading.
+  (`desktop/renderer/view.ts`)
 - **Every class has a shape and colour of its own.** They stand in front of its name in the class
   list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
   five colours make 25 pairs, so the first 25 classes all look different. A class keeps the pair saved
