@@ -395,6 +395,31 @@ def test_a_moved_chat_cannot_add_a_page_of_its_old_class_to_the_new_ones_review(
     assert [each["questions"] for each in overview(request, "Hydrology")["topics"]] == [0, 0]  # type: ignore[attr-defined, index]
 
 
+def test_a_grade_that_was_saved_is_shown_even_if_the_library_cannot_be_read_right_after(
+    start_helper, monkeypatch
+):
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+    read, saved = Library.review_question, Library.record_review
+    grades: list[object] = []
+
+    def record(library, *args, **fields):
+        saved(library, *args, **fields)
+        grades.append(fields["outcome"])
+
+    def question(library, *args):
+        if grades:
+            raise LibraryError("The question could not be read.")
+        return read(library, *args)
+
+    monkeypatch.setattr(Library, "record_review", record)
+    monkeypatch.setattr(Library, "review_question", question)
+
+    checked = result(request("review-check", **HYDROLOGY, question=card["id"], answer="x"))
+
+    assert (len(grades), checked["file"]) == (1, card["file"])
+
+
 def test_checking_a_question_that_is_not_in_the_class_is_refused(start_helper):
     refused = start_helper()("review-check", **HYDROLOGY, question=99, answer="x")
 
