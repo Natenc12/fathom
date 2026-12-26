@@ -528,7 +528,8 @@ class Helper:
         for line in waiting:
             reader.submit(self._save_or_hold, line, held, held_classes)
         answer_until = time.monotonic() + ANSWER_SECONDS_AT_QUIT
-        reader.submit(self._save_held, held, worker, answer_until)
+        reader.submit(self._end_the_answer, worker, held, answer_until)
+        reader.submit(self._save_held, held)
 
     def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
         request = _parsed(line)
@@ -537,17 +538,21 @@ class Helper:
             held.append(line)
             held_classes |= classes
 
-    def _save_held(
-        self, held: Sequence[bytes], worker: ThreadPoolExecutor, answer_until: float
-    ) -> None:
-        if not held:
-            return
-        running = threading.Thread(target=worker.shutdown)
-        running.start()
-        running.join(max(0.0, answer_until - time.monotonic()))
-        running.join(STOPPED_ANSWER_SECONDS_AT_QUIT if self._stop_running_answer() else None)
+    def _save_held(self, held: Sequence[bytes]) -> None:
         for line in held:
             self.handle(line)
+
+    def _end_the_answer(
+        self, answering: ThreadPoolExecutor, held: Sequence[bytes], answer_until: float
+    ) -> None:
+        running = threading.Thread(target=answering.shutdown)
+        running.start()
+        if held:
+            running.join(max(0.0, answer_until - time.monotonic()))
+            if self._stop_running_answer():
+                running.join(STOPPED_ANSWER_SECONDS_AT_QUIT)
+                return
+        running.join()
 
     def _stop_running_answer(self) -> bool:
         with self._stopping:
