@@ -312,6 +312,16 @@ it needs and draws what comes back.
   and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
   room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **Cmd-Z takes back what came last.** Cmd-Z and Edit > Undo press the newest Undo on screen, also
+  behind Search, and the tooltip of that button names the key. If words were typed since then in the
+  field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
+  on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
+  page, which can be in another field. It stops only past 20 million characters kept for a field, about
+  6,300 typed one by one. Words that Fathom put in a box or took out of it stay so, as when another class
+  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  still where the delete left it, it goes to what came back. While a panel of the system has the
+  keyboard, such as the file chooser, Cmd-Z goes to that panel.
+  (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
 - **The top bar has four icons and the chat's title.** The icons are Ask, Review, Map and Files, in
   that order, which is also the order of Cmd-1 to Cmd-4, the View menu and search. They show no words:
   the name and the shortcut are in the tooltip, and Review's name says how many questions are due, as
@@ -372,7 +382,9 @@ it needs and draws what comes back.
   (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
   other than Review's answer box, or while Search or a menu is open. The cursor goes back to what
-  opened it, also when it was on the sidebar's edge, which goes too. Shutting a source opened from
+  opened it, also when it was on the sidebar's edge, which goes too. Return on a topic takes the
+  cursor to the title of its panel, where a second Return does nothing, and a click leaves it on the topic
+  in the list, except below 520px, where the list is out of sight and the title takes it too. Shutting a source opened from
   the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
@@ -398,6 +410,8 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
+  in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
@@ -475,10 +489,15 @@ it needs and draws what comes back.
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
-  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
-  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
-  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
-  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  count: only the first letters of its words do, last of all. Typed words that end in "?" or the
+  Arabic "؟" are a question, so asking them is the row Enter takes. From Home they can go to any class
+  with files, so with more than one Enter waits until a class is picked, and a line above the rows says
+  so. However many classes there are, the best three other matches keep a place under them. The one row
+  above it is a chat of the open class (of any class, from Home) that has that very question. While
+  they cannot be asked, no other row is selected, so Enter opens nothing until an arrow key picks a row,
+  and a line above the rows says why. A row picked with the arrows stays picked when others come in above
+  it, and if it goes, nothing is selected and Enter waits. A press of the mouse on a row that moves away
+  before it is let go opens nothing.
   Search stays open with the typed words. Among equal matches the open
   class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
