@@ -3679,7 +3679,7 @@ test("map (goal): Quiz me in the topic panel opens Review with questions on that
 
 	const other = run(back, clicked(topicRowNamed(back, "Runoff and hydrographs")));
 	const moved = run(other.workspace, clicked(button(topicActions(other.workspace), "Quiz me")));
-	assert.deepEqual(moved.requests, [{ call: "reviewOverview" }, { call: "startReview", className: given.hydrology, ticket: 2, scope: { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 } }]);
+	assert.deepEqual(moved.requests, [{ call: "reviewOverview" }, { call: "stopReview", className: given.hydrology, work: "more" }, { call: "startReview", className: given.hydrology, ticket: 2, scope: { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 } }]);
 });
 
 test("Quiz me on the topic of a quiz that was put aside goes back to it with the answer being typed", () => {
