@@ -161,7 +161,7 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 
 function draftsSaved(file: string): Record<string, KeptDrafts> {
 	const whole = (drafts: Record<string, FoundDraft>): KeptDrafts =>
-		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, isDraft(draft) && !lacksSource(draft) ? draft : draft.words]));
+		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || (isDraft(draft) && !lacksSource(draft)) ? draft : draft.words]));
 	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
 }
 
