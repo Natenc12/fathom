@@ -3232,14 +3232,25 @@ test("a chat that was used after the last question of the class it comes to, or 
 	}
 });
 
-test("a chat whose question was stopped, or that was moved away and brought back with Undo, is still the one used last", () => {
-	const stopped = run(ask(inConversation1(), "And in winter?").workspace, { kind: "stopAsk" }, cancelled).workspace;
+test("a chat whose question was stopped or failed, also when it was moved away and brought back with Undo, is still the one used last", () => {
+	const open = run(inConversation1(), { kind: "clock", clock: { at: Date.parse("2026-12-20T10:00:00+00:00"), hour: 10 } }).workspace;
+	const stopped = run(ask(open, "And in winter?").workspace, { kind: "stopAsk" }, cancelled).workspace;
 	assert.equal(inBox(stopped), "And in winter?");
 	const again = (now: Workspace): Workspace => listed(now, given.hydrology, now.lists[given.hydrology]?.newest ?? 0, given.hydrologyConversations);
 	assert.deepEqual(chatOrder(again(stopped)), [1, 3, 2]);
-	const away = run(stopped, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 6 } }).workspace;
-	const back = run(away, { kind: "moved", from: given.cellBiology, number: 6, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace;
-	assert.deepEqual(chatOrder(again(back)), [1, 3, 2]);
+	const failed = run(ask(open, "And in winter?").workspace, askFailed).workspace;
+	const there = chatList(given.cellBiology, chatAt(5, "2026-12-16T10:00:00+00:00"), chatAt(6, "2026-12-14T19:20:00+00:00"));
+	const withoutIt = chatList(given.hydrology, ...summaries(given.hydrologyConversations).filter((each) => each.number !== 1));
+	const listedAll = (now: Workspace): Workspace =>
+		listed(listed(now, given.hydrology, now.lists[given.hydrology]?.newest ?? 0, withoutIt), given.cellBiology, now.lists[given.cellBiology]?.newest ?? 0, there);
+	for (const used of [stopped, failed]) {
+		const away = run(used, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 6 } }).workspace;
+		assert.deepEqual(chatOrder(listedAll(away), given.cellBiology), [6, 5], "it was used after the chats of the class it went to");
+		for (const between of [away, listedAll(away)]) {
+			const back = run(between, { kind: "moved", from: given.cellBiology, number: 6, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace;
+			assert.deepEqual(chatOrder(again(back)), [1, 3, 2], between === away ? "before the lists came" : "after the lists came");
+		}
+	}
 });
 
 test("worked example (review): a hidden step or answer holds no control the keyboard can reach and none of its words, and showing one brings its words and source number", () => {
@@ -7974,12 +7985,14 @@ test("Guide me kept: a step that could not be checked while another chat, class 
 test("Guide me kept: seeing one guide's failure does not count as seeing another's", () => {
 	const failure: Message = { kind: "guided", view: { shown: "problem", message: "Claude is busy." } };
 	const first = twoSteps(started().workspace);
-	const failedFirst = run(first, clicked(choiceAt(first, 0)), failure).workspace;
-	const second = twoSteps(ask(newChatFrom(failedFirst), "What is runoff?").workspace);
+	const failedFirst = run(newChatFrom(run(first, clicked(choiceAt(first, 0))).workspace), failure).workspace;
+	const second = twoSteps(ask(failedFirst, "What is runoff?").workspace);
 	const both = run(second, clicked(choiceAt(second, 0)), { kind: "fresh" }, failure).workspace;
-	assert.equal(unanswered(both)?.question, "What is runoff?");
-	assert.equal(unanswered(run(both, clicked(guidedRow(both))).workspace)?.question, "What is runoff?");
-	assert.equal(unanswered(run(both, clicked(guidedRow(both, "What is runoff?"))).workspace), null);
+	for (const [seen, other] of [["What is base flow?", "What is runoff?"], ["What is runoff?", "What is base flow?"]] as const) {
+		const one = run(both, clicked(guidedRow(both, seen))).workspace;
+		assert.equal(unanswered(one)?.question, other);
+		assert.equal(unanswered(run(one, clicked(guidedRow(one, other))).workspace), null);
+	}
 });
 
 test("Guide me kept: Ask again on a failed question does not end the guide under way in its chat", () => {
