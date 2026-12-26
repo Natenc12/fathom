@@ -917,6 +917,14 @@ test("a file that failed or was stopped and is added again is no longer listed o
 	assert.match(filesTitle(run(next.workspace, endOf(given.hydrology, ["/a/one.pdf"])).workspace, given.hydrology), /\u00b7 1 of 1 file added\.$/);
 });
 
+test("a file chooser that fails to open leaves the files being read and those waiting as they are, and files can be added again", () => {
+	const reading = dropping(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, "Medieval Trade", "/a/towns.pdf").workspace;
+	const failed = run(reading, { kind: "add" }, { kind: "chooserFailed" });
+	assert.deepEqual([failed.workspace.importing, failed.workspace.queue, failed.workspace.choosing], [reading.importing, reading.queue, undefined]);
+	assert.deepEqual(sentImports(failed.requests), []);
+	assert.deepEqual(run(failed.workspace, { kind: "add" }).requests, [{ call: "chooseFiles" }]);
+});
+
 test("files only held back by a rename or a delete that can be undone can be stopped from their class's Files page, where nothing says it twice", () => {
 	const waiting = dropping({ ...loaded, changing: [{ renamed: given.hydrology }] }, given.hydrology, "/a/one.pdf").workspace;
 	const page = filesPage(waiting, given.hydrology);
