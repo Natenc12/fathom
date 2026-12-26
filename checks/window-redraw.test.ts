@@ -1465,9 +1465,11 @@ test("while a guide runs the mode menu says by keyboard why it is locked, and St
 		await page.evaluate(`${button}.focus()`);
 		await enter();
 		await page.waitFor(menu);
-		for (let tabs = 0; tabs < 4; tabs += 1) {
-			await page.key("Tab", "Tab", 9);
-		}
+		const cursorAt = "document.activeElement.querySelector('.name')?.textContent";
+		assert.equal(await page.evaluate(cursorAt), "Guide me", "the menu opens on the mode in use");
+		await page.key("ArrowDown", "ArrowDown", 40);
+		assert.equal(await page.evaluate(cursorAt), "Worked example", "a mode that is off can still be read by keyboard");
+		await page.key("ArrowDown", "ArrowDown", 40);
 		assert.equal(await page.evaluate<string>("document.activeElement.textContent"), "Stop guidingThe mode is locked while you are being guided");
 		await enter();
 		await page.waitFor(`${q(".guide-card")} === null`);
