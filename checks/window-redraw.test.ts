@@ -397,13 +397,15 @@ test("a question found in Search opens its chat at that question, over the place
 			async (page) => {
 				const top = (at: number): string => `(${q(`.replies > li[data-reply="${String(at)}"]`)}.getBoundingClientRect().top - ${q(".chat > .scroll")}.getBoundingClientRect().top)`;
 				const goTo = async (words: string): Promise<void> => {
+					await page.evaluate("window.__questionsRead = false");
 					await openSearch(page);
+					await page.waitFor("window.__questionsRead");
 					await page.type(words);
 					await page.waitFor(byText("#palette-results [aria-selected=true] .in-chat", "in \u201cWhy does infiltration slow down"));
 					await page.key("Enter", "Enter", 13);
 				};
 				await openHydrology(page);
-				await page.evaluate("(() => { const read = tutor.askedQuestions; tutor.askedQuestions = async () => { const view = await read(); return { ...view, questions: view.questions.filter((each) => each.className === 'Hydrology' && each.conversation === 3) }; }; })()");
+				await page.evaluate("(() => { const read = tutor.askedQuestions; tutor.askedQuestions = async () => { const view = await read(); setTimeout(() => { window.__questionsRead = true; }); return { ...view, questions: view.questions.filter((each) => each.className === 'Hydrology' && each.conversation === 3) }; }; })()");
 				for (const at of [11, 3]) {
 					await goTo(`Question ${String(at + 1)}:`);
 					assert.ok(await page.waitUntil(`${q(`.replies > li[data-reply="${String(at)}"]`)} !== null && Math.abs(${top(at)} - 24) <= 2`), `question ${String(at + 1)} is at the top at ${String(size.width)}px: ${String(await page.evaluate<number>(top(at)))}`);
