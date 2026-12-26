@@ -13,6 +13,7 @@ const browserHelper = pathToFileURL(path.join(import.meta.dirname, "window-brows
 const browserQuitLimitMs = 60_000;
 const profileRemovalLimitMs = 2 * browserQuitLimitMs;
 const stayGoneMs = 5_000;
+const nameShortEnoughForChromesSocketOnLinux = "life-";
 const windowOpened = "window opened";
 
 const openWindowUntilStdinCloses = [
@@ -23,7 +24,7 @@ const openWindowUntilStdinCloses = [
 ].join("\n");
 
 async function killTheTestProcessThatOpenedAWindow(t: TestContext, afterTheKill: (profile: string) => Promise<void>): Promise<void> {
-	const temp = scratchFolder(t, "window-lifetime-");
+	const temp = scratchFolder(t, nameShortEnoughForChromesSocketOnLinux);
 	const opener = spawn(process.execPath, ["--input-type=module", "--eval", openWindowUntilStdinCloses], {
 		env: { ...process.env, TMPDIR: temp },
 		stdio: ["pipe", "pipe", "pipe"],

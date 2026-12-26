@@ -84,7 +84,7 @@ npm run desktop
 
 ## Checks
 
-The checks CI runs are free. None calls Claude or any other answer model. The drive and the tests that search by meaning need the local search model, so fetch it first. Without it the drive fails and those tests skip; CI sets `GCT_REQUIRE_MODEL=1`, which makes them fail instead. The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` need Google Chrome at `/Applications/Google Chrome.app`; they skip without it, and CI sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
+The checks CI runs are free. None calls Claude or any other answer model. The drive and the tests that search by meaning need the local search model, so fetch it first. Without it the drive fails and those tests skip; CI sets `GCT_REQUIRE_MODEL=1`, which makes them fail instead. The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` need Google Chrome, at `/Applications/Google Chrome.app` on a Mac or `/usr/bin/google-chrome` on Linux; they skip without it, and CI sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
 
 ```sh
 uv run ruff check
