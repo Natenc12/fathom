@@ -284,6 +284,18 @@ def test_a_rename_differing_only_in_capitals_from_another_class_is_refused_but_n
     assert [each["name"] for each in _ok(request_("list"))["classes"]] == ["Geology", "HYDROLOGY"]
 
 
+def test_two_classes_that_already_read_the_same_both_stay_usable(
+    request_: Callable[..., Reply], seeded: dict[str, str], path: Path
+):
+    composed, apart = "G\u00e9ologie", "Ge\u0301ologie"
+    with Library(path) as library:
+        library.create_class(composed)
+        library.create_class(apart)
+
+    assert _ok(request_("rename-class", **{"class": apart, "name": "Rocks"})) == {"class": "Rocks"}
+    assert _ok(request_("rename-class", **{"class": composed, "name": "Maps"})) == {"class": "Maps"}
+
+
 def test_deleting_a_class_removes_it_and_an_unknown_one_is_refused(
     request_: Callable[..., Reply], seeded: dict[str, str]
 ):
