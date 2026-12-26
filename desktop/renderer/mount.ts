@@ -344,6 +344,11 @@ export function keyName(event: PageEvent): string | undefined {
 	return event.shiftKey === true && (event.key === "Enter" || event.key === "Tab") ? undefined : event.key;
 }
 
+function typesWords(event: PageEvent): boolean {
+	const plain = event.metaKey !== true && event.ctrlKey !== true && event.altKey !== true;
+	return plain && event.repeat !== true && event.defaultPrevented !== true && /^\S$/u.test(keyName(event) ?? "");
+}
+
 function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispatch, submitForm: () => void, filled: () => void): void {
 	const typed = made.value ?? "";
 	if (key.whenEmpty === true && typed !== "") {
@@ -1652,7 +1657,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
-	let stopJustGone: PageElement | undefined;
+	let justLeft: { answer: PageElement | null } | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -1853,13 +1858,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
-			if (stopHeld !== undefined && (!stopHeld.isConnected || (stopHeld === held && page.activeElement !== held))) {
-				stopJustGone = stopHeld;
+			returnToAnswer();
+			const stopGone = stopHeld !== undefined && (!stopHeld.isConnected || (stopHeld === held && page.activeElement !== held));
+			const toAnswer = inside(held, "button") && page.activeElement !== held && inside(page.activeElement, '[name="answer"], .tryi');
+			if (stopGone || toAnswer) {
+				const left = { answer: stopGone ? null : page.activeElement };
+				justLeft = left;
 				later(clock, unsteadyDoubleClick.ms, () => {
-					stopJustGone = stopJustGone === stopHeld ? undefined : stopJustGone;
+					justLeft = justLeft === left ? undefined : justLeft;
 				});
 			}
-			returnToAnswer();
 			followQuestion(root, before, now, wasReading);
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
@@ -2089,7 +2097,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	root.addEventListener("input", (event) => {
 		waitsInBox = undefined;
-		stopJustGone = undefined;
+		justLeft = undefined;
 		typedElsewhere = undefined;
 		const field = event.target as PageElement | null;
 		const { value } = field ?? {};
@@ -2109,8 +2117,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	}, true);
 	root.addEventListener("keydown", (event) => {
 		if (event.key !== "Enter") {
-			stopJustGone = undefined;
-		} else if (stopJustGone !== undefined) {
+			justLeft = undefined;
+		} else if (justLeft !== undefined && (justLeft.answer ?? event.target) === event.target) {
 			event.preventDefault();
 			event.stopPropagation?.();
 			return;
@@ -2142,6 +2150,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	root.ownerDocument.addEventListener?.("keydown", (event) => {
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
+		const at = event.target as PageElement | null;
+		if (typesWords(event) && (at === root.ownerDocument.body || inside(at, "button")) && openOver(now).length === 0 && !now.listOver && !(now.tight && beside !== undefined)) {
+			const box = questionField();
+			box?.setSelectionRange?.(box.selectionEnd ?? 0, box.selectionEnd ?? 0, "none");
+			box?.focus({ preventScroll: true });
+			return;
+		}
 		const taken = event.defaultPrevented === true || covered || inside(event.target as PageElement | null, "input, textarea");
 		if ((now.listOver || beside !== undefined) && !taken && keyName(event) === "Escape") {
 			event.preventDefault();

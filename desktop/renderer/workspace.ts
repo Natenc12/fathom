@@ -3700,6 +3700,10 @@ const noAnswerTyped = "Type your answer first.";
 const noTopicTyped = "Name a topic first.";
 const noQuestionTyped = "Type a question first.";
 
+function questionOnShow(session: ReviewSession | undefined): number | undefined {
+	return session === undefined || session.phase === "done" ? undefined : cardOf(session)?.id;
+}
+
 function withReview(now: Workspace, message: ReviewMessage): Step {
 	const { session } = now.review;
 	if (message.kind === "begin" && session?.phase === "checking" && session.className !== message.className) {
@@ -3730,7 +3734,8 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 		const here = className === undefined || (now.chosen === className && now.tab === "review");
 		return toldIn({ ...now, review: step.review }, `Stopped. Your answer${here ? "" : ` in ${apart(className)}`} was not checked.`);
 	}
-	const workspace = step.review === now.review ? now : { ...now, review: step.review };
+	const pageGoes = now.tab === "review" && now.reading?.reply === -1 && now.reading.className === session?.className && questionOnShow(session) !== questionOnShow(step.review.session);
+	const workspace = step.review === now.review ? now : { ...now, review: step.review, reading: pageGoes ? undefined : now.reading };
 	const added = message.kind === "added" && message.view.shown === "cancelled" ? now.review.adding[message.passageId] : undefined;
 	if (added !== undefined) {
 		return toldIn(workspace, addStopped(awayFrom(now, added.className)));
