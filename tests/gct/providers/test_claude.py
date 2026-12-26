@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import uuid
+from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
@@ -693,6 +694,64 @@ def test_an_answer_is_handed_over_while_its_program_still_closes(fake, monkeypat
     finally:
         may_close.set()
     _until(lambda: stub.closed and not any(map(os.path.exists, folders)))
+
+
+def test_a_stop_still_ends_a_call_made_while_the_one_before_it_closes(fake, monkeypatch):
+    may_close = threading.Event()
+    _closes_when(monkeypatch, may_close)
+    model = ClaudeGeneration()
+    handed_over = threading.Event()
+    set_result = Future.set_result
+
+    def slow_to_go_on(answered, reply):
+        set_result(answered, reply)
+        handed_over.wait(5)
+
+    monkeypatch.setattr(Future, "set_result", slow_to_go_on)
+    fake(_result("Rain falls [S1]."))
+    try:
+        assert model.generate(MESSAGES) == "Rain falls [S1]."
+        fake(_init(), HANG)
+        model.last_start = {}
+        thread, ended = _generating(model)
+        _until(lambda: model.last_start)
+        handed_over.set()
+        time.sleep(0.05)
+        started = time.monotonic()
+        model.stop()
+        may_close.set()
+        thread.join(30)
+    finally:
+        handed_over.set()
+        may_close.set()
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS / 2
+    assert [str(failure) for failure in ended] == [claude.STOPPED]
+
+
+def test_an_interrupted_wait_keeps_the_login_overrides_away_until_the_call_is_over(
+    fake, monkeypatch
+):
+    class Interrupted(Future):
+        def result(self, timeout=None):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(claude, "Future", Interrupted)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-for-claude")
+    ask = ClaudeGeneration._ask
+
+    async def slow_to_start(self, messages, answered):
+        await asyncio.sleep(0.2)
+        await ask(self, messages, answered)
+
+    monkeypatch.setattr(ClaudeGeneration, "_ask", slow_to_start)
+    stub = fake(_result("Rain falls [S1]."))
+
+    with pytest.raises(KeyboardInterrupt):
+        ClaudeGeneration().generate(MESSAGES)
+
+    [call] = stub.calls
+    assert "ANTHROPIC_API_KEY" not in call["env"]
+    assert os.environ["ANTHROPIC_API_KEY"] == "not-for-claude"
 
 
 def test_a_program_that_closes_badly_after_its_answer_is_only_logged(fake, monkeypatch, caplog):

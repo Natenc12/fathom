@@ -266,8 +266,13 @@ class ClaudeGeneration:
     def generate(self, messages: Sequence[Message]) -> str:
         answered: Future[str] = Future()
         with login_overrides_removed():
-            threading.Thread(target=self._answer, args=(messages, answered)).start()
-            return answered.result()
+            asking = threading.Thread(target=self._answer, args=(messages, answered))
+            asking.start()
+            try:
+                return answered.result()
+            except BaseException:
+                asking.join()
+                raise
 
     def _answer(self, messages: Sequence[Message], answered: Future[str]) -> None:
         try:
@@ -351,8 +356,10 @@ class ClaudeGeneration:
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
                                 if not message.is_error and message.result is not None:
-                                    answered.set_result(message.result)
-                                    return
+                                    break
+                    if result is not None and not result.is_error and result.result is not None:
+                        answered.set_result(result.result)
+                        return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
