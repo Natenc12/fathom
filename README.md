@@ -19,7 +19,7 @@ npm ci
 npm run build-app      # writes dist/Fathom.app
 ```
 
-Building needs a Mac, Node 26 with npm, [uv](https://docs.astral.sh/uv/), and the Xcode Command Line Tools, which compile the speech helper. The first build needs a network connection: it fetches Electron, a Python 3.14 of its own, the locked Python packages and the free local search model. Later builds reuse the caches. The app is built for the Mac that builds it, and it is not signed or notarized.
+Building needs a Mac, Node 26 with npm, [uv](https://docs.astral.sh/uv/), and the Xcode Command Line Tools, which compile the speech helper. The first build needs a network connection: it fetches Electron, a Python 3.14 of its own, the locked Python packages and the free local search model. Later builds reuse the caches. The app is built for the Mac that builds it: it is signed for that Mac only, and not notarized. After a rebuild that changes the app, macOS may ask again whether Fathom may use the microphone and speech recognition. If voice stays silent though both are allowed, turn Fathom off and on again in System Settings, under Privacy & Security.
 
 In the app you can:
 
@@ -29,7 +29,7 @@ In the app you can:
 - keep each class's files on its Files screen;
 - answer the questions due today on the Review tab, and see how each class is doing;
 - open the Map tab for the course map: the topics of your files, in course order, with the pages that cover each;
-- point at an answer, or tab into it, to show its small icon buttons and when the question was asked; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
+- see small icon buttons under the last answer, with when the question was asked, and point at an earlier answer, or tab into it, to show its own; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
 - press Guide me through this under an answer for hints first and the full answer on request;
 - ask in one of three modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), or Worked example (a step-by-step solved problem from your files). Guide me started inside a chat remembers the questions before it;
 - under a worked example, press Practice problem for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
