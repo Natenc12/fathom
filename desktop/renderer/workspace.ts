@@ -2716,7 +2716,7 @@ function takenBack(before: Workspace, message: Message, now: Workspace): string[
 }
 
 function questionsNotBack(before: Workspace, now: Workspace): string[] {
-	const standing = (at: Workspace): string[] => at.questionsBack.filter((each) => draftOf(at, each.className).trim() === each.question.trim() && (!each.here || at.chosen === each.className)).map((each) => each.words);
+	const standing = (at: Workspace): string[] => at.questionsBack.filter((each) => draftOf(at, each.className).trim() === each.question.trim() && (!each.here || at.chosen === each.className) && guideOfBox(at, each.className) === undefined).map((each) => each.words);
 	const still = standing(now);
 	return standing(before).filter((words) => !still.includes(words));
 }
