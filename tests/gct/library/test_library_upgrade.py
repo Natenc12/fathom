@@ -484,7 +484,7 @@ def test_a_version_with_no_upgrade_step_is_still_refused_and_left_untouched(
 
     error = _fails_unchanged(old_library, OutdatedLibraryError)
 
-    assert "create a new library and import your course files again" in str(error)
+    assert "make a class and add your course files again" in str(error)
 
 
 def test_a_newer_library_is_still_refused_when_upgrades_exist(old_library: Path, future):
@@ -507,7 +507,7 @@ def test_the_tutor_command_says_the_library_was_upgraded_and_where_the_copy_is(
     assert code == 0
     assert err.getvalue() == ""
     assert out.getvalue().splitlines()[1] == (
-        "Your library was upgraded to work with this version of the tutor. A copy from before "
+        "Your library was upgraded to work with this version of Fathom. A copy from before "
         f"the upgrade is at {copy}; you can delete it."
     )
     assert "Hydrology" in out.getvalue()
@@ -541,7 +541,7 @@ def test_the_tutor_command_says_the_app_deletes_the_usual_librarys_copy_by_itsel
 
     copy = usual.with_name(f"tutor.before-upgrade-to-v{TODAY + 1}.sqlite3")
     assert out.getvalue().splitlines()[1:3] == [
-        "Your library was upgraded to work with this version of the tutor. A copy from before "
+        "Your library was upgraded to work with this version of Fathom. A copy from before "
         f"the upgrade is at {copy}; you can delete it.",
         "If you leave the copy, the Fathom app deletes it once it is two weeks old.",
     ]
