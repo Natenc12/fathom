@@ -1,14 +1,14 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { dropTarget, openBeside, plural, shutting, sidebarShown } from "./workspace.ts";
-import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
+import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
 export interface Point {
 	x: number;
@@ -181,11 +181,6 @@ function nameLabel(name: string): Node {
 	return h("span", { class: "label", title: name }, name);
 }
 
-function firstAsked(now: Workspace, className: string): string | undefined {
-	const begun = talkOf(now, className).replies[0]?.reply.question ?? now.guides[className]?.question;
-	return begun ?? [now.asking, now.failedAsk].find((each) => each?.className === className)?.question;
-}
-
 function classRow(now: Workspace, name: string, hasChats: boolean): Node {
 	const here = name === now.chosen;
 	const asking = askingIn(now, name);
@@ -237,6 +232,9 @@ function classTree(now: Workspace, name: string): Node {
 	const rows = [
 		notListed !== undefined &&
 			item("not-listed", chatOpen, {}, press(notListed, here ? { kind: "tab", tab: "ask" } : { kind: "pick", className: name }, { class: "draft-row", "aria-label": `Chat: ${notListed}`, ...marked(chatOpen) }, nameLabel(notListed))),
+		...failedElsewhere(now, name).map(({ newChat, question }) =>
+			item(`failed-${String(newChat)}`, false, {}, press(question, { kind: "failed-chat", className: name, newChat }, { class: "draft-row", "data-one-click": "true", "aria-label": `Chat: ${question}`, ...(askingIn(now, name) ? { disabled: "" } : {}) }, nameLabel(question))),
+		),
 		...chats.map(chatRow),
 	].filter((row) => row !== false);
 	return keyed(
@@ -310,8 +308,8 @@ export const signInUnfinished = "Fathom can\u2019t answer yet: the sign-in to Cl
 export const signInWaiting = "Finish signing in on the Claude page in your browser. Fathom carries on by itself.";
 
 function signedOutHere(now: Workspace): boolean {
-	const { chosen, failedAsk } = now;
-	return chosen !== undefined && now.tab === "ask" && failedAsk?.className === chosen && failedAsk.signedOut === true;
+	const { chosen } = now;
+	return chosen !== undefined && now.tab === "ask" && failedHere(now, chosen).at(-1)?.signedOut === true;
 }
 
 function claudeBanner(now: Workspace): Node | false {
@@ -333,11 +331,11 @@ function claudeBanner(now: Workspace): Node | false {
 	return false;
 }
 
-function signInAction(now: Workspace): Node {
+function signInAction(now: Workspace, { id, className }: FailedAsk): Node {
 	if (signingIn(now)) {
 		return h("button", { type: "button", class: "primary-small", disabled: "" }, "Signing in\u2026");
 	}
-	return now.claude?.state === "ready" ? press("Ask again", { kind: "askAgain" }, { class: "primary-small" }) : press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" });
+	return now.claude?.state === "ready" ? press("Ask again", { kind: "askAgain", id }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }) : press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" });
 }
 
 const tabs: { tab: Tab; label: string; shortcut: string; glyph: keyof typeof actGlyphs }[] = [
@@ -426,7 +424,7 @@ function paragraphsOf(text: string): string[] {
 function linker(now: Workspace, className: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): (text: string) => Child[] {
 	let bracket = -1;
 	return (text) =>
-		text.split(/( *\[\d+\])/).map((piece, at) => {
+		text.split(/((?<! ) *\[\d+\])/).map((piece, at) => {
 			if (at % 2 === 0) {
 				return piece;
 			}
@@ -1050,10 +1048,39 @@ function beginning(now: Workspace, className: string): Node {
 	);
 }
 
+function failedCard(now: Workspace, failed: FailedAsk): Node {
+	const { id, className, question, message, mode } = failed;
+	const entering = { "data-enter": `failed-${String(id)}` };
+	const card =
+		failed.signedOut === true
+			? h("article", { class: "answer claude-needed", ...entering }, h("p", { role: "alert" }, message), h("div", { class: "row" }, signInAction(now, failed)))
+			: mode === "guide"
+				? h("article", { class: "answer guide-card", "aria-label": "Guide me", ...entering }, h("p", { class: "trouble failed", role: "alert" }, message))
+				: h("article", { class: "answer state-error", ...entering }, ...paragraphsOf(message).map((paragraph) => h("p", { class: "text" }, paragraph)));
+	const picksGone = failed.files.length > 0 && !noFiles(now, className) && filesToAskAgain(now, failed).length === 0;
+	return keyed(
+		`failed-${String(id)}`,
+		h(
+			"li",
+			{ class: mode === "guide" ? "reply guide" : "reply" },
+			h("p", { class: "question" }, question),
+			card,
+			picksGone && h("p", { class: "note" }, `${failed.files.length === 1 ? "The file you picked is" : "The files you picked are"} no longer in this class. Ask again searches all its files.`),
+			h(
+				"div",
+				{ class: "failed-acts" },
+				failed.signedOut !== true && press("Ask again", { kind: "askAgain", id }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+				press("Remove", { kind: "removeFailed", id }, { class: "again-button", "aria-label": `Remove \u201c${question}\u201d` }),
+			),
+		),
+	);
+}
+
 function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
-	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
+	const failed = failedHere(now, className);
+	const left = now.leftByQuit?.className === className ? now.leftByQuit : undefined;
 	const back = cameBack(now, className);
 	const fresh = nothingSaid(now, className);
 	const begins = fresh && !back;
@@ -1070,7 +1097,11 @@ function conversation(now: Workspace, className: string): Node {
 				h(
 					"ol",
 					{ class: "replies" },
-					...replies.map((reply, index) => replyView(now, className, reply, index, index === replies.length - 1)),
+					...replies.flatMap((reply, index) => [
+						...failed.filter((each) => each.after === index).map((each) => failedCard(now, each)),
+						replyView(now, className, reply, index, index === replies.length - 1),
+					]),
+					...failed.filter((each) => each.after >= replies.length).map((each) => failedCard(now, each)),
 					now.guides[className] !== undefined && guideCard(now, className, now.guides[className]),
 					asking &&
 						asking.guide !== true &&
@@ -1080,16 +1111,12 @@ function conversation(now: Workspace, className: string): Node {
 							h("p", { class: "question" }, asking.question),
 							h("p", { class: "waiting", role: "status", "data-enter": `waiting-${className}-${asking.question}`, "data-enter-delay": String(lineAppearsAfter) }, waitingLine(now, className)),
 						),
-					failed &&
+					left &&
 						h(
 							"li",
 							{ class: "reply" },
-							h("p", { class: "question" }, failed.question),
-							failed.leftByQuit !== undefined
-								? status("note", noFiles(now, className) ? failed.leftByQuit.withoutFiles : failed.message)
-								: failed.signedOut === true
-									? h("article", { class: "answer claude-needed", "data-enter": `failed-${className}-${failed.question}` }, h("p", { role: "alert" }, failed.message), h("div", { class: "row" }, signInAction(now)))
-									: h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
+							h("p", { class: "question" }, left.question),
+							status("note", noFiles(now, className) ? left.withoutFiles : left.message),
 							back && noFiles(now, className) && beginning(now, className),
 						),
 				),
@@ -1238,7 +1265,7 @@ function filesScreen(now: Workspace, className: string): Node {
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
 				partlyRead(now, className),
-				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), h("li", { class: "shelf-add" }, addTile)),
+				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
 				troubleNote(importing),
 				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),
 				files.length === 0 && progress.length === 0 && importing === undefined && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
