@@ -239,6 +239,17 @@ it needs and draws what comes back.
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
+  item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and
+  Tab closes it and goes on from the button that opened it. Ask, Review, Map and Files, and a Guide me
+  step's two ways to answer, are each one stop for Tab. The arrows only move between them: Return or Space
+  chooses.
+  (`desktop/renderer/mount.ts`)
+- **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
+  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  the topic. A row or a heading takes it, not the button inside, so a second Return does nothing there.
+  It moves only when it would be lost, and no outline shows after a click.
+  (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
   shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing
   slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
