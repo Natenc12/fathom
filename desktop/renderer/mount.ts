@@ -1144,7 +1144,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	};
 	let sourcesWaitToBeDrawn = false;
-	const drawSourcesTogether = (): void => {
+	const drawSourcesTogether = (arrived: Message): void => {
 		if (sourcesWaitToBeDrawn) {
 			return;
 		}
@@ -1152,14 +1152,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		later(clock, sourcesGatherFor, () => {
 			sourcesWaitToBeDrawn = false;
 			if (now !== drawn) {
-				redraw(dispatch, undefined);
+				redraw(dispatch, arrived);
 			}
 		});
 	};
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === "peeked") {
 			now = update(now, message).workspace;
-			drawSourcesTogether();
+			drawSourcesTogether(message);
 			return;
 		}
 		if (message.kind === "listen" && !listeningNow(now)) {

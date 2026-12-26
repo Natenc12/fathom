@@ -1936,6 +1936,7 @@ test("a long chat's sources are drawn together, not with one redraw each", () =>
 
 	waiting[0]?.run();
 	assert.notEqual(words(), "");
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "true", "a side panel that is still sliding open keeps sliding");
 	dispatch(sourceArrives("later"));
 	assert.equal(timers.length, before + 2, "a source that comes later is drawn too");
 });
