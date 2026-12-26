@@ -41,7 +41,7 @@ Run them with a worktree's `.venv/bin/python`.
 | `one.sh <tree> <size> [out.jsonl]` | a student's day (`day.mjs`): open, chat, type, ask, search, Map, Files, add, delete, Review, quit |
 | `table.py <out.jsonl>...` | a table of those results, version by version |
 | `S=first PAUSE=0 scene.sh <tree> <size>` | the first question after opening; `PAUSE` waits that many ms first |
-| `S=scene`, `S=prof` with `scene.sh` | scrolling and drawing cost, with changed styles; made by `mkscene.mjs` and `mkprof.mjs`; `chat`, `files` and `map` hold runs of it |
+| `S=scene`, `S=prof` with `scene.sh` | scrolling and drawing cost, with changed styles; made by `mkscene.mjs` and `mkprof.mjs`, whose arguments are at their top |
 | `limits.sh 1500M 1200M ...` | the app with really limited memory (`mem.mjs`), in the cgroup `/sys/fs/cgroup/memory/fathomtest`; make it first (cgroup v1, root) |
 | `kills.sh` | what the window says when the helper or the window's page is killed while files are added |
 
