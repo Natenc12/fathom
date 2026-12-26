@@ -478,7 +478,7 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
         RefusalReason.INSTALL_INCOMPLETE,
         "Fathom cannot open Reading.pdf because part of its own installation is missing; "
         "this is not a problem with the file. Put a fresh copy of Fathom on this Mac (from "
-        "the code, run uv sync in its folder), then add the file again.",
+        "the code, run uv sync --inexact in its folder), then add the file again.",
     )
     assert library.list_documents(biology) == library_with_a_document
     assert library.check() == []

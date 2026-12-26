@@ -73,7 +73,7 @@ enable_error_code = ["ignore-without-code"]
 #   count written here: the number a filter collects is something you run, not something a comment
 #   remembers. Know which half you're covered on.
 # --strict-config: an unknown or misspelled key in this very section is a hard ERROR instead of a
-#   warning nobody reads (`markers` typo'd as `marker` would silently un-register both marks).
+#   warning nobody reads (`markers` typo'd as `marker` would silently un-register the mark).
 #   One blind spot it cannot cover, by construction: a typo in `addopts` ITSELF, since that's the
 #   key carrying the flag — misspell it and both strict flags vanish with it.
 addopts = ["--strict-markers", "--strict-config"]

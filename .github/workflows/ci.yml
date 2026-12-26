@@ -34,15 +34,14 @@ jobs:
     # a standing offer to any dependency that runs in it.
     permissions:
       contents: read
-    # Pin the interpreter for every uv command below. Without this, `uv python
-    # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
-    # resolve a different Python, so the suite might not run on the 3.14 that
-    # `.python-version` pins locally.
-    # A hung job should fail in minutes, not burn the 360-minute default. On a hosted Mac the
-    # job took about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a
-    # 10-minute limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
+    # A hung job, such as a test stuck on a lock or a wait, should fail in minutes, not burn the
+    # 360-minute default.
     timeout-minutes: 20
     env:
+      # Pin the interpreter for every uv command below. Without this, `uv python
+      # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
+      # resolve a different Python, so the suite might not run on the 3.14 that
+      # `.python-version` pins locally.
       UV_PYTHON: "3.14"
       # Applies --locked to EVERY uv command below, `uv run` included. Two things this buys:
       # `uv run` re-locks and re-syncs by default, so without it a dep added to pyproject.toml
@@ -156,7 +155,7 @@ jobs:
         timeout-minutes: 2
         run: uv run python tools/drive.py
 
-      - name: Tests (everything except paid-API `live`)
+      - name: Tests (everything except `live`, which calls Claude)
         run: uv run pytest -m "not live"
 
   # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/ and

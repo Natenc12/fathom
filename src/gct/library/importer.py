@@ -307,8 +307,8 @@ def _installed(name: str) -> Iterator[None]:
             RefusalReason.INSTALL_INCOMPLETE,
             f"Fathom cannot open {name} because part of its own installation is missing; "
             "this is not a problem with the file. Put a fresh copy of "
-            "Fathom on this Mac (from the code, run uv sync in its folder), then add the file "
-            "again.",
+            "Fathom on this Mac (from the code, run uv sync --inexact in its folder), then add the "
+            "file again.",
         ) from exc
 
 
