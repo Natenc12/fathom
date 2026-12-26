@@ -4993,8 +4993,11 @@ button.page-tile:hover {
 	font: 15px/24px var(--font);
 }
 
-.try .check-button {
+.try .check-button,
+.try .stop-check {
 	height: 36px;
+	min-height: 0;
+	white-space: nowrap;
 }
 
 .try-result {
@@ -5043,7 +5046,7 @@ button.page-tile:hover {
 .reply:hover .answer-acts,
 .reply:not(:has(~ .reply .answer-acts)) .answer-acts,
 .answer-acts:focus-within,
-.answer-acts:has([data-state="failed"]) {
+.answer-acts:has(.stop-check, [data-state="failed"]) {
 	opacity: 1;
 }
 

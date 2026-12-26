@@ -1160,8 +1160,8 @@ test("Stop checking puts the cursor back in the answer with its words", { skip }
 	}),
 );
 
-test("a Stop that is refused comes back with a word, for an answer, a check and adding files, and the cursor is never lost", { skip }, async (t: TestContext) => {
-	const refuses = "for (const each of ['stopAsk', 'stopCheck', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
+test("a Stop that is refused comes back with a word, for an answer, a check, a question for Review and adding files, and the cursor is never lost", { skip }, async (t: TestContext) => {
+	const refuses = "for (const each of ['stopAsk', 'stopCheck', 'stopCheckAnswer', 'stopAddReview', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
 	const refusedStop = async (page: WindowPage, stop: string, cursor: string): Promise<void> => {
 		await page.evaluate(refuses);
 		await page.waitFor(stop);
@@ -1169,7 +1169,7 @@ test("a Stop that is refused comes back with a word, for an answer, a check and 
 			await page.evaluate(`${stop}.focus()`);
 			await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
 			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
-			await page.waitFor(`${stop.replace(/"Stop checking"/, '"Stopping"')}?.disabled === true`);
+			await page.waitFor(`${stop.replace(/"Stop (checking|adding to Review)"/, '"Stopping"')}?.disabled === true`);
 			assert.equal(await page.evaluate(cursorOn(cursor)), true, `the cursor while the ${time} stop is on its way`);
 			await page.evaluate("__refuse()");
 			await page.waitFor(`${stop}?.disabled === false`);
@@ -1202,6 +1202,47 @@ test("a Stop that is refused comes back with a word, for an answer, a check and 
 			}),
 		);
 	}
+	await t.test("the check of a worked example's answer", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.evaluate(`(() => {
+				const ask = tutor.ask;
+				const part = (text) => ({ text, citations: [1] });
+				tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is 8 million times 0.02?"), steps: [part("Multiply.")], answer: part("0.16 million") }; return view; };
+				tutor.checkAnswer = () => new Promise((done) => { window.__checked = done; });
+			})()`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is lost?");
+			await page.key("Enter", "Enter", 13);
+			const tryBox = q(".tryi");
+			await page.waitFor(q(".work-out"));
+			await page.click(q(".work-out"));
+			await page.waitFor(cursorOn(tryBox));
+			await page.type("0.2 million");
+			const row = `${q(".try-form")}.offsetHeight`;
+			const before = await page.evaluate<number>(row);
+			await page.click(q(".check-button"));
+			await page.waitFor(q(".try .stop-check"));
+			assert.equal(await page.evaluate<number>(row), before, "Stop checking moves nothing below it");
+			await refusedStop(page, byText(".try .quiet-button", "Stop checking"), tryBox);
+			await page.evaluate("__checked({ shown: 'cancelled' })");
+			await page.waitFor(`${q(".try .stop-check")} === null`);
+			assert.equal(await page.evaluate(`${tryBox}.value`), "0.2 million");
+			assert.equal(await page.evaluate(`${q(".check-button")}.disabled`), false);
+		}),
+	);
+	await t.test("a question being added to Review", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.evaluate("tutor.addReview = () => new Promise(() => undefined)");
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".answer-acts [aria-label='Add to Review']"));
+			await page.click(q(".answer-acts [aria-label='Add to Review']"));
+			await refusedStop(page, q(".answer-acts .stop-check"), q(".answer-acts [data-adds]"));
+		}),
+	);
 	await t.test("adding files", (each) =>
 		withWindow(each, "set=small", async (page) => {
 			await startImport(page);

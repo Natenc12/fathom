@@ -437,6 +437,8 @@ const tutor = {
 		log("stopCheck");
 		return ready(undefined);
 	},
+	stopCheckAnswer: () => ready(undefined),
+	stopAddReview: () => ready(undefined),
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	onHelperStopped: (listener: Listener<string>) => {
 		harness.listeners.stopped.push(listener);

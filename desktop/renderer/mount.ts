@@ -968,6 +968,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			(root.querySelector('[name="question"]') ?? root.querySelector(".empty h2"))?.focus({ preventScroll: true });
 			return;
 		case "workOut":
+		case "stopTry":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
 		case "typed":
@@ -1005,6 +1006,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
+			if (message.message.kind === "stopAdd") {
+				root.querySelector(`[data-adds="${String(message.message.reply)}"]`)?.focus({ preventScroll: true });
+			}
 			if (message.message.kind === "stopCheck") {
 				root.querySelector('.q-card [name="answer"]')?.focus({ preventScroll: true });
 			}

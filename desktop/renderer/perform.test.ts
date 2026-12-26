@@ -44,6 +44,8 @@ function standIn(seen: Seen[]): TutorBridge {
 		ask: answer("ask"),
 		stopAsk: answer("stopAsk"),
 		stopCheck: answer("stopCheck"),
+		stopCheckAnswer: answer("stopCheckAnswer"),
+		stopAddReview: answer("stopAddReview"),
 		keepQuestion: answer("keepQuestion"),
 		leftImport: answer("leftImport"),
 		keptQuestion: answer("keptQuestion"),
@@ -199,6 +201,8 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
 	stopAsk: { call: "stopAsk" },
 	stopCheck: { call: "stopCheck", className: "Hydrology" },
+	stopCheckAnswer: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 },
+	stopAddReview: { call: "stopAddReview", className: "Hydrology", passageId: "p1" },
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
 	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
@@ -286,7 +290,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopCheck", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopCheck", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -324,6 +328,8 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
 		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
 		stopCheck: { kind: "stopRefused", request: { call: "stopCheck", className: "Hydrology" } },
+		stopCheckAnswer: { kind: "stopRefused", request: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 } },
+		stopAddReview: { kind: "stopRefused", request: { call: "stopAddReview", className: "Hydrology", passageId: "p1" } },
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });

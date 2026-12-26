@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ClaudeView, ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
+import type { ClaudeView, ReviewAddView, ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import type { QuizTopic } from "./review.ts";
 import { view } from "./view.ts";
@@ -304,6 +304,41 @@ test("an answer adds a question to Review: the button asks once, then says added
 	assert.equal(actionIcon(view(already.workspace), "Already in Review").attrs["data-state"], undefined);
 	const failed = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "problem", message: "Review could not be reached." } } });
 	assert.equal(actionIcon(view(failed.workspace), "Review could not be reached.").attrs["data-state"], "failed");
+});
+
+test("Stop adding to Review asks once and takes the button back to Add to Review with a word, a question already saved is shown as added, and a refused stop can be pressed again", () => {
+	const passageId = given.notesPage3.passageId;
+	const added = (reply: ReviewAddView): Message => ({ kind: "review", message: { kind: "added", passageId, view: reply } });
+	const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const stops = (now: Workspace, name = "Stop adding to Review"): Node[] => nodes(view(now), (each) => each.attrs["aria-label"] === name);
+	assert.equal(stops(answered).length, 0);
+	const adding = run(answered, clicked(actionIcon(view(answered), "Add to Review"))).workspace;
+	const stopping = run(adding, clicked(only(stops(adding))));
+	assert.deepEqual(stopping.requests, [{ call: "stopAddReview", className: given.hydrology, passageId }]);
+	assert.equal(only(stops(stopping.workspace, "Stopping…")).attrs["disabled"], "");
+	assert.deepEqual(only(withClass(view(stopping.workspace), "answer-acts")).children.flatMap((each) => (typeof each === "string" || each.attrs["role"] !== "status" ? [] : [texts(each)])), ["Stopping…"]);
+	assert.deepEqual(run(stopping.workspace, { kind: "review", message: { kind: "stopAdd", passageId, reply: 0 } }).requests, []);
+
+	const stopped = run(stopping.workspace, added({ shown: "cancelled" }));
+	assert.deepEqual(toastWords(stopped.workspace), ["Stopped. Nothing was added to Review."]);
+	assert.deepEqual([stops(stopped.workspace), stops(stopped.workspace, "Stopping…")], [[], []]);
+	assert.equal(run(stopped.workspace, clicked(actionIcon(view(stopped.workspace), "Add to Review"))).requests[0]?.call, "addReview");
+	const away = run(stopping.workspace, { kind: "pick", className: given.cellBiology }, added({ shown: "cancelled" })).workspace;
+	assert.deepEqual(toastWords(away), ["Stopped. Nothing was added to Review in Hydrology."]);
+	const saved = run(stopping.workspace, added({ shown: "added", className: given.hydrology, added: true })).workspace;
+	actionIcon(view(saved), "Added to Review");
+	assert.deepEqual([stops(saved), toastWords(saved)], [[], []]);
+
+	const request = stopping.requests.find((each) => each.call === "stopAddReview");
+	assert.ok(request !== undefined);
+	const refused: Message = { kind: "stopRefused", request };
+	const back = run(stopping.workspace, refused).workspace;
+	assert.deepEqual(toastWords(back), ["Fathom could not stop adding to Review. Press Stop adding to Review to try again."]);
+	const again = run(back, clicked(only(stops(back))));
+	assert.deepEqual([again.requests, toastWords(again.workspace)], [[{ call: "stopAddReview", className: given.hydrology, passageId }], []]);
+	assert.equal(run(again.workspace, refused).workspace, again.workspace);
+	assert.equal(run(saved, refused).workspace, saved);
+	assert.deepEqual(toastWords(run(back, added({ shown: "added", className: given.hydrology, added: true })).workspace), []);
 });
 
 test("a class with no questions yet explains Review and starts one; a failed start offers Try again", () => {

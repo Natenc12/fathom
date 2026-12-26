@@ -272,8 +272,15 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
-- **A Stop that does not get through comes back.** When the call to stop an answer, a check in Review or
-  adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
+- **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands beside
+  "Checking…" under a worked example and a practice problem. The typed answer stays in its box, ready to
+  check again, and the cursor goes there. While a question is being added to Review, a Stop stands
+  beside that button among the answer's buttons, which stay in sight, and the button is back at Add to
+  Review afterwards. The question is saved whole or not at all. A verdict or question that was already
+  finished is shown. A notice says what was stopped.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/review.ts`, `desktop/renderer/view.ts`)
+- **A Stop that does not get through comes back.** When the call to stop an answer, a check, a question
+  being added to Review or adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
   said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
   go when Stop is pressed again or the work ends. The cursor
   goes to the message box, the answer or, on the Files screen, its heading when Stop is pressed, and
