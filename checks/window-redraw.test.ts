@@ -751,7 +751,7 @@ test("Enter pressed again after a new name, Delete or Move to does not send the 
 			await page.click(q(".toast-undo"));
 			await rightClick(rating, cursorAt, "Move to another class");
 			await pressEnter(5);
-			await page.waitFor(byText(".toast-text", "Moved to Cell Biology"));
+			await page.waitFor(byText(".toast-text", "Moved \u201cHow is a rating curve built (Hydrology"));
 			await nothingSent(`Move to on a chat, right-clicked with the cursor ${where}`);
 		}
 
