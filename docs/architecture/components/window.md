@@ -247,9 +247,9 @@ it needs and draws what comes back.
   #418). It has no message box until a file is in. When the first one is, the box comes while the others are still read, with the
   cursor in it, unless the person is typing elsewhere or has text selected. Files added from this
   page, with the button or a drop, leave the person on it, and it turns into the new chat page once
-  they are in. Files added anywhere else open the Files screen, or stay under the refusal they were
-  added from. If one was not added or only partly read, or the adding was stopped or failed, this page
-  opens the Files screen too, because that says which and why. It does the same when the files are in
+  the first is in. Files added anywhere else open the Files screen, or stay under the refusal they were
+  added from. If none of them is in yet when one was not added or only partly read, or the adding was stopped or failed, this page
+  opens the Files screen too, because that says which and why. Once one is in, the person stays and a notice names Files. It does the same when the files are in
   but the class list cannot be read after it: Files still says how many were added. Nobody who went to
   another page or class is moved, and the name being typed for a new class stays. A class whose files
   were all deleted still opens its old chats, where the box shows but stays off.

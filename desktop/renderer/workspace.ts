@@ -3153,9 +3153,16 @@ function addedShown(now: Workspace, className: string): boolean {
 function sayRefused(now: Workspace, { className, batch, steps }: Importing, view: ImportView): Step {
 	const onScreen = now.chosen === className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom?.batch === batch && addedShown(now, className)));
 	const refused = steps.flatMap((step) => (step.step === "finished" && !step.imported ? [step.file.split("/").pop() ?? step.file] : []));
+	const partly = steps.flatMap((step) => (step.step === "finished" && step.partlyRead !== undefined ? [newNameOf(step) ?? lastPart(step.file)] : []));
 	const [only] = refused;
-	if (onScreen || view.shown === "stopped" || (view.shown === "done" && only === undefined)) {
+	const [partlyOnly] = partly;
+	if (onScreen || view.shown === "stopped" || (view.shown === "done" && only === undefined && partlyOnly === undefined)) {
 		return { workspace: now };
+	}
+	if (view.shown === "done" && only === undefined && partlyOnly !== undefined) {
+		const which = partly.length === 1 ? `\u201c${apart(partlyOnly)}\u201d has` : `${String(partly.length)} files added to ${apart(className)} have`;
+		const cannot = `${which} pages Fathom cannot search. See Files in ${partly.length === 1 ? apart(className) : "that class"}.`;
+		return toasted({ ...now, saidWithTheList: cannot }, cannot, undefined, undoWindow);
 	}
 	const what = refused.length === 1 && only !== undefined ? `\u201c${apart(only)}\u201d was` : `${String(refused.length)} files were`;
 	const text = `${view.shown === "problem" ? "Not every file was" : `${what} not`} added to ${apart(className)}. See Files in that class.`;

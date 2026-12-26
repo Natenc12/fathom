@@ -358,6 +358,16 @@ test("several files added to a class with no files: the first one in is listed a
 	assert.deepEqual(cards(second.workspace), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"]);
 	const deleted = run(second.workspace, { kind: "classes", view: listing([]) }).workspace;
 	assert.deepEqual(cards(deleted), ["tides.pdf", "rocks.pdf"], "a file deleted meanwhile does not come back as added");
+
+	const renamed = { ...notesNow, id: "d-second", filename: "tides (2).pdf" };
+	const taken = run(ready, { kind: "progress", progress: { batch: 1, step: "finished", file: paths[1], imported: true, message: "Added tides (2).pdf (3 pages).", length: "3 pages" } }).workspace;
+	const made = run(taken, { kind: "made", view: { shown: "made", name: "Botany", pair: 3, classes: listing([notesNow, renamed]) } }, { kind: "pick", className: "Medieval Trade" }).workspace;
+	assert.deepEqual(cards(made), ["watershed-notes.pdf", "tides (2).pdf", "rocks.pdf"], "the list that comes with a new class counts too");
+
+	const partly = { step: "finished", file: paths[2], imported: true, message: "Added rocks.pdf (4 pages). Answers cannot use 2 of its pages.", length: "4 pages", partlyRead: "d-third" } as const;
+	const ended = run(second.workspace, { kind: "progress", progress: { batch: 1, ...partly } }, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [partly], stopped: false } }).workspace;
+	assert.equal(ended.tab, "ask");
+	assert.deepEqual(toastWords(ended), ["\u201crocks.pdf\u201d has pages Fathom cannot search. See Files in Medieval Trade."]);
 });
 
 test("first files on Ask: added from the page of a class with no files, by its button or by a drop, they leave the person there; it says Adding files until the class lists them, then asks about the class or holds the question that came back, and from any other page adding goes to Files", () => {
