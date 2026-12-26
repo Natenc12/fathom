@@ -318,12 +318,13 @@ def _xml_parts(archive: zipfile.ZipFile, parts: list[zipfile.ZipInfo]) -> frozen
     for each in types:
         if (each.get("ContentType") or "").lower().endswith("xml"):
             names.add((each.get("PartName") or "").lower())
-            endings.add((each.get("Extension") or "").lower())
+            if (ending := each.get("Extension")) is not None:
+                endings.add(ending.lower())
     return frozenset(
         part.filename
         for part in parts
         if f"/{part.filename.lower()}" in names
-        or posixpath.splitext(part.filename.lower())[1][1:] in endings - {""}
+        or posixpath.splitext(part.filename.lower())[1][1:] in endings
     )
 
 
@@ -419,7 +420,10 @@ def _smartart_lines(shape) -> list[str]:
     rid = None if rel_ids is None else rel_ids.get(f"{_R}dm")
     if not rid:
         return []
-    data = parse_xml(shape.part.related_part(rid).blob)
+    blob = shape.part.related_part(rid).blob
+    if len(blob) > _PPTX_MAX_XML_BYTES:
+        return []
+    data = parse_xml(blob)
     lines = []
     for point in data.iter(f"{_DGM}pt"):
         if point.get("type", "node") in _DGM_LAYOUT_POINTS:

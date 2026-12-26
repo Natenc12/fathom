@@ -483,6 +483,25 @@ class TestPptxGraphicFrames:
 
         assert [(u.page_or_slide, u.text) for u in units] == [(1, "Body text"), (2, "Next slide")]
 
+    def test_smartart_past_the_limit_is_skipped_and_the_deck_still_imports(
+        self, tmp_path, monkeypatch
+    ):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        slide.shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Baseflow"
+        data = _smartart_data(["Chaos"])
+        _add_smartart(slide, data)
+        path = tmp_path / "smartart.pptx"
+        deck.save(str(path))
+        slides = parse_mod._load_slides(path)
+        monkeypatch.setattr(parse_mod, "_load_slides", lambda path: slides)
+
+        assert "Chaos" in parse_file(path)[0].text
+        monkeypatch.setattr(parse_mod, "_PPTX_MAX_XML_BYTES", len(data) - 1)
+        assert parse_file(path)[0].text == "Baseflow"
+
     def test_damaged_smartart_part_is_skipped_and_the_deck_still_imports(self, tmp_path):
         from pptx import Presentation as PresentationBuilder
 
@@ -1255,12 +1274,18 @@ class TestPptxArchiveLimits:
         assert presentation_calls == []
         assert limit < parse_mod._PPTX_MAX_PART_BYTES
 
-    @pytest.mark.parametrize("listed_by", ["Override PartName", "Default Extension"])
+    @pytest.mark.parametrize(
+        ("listed_by", "name", "added"),
+        [
+            ("Override PartName", "/ppt/slides/Extra.dat", "ppt/slides/extra.dat"),
+            ("Default Extension", "DAT", "ppt/slides/extra.dat"),
+            ("Default Extension", "", "ppt/slides/extra"),
+        ],
+    )
     def test_a_slide_has_the_lower_limit_whatever_its_name_ends_in(
-        self, pptx_factory, presentation_calls, listed_by
+        self, pptx_factory, presentation_calls, listed_by, name, added
     ):
         path = pptx_factory("deck.pptx", ["Some text"])
-        name = {"Override PartName": "/ppt/slides/Extra.dat", "Default Extension": "DAT"}[listed_by]
         slide = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"
         with zipfile.ZipFile(path) as archive:
             contents = {part.filename: archive.read(part) for part in archive.infolist()}
@@ -1270,10 +1295,8 @@ class TestPptxArchiveLimits:
         with zipfile.ZipFile(path, "w") as archive:
             for part, data in contents.items():
                 archive.writestr(part, data)
-        _add_parts(path, ["ppt/slides/extra.dat"])
-        _rewrite_central_record(
-            path, "ppt/slides/extra.dat", declared_size=parse_mod._PPTX_MAX_XML_BYTES + 1
-        )
+        _add_parts(path, [added])
+        _rewrite_central_record(path, added, declared_size=parse_mod._PPTX_MAX_XML_BYTES + 1)
 
         with pytest.raises(ParseError) as exc_info:
             parse_file(path)
