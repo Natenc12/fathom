@@ -15,6 +15,7 @@ from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from gct.providers.base import Message, TransientGenerationError
 
@@ -24,11 +25,14 @@ TIME_LIMIT_SECONDS = 120.0
 STATUS_SECONDS = 20.0
 UNREACHED_TRIES = 4
 
+CLAUDE_ADDRESS = "api.anthropic.com"
+ADDRESS_ENV = "ANTHROPIC_BASE_URL"
+
 LOGIN_OVERRIDES = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_CUSTOM_HEADERS",
-    "ANTHROPIC_BASE_URL",
+    ADDRESS_ENV,
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_PROFILE",
     "ANTHROPIC_FEDERATION_RULE_ID",
@@ -146,6 +150,7 @@ class SignInState:
     state: Literal["ready", "signed-out", "unknown"]
     email: str | None = None
     plan: str | None = None
+    address: str | None = None
 
 
 @runtime_checkable
@@ -181,6 +186,16 @@ def claude_environment() -> dict[str, str]:
     return kept | CLI_ENV
 
 
+def another_address() -> str | None:
+    folder = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()
+    try:
+        settings = json.loads(Path(folder, ".claude.json").read_text(encoding="utf-8"))
+        address = urlsplit(settings["env"][ADDRESS_ENV]).hostname
+    except OSError, ValueError, LookupError, TypeError, AttributeError, RuntimeError:
+        return None
+    return None if address == CLAUDE_ADDRESS else address or None
+
+
 def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
     if program is None:
         return SignInState("unknown")
@@ -209,6 +224,7 @@ def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> 
         "ready",
         email=email if isinstance(email, str) else None,
         plan=plan if isinstance(plan, str) else None,
+        address=another_address(),
     )
 
 

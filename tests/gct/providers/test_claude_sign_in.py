@@ -8,6 +8,7 @@ nothing signs in.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -65,7 +66,62 @@ def test_a_mac_with_no_claude_sign_in_reads_as_signed_out(tmp_path: Path):
     assert (tmp_path / "arguments").read_text().split() == ["auth", "status", "--json"]
 
 
-def test_a_signed_in_mac_reads_as_ready_with_only_the_email_and_plan_kept(tmp_path: Path):
+def test_a_signed_in_mac_reads_as_ready_with_only_the_email_and_plan_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    program = replying(tmp_path, SIGNED_IN_REPLY, 0)
+
+    assert signed_in_state(program) == SignInState("ready", email="you@example.com", plan="max")
+
+
+def settings_naming(folder: Path, address: object) -> None:
+    text = json.dumps({"env": {"ANTHROPIC_BASE_URL": address}})
+    (folder / ".claude.json").write_text(text, encoding="utf-8")
+
+
+def test_an_address_in_claudes_own_settings_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Questions follow that setting, so the window says where they go."""
+    home, elsewhere = tmp_path / "home", tmp_path / "elsewhere"
+    home.mkdir()
+    elsewhere.mkdir()
+    settings_naming(home, "https://Claude.school.example:8443/v1?x=y")
+    settings_naming(elsewhere, "http://127.0.0.1:4000")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    program = replying(tmp_path, SIGNED_IN_REPLY, 0)
+
+    assert signed_in_state(program).address == "claude.school.example"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(elsewhere))
+    assert signed_in_state(program).address == "127.0.0.1"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        None,
+        "",
+        "not json",
+        "[]",
+        '{"env": null}',
+        '{"env": ["ANTHROPIC_BASE_URL"]}',
+        '{"env": {}}',
+        '{"env": {"ANTHROPIC_BASE_URL": 5}}',
+        '{"env": {"ANTHROPIC_BASE_URL": ""}}',
+        '{"env": {"ANTHROPIC_BASE_URL": "http://[broken"}}',
+        '{"env": {"ANTHROPIC_BASE_URL": "https://api.anthropic.com/"}}',
+    ],
+)
+def test_claude_reads_as_ready_whatever_its_settings_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str | None
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    if written is not None:
+        (tmp_path / ".claude.json").write_text(written, encoding="utf-8")
     program = replying(tmp_path, SIGNED_IN_REPLY, 0)
 
     assert signed_in_state(program) == SignInState("ready", email="you@example.com", plan="max")

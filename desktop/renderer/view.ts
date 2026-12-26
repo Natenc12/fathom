@@ -362,6 +362,8 @@ function sidebar(now: Workspace): Node {
 	);
 }
 
+export const addressMeans = (address: string): string => `Claude\u2019s own settings on this Mac send your questions through ${address}.`;
+
 function claudeFoot(now: Workspace): Node | false {
 	const { claude } = now;
 	if (claude === undefined || claude.state === "unused") {
@@ -373,7 +375,7 @@ function claudeFoot(now: Workspace): Node | false {
 	}
 	switch (claude.state) {
 		case "ready":
-			return h("div", { class: "claude-foot ready" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email)));
+			return h("div", { class: "claude-foot ready" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email), claude.address !== undefined && h("span", { class: "who", title: addressMeans(claude.address) }, `through ${claude.address}`)));
 		case "signed-out":
 			return h("div", { class: "claude-foot signed-out" }, dot, h("span", {}, "Not signed in"), press("Sign in", { kind: "signIn" }, { class: "act" }));
 		case "unknown":
