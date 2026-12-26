@@ -164,8 +164,8 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		const all = savedIn(file, isSaved);
 		const saved = all[library];
 		if (saved?.className === className) {
-			const { [library]: _, ...others } = all;
-			replace(file, Object.entries(newName === undefined ? others : { ...others, [library]: { ...saved, className: newName } }));
+			const others = Object.entries(all).filter(([each]) => each !== library);
+			replace(file, newName === undefined ? others : [...others, [library, { ...saved, className: newName }]]);
 		}
 	};
 	return {
