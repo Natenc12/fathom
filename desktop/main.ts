@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
+import { keepingImportsIn } from "./kept-import.ts";
 import { keepingIn } from "./kept-question.ts";
 import { restartAfterCrash } from "./main-crash.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
@@ -187,13 +188,16 @@ function start(setup: Setup): void {
 		void crashed(reason);
 	});
 	const signIn = new ClaudeSignIn(setup.signIn);
-	const questions = keepingIn(app.getPath("userData"), setup.helper.env["GCT_LIBRARY"]?.trim() ?? "");
+	const library = setup.helper.env["GCT_LIBRARY"]?.trim() ?? "";
+	const imports = keepingImportsIn(app.getPath("userData"), library);
+	const questions = keepingIn(app.getPath("userData"), library);
 	const calls = pageCalls(libraryCalls, () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
 		appearance,
 		listening,
 		signIn,
 		questions,
+		imports,
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);
@@ -202,6 +206,7 @@ function start(setup: Setup): void {
 
 	stopOnceWindowsClose(app, () => {
 		questions.saveDrafts();
+		imports.closing();
 		return Promise.all([helper.stop(), listening.stop(), signIn.stop()]);
 	});
 

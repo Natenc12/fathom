@@ -82,6 +82,13 @@ closed on.
   once typing pauses for half a second, and at once when it closes. A save that failed is tried again
   when Fathom closes. The page asks for them before it
   first draws. Words of a class the library no longer lists are dropped. (`desktop/kept-question.ts`)
+- **Files that were not added when Fathom closed are named at the next start.** `import.json` sits
+  beside `question.json`, private in the same way, with an entry for each library. While files are
+  being added it holds the class and the names of those still to come, without their folders. Stop,
+  and an import that ends while Fathom is open, delete the entry; quitting, a crash or a helper that
+  died leaves it. The next start deletes it, leaves out a file that went in after all, and says the
+  rest once.
+  (`desktop/kept-import.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is
@@ -129,6 +136,8 @@ closed on.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
+- `desktop/kept-import.ts`: keeps the names of the files still to be added.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
-  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`.
+  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,
+  `desktop/kept-import.test.ts`.
