@@ -1132,6 +1132,31 @@ def test_not_found_is_not_saved_while_a_file_is_still_being_read(
     assert questions_saved(course) == [1, 1]
 
 
+class HalfAnswer(StandInGeneration):
+    def generate(self, messages: Sequence[Message]) -> str:
+        return "Groundwater feeds base flow. [S1]\nCOVERAGE: gaps: what springs drain"
+
+
+@pytest.mark.parametrize("while_adding", [True, False])
+def test_what_a_partial_answer_leaves_out_is_saved_with_the_files_still_being_added(
+    while_adding: bool, course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve(HalfAnswer)
+    held = hold(monkeypatch, "import")
+    served.send("import", **{"class": "Hydrology" if while_adding else "Geology"}, files=[])
+    assert held.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow, and what do springs drain?")
+    answered = served.next()
+    held.release.set()
+    served.rest()
+
+    assert answered["ok"] is True
+    with Library(course.path) as library:
+        [saved] = library.conversation(library.list_classes()[0].id, 2)
+    added = " (some files were still being added)" if while_adding else ""
+    assert (saved.state, saved.gaps) == (GrounderState.PARTIAL, (f"what springs drain{added}",))
+
+
 def test_a_file_added_to_another_class_changes_nothing_here(
     course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
 ):

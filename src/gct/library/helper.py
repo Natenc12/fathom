@@ -15,7 +15,7 @@ import traceback
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
@@ -283,6 +283,12 @@ class _Searched:
                 f"Not found in the files that are already in {self.class_name}. "
                 "Some files are still being added, so ask again once they are in."
             )
+
+    def with_true_gaps(self, saved: Exchange) -> Exchange:
+        if not self.some_still_being_added:
+            return saved
+        gaps = tuple(f"{gap} (some files were still being added)" for gap in saved.gaps)
+        return replace(saved, gaps=gaps)
 
     def notice(self, given: str | None) -> str | None:
         if not self.some_still_being_added:
@@ -955,6 +961,7 @@ class Helper:
                 cli.now(),
                 _picked(library, target.id, searched.files),
             )
+            saved = searched.with_true_gaps(saved)
             answered = {
                 "class": target.name,
                 "notice": searched.notice(asked.notice),
@@ -1002,6 +1009,7 @@ class Helper:
                 cli.now(),
                 _picked(library, target.id, searched.files),
             )
+            saved = searched.with_true_gaps(saved)
             answered = {
                 "class": target.name,
                 "notice": searched.notice(asked.notice),
