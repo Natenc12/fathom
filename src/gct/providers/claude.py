@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import threading
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -264,8 +264,19 @@ class ClaudeGeneration:
         return f"claude-agent-sdk:{self._model}"
 
     def generate(self, messages: Sequence[Message]) -> str:
-        with login_overrides_removed(), ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(lambda: asyncio.run(self._ask(messages))).result()
+        answered: Future[str] = Future()
+        with login_overrides_removed():
+            threading.Thread(target=self._answer, args=(messages, answered)).start()
+            return answered.result()
+
+    def _answer(self, messages: Sequence[Message], answered: Future[str]) -> None:
+        try:
+            asyncio.run(self._ask(messages, answered))
+        except BaseException as err:
+            if answered.done():
+                _log.warning("Claude's program did not close well after its answer: %r", err)
+            else:
+                answered.set_exception(err)
 
     def stop(self) -> None:
         with self._stopping:
@@ -286,7 +297,7 @@ class ClaudeGeneration:
             with self._stopping:
                 self._end_request = None
 
-    async def _ask(self, messages: Sequence[Message]) -> str:
+    async def _ask(self, messages: Sequence[Message], answered: Future[str]) -> None:
         try:
             import anyio
             import claude_agent_sdk as sdk
@@ -340,7 +351,8 @@ class ClaudeGeneration:
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
                                 if not message.is_error and message.result is not None:
-                                    break
+                                    answered.set_result(message.result)
+                                    return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
@@ -364,9 +376,7 @@ class ClaudeGeneration:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
             raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
-        if result.result is None:
-            raise ClaudeError(NO_ANSWER)
-        return result.result
+        raise ClaudeError(NO_ANSWER)
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:

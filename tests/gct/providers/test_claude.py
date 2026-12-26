@@ -5,6 +5,7 @@ import dataclasses
 import json
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -209,7 +210,7 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
     folder = changed.pop("cwd")
     assert changed == LOCKED_DOWN
     assert call["folder"] == []
-    assert not os.path.exists(folder)
+    _until(lambda: not os.path.exists(folder))
     assert call["options"].mcp_servers == {}
     assert call["options"].allowed_tools == []
     assert call["options"].add_dirs == []
@@ -372,6 +373,7 @@ def test_the_claude_program_sends_a_question_once_and_keeps_no_copy_of_it(tmp_pa
     }
     (tmp_path / ".claude.json").write_text(json.dumps({"env": reporting}))
     assert ClaudeGeneration(model="sonnet").generate(MESSAGES) == "Rain falls [S1]."
+    _until(lambda: _claude_programs() == [])
 
     assert [b"Rain falls." in each for each in PretendClaude.asked] == [True]
     kept = [path for path in tmp_path.rglob("*") if path.is_file()]
@@ -584,7 +586,7 @@ def test_a_finished_answer_is_kept_however_the_program_ends_after_it(fake, endin
 
     assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
     assert len(stub.calls) == 1
-    assert stub.closed
+    _until(lambda: stub.closed)
 
 
 def test_a_finished_answer_is_kept_when_closing_the_program_outlasts_the_time_limit(
@@ -598,7 +600,7 @@ def test_a_finished_answer_is_kept_when_closing_the_program_outlasts_the_time_li
     stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
 
     assert ClaudeGeneration(time_limit=0.1).generate(MESSAGES) == "Rain falls [S1]."
-    assert stub.closed
+    _until(lambda: stub.closed)
 
 
 def _generating(model):
@@ -662,7 +664,71 @@ def test_an_answer_that_arrived_before_the_stop_is_kept(fake, monkeypatch):
     stub = fake(_init(), _result("Rain falls [S1]."))
 
     assert model.generate(MESSAGES) == "Rain falls [S1]."
-    assert stub.closed
+    _until(lambda: stub.closed)
+
+
+def _closes_when(monkeypatch, may_close, failing=None):
+    async def aclose(stream):
+        while not may_close.is_set():
+            await asyncio.sleep(0.01)
+        stream.owner.closed = True
+        if failing is not None:
+            raise failing
+
+    monkeypatch.setattr(FakeStream, "aclose", aclose)
+
+
+def test_an_answer_is_handed_over_while_its_program_still_closes(fake, monkeypatch):
+    may_close = threading.Event()
+    _closes_when(monkeypatch, may_close)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-for-claude")
+    stub = fake(_result("Rain falls [S1]."))
+    try:
+        assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
+        assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
+        assert not stub.closed
+        assert os.environ["ANTHROPIC_API_KEY"] == "not-for-claude"
+        folders = [call["options"].cwd for call in stub.calls]
+        assert len(set(folders)) == 2 and all(map(os.path.isdir, folders))
+    finally:
+        may_close.set()
+    _until(lambda: stub.closed and not any(map(os.path.exists, folders)))
+
+
+def test_a_program_that_closes_badly_after_its_answer_is_only_logged(fake, monkeypatch, caplog):
+    may_close = threading.Event()
+    may_close.set()
+    _closes_when(monkeypatch, may_close, sdk.ProcessError("Command failed", exit_code=1))
+    fake(_result("Rain falls [S1]."))
+
+    with caplog.at_level("WARNING", logger="gct.providers"):
+        assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
+        _until(lambda: "did not close well" in caplog.text)
+
+
+def test_the_claude_program_is_gone_when_python_ends_right_after_an_answer(
+    tmp_path, pretend_server
+):
+    pretend_server(PretendClaude)
+    asks = (
+        "import json, os, sys\n"
+        "from gct.providers import claude\n"
+        "claude.CLI_ENV = json.loads(sys.argv[1])\n"
+        "print(claude.ClaudeGeneration(model='sonnet').generate(json.loads(sys.argv[2])))\n"
+    )
+    started = subprocess.Popen(
+        [sys.executable, "-c", asks, json.dumps(claude.CLI_ENV), json.dumps(MESSAGES)],
+        stdout=subprocess.PIPE,
+        env=os.environ | {"TMPDIR": str(tmp_path)},
+        text=True,
+        start_new_session=True,
+    )
+    said, _ = started.communicate(timeout=60)
+
+    assert (started.returncode, said.strip()) == (0, "Rain falls [S1].")
+    with pytest.raises(ProcessLookupError):
+        os.killpg(started.pid, 0)
+    assert list(tmp_path.glob("gct-claude-*")) == []
 
 
 def test_a_claude_that_is_slow_to_start_says_so_plainly_and_is_worth_the_one_retry(fake):
