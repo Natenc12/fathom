@@ -6869,6 +6869,42 @@ test("stop: when the call to stop adding files is refused, Stop adding comes bac
 	assert.equal(run(next, stopRefused(stopping.requests)).workspace, next, "the next import's own stop is still on its way");
 });
 
+test("stop: the words of a refused stop go when Stop is pressed again or that work ends, also from beside an Undo, which keeps its place and its time", () => {
+	const refusedOn = (from: Workspace, stop: Message): Workspace => {
+		const pressed = run(from, stop);
+		return run(pressed.workspace, stopRefused(pressed.requests)).workspace;
+	};
+	const adding = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
+	const added: Message = { kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [] } };
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	const answered: Message = { kind: "asked", view: given.answered(given.grounded) };
+	const deletes: Message = { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 9 } };
+	for (const [work, stop, ends] of [[asking, { kind: "stopAsk" }, answered], [adding, { kind: "stop" }, added]] as const) {
+		const refused = refusedOn(work, stop);
+		assert.match(toastWords(refused).join(), /^Fathom could not stop /);
+		assert.deepEqual(toastWords(run(refused, { kind: "tab", tab: "files" }).workspace), toastWords(refused), "they stay while the work goes on");
+		assert.deepEqual(toastWords(run(refused, stop).workspace), []);
+		assert.deepEqual(toastWords(run(refused, ends).workspace), []);
+
+		const offered: Workspace = run(work, deletes).workspace;
+		assert.notEqual(offered.toast?.undo, undefined);
+		const beside = refusedOn(offered, stop);
+		assert.equal(toastWords(beside).length, 1);
+		assert.match(toastWords(beside).join(), /Fathom could not stop /);
+		for (const over of [stop, ends]) {
+			const { workspace, requests } = run(beside, over);
+			assert.deepEqual(toastWords(workspace), toastWords(offered));
+			assert.deepEqual([workspace.toast?.undo, workspace.toast?.holds], [offered.toast?.undo, beside.toast?.holds]);
+			assert.deepEqual(requests.filter((each) => each.call === "hold"), []);
+		}
+	}
+	const beside = refusedOn(run(asking, deletes).workspace, { kind: "stopAsk" });
+	const stopped = toastWords(run(beside, { kind: "stopAsk" }, cancelled).workspace).join();
+	assert.match(stopped, /Stopped\. Your question is back in the message box\.$/);
+	assert.doesNotMatch(stopped, /could not stop/);
+	assert.doesNotMatch(toastWords(run(beside, cancelled).workspace).join(), /could not stop/, "nor when another notice comes beside it as the work ends");
+});
+
 test("stop: the question is back in the box with its mode and picked files, ready to send, and is not kept as one Fathom closed on", () => {
 	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "example" }).workspace;
 	const asking = run(ask(picked, "What is base flow?").workspace, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "answer" }, { kind: "stopAsk" }).workspace;

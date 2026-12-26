@@ -420,6 +420,9 @@ test("when the call to stop a check is refused, Stop checking comes back with a 
 	assert.equal(answerIn(back), "groundwater");
 	assert.deepEqual(toastWords(back), ["Fathom could not stop checking your answer. Press Stop checking to try again."]);
 	const again = press(back).workspace;
+	for (const over of [again, gradedLate(back, ticket, result(first, "remembered", 3)).workspace, run(back, { kind: "review", message: { kind: "end" } }).workspace]) {
+		assert.deepEqual(toastWords(over), [], "the words go when Stop checking is pressed again, or the check or its review ends");
+	}
 	assert.equal(run(again, stopping.refused).workspace, again, "a refusal of the first press leaves the second alone");
 
 	const away = run(toCellBiology(stopping.workspace), stopping.refused).workspace;

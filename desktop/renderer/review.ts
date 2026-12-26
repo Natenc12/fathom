@@ -40,6 +40,7 @@ export interface ReviewSession {
 	results: ReviewOutcome[];
 	graded: Graded | undefined;
 	stopping: ReviewStop | undefined;
+	stopRefused?: string | undefined;
 	message: string | undefined;
 	signedOut?: true | undefined;
 	typed: string;
@@ -391,7 +392,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, session: { ...session, phase: "checking", stopping: undefined, message: undefined } },
+				review: { ...now, session: { ...session, phase: "checking", stopping: undefined, stopRefused: undefined, message: undefined } },
 				requests: [{ call: "checkReview", className: session.className, question: card.id, answer, ticket: session.ticket }],
 			};
 		}

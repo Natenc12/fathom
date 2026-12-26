@@ -413,7 +413,7 @@ export interface Workspace {
 	topicShut: Readonly<Record<string, boolean>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
-	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; stopping?: StopRequest | undefined; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
+	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; stopping?: StopRequest | undefined; stopRefused?: string; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
 	failedAsks: readonly FailedAsk[];
 	leftByQuit: { className: string; question: string; message: string; withoutFiles: string } | undefined;
 	waiting: KeptQuestion | undefined;
@@ -445,6 +445,7 @@ export interface Workspace {
 	lastPages: Readonly<Record<string, number>>;
 	dropping: boolean;
 	stopping: StopRequest | undefined;
+	stopRefused?: string | undefined;
 }
 
 export type StopRequest = Extract<Request, { call: "stopAsk" | "stopCheck" | "stopImport" }>;
@@ -1617,17 +1618,39 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 	const away = (className: string, tab: Tab): string => (now.chosen === className && now.tab === tab ? "" : ` in ${className}`);
 	if (now.asking?.stopping === request) {
 		const { className, mode } = now.asking;
-		return toasted({ ...now, asking: { ...now.asking, stopping: undefined } }, `Fathom could not stop ${mode === "practice" ? "writing" : "answering"}${away(className, "ask")}. Press Stop to try again.`);
+		const words = `Fathom could not stop ${mode === "practice" ? "writing" : "answering"}${away(className, "ask")}. Press Stop to try again.`;
+		return toasted({ ...now, asking: { ...now.asking, stopping: undefined, stopRefused: words } }, words);
 	}
 	if (now.stopping === request) {
-		return toasted({ ...now, stopping: undefined }, "Fathom could not stop adding files. Press Stop adding to try again.");
+		const words = "Fathom could not stop adding files. Press Stop adding to try again.";
+		return toasted({ ...now, stopping: undefined, stopRefused: words }, words);
 	}
 	const checking = [now.review.session, ...now.review.aside].find((each) => each?.phase === "checking" && each.stopping === request);
 	if (checking === undefined) {
 		return { workspace: now };
 	}
-	const review = changeSessions(now.review, (each) => (each === checking ? { ...each, stopping: undefined } : each));
-	return toasted({ ...now, review }, `Fathom could not stop checking your answer${away(checking.className, "review")}. Press Stop checking to try again.`);
+	const words = `Fathom could not stop checking your answer${away(checking.className, "review")}. Press Stop checking to try again.`;
+	const review = changeSessions(now.review, (each) => (each === checking ? { ...each, stopping: undefined, stopRefused: words } : each));
+	return toasted({ ...now, review }, words);
+}
+
+function refusedStops(now: Workspace): string[] {
+	const checks = [now.review.session, ...now.review.aside].filter((each) => each?.phase === "checking");
+	return [now.asking, unfinished(now) ? now : undefined, ...checks].flatMap((work) => (work?.stopping === undefined ? (work?.stopRefused ?? []) : []));
+}
+
+function withoutOldRefusals(before: Workspace, now: Workspace): Workspace {
+	const still = refusedStops(now);
+	const old = refusedStops(before).filter((words) => !still.includes(words));
+	return old.length === 0 ? now : withNotices(now, noticesOf(now).flatMap((toast) => old.reduce<Toast[]>((left, words) => left.flatMap((each) => unsaid(each, words)), [toast])));
+}
+
+function unsaid(toast: Toast, words: string): Toast[] {
+	if (toast.text === words) {
+		return [];
+	}
+	const text = toast.text.replace(` ${words}`, "");
+	return [text === toast.text ? toast : { ...toast, text: text === `${toast.name ?? ""}.` ? (toast.name ?? text) : text }];
 }
 
 function troubled(now: Workspace, view: Trouble): Step {
@@ -3028,7 +3051,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const again = missingAgain(now);
 			const tab = asksForFiles(now, importing.className) && !allAdded(importing.steps, message.view) ? "files" : now.tab;
-			const refreshed = classList({ ...again.workspace, tab, stopping: undefined, importing: { ...importing, result: message.view, listing: true } });
+			const refreshed = classList({ ...again.workspace, tab, stopping: undefined, stopRefused: undefined, importing: { ...importing, result: message.view, listing: true } });
 			const listed = { ...refreshed, requests: [...(refreshed.requests ?? []), ...(again.requests ?? [])] };
 			return now.maps[importing.className] === undefined ? listed : joined(listed, mapping(listed.workspace, importing.className));
 		}
@@ -3322,7 +3345,7 @@ export function update(now: Workspace, message: Message): Step {
 	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const answered = replied(now, message, applied.workspace);
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
-	const settled = { ...applied, workspace: review === answered.review ? answered : { ...answered, review } };
+	const settled = { ...applied, workspace: withoutOldRefusals(now, review === answered.review ? answered : { ...answered, review }) };
 	const step = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
 	const left =
 		hearing(step.workspace) &&

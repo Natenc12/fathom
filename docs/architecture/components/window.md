@@ -231,7 +231,8 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **A Stop that does not get through comes back.** When the call to stop an answer, a check in Review or
   adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
-  said if that work has ended meanwhile, or for an earlier press than the one still on its way. The cursor
+  said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
+  go when Stop is pressed again or the work ends. The cursor
   goes to the message box, the answer or, on the Files screen, its heading when Stop is pressed, and
   stays there.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/perform.ts`, `desktop/renderer/mount.ts`, `desktop/main-helper.ts`)
