@@ -359,9 +359,9 @@ test("the window goes on after a refused call: Review asks again with the typed 
 	assert.deepEqual([back?.phase, back?.typed, back?.message], ["asking", "base flow", unfinished]);
 
 	const choosing = update(inClass, { kind: "add" });
-	assert.equal(unfinishedImport(choosing.workspace), true);
+	assert.notEqual(choosing.workspace.choosing, undefined);
 	const notChosen = await answeredBy(choosing.workspace, choosing.requests?.[0]);
-	assert.equal(unfinishedImport(notChosen), false);
+	assert.equal(notChosen.choosing, undefined);
 	assert.match(notChosen.toast?.text ?? "", /couldn’t open the file picker/);
 	const adding = update(choosing.workspace, { kind: "chose", paths: ["/scratch/b.pdf"] });
 	assert.equal(unfinishedImport(await answeredBy(adding.workspace, adding.requests?.find((each) => each.call === "importFiles"))), false);

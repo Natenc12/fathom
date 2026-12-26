@@ -149,13 +149,12 @@ test("the microphone cannot be pressed, and starts nothing, while a question wai
 	}
 });
 
-test("files dropped while others are still being added are refused in words, and the adding under way keeps its progress", () => {
+test("files dropped while others are still being added wait their turn, and the adding under way keeps its progress", () => {
 	const adding = run(inHydrology, { kind: "drop", paths: ["/a/rivers-lab.pdf"] }, { kind: "progress", progress: { batch: 1, step: "started", file: "/a/rivers-lab.pdf" } }).workspace;
 	const dropped = run(adding, { kind: "drop", paths: ["/a/more.pdf"] });
 	assert.deepEqual(dropped.requests.filter((each) => each.call !== "hold"), []);
-	assert.equal(dropped.workspace.toast?.text, "Files are still being added. Stop them or wait before dropping more.");
+	assert.deepEqual(dropped.workspace.queue.map((each) => each.paths), [["/a/more.pdf"]]);
 	assert.equal(dropped.workspace.importing, adding.importing);
-	assert.equal(dropped.workspace.batch, adding.batch);
 });
 
 test("deleting a chat hides that chat alone, not the chat with the same number in another class", () => {
