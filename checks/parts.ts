@@ -37,11 +37,11 @@ export const everyTestFile = (root: string): string[] => [...windowChecks, ...te
 
 const sideBySide = 2;
 
-const idleProcessorsForThat = 3;
+const processorsThatKeepsBusy = 2;
 
 export function sharesSideBySide(file: string, idleProcessors: number, share = "1/1"): string[] {
 	const [, onAMac = "", mine = "", of = ""] = /^(\D*)(\d+)\/(\d+)$/.exec(share) ?? [];
-	const more = windowChecks.includes(file) && idleProcessors >= idleProcessorsForThat ? sideBySide : 1;
+	const more = windowChecks.includes(file) && idleProcessors > processorsThatKeepsBusy ? sideBySide : 1;
 	return Array.from({ length: more }, (_, before) => `${onAMac}${String(Number(mine) + before * Number(of))}/${String(Number(of) * more)}`);
 }
 

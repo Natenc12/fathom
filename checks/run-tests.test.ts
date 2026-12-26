@@ -334,11 +334,11 @@ syncBuiltinESMExports();
 	return noChrome;
 }
 
-test("with three idle processors each window check is in one of the processes side by side, and none is left out", (t) => {
+test("with more than two idle processors each window check is in one of the processes side by side, and none is left out", (t) => {
 	for (const file of windowChecks) {
 		for (const whole of ["1/1", "2/2", `${whatOnlyAMacShows}1/2`]) {
-			assert.deepEqual(sharesSideBySide(file, 2.9, whole), [whole], "a busy or small machine runs one process for each file");
-			const shares = sharesSideBySide(file, 3, whole);
+			assert.deepEqual(sharesSideBySide(file, 2, whole), [whole], "a busy or small machine runs one process for each file");
+			const shares = sharesSideBySide(file, 2.1, whole);
 			assert.ok(shares.length > 1, file);
 			assert.ok(shares.every((share) => share.startsWith(whatOnlyAMacShows) === whole.startsWith(whatOnlyAMacShows)));
 			const has = (share: string, nth: number): boolean => inShare(share.replace(whatOnlyAMacShows, ""), nth);
