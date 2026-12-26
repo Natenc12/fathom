@@ -1208,7 +1208,7 @@ function opensGuide(before: Workspace, now: Workspace): boolean {
 function questionHere(before: Workspace, now: Workspace): Workspace["asking"] {
 	const question = now.asking ?? before.asking;
 	const guideShown = question?.guide === undefined || [before, now].some((each) => guideHere(each, question.className)?.id === question.guide);
-	return question?.className === now.chosen && guideShown ? question : undefined;
+	return question?.className === now.chosen && question?.away === undefined && guideShown ? question : undefined;
 }
 
 function followQuestion(root: PageRoot, before: Workspace, now: Workspace, reading: boolean): void {
@@ -1346,6 +1346,14 @@ function guidePlace(now: Workspace, id: number): string | undefined {
 	return guide && askPlace(guide.className, guide.conversation ?? -(guide.newChat ?? 0));
 }
 
+function answeredPlace(before: Workspace, message: Message | undefined, now: Workspace, { className, guide, away }: NonNullable<Workspace["asking"]>): string | undefined {
+	if (guide !== undefined) {
+		return guidePlace(before, guide);
+	}
+	const saved = message?.kind === "asked" && message.view.shown === "answered" ? message.view.conversation : undefined;
+	return away === undefined ? chatPlace(now, className) : askPlace(className, saved ?? away.conversation ?? -(away.newChat ?? 0));
+}
+
 function askPlace(className: string, conversation: number | undefined): string {
 	return `ask\u0000${className}\u0000${String(conversation)}`;
 }
@@ -1453,7 +1461,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			const reading = tops.findLastIndex((top) => top <= leaving);
 			left.set(from, { message: reading, past: leaving - (tops[reading] ?? 0) });
 		}
-		const answeredIn = answered && (answered.guide === undefined ? chatPlace(now, answered.className) : guidePlace(before, answered.guide));
+		const answeredIn = answered && answeredPlace(before, message, now, answered);
 		if (answered !== undefined && answeredIn !== undefined && answeredIn !== to) {
 			unseen.set(answeredIn, answered);
 		}

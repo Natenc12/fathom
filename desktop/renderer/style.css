@@ -590,6 +590,25 @@ kbd {
 	font-variant-numeric: tabular-nums;
 }
 
+.class[data-chosen] .due {
+	right: 38px;
+}
+
+.unseen {
+	font-weight: 600;
+	color: var(--t1);
+}
+
+.chat-item .unseen {
+	flex: none;
+	margin-left: auto;
+	font-size: 12px;
+}
+
+.unseen + .guiding {
+	margin-left: 0;
+}
+
 .class-row .add,
 .class-row .more {
 	position: absolute;
