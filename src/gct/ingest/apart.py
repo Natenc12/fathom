@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from typing import TypedDict
@@ -37,6 +37,7 @@ class _Asked(TypedDict):
 
 class _Told(TypedDict, total=False):
     page: int
+    finished: int
     width: int
     height: int
     marks: list[tuple[int, list[tuple[float, float, float, float]]]]
@@ -141,7 +142,7 @@ class Drawer:
 
     def _ask(self, note: _Asked, data: bytes, stop: Callable[[], None] | None) -> Attempt:
         attempt = Attempt()
-        at: int | None = None
+        begun: list[int] = []
         process = self._process or self._start()
         assert process.stdin is not None and process.stdout is not None
         try:
@@ -162,10 +163,12 @@ class Drawer:
                         attempt.tried = note["pages"]
                     return attempt
                 if "page" in told:
-                    at = int(told["page"])
+                    begun.append(int(told["page"]))
                     continue
-                if at is None:
+                at = int(told["finished"])
+                if at not in begun:
                     raise _Ended
+                begun.remove(at)
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
                     attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
@@ -173,12 +176,11 @@ class Drawer:
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
                 attempt.tried.append(at)
-                at = None
-        except _Ended, OSError, ValueError:
+        except _Ended, OSError, ValueError, KeyError:
             self.stop()
-            if at is not None:
-                attempt.tried.append(at)
-                attempt.stopped_at = at
+            if begun:
+                attempt.stopped_at = begun[-1]
+                attempt.tried.append(begun[-1])
             return attempt
 
     def _start(self) -> subprocess.Popen[bytes]:
@@ -221,7 +223,7 @@ def _allow(seconds: float) -> None:
 
 
 def main() -> None:
-    from gct.ingest.pictures import draw_each
+    from gct.ingest.pictures import Original, draw_each
 
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:
@@ -230,43 +232,45 @@ def main() -> None:
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     threading.Thread(target=_keep_within, args=(MOST_MEMORY, os.getppid()), daemon=True).start()
-    original = b""
+    original = Original(b"")
+    done = True
 
-    first_page_at: float | None = None
-
-    def starting(page: int) -> None:
-        nonlocal first_page_at
-        first_page_at = first_page_at or time.monotonic()
-        _allow(PAGE_SECONDS)
-        _send(replies, {"page": page})
+    def begun_in_time(pages: Sequence[int]) -> Iterator[int]:
+        nonlocal done
+        ends_at: float | None = None
+        for page in pages:
+            if ends_at is not None and time.monotonic() > ends_at:
+                done = False
+                return
+            ends_at = ends_at or time.monotonic() + STEP_SECONDS
+            _allow(PAGE_SECONDS)
+            _send(replies, {"page": page})
+            yield page
 
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
         asked, data = _receive(requests)
         if not asked["same"]:
-            original = data
+            original.__exit__()
+            original = Original(data)
         del data
         passages = [WantedPassage(*each) for each in asked["passages"]]
         _allow(PAGE_SECONDS)
-        first_page_at = None
         done = True
         try:
-            each_page = draw_each(original, asked["suffix"], asked["pages"], passages, starting)
-            with closing(each_page):
-                for picture, marks in each_page:
+            pages = begun_in_time(asked["pages"])
+            with closing(draw_each(original, asked["suffix"], pages, passages)) as each_page:
+                for page, picture, marks in each_page:
                     if picture is None:
-                        _send(replies, {})
+                        _send(replies, {"finished": page})
                     else:
                         boxes = [
                             [key, [[b.x0, b.y0, b.x1, b.y1] for b in found]]
                             for key, found in marks.items()
                         ]
                         size = {"width": picture.width, "height": picture.height}
-                        _send(replies, {**size, "marks": boxes}, picture.image)
+                        _send(replies, {"finished": page, **size, "marks": boxes}, picture.image)
                     if _memory() > MOST_MEMORY:
                         return
-                    if first_page_at and time.monotonic() - first_page_at > STEP_SECONDS:
-                        done = False
-                        break
         except Exception as exc:
             _send(replies, {"failed": f"{type(exc).__name__} while opening the file"})
         else:

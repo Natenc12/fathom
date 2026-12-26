@@ -74,10 +74,9 @@ pictures of pages and slides for the window.
   again. The 16 MB stream limit also covers ASCII85 decoding.
 - **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
   responsive.
-- **A deck leaves memory after each step of drawing.** Pictures are drawn twelve pages at a time, and
-  each step opens the deck again. python-pptx's objects refer to each other, so an opened deck, with
-  every image in it, would stay in memory until Python next looked for such loops. Each step asks for
-  that before it ends.
+- **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
+  process keeps the file open between those steps, and lets it go when another file comes or when the
+  process ends. A few pictures are packed side by side while the next page is drawn.
 - **Pages are drawn in a process of their own.** Drawing runs other people's code on other people's
   files, so one page can crash it, never end or ask for all the Mac's memory. The helper sends the file
   to a small Python process and gets pictures back; that process ends itself when a page takes over 20

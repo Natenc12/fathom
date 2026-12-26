@@ -41,12 +41,11 @@ from gct.ingest import apart, pictures
 
 real = pictures.draw_each
 
-def draw_each(original, suffix, pages, passages, starting):
+def draw_each(original, suffix, pages, passages):
     for page in pages:
         if page in {stops_at!r}:
-            starting(page)
             {how}
-        yield from real(original, suffix, [page], passages, starting)
+        yield from real(original, suffix, [page], passages)
         if page == {ends_after}:
             os.abort()
 
@@ -99,6 +98,56 @@ def test_a_slide_that_stops_the_drawing_costs_only_its_own_picture(
     assert drawn(library, document_id) == [1, 3, 5]
     assert library.picture_state(document_id) == "drawn"
     assert pictures.fill_some(library) == 0
+
+
+def test_slides_still_being_packed_when_a_later_one_stops_the_drawing_are_drawn_again(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    opened = tmp_path / "opened.txt"
+    used = Drawer(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            f"""
+import os, time
+from gct.ingest import apart, pictures
+
+paint, pack, open_deck = pictures._paint_slide, pictures._picture, pictures.Presentation
+
+def paint_slide(image, slide, frame):
+    if slide.shapes.title.text.endswith("slide 4"):
+        os.abort()
+    paint(image, slide, frame)
+
+def pack_slowly(number, image):
+    time.sleep(0.2)
+    return pack(number, image)
+
+def open_and_say(file):
+    with open({str(opened)!r}, "a") as said:
+        said.write("opened\\n")
+    return open_deck(file)
+
+pictures._paint_slide, pictures._picture = paint_slide, pack_slowly
+pictures.Presentation = open_and_say
+pictures.MOST_PACKED_AT_ONCE = 4
+os.process_cpu_count = lambda: 4
+apart.main()
+""",
+        ]
+    )
+    monkeypatch.setattr(pictures, "_drawer", used)
+    monkeypatch.setattr(pictures, "PAGES_PER_STEP", 2)
+    first = add_deck(library, class_id, tmp_path)
+    assert drawn(library, first) == [1, 2, 3, 5]
+    assert opened.read_text().count("opened") == 2, "once for each process, not for each step"
+
+    monkeypatch.setattr(pictures, "PAGES_PER_STEP", 12)
+    second = add_deck(library, class_id, tmp_path, "rivers.pptx")
+    assert drawn(library, second) == [1, 2, 3, 5]
+    assert library.picture_state(second) == "drawn"
+    used.stop()
 
 
 def test_a_file_that_keeps_stopping_the_drawing_is_left_without_the_rest_of_its_pictures(
