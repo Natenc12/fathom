@@ -428,7 +428,7 @@ function paragraphsOf(text: string): string[] {
 function linker(now: Workspace, className: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): (text: string) => Child[] {
 	let bracket = -1;
 	return (text) =>
-		text.split(/( *\[\d+\])/).map((piece, at) => {
+		text.split(/((?<! ) *\[\d+\])/).map((piece, at) => {
 			if (at % 2 === 0) {
 				return piece;
 			}
