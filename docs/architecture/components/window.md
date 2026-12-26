@@ -653,7 +653,10 @@ it needs and draws what comes back.
   is in while the student is somewhere else is told in a notice that names the class, with Open, which goes
   there. The class, and the chat, say New in the list, and in the row's name for a screen reader, until it
   is opened. A question that failed or was stopped, and files that were refused or stopped, keep their own
-  words. The marks are not kept over a quit. (`ready` and `toldReady` in `desktop/renderer/workspace.ts`)
+  words. The marks are not kept over a quit. A notice that a file was not added stays when more is told or
+  something is deleted: new words go into it, or beside a newer Undo, and its time starts again. It holds
+  three messages at most. Files that are ready make room first, since the list marks them, then the oldest.
+  (`ready`, `toldReady` and `withPart` in `desktop/renderer/workspace.ts`)
 - **Every chat opens while an answer is on its way.** The chat being answered is put aside as it is, and is
   back with its question, its unsaved answers and its place when it is opened again. A question in a new
   chat has a row with its words meanwhile. The answer, a failure and a stopped question go to the chat the

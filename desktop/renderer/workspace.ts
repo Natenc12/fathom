@@ -83,6 +83,13 @@ export interface Toast {
 	holds?: number;
 	fromDrop?: string;
 	opens?: number[];
+	parts?: Part[];
+}
+
+interface Part {
+	words: string;
+	refused?: true;
+	ready?: number;
 }
 
 interface ReadyChat {
@@ -1092,10 +1099,7 @@ function toldReady(step: Step, ready: Omit<Ready, "id" | "place">): Step {
 	const place = what !== "files" && now.chosen === className && now.tab === "ask" ? "another chat" : apart(className);
 	const item: Ready = { ...ready, id, place };
 	const others = now.ready.filter((each) => what !== "files" || each.what !== what || each.className !== className);
-	const told = toasted({ ...now, ticket: id, ready: [...others, item] }, readyText(item), undefined, undoWindow);
-	const before = noticesOf(now);
-	const workspace = withNotices(told.workspace, noticesOf(told.workspace).map((each) => (before.includes(each) ? each : { ...each, opens: [...(each.opens ?? []), id] })));
-	return joined(step, { ...told, workspace });
+	return joined(step, toasted({ ...now, ticket: id, ready: [...others, item] }, readyText(item), undefined, undoWindow, { ready: id }));
 }
 
 function filesReady(before: Workspace, step: Step): Step {
@@ -1122,7 +1126,7 @@ function readyMoved(now: Workspace, change: (ready: Ready) => Ready): Workspace 
 	return now.ready.reduce((left, was) => {
 		const changed = change(was);
 		const is = was.place === apart(was.className) ? { ...changed, place: apart(changed.className) } : changed;
-		const notices = noticesOf(left).map((each) => (each.opens?.includes(was.id) === true ? { ...each, text: each.text.replace(readyText(was), () => readyText(is)) } : each));
+		const notices = noticesOf(left).map((each) => (each.opens?.includes(was.id) === true ? { ...each, text: each.text.replace(readyText(was), () => readyText(is)), parts: partsOf(each).map((part) => (part.ready === was.id ? { ...part, words: readyText(is) } : part)) } : each));
 		return withNotices({ ...left, ready: left.ready.map((each) => (each === was ? is : each)) }, notices);
 	}, now);
 }
@@ -2492,7 +2496,7 @@ export function heldByAttention(now: Workspace): boolean | undefined {
 }
 
 function withNotice(now: Workspace, toast: Toast): Workspace {
-	const above = noticesOf(now).filter((each) => each.undo !== undefined);
+	const above = noticesOf(now).filter((each) => each.undo !== undefined || namesRefused(each));
 	return withNotices(now, [...above, toast.undo !== undefined && heldByAttention(now) === true ? { ...toast, attended: true } : toast]);
 }
 
@@ -2522,6 +2526,28 @@ export function offeredLast(now: Workspace): Toast | undefined {
 
 function saidBeside(toast: Toast, words: string): Toast {
 	return toast.text.includes(words) ? toast : reworded({ ...toast, name: toast.name ?? toast.text }, `${sentence(toast.text)} ${words}`);
+}
+
+const partsAtMost = 3;
+
+function partsOf({ text, parts = [] }: Toast): Part[] {
+	return parts.filter(({ words }) => text.includes(words));
+}
+
+function namesRefused(toast: Toast): boolean {
+	return partsOf(toast).some((each) => each.refused === true);
+}
+
+function withPart(toast: Toast, part: Part): Toast {
+	if (toast.undo !== undefined && part.refused === undefined && part.ready === undefined) {
+		return saidBeside(toast, part.words);
+	}
+	const parts = [...partsOf(toast).filter(({ words }) => words !== part.words), part];
+	const goes = parts.length > partsAtMost ? (parts.slice(0, -1).find((each) => each.ready !== undefined) ?? parts[0]) : undefined;
+	const { name, ...said } = saidBeside(toast, part.words);
+	const left = goes === undefined ? said : { ...said, text: withoutText(said.text, goes.words) };
+	const opens = [...(toast.opens ?? []), ...(part.ready === undefined ? [] : [part.ready])].filter((id) => id !== goes?.ready);
+	return { ...left, ...(toast.undo === undefined ? {} : { name }), ...(toast.opens === undefined && opens.length === 0 ? {} : { opens }), parts: parts.filter((each) => each !== goes) };
 }
 
 function attended(now: Workspace, on: boolean): Step {
@@ -2580,13 +2606,18 @@ function undone(now: Workspace, toast: Toast): Step {
 	return heldLonger(withNotices(restored, noticesOf(restored).map((each) => (each.id === inside.id ? saidBeside(each, `${label} comes back with it.`) : each))), (each) => each.id === inside.id);
 }
 
-function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo === undefined ? noticeWindow : undoWindow): Step {
-	const beside = undo === undefined ? offeredLast(now) : undefined;
+function standsBeside(now: Workspace): Toast | undefined {
+	return offeredLast(now) ?? noticesOf(now).findLast(namesRefused);
+}
+
+function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo === undefined ? noticeWindow : undoWindow, about: Omit<Part, "words"> = {}): Step {
+	const beside = undo === undefined ? standsBeside(now) : undefined;
+	const part = { words: text, ...about };
 	if (beside !== undefined) {
-		return heldLonger(withNotices(now, noticesOf(now).map((each) => (each === beside ? saidBeside(each, text) : each))), (each) => each.id === beside.id);
+		return heldLonger(withNotices(now, noticesOf(now).map((each) => (each === beside ? withPart(each, part) : each))), (each) => each.id === beside.id);
 	}
 	const id = now.ticket + 1;
-	return { workspace: withNotice({ ...now, ticket: id }, { id, text, undo }), requests: [{ call: "hold", id, ms }] };
+	return { workspace: withNotice({ ...now, ticket: id }, { id, text, undo, ...(undo === undefined ? { parts: [part] } : {}), ...(about.ready === undefined ? {} : { opens: [about.ready] }) }), requests: [{ call: "hold", id, ms }] };
 }
 
 function awayFrom(now: Workspace, className: string, conversation?: number): string {
@@ -2627,7 +2658,7 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 	if (request.call === "stopReview" && request.work === "start") {
 		const className = now.review.stopped.find((each) => each.stopping === request)?.className;
 		const place = className === undefined || (now.chosen === className && now.tab === "review") ? "" : ` in ${apart(className)}`;
-		const words = `Fathom could not stop ${reviewWaitsFor(now) === undefined ? `writing questions${place}. Press Stop writing` : `the review${place}. Press Cancel`} to try again.`;
+		const words = `Fathom could not stop ${reviewWaitsFor(now) === undefined ? `writing questions${place}. Press Stop writing to try again.` : `the review${place}. Try again.`}`;
 		const review = writingAgain(now.review, request, words);
 		return review === undefined ? { workspace: now } : toldIn({ ...now, review }, words);
 	}
@@ -2650,7 +2681,8 @@ function refusedStops(now: Workspace): string[] {
 function takenBack(before: Workspace, message: Message, now: Workspace): string[] {
 	const still = refusedStops(now);
 	const refused = refusedStops(before).filter((words) => !still.includes(words));
-	const opened = before.ready.filter(({ id }) => !now.ready.some((each) => each.id === id)).map(readyText);
+	const readyNow = now.ready.map(readyText);
+	const opened = before.ready.map(readyText).filter((words) => !readyNow.includes(words));
 	return [...refused, ...stoppedBefore(before, message, now), ...visited(before, now), ...opened, ...waitedFor(before, message, now), ...questionsNotBack(before, now)];
 }
 
@@ -2701,11 +2733,15 @@ function withoutWords(notices: Toast[], old: string[]): Toast[] {
 	return old.reduce((left, words) => left.flatMap((each) => unsaid(each, words)), notices);
 }
 
+function withoutText(text: string, words: string): string {
+	return text.startsWith(`${words} `) ? text.slice(words.length + 1) : text.replace(` ${words}`, "");
+}
+
 function unsaid(toast: Toast, words: string): Toast[] {
 	if (toast.text === words) {
 		return [];
 	}
-	const text = toast.text.replace(` ${words}`, "");
+	const text = withoutText(toast.text, words);
 	return [text === toast.text ? toast : { ...toast, text: text === `${toast.name ?? ""}.` ? (toast.name ?? text) : text }];
 }
 
@@ -3306,7 +3342,7 @@ function dropWordsGone(before: Workspace, message: Message, now: Workspace): str
 
 function dropSays(now: Workspace, message: string): Step {
 	const { workspace, requests } = toasted(now, message);
-	const id = offeredLast(now)?.id ?? workspace.toast?.id;
+	const id = standsBeside(now)?.id ?? workspace.toast?.id;
 	return { workspace: withNotices(workspace, noticesOf(workspace).map((each) => (each.id === id ? { ...each, fromDrop: message } : each))), requests: requests ?? [] };
 }
 
@@ -3325,7 +3361,7 @@ function sayRefused(now: Workspace, { className, batch, steps }: Importing, view
 	}
 	const what = refused.length === 1 && only !== undefined ? `\u201c${apart(only)}\u201d was` : `${String(refused.length)} files were`;
 	const text = `${view.shown === "problem" ? "Not every file was" : `${what} not`} added to ${apart(className)}. See Files in that class.`;
-	return toasted({ ...now, saidWithTheList: text }, text, undefined, undoWindow);
+	return toasted({ ...now, saidWithTheList: text }, text, undefined, undoWindow, { refused: true });
 }
 
 function dropped(now: Workspace, paths: string[]): Step {
@@ -5068,7 +5104,8 @@ function noticeWords(was: Toast | undefined, is: Toast, ends: boolean, old: stri
 	if (was === undefined) {
 		return is.undo === undefined ? is.text : `${sentence(is.text)} ${undoIsThere}`;
 	}
-	const left = withoutWords([was], old)[0]?.text ?? "";
+	const madeRoom = partsOf(was).flatMap(({ words }) => (is.text.includes(words) ? [] : [words]));
+	const left = withoutWords([was], [...old, ...madeRoom])[0]?.text ?? "";
 	if (is.text === left) {
 		return undefined;
 	}
@@ -5191,7 +5228,7 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 	const old = [...takenBack(before, message, now), ...dropWordsGone(before, message, now)];
 	const changed = noticesOf(now).flatMap((is) => {
 		const was = noticesOf(before).find((each) => each.id === is.id);
-		const words = is.opens === was?.opens ? noticeWords(was, is, endsSomething(message), old) : undefined;
+		const words = is.opens?.some((id) => was?.opens?.includes(id) !== true) !== true ? noticeWords(was, is, endsSomething(message), old) : undefined;
 		return words === undefined || (message.kind === "imported" && words === now.saidWithTheList) ? [] : [{ id: is.id, words, told: words === is.told }];
 	});
 	if (outcome === undefined && files === undefined && changed.length === 0) {
