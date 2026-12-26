@@ -749,9 +749,10 @@ test("Enter pressed again after a new name, Delete or Move to does not send the 
 			await page.waitFor(`${rating} === undefined`);
 			await nothingSent(`Delete on a chat, right-clicked with the cursor ${where}`);
 			await page.click(q(".toast-undo"));
+			await page.evaluate(`window.__before = ${q(".toast")}`);
 			await rightClick(rating, cursorAt, "Move to another class");
 			await pressEnter(5);
-			await page.waitFor(byText(".toast-text", "Moved \u201cHow is a rating curve built (Hydrology"));
+			await page.waitFor(`${q(".toast")} !== window.__before && /^Moved .How is a rating curve built .+ to Cell Biology/.test(${q(".toast-text")}?.textContent)`);
 			await nothingSent(`Move to on a chat, right-clicked with the cursor ${where}`);
 		}
 
