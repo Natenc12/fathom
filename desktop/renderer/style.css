@@ -4971,6 +4971,7 @@ button.page-tile:hover {
 	align-items: flex-start;
 	gap: 8px;
 	margin-top: 12px;
+	container-type: inline-size;
 }
 
 .try-form {
@@ -4998,6 +4999,26 @@ button.page-tile:hover {
 	height: 36px;
 	min-height: 0;
 	white-space: nowrap;
+}
+
+.try .stop-check::after {
+	display: none;
+}
+
+@container (width < 420px) {
+	.try .stop-check {
+		flex: none;
+		width: 36px;
+		padding: 0;
+	}
+
+	.try .stop-check::after {
+		display: block;
+	}
+
+	.try .stop-words {
+		display: none;
+	}
 }
 
 .try-result {

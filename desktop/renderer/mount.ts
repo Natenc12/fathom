@@ -1336,6 +1336,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				waitsInReview = inside(held, ".review-screen");
 			}
 			const reply = held?.closest?.(".reply") ?? null;
+			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
 			const leavesBox = inside(held, ".toast, .aims");
@@ -1413,6 +1414,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				if (cursor() === null && place !== null) {
 					rest(place);
 				}
+			}
+			if (cursor() === null && stopsIn !== null) {
+				stopsIn.querySelector(".tryi, [data-adds]")?.focus({ preventScroll: true });
+				owed = cursor() === null ? owed : undefined;
 			}
 			const answer = reply?.querySelector(".worked-answer") ?? null;
 			if (cursor() === null && answer !== null) {

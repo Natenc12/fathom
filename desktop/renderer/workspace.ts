@@ -1927,7 +1927,15 @@ function refusedStops(now: Workspace): string[] {
 function withoutOldRefusals(before: Workspace, now: Workspace): Workspace {
 	const still = refusedStops(now);
 	const old = refusedStops(before).filter((words) => !still.includes(words));
-	return old.length === 0 ? now : withNotices(now, noticesOf(now).flatMap((toast) => old.reduce<Toast[]>((left, words) => left.flatMap((each) => unsaid(each, words)), [toast])));
+	return old.length === 0 ? now : withoutWords(now, old);
+}
+
+function withoutWords(now: Workspace, old: readonly string[]): Workspace {
+	return withNotices(now, noticesOf(now).flatMap((toast) => old.reduce<Toast[]>((left, words) => left.flatMap((each) => unsaid(each, words)), [toast])));
+}
+
+function checkStopped(where: string): string {
+	return `Stopped. Your answer${where} was not checked.`;
 }
 
 function unsaid(toast: Toast, words: string): Toast[] {
@@ -2950,7 +2958,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return waitForClass(now);
 			}
 			return {
-				workspace: withWorked(now, chosen, message.reply, { ...here, typed: message.answer, attempt: { view: undefined } }),
+				workspace: withWorked(withoutWords(now, ["", ` in ${apart(chosen)}`, " in another chat"].map(checkStopped)), chosen, message.reply, { ...here, typed: message.answer, attempt: { view: undefined } }),
 				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: said.savedIndex + 1, answer: given }],
 			};
 		}
@@ -2975,7 +2983,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			if (message.view.shown === "cancelled") {
 				const back = { ...now, worked: { ...now.worked, [key]: { ...here, trying: true, attempt: undefined } } };
-				return toasted(back, `Stopped. Your answer${awayFrom(now, message.className, message.conversation)} was not checked.`);
+				return toasted(back, checkStopped(awayFrom(now, message.className, message.conversation)));
 			}
 			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, attempt: { view: message.view } } } } };
 		}

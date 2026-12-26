@@ -7914,6 +7914,10 @@ test("stop: checking the answer to a worked example or a practice problem can be
 		assert.deepEqual([box(stopped), toastWords(stopped)], ["0.2 million", ["Stopped. Your answer was not checked."]]);
 		assert.equal(withClass(view(stopped), "try-result").length, 0);
 		assert.equal(run(stopped, { kind: "check", reply: 0, answer: "0.2 million" }).requests[0]?.call, "checkAnswer");
+		const again = run(stopped, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+		assert.deepEqual(toastWords(again), [], "a new check takes the notice away");
+		const elsewhere = run(stopping.workspace, { kind: "tab", tab: "files" }, verdict({ shown: "cancelled" }), { kind: "tab", tab: "ask" }, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+		assert.deepEqual(toastWords(elsewhere), [], "also when it was given on another screen");
 		assert.deepEqual(toastWords(run(stopping.workspace, { kind: "fresh" }, verdict({ shown: "cancelled" })).workspace), ["Stopped. Your answer in another chat was not checked."]);
 		assert.deepEqual(toastWords(run(stopping.workspace, { kind: "tab", tab: "files" }, verdict({ shown: "cancelled" })).workspace), ["Stopped. Your answer in Hydrology was not checked."]);
 		const right = run(stopping.workspace, verdict({ shown: "checked", verdict: "correct", feedback: "" })).workspace;

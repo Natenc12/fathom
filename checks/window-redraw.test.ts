@@ -1252,6 +1252,114 @@ test("a Stop that is refused comes back with a word, for an answer, a check, a q
 	);
 });
 
+test("Stop checking and the Stop beside Add to Review take no other button's place, leave room for the answer, and never lose the cursor when the work ends", { skip }, async (t: TestContext) => {
+	const [tryBox, check, stopCheck] = [q(".tryi"), q(".check-button"), q(".try .stop-check")];
+	const calls = (page: WindowPage): Promise<string> => page.evaluate("__called.join()");
+	const openExample = async (page: WindowPage): Promise<void> => {
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [1] });
+			tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is 8 million times 0.02?"), steps: [part("Multiply.")], answer: part("0.16 million") }; return view; };
+			window.__called = [];
+			tutor.checkAnswer = () => { __called.push("check"); return new Promise((done) => { window.__checked = done; }); };
+			tutor.stopCheckAnswer = () => { __called.push("stop"); __checked({ shown: "cancelled" }); return Promise.resolve(); };
+		})()`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is lost?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".work-out"));
+		await page.click(q(".work-out"));
+		await page.waitFor(cursorOn(tryBox));
+		await page.type("0.2 million");
+	};
+	const startAdding = async (page: WindowPage): Promise<void> => {
+		await page.evaluate("tutor.addReview = () => new Promise((done) => { window.__added = done; })");
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".answer-acts [data-adds]"));
+		await page.click(q(".answer-acts [data-adds]"));
+		await page.waitFor(q(".answer-acts .stop-check"));
+	};
+	for (const secondCounts of [2, 1]) {
+		await t.test(`two presses at one point, the second counting as ${String(secondCounts)}`, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await openExample(page);
+				const { x, y } = await page.centreOf(check);
+				await page.pressAt(x, y);
+				await page.waitFor(stopCheck);
+				await page.pressAt(x, y, secondCounts);
+				await page.wait(100);
+				assert.equal(await calls(page), "check", "a double click on Check does not stop the check");
+				const stop = await page.centreOf(stopCheck);
+				await page.wait(800);
+				await page.pressAt(stop.x, stop.y);
+				await page.waitFor(`${stopCheck} === null`);
+				await page.pressAt(stop.x, stop.y, secondCounts);
+				await page.wait(100);
+				assert.equal(await calls(page), "check,stop", "a double click on Stop checking does not check again");
+			}),
+		);
+	}
+	await t.test("a double click on Check with a verdict at once checks once", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openExample(page);
+			await page.evaluate("tutor.checkAnswer = () => { __called.push('check'); return Promise.resolve({ shown: 'checked', verdict: 'not yet', feedback: '' }); }");
+			const { x, y } = await page.centreOf(check);
+			await page.pressAt(x, y);
+			await page.waitFor(q(".try-result"));
+			await page.pressAt(x, y, 2);
+			await page.wait(100);
+			assert.equal(await calls(page), "check");
+		}),
+	);
+	for (const width of [760, 400, 380]) {
+		await t.test(`the typed answer can be read during a check, ${String(width)} px wide`, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await openExample(page);
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: false });
+				await page.wait(100);
+				const place = `JSON.stringify([${q(".try-form")}.offsetHeight, ${q(".try-form")}.getBoundingClientRect().top])`;
+				const before = await page.evaluate<string>(place);
+				await page.click(check);
+				await page.waitFor(stopCheck);
+				assert.equal(await page.evaluate<boolean>(`${tryBox}.scrollWidth <= ${tryBox}.clientWidth && ${tryBox}.clientWidth > 24 + 60`), true, `the box is ${String(await page.evaluate<number>(`${tryBox}.clientWidth`))} px`);
+				assert.equal(await page.evaluate<string>(`${stopCheck}.getAttribute("aria-label")`), "Stop checking");
+				assert.equal(await page.evaluate<string>(place), before, "the page does not jump");
+			}),
+		);
+	}
+	for (const [verdict, lands] of [["not yet", tryBox], ["correct", q(".worked-answer")]] as const) {
+		await t.test(`the cursor on Stop checking when the verdict is ${verdict}`, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await openExample(page);
+				await page.click(q(".show-answer, .reveal"));
+				await page.click(check);
+				await page.waitFor(stopCheck);
+				await page.evaluate(`${stopCheck}.focus()`);
+				await page.evaluate(`__checked({ shown: "checked", verdict: "${verdict}", feedback: "" })`);
+				await page.waitFor(q(".try-result"));
+				assert.equal(await page.evaluate<boolean>(cursorOn(lands)), true);
+			}),
+		);
+	}
+	await t.test("a question added to Review leaves nothing under a late press, and the cursor on its button", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await startAdding(page);
+			const others = "[...document.querySelectorAll('.answer-acts button:not(.stop-check)')].map((each) => Math.round(each.getBoundingClientRect().left)).join()";
+			const [during, stop] = [await page.evaluate<string>(others), await page.centreOf(q(".answer-acts .stop-check"))];
+			await page.evaluate(`${q(".answer-acts .stop-check")}.focus()`);
+			await page.evaluate("__added({ shown: 'added', className: 'Hydrology', added: true })");
+			await page.waitFor(`${q(".answer-acts .stop-check")} === null`);
+			assert.equal(await page.evaluate<boolean>(cursorOn(q(".answer-acts [data-adds]"))), true);
+			assert.equal(await page.evaluate<string>(others), during, "the other buttons stay where they were");
+			assert.equal(await page.evaluate<boolean>(`document.elementFromPoint(${String(stop.x)}, ${String(stop.y)}).closest("button") === null`), true);
+		}),
+	);
+});
+
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
