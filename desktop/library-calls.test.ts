@@ -415,9 +415,10 @@ test("Show library in Finder shows the file the helper uses, and says so when th
 	await asked({ reply: { ok: true, result: { file, exists: true }, error: null } });
 	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } });
 	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } }, false);
+	await asked({ reply: { ok: true, result: { file, exists: false, missing: 7 }, error: null } }, false);
 	await asked({ stopped: stoppedWorking });
 
-	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, missing, stoppedWorking]);
+	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, missing, noLibraryYet, stoppedWorking]);
 });
 
 test("someone is new only with no library in Fathom's folder, none in the home folder and none named", (t) => {
