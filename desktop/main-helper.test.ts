@@ -68,6 +68,21 @@ for (const [when, scripts, graces] of [
 	});
 }
 
+test("half a character in a question reaches the helper as a replacement mark, because the library cannot save it, and a whole emoji stays", { timeout: 20_000 }, async () => {
+	const helper = new Helper(
+		standIn(`
+			require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+				const { id, op, question, files } = JSON.parse(line);
+				op === "quit" ? process.exit(0) : process.stdout.write(JSON.stringify({ id, type: "reply", ok: true, result: { question, files }, error: null }) + "\\n");
+			});
+		`),
+		() => undefined,
+	);
+	const answer = await helper.request({ op: "ask", question: "Why \ud83d? \u{1f30a}", files: ["\udc00a"] });
+	await helper.stop();
+	assert.deepEqual("reply" in answer && answer.reply.result, { question: "Why \ufffd? \u{1f30a}", files: ["\ufffda"] });
+});
+
 test("quitting tells the helper so before its input closes, so a delete behind slow work is saved and not lost", { timeout: 20_000 }, async () => {
 	const helper = new Helper(
 		standIn(`
