@@ -373,18 +373,22 @@ async function connect(address: string): Promise<Connection> {
 }
 
 async function firstPageOnceItAnswers(port: string): Promise<string> {
-	const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
-	const target = targets.find((each) => each.type === "page");
-	if (target === undefined) {
-		throw new Error("Chrome opened no page to drive");
+	const listed = async (): Promise<string | undefined> => {
+		const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
+		return targets.find((each) => each.type === "page")?.webSocketDebuggerUrl;
+	};
+	let address = await listed();
+	while (address === undefined) {
+		await wait(50);
+		address = await listed();
 	}
-	const page = await connect(target.webSocketDebuggerUrl);
+	const page = await connect(address);
 	try {
 		await page.send("Runtime.evaluate", { expression: "1" });
 	} finally {
 		page.close();
 	}
-	return target.webSocketDebuggerUrl;
+	return address;
 }
 
 async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: ScrollBars | undefined, program: string, patienceMs: number): Promise<Browser> {
@@ -452,13 +456,20 @@ async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: 
 	}
 }
 
+function messagesOf(error: unknown): string {
+	if (error instanceof AggregateError) {
+		return [error.message, ...error.errors.slice(1).map(messagesOf)].join(": ");
+	}
+	return error instanceof Error ? error.message : String(error);
+}
+
 export async function startBrowser(t: Pick<TestContext, "after">, size = usualSize, scrollBars?: ScrollBars, { program, patienceMs } = usualStart): Promise<Browser> {
 	const failures: string[] = [];
 	for (const patience of patienceMs) {
 		try {
 			return await startOnce(t, size, scrollBars, program, patience);
 		} catch (error) {
-			const failure = `Start ${String(failures.length + 1)} of ${String(patienceMs.length)}: ${error instanceof Error ? error.message : String(error)}`;
+			const failure = `Start ${String(failures.length + 1)} of ${String(patienceMs.length)}: ${messagesOf(error)}`;
 			process.stderr.write(`${failure}\n`);
 			failures.push(failure);
 		}

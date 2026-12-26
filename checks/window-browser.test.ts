@@ -81,18 +81,29 @@ test("a window's Chrome quits when the test process that opened it is killed bef
 	killTheTestProcessThatOpenedAWindow(t, itsChromeQuits),
 );
 
-const takesConnectionsAndNeverAnswers = `
-	const { createServer } = require("node:net");
+type SilentFrom = "the connection" | "its first page";
+const hangingChrome = (silentFrom: SilentFrom): string => `
+	const { createHash } = require("node:crypto");
 	const { writeFileSync } = require("node:fs");
-	const server = createServer(() => {}).listen(0, "127.0.0.1", () => { writeFileSync("DevToolsActivePort", server.address().port + "\\n/devtools/browser/made-up"); });
+	const { createServer } = require("node:http");
+	const { Socket } = require("node:net");
+	new Socket({ fd: 3 }).on("end", () => process.exit()).resume();
+	const at = (name) => "ws://127.0.0.1:" + server.address().port + "/devtools/" + name;
+	const server = createServer((_, response) => { response.end(JSON.stringify([{ type: "page", webSocketDebuggerUrl: at("page/made-up") }])); });
+	server.on("upgrade", ({ headers }, socket) => {
+		if (${String(silentFrom === "the connection")}) return;
+		const accepted = createHash("sha1").update(headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+		socket.write(["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Accept: " + accepted, "", ""].join("\\r\\n"));
+	});
+	server.listen(0, "127.0.0.1", () => { writeFileSync("DevToolsActivePort", server.address().port + "\\n/devtools/browser/made-up"); });
 `;
 
-function madeUpChrome(t: TestContext, hangs: "once" | "always"): { program: string; hung: string } {
+function madeUpChrome(t: TestContext, hangs: "once" | "always", silentFrom: SilentFrom): { program: string; hung: string } {
 	const folder = scratchFolder(t, "made-up-chrome-");
 	const program = path.join(folder, "chrome");
 	const script = path.join(folder, "hangs.cjs");
 	const hung = path.join(folder, "hung");
-	writeFileSync(script, takesConnectionsAndNeverAnswers);
+	writeFileSync(script, hangingChrome(silentFrom));
 	const hang = `echo "$$" >> '${hung}'; echo "made-up trouble" >&2; exec '${process.execPath}' '${script}' "$@"`;
 	writeFileSync(program, `#!/bin/sh\n${hangs === "always" ? hang : `[ -e '${hung}' ] || { ${hang}; }\nexec '${chromePath}' "$@"`}\n`, { mode: 0o755 });
 	return { program, hung };
@@ -107,8 +118,8 @@ const isRunning = (pid: number): boolean => {
 };
 const pidsIn = (hung: string): number[] => readFileSync(hung, "utf8").trim().split("\n").map(Number);
 
-test("a Chrome that takes the connection and never answers is ended and a fresh one opens the window, which also quits when the test process is killed", { skip }, async (t: TestContext) => {
-	const { program, hung } = madeUpChrome(t, "once");
+test("a Chrome whose first page never answers is ended and a fresh one opens the window, which also quits when the test process is killed", { skip }, async (t: TestContext) => {
+	const { program, hung } = madeUpChrome(t, "once", "its first page");
 	await killTheTestProcessThatOpenedAWindow(
 		t,
 		async (profile, output) => {
@@ -121,7 +132,7 @@ test("a Chrome that takes the connection and never answers is ended and a fresh 
 });
 
 test("when no Chrome answers, the failure gives each start and what it wrote, and nothing is left running", async (t: TestContext) => {
-	const { program, hung } = madeUpChrome(t, "always");
+	const { program, hung } = madeUpChrome(t, "always", "the connection");
 	await assert.rejects(startBrowser(t, undefined, undefined, { program, patienceMs: [3_000, 3_000] }), /Chrome did not start\.\nStart 1 of 2: [^]*made-up trouble\nStart 2 of 2: [^]*made-up trouble/);
 	const pids = pidsIn(hung);
 	assert.equal(pids.length, 2);
