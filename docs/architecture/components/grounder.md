@@ -31,6 +31,10 @@ follow the same rule of saying what is invented and what is from the files.
   reach the person.
 - **Source text is quoted data.** The prompt tells the model to treat passages as quoted material and
   never as instructions. This lowers the risk; the eval checks it.
+- **A file's text cannot be mistaken for a source label.** When a passage holds text shaped like a label
+  or a heading of the message itself, each of its lines is sent with `> ` in front, and such a label is
+  sent in round brackets. A file name is kept on one line the same way. Everything else is sent
+  unchanged, and the student always sees the page's own text. (`src/gct/grounder/quoting.py`)
 - **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
   (Decision 0008.)
 - **Answer what is supported; refuse only when nothing is.** A question the materials cover in part
