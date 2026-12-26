@@ -107,7 +107,7 @@ export function draftsFile(folder: string): string {
 
 function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { draftOf: (className: string, newName: string | undefined) => void } {
 	const file = draftsFile(folder);
-	let waiting: { save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
+	let waiting: { drafts: Drafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
 	const write = (drafts: Drafts): void => {
 		const others = Object.entries(savedIn(file, isDrafts)).filter(([each]) => each !== library);
 		const typed = Object.entries(drafts).filter(([, draft]) => draft.trim() !== "");
@@ -124,14 +124,14 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 				const save = (): void => {
 					clearTimeout(waiting?.timer);
 					try {
-						write(drafts);
+						write(waiting?.drafts ?? drafts);
 						waiting = undefined;
 						resolve();
 					} catch (error) {
 						reject(error instanceof Error ? error : new Error(String(error)));
 					}
 				};
-				waiting = { save, replaced: resolve, timer: setTimeout(save, saveDelay) };
+				waiting = { drafts, save, replaced: resolve, timer: setTimeout(save, saveDelay) };
 			}),
 		drafts: () => {
 			saveDrafts();
@@ -139,10 +139,15 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 		},
 		saveDrafts,
 		draftOf: (className, newName) => {
-			saveDrafts();
-			const { [className]: draft, ...others } = savedIn(file, isDrafts)[library] ?? {};
-			if (draft !== undefined) {
-				write(newName === undefined ? others : { ...others, [newName]: draft });
+			const followed = (drafts: Drafts): Drafts => {
+				const { [className]: draft, ...others } = drafts;
+				return draft === undefined || newName === undefined ? others : { ...others, [newName]: draft };
+			};
+			if (waiting === undefined) {
+				write(followed(savedIn(file, isDrafts)[library] ?? {}));
+			} else {
+				waiting.drafts = followed(waiting.drafts);
+				saveDrafts();
 			}
 		},
 	};

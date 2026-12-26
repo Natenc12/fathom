@@ -336,7 +336,8 @@ export interface FailedAsk {
 	signedOut?: boolean;
 	fromAnswer?: boolean;
 	followUp?: boolean;
-	leftByQuit?: { files: string[]; withoutFiles: string };
+	picked: string[];
+	leftByQuit?: { withoutFiles: string };
 	unseen: boolean;
 }
 
@@ -702,7 +703,7 @@ function withoutFailed(now: Workspace, className: string, question: string, mode
 	return { ...now, failedAsks: now.failedAsks.filter((each) => !sentAgain(each)) };
 }
 
-function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "id" | "className" | "conversation" | "newChat" | "after" | "unseen">): Workspace {
+function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "id" | "className" | "conversation" | "newChat" | "after" | "picked" | "unseen">): Workspace {
 	const id = now.ticket + 1;
 	const talk = talkOf(now, className);
 	const newChat = talk.conversation === null ? (talk.newChat ?? id) : undefined;
@@ -710,7 +711,7 @@ function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "
 		...now,
 		ticket: id,
 		talks: { ...now.talks, [className]: { ...talk, newChat } },
-		failedAsks: [...now.failedAsks, { ...failed, id, className, conversation: talk.conversation, newChat, after: talk.replies.length, unseen: true }],
+		failedAsks: [...now.failedAsks, { ...failed, id, className, conversation: talk.conversation, newChat, after: talk.replies.length, picked: namesOf(now, className, failed.files), unseen: true }],
 	};
 }
 
@@ -751,24 +752,25 @@ function chatLeaving(now: Workspace, { className, conversation }: { className: s
 	return now.pending.some(({ target }) => target.kind === "chat" && target.className === className && target.conversation === conversation);
 }
 
-function keptFrom(now: Workspace, { className, conversation, question, mode, files, leftByQuit }: KeptQuestion & { leftByQuit?: FailedAsk["leftByQuit"] }): KeptQuestion {
-	const picked = leftByQuit?.files ?? filesOf(now, className).flatMap((file) => (files.includes(file.id) ? [file.filename] : []));
-	return { className, conversation, question, mode, files: picked };
+function namesOf(now: Workspace, className: string, files: string[]): string[] {
+	return filesOf(now, className).flatMap((file) => (files.includes(file.id) ? [file.filename] : []));
 }
 
 function neverSeen(now: Workspace): KeptQuestion | null {
 	const cards = now.failedAsks.filter((each) => !chatLeaving(now, each));
-	const card = cards.find((each) => each.leftByQuit !== undefined) ?? cards.findLast((each) => each.unseen);
+	const kept = ({ className, conversation, question, mode, picked }: FailedAsk): KeptQuestion => ({ className, conversation, question, mode, files: picked });
+	const card = cards.findLast((each) => each.unseen);
 	if (card !== undefined) {
-		return keptFrom(now, card);
+		return kept(card);
 	}
 	for (const [className, { question, files = [], unseen }] of Object.entries(now.guides)) {
 		const { conversation } = talkOf(now, className);
 		if (unseen === true && !chatLeaving(now, { className, conversation })) {
-			return keptFrom(now, { className, conversation, question, mode: "guide", files });
+			return { className, conversation, question, mode: "guide", files: namesOf(now, className, files) };
 		}
 	}
-	return null;
+	const earlier = cards.findLast((each) => each.leftByQuit !== undefined);
+	return earlier === undefined ? null : kept(earlier);
 }
 
 export function unanswered(now: Workspace): KeptQuestion | null {
@@ -782,7 +784,7 @@ export function unanswered(now: Workspace): KeptQuestion | null {
 	if (guide === undefined) {
 		return { className, conversation, question: asking.question, mode: asking.mode ?? "answer", files: asking.picked ?? [] };
 	}
-	return keptFrom(now, { className, conversation, question: guide.question, mode: "guide", files: guide.files ?? [] });
+	return { className, conversation, question: guide.question, mode: "guide", files: namesOf(now, className, guide.files ?? []) };
 }
 
 function untilSeen(now: Workspace): Workspace {
@@ -844,7 +846,8 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 		message: broughtBackWords(now, kept, true, false),
 		mode,
 		files,
-		leftByQuit: { files: kept.files, withoutFiles: broughtBackWords(now, kept, false, false) },
+		picked: kept.files,
+		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
 	return mentioned({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, `Fathom closed before your question in ${className} was answered. Go back to it to try again.`);
@@ -858,7 +861,7 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	const { className, conversation, question, mode } = kept;
 	const noLongerKept: Request = { call: "keepQuestion", question: null };
 	if (!classNamed(now).includes(className)) {
-		return { workspace: now, requests: [noLongerKept] };
+		return { workspace: now, requests: now.pending.some(({ target }) => target.kind === "class" && target.name === className) ? [] : [noLongerKept] };
 	}
 	const picked = filesOf(now, className).filter((file) => kept.files.includes(file.filename));
 	if (elsewhere) {
@@ -876,8 +879,8 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	const typed = draftOf(now, className).trim();
 	if (typed !== "" && typed !== question) {
 		const files = picked.map((file) => file.id);
-		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, leftByQuit: { files: kept.files, withoutFiles: broughtBackWords(now, kept, false, false) } });
-		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => ({ ...each, after: Infinity })) } };
+		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } });
+		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => (each.id === asked.ticket ? { ...each, picked: kept.files, after: Infinity } : each)) } };
 	}
 	return { ...opened, workspace: { ...withDraft(back, className, question), waiting: kept, unseen: undefined, mode } };
 }
@@ -1683,7 +1686,7 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	}
 	const picksRenamed = (names: string[]): string[] => names.map((file) => (file === from ? to : file));
 	const waiting = now.waiting?.className === className ? { ...now.waiting, files: picksRenamed(now.waiting.files) } : now.waiting;
-	const failedAsks = now.failedAsks.map((each) => (each.className === className && each.leftByQuit !== undefined ? { ...each, leftByQuit: { ...each.leftByQuit, files: picksRenamed(each.leftByQuit.files) } } : each));
+	const failedAsks = now.failedAsks.map((each) => (each.className === className ? { ...each, picked: picksRenamed(each.picked) } : each));
 	const shared = duplicate || listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
 	const cited = shared ? now : renamedCitations(now, className, from, to);
 	const map = now.maps[className];

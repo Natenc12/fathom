@@ -5918,6 +5918,10 @@ test("quit after a question failed unseen: neither another answer, another failu
 	const elsewhere = run(failed, { kind: "chat", className: given.hydrology, conversation: 1 }, { kind: "draft", question: "What" }, { kind: "draft", question: "" }).workspace;
 	assert.deepEqual(unanswered(elsewhere), leftByQuit);
 
+	const picked = run(ask(run(inConversation1(), { kind: "aim", className: given.hydrology, id: notesId }).workspace, "And in winter?").workspace, { kind: "home" }, askFailed).workspace;
+	const moved = run(picked, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }).workspace;
+	assert.deepEqual(unanswered(moved), { ...leftByQuit, className: given.cellBiology, conversation: 7, question: "And in winter?", files: ["watershed-notes.pdf"] });
+
 	const twice = run(asking, { kind: "home" }, askFailed).workspace;
 	assert.deepEqual(unanswered(twice), { ...leftByQuit, className: given.cellBiology, question: "What is a cell wall?" }, "the latest comes first");
 	assert.deepEqual(unanswered(pick(twice, given.cellBiology).workspace), leftByQuit);
@@ -6152,6 +6156,14 @@ test("quit while Claude answered: when the person has already opened a class, th
 		const gone = run(back, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
 		assert.equal(unanswered(run(gone, { kind: "closing" }).workspace), null);
 	}
+	const onCard = pick(broughtBack(leftByQuit, pick(loaded, given.cellBiology).workspace).workspace, given.hydrology).workspace;
+	const seen = run(onCard, clicked(unsavedChat(onCard, "What is base flow?"))).workspace;
+	const newer = run(seen, { kind: "pick", className: given.cellBiology }, { kind: "ask", question: "What is a cell wall?" }, { kind: "home" }, askFailed).workspace;
+	assert.equal(unanswered(newer)?.question, "What is a cell wall?", "a failure not seen yet comes before a card that was");
+	assert.deepEqual(unanswered(pick(newer, given.cellBiology).workspace), leftByQuit);
+
+	const deleting = run(pick(loaded, given.cellBiology).workspace, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.deepEqual(broughtBack(leftByQuit, deleting).requests, [], "Undo can still bring the class back");
 	const fresh = pick(broughtBack(leftByQuit, pick(loaded, given.cellBiology).workspace).workspace, given.hydrology).workspace;
 	const opened = run(fresh, clicked(unsavedChat(fresh, "What is base flow?"))).workspace;
 	assert.equal(askAgainButtons(opened).length, 1);

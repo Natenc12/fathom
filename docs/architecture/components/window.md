@@ -172,7 +172,7 @@ it needs and draws what comes back.
   class's saved chats until it is answered or removed. A failure that arrives while another class,
   Home or another tab is open is told in a notice that names the class. Until it has been on screen,
   a failed question is also kept over a quit, like the question described next, whatever else is asked
-  meanwhile. Of several, the latest is kept. Failed questions follow a moved chat and a renamed class,
+  meanwhile. Of several with a card, the latest is kept. Failed questions follow a moved chat and a renamed class,
   go with a deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that
   failed has no card: its try stays in the guide, ready to send, until the guide is closed.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
@@ -189,7 +189,8 @@ it needs and draws what comes back.
   is kept at most, and the one being asked comes first. A Guide me question starts again from the first step. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed. If the person has already opened a class when the question comes
-  back, they stay there, a notice names the question's class, and the question is on such a card. A
+  back, they stay there, a notice names the question's class, and the question is on such a card. (A
+  practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom

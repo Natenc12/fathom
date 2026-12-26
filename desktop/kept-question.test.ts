@@ -129,6 +129,16 @@ test("a class that is deleted takes its question and typed words with it, and on
 	assert.deepEqual(await other.unanswered(chats({})), inNewChat);
 	assert.deepEqual(other.drafts(), { Hydrology: "What is ba", Biology: "What is a cell" });
 
+	const lost = here.keepDrafts({ Cells: "What is a cell", Rocks: "What is basalt" });
+	const refused = t.mock.method(fs, "renameSync", () => {
+		throw new Error("ENOSPC");
+	});
+	here.classGone("Rocks");
+	await assert.rejects(lost);
+	refused.mock.restore();
+	here.saveDrafts();
+	assert.deepEqual(here.drafts(), { Cells: "What is a cell" }, "a save that failed does not bring a deleted class's words back");
+
 	other.classGone("Hydrology");
 	here.classGone("Cells");
 	other.classGone("Biology");
