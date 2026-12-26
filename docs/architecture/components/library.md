@@ -154,6 +154,10 @@ shape.
   are taken, it takes the lowest of those the fewest classes have. A class in the window's Undo
   notice is still in the library, so it still has its number. Version 15 added the number, and gave
   the classes already there theirs in the order of the class list, so each looks as it did before.
+- **Files come in the order of their numbers everywhere.** "Week 2" is before "Week 10" in Files,
+  Review, Map, the message box's file list and `tutor list`, and in which pages Review asks about
+  first. The library sorts them inside SQLite with the rule Map uses (`natural_key`), so no caller
+  sorts for itself.
 - **One definition of current.** Passages marked earlier are left out of both search rankings, of
   preparing search by meaning, of picking passages for review questions and of the course map. That
   rule is written once, in the schema module, and every one of those reads uses it. Review also
