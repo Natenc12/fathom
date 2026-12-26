@@ -3286,15 +3286,17 @@ test("Stop is reached with Tab, puts the question back with the cursor in the bo
 );
 
 test("an answer that takes Stop away from under the cursor leaves the cursor in the message box", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small&askDelay=1500", async (page) => {
+	withWindow(t, "set=small", async (page) => {
 		const stop = q(".stop-answer");
 		await openHydrology(page);
+		await holdReplies(page);
 		await page.click(questionBox);
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(`${stop} !== null`);
 		await page.evaluate(`${stop}.focus()`);
 		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await releaseReply(page);
 		await page.waitFor(`${stop} === null`);
 		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 	}),
