@@ -1941,7 +1941,7 @@ const brokenReplies: BrokenReplies[] = [
 		answer: replying((calls) => calls.listClasses()),
 		good: listed,
 		accepted: { shown: "classes" },
-		problem: { shown: "problem", message: "Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again." },
+		problem: { shown: "problem", message: "Something went wrong and your classes could not be listed. Quit Fathom and open it again." },
 		refused: {
 			classes: notList,
 			...within("classes.0", { "": notRecord, name: notText, "pair pages_cited": notWhole, files: notList }),
