@@ -267,15 +267,16 @@ it needs and draws what comes back.
   file of the same name from another folder takes it off once it is in the class, one for one among files added
   together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
   count of files added is that of the latest lots in the class. Closing Fathom drops the ones
-  waiting; the window tells the bridge which wait each time that changes, so the next start can name them.
+  waiting; the window tells the bridge which wait each time that changes, so the next start can name them with those
+  that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
-  and for what, and Stop is there. Review says the same of an answer or files it waits for, and has Cancel until its
-  first question is there.
+  and for what, and Stop is there. A review that is starting says the same of an answer or files it waits for. Its one
+  button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When
   that Stop does not get through, the lot being read goes on, the waiting files stay out and the notice
@@ -496,7 +497,11 @@ it needs and draws what comes back.
   is quit.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A typed answer is not lost on the way.** What is typed under a worked example or practice problem
-  stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
+  stays with it, and each class keeps its own review with the answer being typed. After Fathom is quit
+  or crashes, the words are back in the box when that chat is opened or Review or a quiz asks that
+  question again, also if they were being checked, until they are graded or erased.
+  A review and a quiz that hold the same question share its words. Typed answers go where their chat or class goes, and with its delete, or that of the question's file, once Undo is over.
+  An answer typed in Guide me is not kept, because the guide itself is not.
   Coming back to a half-typed answer in Review, the cursor is in it, after its last word. The same goes
   for one under an example, or a try in a guide's card, when the cursor was last in it before the chat
   was left, it is in sight and the message box is empty. Otherwise, and always with ⌘L, the cursor is
@@ -506,8 +511,11 @@ it needs and draws what comes back.
   it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
   checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
   it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
-  the review, and stops a check that is still running. If the grade was already saved, a notice says
-  what it was and when the question comes back, and no other review in that class asks it again.
+  the review, and stops what Claude is still doing for it: checking an answer or writing the next
+  question. If the grade was already saved, a notice says what it was and when the question comes
+  back, and no other review in that class asks it again. While the first questions are being written,
+  Stop writing goes back to the start of Review. If that stop is refused, the writing is shown again
+  with its Stop writing, and a notice says so.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
   item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and
@@ -529,8 +537,8 @@ it needs and draws what comes back.
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
   When a Stop button goes because its work ended, a Return pressed in the next moment without typing first is taken as
-  meant for it, so it neither checks an answer again nor sends what is in the box. After Stop checking was
-  pressed it is the same; after an answer was stopped, Return sends the question that came back.
+  meant for it, so it neither checks an answer again, nor starts a review again, nor sends what is in the box. After Stop checking or
+  Stop writing was pressed it is the same; after an answer was stopped, Return sends the question that came back.
   A menu command that needs a class says "Make a class first." and opens the name field when there is
   none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
   While an answer is checked the cursor is in its box, while Review questions are written on the line
@@ -692,6 +700,7 @@ it needs and draws what comes back.
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
   plain page text into the numbered lines the file and source readers share, keeping citation marks.
+- `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
   which copy or when gives none.

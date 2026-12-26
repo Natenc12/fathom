@@ -193,8 +193,8 @@ function busyWindow(library: LibraryCalls): TutorBridge {
 			}
 		}
 	};
-	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
-	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined };
+	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, classGone: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, fileGone: () => undefined };
 	const appearance = { look: () => ({ choice: "system", shown: "light" }) as const, set: () => ({ choice: "system", shown: "light" }) as const, frame: () => ({ sidebar: 264, panel: 360 }), setFrame: () => undefined };
 	const signIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 	const page = pageCalls(library, () => Promise.resolve([]), appearance, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, signIn, questions, nothing);
@@ -392,7 +392,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 
 	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
 	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
-	await calls.stopCheck("Hydrology");
+	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
 	await Promise.all(waitsBehind);
 	assert.deepEqual(await calls.deleteClass("Checked"), { shown: "done" });

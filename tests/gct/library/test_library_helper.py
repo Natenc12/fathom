@@ -616,9 +616,7 @@ def test_the_status_operation_says_what_is_wrong_when_the_search_model_is_missin
 
     assert isinstance(problem, str)
     assert "search model is missing or damaged" in problem
-    assert "replace the app with a new copy" in problem
-    assert "“uv run python -m gct.search.model”" in problem
-    assert problem.endswith("Then open Fathom again.")
+    assert problem.endswith("Replace Fathom with a new copy, then open it again.")
 
 
 def test_the_status_reads_the_search_model_once_however_often_the_window_asks(
@@ -734,6 +732,23 @@ def test_once_it_is_quiet_what_claude_answers_through_is_loaded_if_it_is_used(
     thread.join(WAIT)
 
     assert loaded == loads
+
+
+def test_claude_is_loaded_while_the_window_only_has_quiet_work_done(tmp_path: Path, monkeypatch):
+    """Making a long file ready takes minutes, and a question asked meanwhile would wait for it."""
+    monkeypatch.setattr(helper_module, "QUIET_SECONDS", 0.5)
+    loaded = threading.Event()
+    monkeypatch.setattr(helper_module, "_load_claude", loaded.set)
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+    lines, thread = serving(helper)
+    for _ in range(100):
+        lines.put(b'{"id": 1, "op": "pictures"}')
+        if loaded.wait(0.05):
+            break
+    lines.put(None)
+    thread.join(WAIT)
+
+    assert loaded.is_set()
 
 
 def test_claude_is_not_loaded_while_the_window_asks_for_things_or_after_it_quits(

@@ -159,9 +159,8 @@ def problem(root: Path | None = None) -> str | None:
     except ModelError:
         return (
             "Fathom cannot search your files by meaning yet, because its search model is missing "
-            "or damaged. Questions may miss pages until it is back. If you use the Fathom app, "
-            "replace the app with a new copy. If you start Fathom in Terminal, run “uv run python "
-            "-m gct.search.model” in its folder. Then open Fathom again."
+            "or damaged. Questions may miss pages until it is back. Replace Fathom with a new "
+            "copy, then open it again."
         )
     return None
 
