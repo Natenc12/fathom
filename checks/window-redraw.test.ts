@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
-import { withWindow, type WindowPage } from "./window-browser/browser.ts";
+import type { WindowPage } from "./window-browser/browser.ts";
+import { withWindow } from "./window-browser/one-chrome.ts";
 import {
 	byText,
 	classListShows,
