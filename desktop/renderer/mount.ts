@@ -1112,8 +1112,11 @@ function showLatest(root: PageRoot, now: Workspace, question: { className: strin
 	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
 	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
 	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
-	if (answered && !guiding && questionStarts < chatStarts - 1) {
-		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
+	const answer = last?.querySelector(".answer");
+	const answerStarts = answer?.getBoundingClientRect?.().top ?? 0;
+	const boxStarts = root.querySelector(".composer .box")?.getBoundingClientRect?.().top ?? Infinity;
+	if (answered && !guiding && (questionStarts < chatStarts - 1 || answerStarts + nearTheEnd > boxStarts)) {
+		answer?.scrollIntoView({ block: "nearest" });
 	}
 	if (answered) {
 		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
