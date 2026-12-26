@@ -232,7 +232,6 @@ class ClaudeGeneration:
             return pool.submit(lambda: asyncio.run(self._ask(messages))).result()
 
     def stop(self) -> None:
-        """End the running request from any thread, and send none after it."""
         with self._stopping:
             self._stopped = True
             if self._end_request is not None:
