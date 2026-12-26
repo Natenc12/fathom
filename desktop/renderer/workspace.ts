@@ -534,6 +534,13 @@ export function withDraft(now: Workspace, className: string, draft: string): Wor
 	return { ...now, drafts: Object.fromEntries(draft === "" ? others : [...others, [className, draft]]) };
 }
 
+export function withWords(now: Workspace, className: string, words: string): Workspace {
+	const { waiting } = now;
+	const before = draftOf(now, className);
+	const editsWaiting = waiting?.className === className && waiting.mode !== "practice" && before !== words && before.trim() === waiting.question;
+	return withDraft(editsWaiting ? { ...now, waiting: { ...waiting, edited: true } } : now, className, words);
+}
+
 function inSameChat(failed: FailedAsk, { conversation, newChat }: Talk): boolean {
 	return failed.conversation === conversation && failed.newChat === newChat;
 }
@@ -884,12 +891,12 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 		return conversation === null ? { workspace: back, requests: [...(opened.requests ?? []), noLongerKept] } : { ...opened, workspace: { ...back, waiting: kept, unseen: "practice" } };
 	}
 	const typed = draftOf(now, className).trim();
-	if (typed !== "" && typed !== question) {
+	if (typed !== "" && typed !== question && kept.edited !== true) {
 		const files = picked.map((file) => file.id);
 		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, ...(kept.stopped === undefined ? {} : { stopped: kept.stopped }), leftByQuit: { files: kept.files, withoutFiles: broughtBackWords(now, kept, false, false) } });
 		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => ({ ...each, after: Infinity })) } };
 	}
-	return { ...opened, workspace: { ...withDraft(back, className, question), waiting: kept, unseen: undefined, mode } };
+	return { ...opened, workspace: { ...(typed === "" ? withDraft(back, className, question) : back), waiting: kept, unseen: undefined, mode } };
 }
 
 function sharesWord(typed: string, question: string): boolean {
@@ -2045,7 +2052,9 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	let next: Workspace = { ...step.workspace, failedAsks, worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
 	const { waiting } = now;
 	if (waiting?.className === from && waiting.conversation === number) {
-		next = { ...next, waiting: { ...waiting, className: to, conversation: view.conversation } };
+		const { edited, ...asked } = waiting;
+		const wordsFollow = edited === true && now.chosen === from && talkOf(now, from).conversation === number && draftOf(now, to).trim() === "";
+		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(wordsFollow ? { edited } : {}) } };
 	}
 	const wasOpen = talkOf(now, from).conversation === number;
 	if (wasOpen) {
@@ -2726,7 +2735,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const drafted =
 				message.question === before
 					? now
-					: { ...withDraft(now, chosen, message.question), ...(givenUp ? { waiting: undefined, unseen: undefined } : {}), leftByQuit: typedOver ? undefined : leftByQuit };
+					: { ...withWords(now, chosen, message.question), ...(givenUp ? { waiting: undefined, unseen: undefined } : {}), leftByQuit: typedOver ? undefined : leftByQuit };
 			return hearing(now) ? { workspace: { ...drafted, voice: undefined }, requests: stopsListening(now) } : { workspace: drafted };
 		}
 		case "fresh": {

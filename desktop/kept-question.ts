@@ -29,7 +29,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, chatGone } = value;
+	const { className, conversation, question, mode, files, stopped, chatGone, edited } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -38,7 +38,8 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		Array.isArray(files) &&
 		files.every((file) => typeof file === "string") &&
 		(stopped === undefined || stopped === true) &&
-		(chatGone === undefined || chatGone === true)
+		(chatGone === undefined || chatGone === true) &&
+		(edited === undefined || edited === true)
 	);
 }
 
@@ -144,8 +145,11 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 export function keepingIn(folder: string, library: string, now: () => Date = () => new Date()): Keeping {
 	const file = questionFile(folder);
 	const keep = (question: KeptQuestion | null): void => {
-		const others = Object.entries(savedIn(file, isSaved)).filter(([each]) => each !== library);
-		replace(file, question === null ? others : [...others, [library, { ...question, askedAt: now().toISOString() }]]);
+		const all = savedIn(file, isSaved);
+		const others = Object.entries(all).filter(([each]) => each !== library);
+		const before = all[library];
+		const askedAt = question?.edited === true && before?.question === question.question ? before.askedAt : now().toISOString();
+		replace(file, question === null ? others : [...others, [library, { ...question, askedAt }]]);
 	};
 	return {
 		...draftsIn(folder, library),
