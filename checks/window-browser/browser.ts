@@ -10,7 +10,8 @@ import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 import { scratchFolder } from "../scratch.ts";
 
-export const chromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const onMac = process.platform === "darwin";
+export const chromePath = onMac ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome";
 export const browserMissing = !existsSync(chromePath);
 export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
 
@@ -220,10 +221,12 @@ function startChromeThatQuitsWithThisProcess(chromeArguments: string[], folder: 
 
 export type ScrollBars = "always" | "when-scrolling";
 
+export const hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved = `(() => { const style = document.createElement("style"); style.id = "no-scroll-bars"; style.textContent = "* { scrollbar-width: none; }"; (document.head ?? document.documentElement).append(style); })()`;
+
 const showScrollBars: Record<ScrollBars, string> = { always: "Always", "when-scrolling": "WhenScrolling" };
 
 function firstPageSettingScrollBars(profile: string, scrollBars: ScrollBars | undefined): string[] {
-	if (scrollBars === undefined) {
+	if (scrollBars === undefined || !onMac) {
 		return ["about:blank"];
 	}
 	const setting = showScrollBars[scrollBars];
@@ -320,6 +323,9 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		await send("Page.enable");
 		await send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
 		await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+		if (scrollBars === "when-scrolling" && !onMac) {
+			await send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("readystatechange", () => ${hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved}, { once: true })` });
+		}
 		await send("Page.navigate", { url: `${served.origin}/?${query}` });
 		const page = driveWith(send);
 		await page.waitFor("document.getElementById('app')?.children.length > 0", chromeCeilingMs);
