@@ -10,9 +10,13 @@ import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 import { scratchFolder } from "../scratch.ts";
 
-export const chromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const onMac = process.platform === "darwin";
+export const chromePath = onMac ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome";
 export const browserMissing = !existsSync(chromePath);
-export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
+
+if (browserMissing && process.env["FATHOM_REQUIRE_BROWSER"] === "1") {
+	throw new Error(`Google Chrome is missing at ${chromePath}; the window checks cannot run, and this job requires them.`);
+}
 
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
@@ -159,6 +163,40 @@ const standsStill = (selector: string): string =>
 		look();
 	})`;
 
+const readyForAPress = (selector: string): string =>
+	`new Promise((ready, never) => {
+		const until = performance.now() + ${String(updateCeilingMs)};
+		const moves = (animation, target) => {
+			const moved = animation.effect?.target;
+			return animation.playState === "running" && animation.effect.getComputedTiming().endTime !== Infinity && moved instanceof Element && (moved.contains(target) || target.contains(moved));
+		};
+		const look = () => {
+			try {
+				lookOnce();
+			} catch (error) {
+				never(error);
+			}
+		};
+		const lookOnce = () => {
+			const target = ${selector};
+			target?.scrollIntoView({ block: "nearest" });
+			const { left, top, width, height } = target?.getBoundingClientRect() ?? {};
+			const onTop = target && document.elementFromPoint(left + width / 2, top + height / 2);
+			if (onTop && target.contains(onTop) && !document.getAnimations().some((each) => moves(each, target))) return ready();
+			if (performance.now() > until) return never(new Error(target ? "it is moving, or covered by " + (onTop?.outerHTML.slice(0, 120) ?? "nothing: it is off screen") : "it is not in the window"));
+			requestAnimationFrame(look);
+		};
+		look();
+	})`;
+
+const noteWhereThePressLands = (selector: string): string =>
+	`(() => {
+		window.__pressLandedElsewhere = "nothing in the window";
+		addEventListener("pointerdown", ({ target }) => {
+			window.__pressLandedElsewhere = (${selector})?.contains(target) ? null : target.outerHTML.slice(0, 120);
+		}, { capture: true, once: true });
+	})()`;
+
 function driveWith(send: Send): WindowPage {
 	const evaluate = async <T>(expression: string): Promise<T> => {
 		const result = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { exceptionDetails?: { text: string; exception?: { description?: string } }; result: { value: T } };
@@ -195,8 +233,12 @@ function driveWith(send: Send): WindowPage {
 			await wait(150);
 		},
 		async click(selector) {
+			await evaluate(readyForAPress(selector));
 			const { x, y } = await page.centreOf(selector);
+			await evaluate(noteWhereThePressLands(selector));
 			await page.pressAt(x, y);
+			const landedElsewhere = await evaluate<string | null>("window.__pressLandedElsewhere");
+			if (landedElsewhere !== null) throw new Error(`the press on ${selector} landed on ${landedElsewhere}`);
 		},
 		async type(text) {
 			await send("Input.insertText", { text });
@@ -220,10 +262,12 @@ function startChromeThatQuitsWithThisProcess(chromeArguments: string[], folder: 
 
 export type ScrollBars = "always" | "when-scrolling";
 
+export const hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved = `(() => { const style = document.createElement("style"); style.id = "no-scroll-bars"; style.textContent = "* { scrollbar-width: none; }"; (document.head ?? document.documentElement).append(style); })()`;
+
 const showScrollBars: Record<ScrollBars, string> = { always: "Always", "when-scrolling": "WhenScrolling" };
 
 function firstPageSettingScrollBars(profile: string, scrollBars: ScrollBars | undefined): string[] {
-	if (scrollBars === undefined) {
+	if (scrollBars === undefined || !onMac) {
 		return ["about:blank"];
 	}
 	const setting = showScrollBars[scrollBars];
@@ -232,10 +276,92 @@ function firstPageSettingScrollBars(profile: string, scrollBars: ScrollBars | un
 	return ["-AppleShowScrollBars", setting];
 }
 
-export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }, scrollBars?: ScrollBars): Promise<WindowPage & { close: () => Promise<void> }> {
+export interface Browser {
+	readonly pid: number | undefined;
+	readonly hasQuit: () => boolean;
+	readonly firstPage: () => Promise<string>;
+	readonly newPage: (size: Size) => Promise<{ address: string; discard: () => Promise<void> }>;
+	readonly stop: () => Promise<void>;
+}
+
+interface Size {
+	width: number;
+	height: number;
+}
+
+interface Connection {
+	send: Send;
+	close: () => void;
+}
+
+const usualSize: Size = { width: 1280, height: 800 };
+
+async function connect(address: string): Promise<Connection> {
+	const socket = new WebSocket(address);
+	try {
+		await new Promise((done, fail) => {
+			const timer = setTimeout(() => {
+				fail(new Error(`Chrome did not accept the debugging connection within ${String(chromeCeilingMs / 1000)} seconds`));
+			}, chromeCeilingMs);
+			socket.addEventListener("open", () => {
+				clearTimeout(timer);
+				done(undefined);
+			});
+			socket.addEventListener("error", () => {
+				clearTimeout(timer);
+				fail(new Error("the debugging connection to Chrome failed"));
+			});
+		});
+	} catch (error) {
+		socket.close();
+		throw error;
+	}
+	const pendingReplies = new Map<number, (message: Reply) => void>();
+	const settle = (message: Reply): void => {
+		const pending = pendingReplies.get(message.id ?? -1);
+		pendingReplies.delete(message.id ?? -1);
+		pending?.(message);
+	};
+	socket.addEventListener("message", (event) => {
+		settle(JSON.parse(String(event.data)) as Reply);
+	});
+	socket.addEventListener("close", () => {
+		for (const [id] of pendingReplies) {
+			settle({ id, error: { message: "Chrome closed the debugging connection" } });
+		}
+	});
+	let nextId = 0;
+	const send: Send = (method, params = {}) =>
+		new Promise((done, fail) => {
+			if (socket.readyState !== WebSocket.OPEN) {
+				fail(new Error(`${method}: Chrome closed the debugging connection`));
+				return;
+			}
+			const id = ++nextId;
+			const timer = setTimeout(() => {
+				settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds` } });
+			}, chromeCeilingMs);
+			pendingReplies.set(id, (message) => {
+				clearTimeout(timer);
+				if (message.error !== undefined) {
+					fail(new Error(`${method}: ${message.error.message}`));
+					return;
+				}
+				done(message.result);
+			});
+			socket.send(JSON.stringify({ id, method, params }));
+		});
+	return {
+		send,
+		close: () => {
+			socket.close();
+		},
+	};
+}
+
+export async function startBrowser(t: Pick<TestContext, "after">, size = usualSize, scrollBars?: ScrollBars): Promise<Browser> {
 	const profile = scratchFolder(t, "window-chrome-");
 	const remover = await removeProfileOnceThisProcessEnds(profile);
-	const served = await serveRenderer();
 	const chrome = startChromeThatQuitsWithThisProcess(
 		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
 		profile,
@@ -245,109 +371,121 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 			done();
 		});
 	});
-	const stopBrowser = async (): Promise<void> => {
+	let connected: Connection | undefined;
+	const stop = async (): Promise<void> => {
 		try {
+			connected?.close();
 			chrome.kill("SIGTERM");
 			await Promise.race([exited, wait(3000)]);
 			if (chrome.exitCode === null) chrome.kill("SIGKILL");
-			served.close();
 			await untilNoChromeHelperWritesToProfile(profile);
 			removeProfile(profile);
 		} finally {
 			remover.stdin.destroy();
 		}
 	};
-	let socket: WebSocket | undefined;
-	const pendingReplies = new Map<number, (message: Reply) => void>();
-	const settle = (message: Reply): void => {
-		const pending = pendingReplies.get(message.id ?? -1);
-		pendingReplies.delete(message.id ?? -1);
-		pending?.(message);
-	};
 	try {
 		const portFile = path.join(profile, "DevToolsActivePort");
 		const startedBy = Date.now() + chromeCeilingMs;
 		while (!existsSync(portFile) && Date.now() < startedBy) await wait(50);
-		const [port = ""] = readFileSync(portFile, "utf8").split("\n");
-		const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
-		const target = targets.find((each) => each.type === "page");
-		if (target === undefined) {
-			throw new Error("Chrome opened no page to drive");
-		}
-		const connected = new WebSocket(target.webSocketDebuggerUrl);
-		socket = connected;
-		await new Promise((done, fail) => {
-			const timer = setTimeout(() => {
-				fail(new Error(`Chrome did not accept the debugging connection within ${String(chromeCeilingMs / 1000)} seconds`));
-			}, chromeCeilingMs);
-			connected.addEventListener("open", () => {
-				clearTimeout(timer);
-				done(undefined);
-			});
-			connected.addEventListener("error", () => {
-				clearTimeout(timer);
-				fail(new Error("the debugging connection to Chrome failed"));
-			});
-		});
-		connected.addEventListener("message", (event) => {
-			const message = JSON.parse(String(event.data)) as Reply;
-			settle(message);
-		});
-		connected.addEventListener("close", () => {
-			for (const [id] of pendingReplies) {
-				settle({ id, error: { message: "Chrome closed the debugging connection" } });
-			}
-		});
-		let nextId = 0;
-		const send: Send = (method, params = {}) =>
-			new Promise((done, fail) => {
-				const id = ++nextId;
-				const timer = setTimeout(() => {
-					settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds` } });
-				}, chromeCeilingMs);
-				pendingReplies.set(id, (message) => {
-					clearTimeout(timer);
-					if (message.error !== undefined) {
-						fail(new Error(`${method}: ${message.error.message}`));
-						return;
-					}
-					done(message.result);
-				});
-				connected.send(JSON.stringify({ id, method, params }));
-			});
+		const [port = "", browserPath = ""] = readFileSync(portFile, "utf8").split("\n");
+		const whole = await connect(`ws://127.0.0.1:${port}${browserPath}`);
+		connected = whole;
+		return {
+			pid: chrome.pid,
+			hasQuit: () => chrome.exitCode !== null || chrome.signalCode !== null,
+			async firstPage() {
+				const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
+				const target = targets.find((each) => each.type === "page");
+				if (target === undefined) {
+					throw new Error("Chrome opened no page to drive");
+				}
+				return target.webSocketDebuggerUrl;
+			},
+			async newPage({ width, height }) {
+				const { browserContextId } = (await whole.send("Target.createBrowserContext")) as { browserContextId: string };
+				const discard = async (): Promise<void> => {
+					await whole.send("Target.disposeBrowserContext", { browserContextId });
+				};
+				const { targetId } = (await whole.send("Target.createTarget", { url: "about:blank", browserContextId, width, height })) as { targetId: string };
+				return { address: `ws://127.0.0.1:${port}/devtools/page/${targetId}`, discard };
+			},
+			stop,
+		};
+	} catch (error) {
+		return failedAfterStopping(error, "Chrome did not start", stop);
+	}
+}
 
+export async function failedAfterStopping(error: unknown, otherwise: string, stop: () => Promise<void>): Promise<never> {
+	try {
+		await stop();
+	} catch (stopError) {
+		const failure = error instanceof Error ? error.message : otherwise;
+		throw new AggregateError([error, stopError], `${failure}, and stopping Chrome afterwards failed too`, { cause: stopError });
+	}
+	throw error;
+}
+
+type OpenPage = WindowPage & { close: () => void };
+
+async function showRenderer(address: string, query: string, size: Size, scrollBars: ScrollBars | undefined): Promise<OpenPage> {
+	const served = await serveRenderer();
+	let connected: Connection | undefined;
+	const close = (): void => {
+		connected?.close();
+		served.close();
+	};
+	try {
+		connected = await connect(address);
+		const { send } = connected;
 		await send("Runtime.enable");
 		await send("Page.enable");
 		await send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
 		await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
+		if (scrollBars === "when-scrolling" && !onMac) {
+			await send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("readystatechange", () => ${hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved}, { once: true })` });
+		}
 		await send("Page.navigate", { url: `${served.origin}/?${query}` });
 		const page = driveWith(send);
 		await page.waitFor("document.getElementById('app')?.children.length > 0", chromeCeilingMs);
 		await wait(300);
-		return {
-			...page,
-			close: async () => {
-				connected.close();
-				await stopBrowser();
-			},
-		};
+		return { ...page, close };
 	} catch (error) {
-		socket?.close();
-		try {
-			await stopBrowser();
-		} catch (stopError) {
-			const startFailure = error instanceof Error ? error.message : "Chrome did not start";
-			throw new AggregateError([error, stopError], `${startFailure}, and stopping Chrome afterwards failed too`, { cause: stopError });
-		}
+		close();
 		throw error;
 	}
 }
 
-export async function withWindow<T>(t: Pick<TestContext, "after">, query: string, work: (page: WindowPage) => Promise<T>, size?: { width: number; height: number }, scrollBars?: ScrollBars): Promise<T> {
-	const page = await openWindow(t, query, size, scrollBars);
+export async function openWindow(t: Pick<TestContext, "after">, query: string, size = usualSize, scrollBars?: ScrollBars): Promise<WindowPage & { close: () => Promise<void> }> {
+	const browser = await startBrowser(t, size, scrollBars);
 	try {
-		return await work(page);
-	} finally {
-		await page.close();
+		const page = await showRenderer(await browser.firstPage(), query, size, scrollBars);
+		return {
+			...page,
+			close: async () => {
+				page.close();
+				await browser.stop();
+			},
+		};
+	} catch (error) {
+		return failedAfterStopping(error, "The window did not open", browser.stop);
+	}
+}
+
+export async function openWindowIn(browser: Browser, query: string, size = usualSize, scrollBars?: ScrollBars): Promise<WindowPage & { close: () => Promise<void> }> {
+	const { address, discard } = await browser.newPage(size);
+	try {
+		const page = await showRenderer(address, query, size, scrollBars);
+		return {
+			...page,
+			close: async () => {
+				page.close();
+				await discard();
+			},
+		};
+	} catch (error) {
+		await discard().catch(() => undefined);
+		throw error;
 	}
 }

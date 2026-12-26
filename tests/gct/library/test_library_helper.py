@@ -62,8 +62,8 @@ PPTX_SLIDES = [
 WAIT = 120
 HYDROLOGY = {"class": "Hydrology"}
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
-    "keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. Try again, and if it keeps happening, quit "
+    "Fathom and open it again."
 )
 GEOLOGY = {"class": "Geology"}
 LISTED = "Hydrology\n  groundwater-slides.pptx (2 slides)\n  hydrology-notes.pdf (4 pages)\n"
@@ -387,7 +387,7 @@ def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tm
 
     refused = (
         "Broken.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
-        "PDF. Download it again, or open it and save a fresh copy, then import that."
+        "PDF. Download it again, or open it and save a fresh copy, then add that copy."
     )
     assert reply["error"] == refused
     assert reply["result"] == {
@@ -691,6 +691,61 @@ def test_where_claude_answers_the_status_asks_its_program_whether_it_is_signed_i
     monkeypatch.setattr(helper_module, "claude_program", lambda: str(program))
 
     assert checked_claude_state() == SignInState("signed-out")
+
+
+@pytest.mark.parametrize(("provider", "loads"), [("claude", ["loaded"]), ("standin", [])])
+def test_once_it_is_quiet_what_claude_answers_through_is_loaded_if_it_is_used(
+    tmp_path: Path, monkeypatch, provider: str, loads: list[str]
+):
+    """Else the first question would wait for it."""
+    monkeypatch.setenv("GCT_PROVIDERS", provider)
+    monkeypatch.setattr(helper_module, "QUIET_SECONDS", 0.01)
+    loaded: list[str] = []
+    monkeypatch.setattr(helper_module, "sdk_installed", lambda: loaded.append("loaded"))
+    done = threading.Event()
+    load = helper_module._load_claude
+    monkeypatch.setattr(helper_module, "_load_claude", lambda: (load(), done.set()))
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+    lines, thread = serving(helper)
+    assert done.wait(WAIT)
+    lines.put(None)
+    thread.join(WAIT)
+
+    assert loaded == loads
+
+
+def test_claude_is_not_loaded_while_the_window_asks_for_things_or_after_it_quits(
+    tmp_path: Path, monkeypatch
+):
+    """Loading it takes most of a second, in which a click would wait."""
+    loaded: list[int] = []
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+
+    class Asked:
+        def __init__(self, *turns: str) -> None:
+            self.turns = list(turns)
+            self.taken = 0
+
+        def get(self, timeout: float) -> bool:
+            turn = self.turns.pop(0)
+            self.taken += 1
+            if turn == "still answering":
+                helper._pending.add(1)
+            if turn == "answered":
+                helper._pending.clear()
+            if turn in ("still answering", "answered"):
+                raise queue.Empty
+            return turn == "asks"
+
+    monkeypatch.setattr(helper_module, "_load_claude", lambda: loaded.append(asked.taken))
+
+    asked = Asked("asks", "asks", "still answering", "still answering", "asks", "answered")
+    helper._load_claude_when_quiet(asked)
+    assert loaded == [6]
+
+    asked = Asked("asks", "still answering", "quits")
+    helper._load_claude_when_quiet(asked)
+    assert loaded == [6]
 
 
 class SlowCheck:
@@ -1047,8 +1102,55 @@ def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(
     assert code == 1
     assert stopped["ok"] is False
     assert stopped["error"] == err.strip()
-    assert str(stopped["error"]).startswith(f"This tutor runs from the git worktree {fake_sandbox}")
+    assert str(stopped["error"]).startswith(
+        f"This copy of Fathom runs from the git worktree {fake_sandbox}"
+    )
     assert result(request("conversations", **HYDROLOGY))["conversations"] == []
+
+
+def test_a_library_whose_disk_is_missing_says_to_connect_it_before_anything_else(tmp_path: Path):
+    library = tmp_path / "not connected" / "lib.sqlite3"
+    request = in_process(cli._place(str(library)), StandInGeneration)
+    missing = "because its folder is missing. If it is on another disk, connect the disk, then "
+
+    assert request("list")["error"] == (
+        f"There is no library at {library}, {missing}quit Fathom and open it again."
+    )
+    assert request("add-class", name="Hydrology")["error"] == (
+        f"Could not open {library}, {missing}try again."
+    )
+    library.parent.mkdir()
+    assert request("list")["error"] == (
+        f"There is no library at {library}. Make a class to start a new one."
+    )
+
+
+@pytest.mark.parametrize("locked", ["the file", "its folder"])
+def test_a_library_fathom_may_not_read_says_to_give_permission(tmp_path: Path, locked: str):
+    if os.geteuid() == 0:
+        pytest.skip("root can read a locked file")
+    library = tmp_path / "study" / "lib.sqlite3"
+    library.parent.mkdir()
+    with Library(library) as opened:
+        opened.create_class("Hydrology")
+    target = library if locked == "the file" else library.parent
+    request = in_process(cli._place(str(library)), StandInGeneration)
+
+    target.chmod(0)
+    try:
+        listed, made = request("list"), request("add-class", name="Geology")
+        shown = result(request("library-file"))
+    finally:
+        target.chmod(0o700)
+
+    wanted = (
+        f"Fathom does not have permission to open {target}. Allow it in Finder (File > Get Info, "
+        "Sharing & Permissions) or in System Settings (Privacy & Security, Files & Folders), "
+        "then quit Fathom and open it again."
+    )
+    assert (listed["error"], made["error"]) == (wanted, wanted)
+    assert locked == "the file" or shown["missing"] == wanted
+    assert [each["name"] for each in result(request("list"))["classes"]] == ["Hydrology"]
 
 
 def test_from_a_sandbox_the_helper_does_not_open_the_library_in_the_owners_home(

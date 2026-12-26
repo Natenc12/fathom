@@ -28,6 +28,10 @@ closed on.
 - **Isolation on.** The window runs with its own context, without Node access, and with the sandbox
   on. New windows are refused, and navigation outside the app's own page is blocked. This keeps a
   compromised page from reaching the file system.
+- **The page gets only what it uses.** Of all the permissions a web page can ask for, it may only copy
+  text; the microphone belongs to the separate voice listener. Before the page opens, its connections
+  are pointed at an address that answers nothing and no name is looked up, because everything it shows comes from the app
+  itself and its content policy does not cover every kind of connection.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
@@ -67,6 +71,11 @@ closed on.
   Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
   If the question changed during this check, Fathom leaves the new entry alone.
   (`desktop/kept-question.ts`)
+- **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
+  with the words for each of its classes. The page hands them over as they change; Fathom writes them
+  once typing pauses for half a second, and at once when it closes. A save that failed is tried again
+  when Fathom closes. The page asks for them before it
+  first draws. Words of a class the library no longer lists are dropped. (`desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is

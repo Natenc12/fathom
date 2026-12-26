@@ -31,8 +31,15 @@ carries runs, and that a class is still there after the helper restarts.
   library.
 - **The proof starts the app's Python from a copy moved out of the build folder.** A built app does
   not open inside a git worktree, so its checks run where a person would open it.
+- **Electron's developer switches are off in the built app.** Electron ships with switches meant for
+  developers. The build turns off the three that Fathom does not need, and the app ignores the two
+  debugging options that have no such switch. That changes signed code, so the build signs the app
+  again, for this Mac only (an ad hoc signature, not notarized). The signature now covers the whole
+  app, so macOS may treat a build with changed contents as a new app and ask for the microphone and
+  speech recognition again.
 - **The built app is not opened by an automated run.** Opening it would show a window on the owner's
-  screen, so tests run without one.
+  screen, so tests run without one. The proof does start its Electron, in a copy whose own code is
+  swapped for a few lines that open no window, because a wrongly signed app would not start at all.
 - **Parts of this are not unit-tested.** The build, clean and proof scripts have no test file of their
   own; the proof run is their check.
 
@@ -42,9 +49,10 @@ carries runs, and that a class is still there after the helper restarts.
 - `desktop/packaging/clean-build.ts`: builds the app from a fresh clone of the code git tracks, moves the
   clone, and checks the built app still passes its proof. A build whose checks fail leaves the earlier app as it was.
 - `desktop/packaging/prove-app.ts`: runs the proof on the built app.
+- `desktop/packaging/harden.ts`: turns off Electron's developer switches, signs the app and tries starting it.
 - `desktop/packaging/inspect.ts`: checks the built app for forbidden files.
 - `desktop/packaging/layout.ts`: decides which window files ship.
 - `desktop/packaging/model-folder.ts`: refuses a build in a git worktree unless `GCT_MODEL_DIR` is inside its `.work` folder.
 - `desktop/packaging/speech-build.ts`: compiles the voice listener.
-- Tests: `desktop/packaging/inspect.test.ts`, `desktop/packaging/layout.test.ts`,
+- Tests: `desktop/packaging/harden.test.ts`, `desktop/packaging/inspect.test.ts`, `desktop/packaging/layout.test.ts`,
   `desktop/packaging/model-folder.test.ts`, `desktop/packaging/speech-build.test.ts`.

@@ -19,7 +19,7 @@ npm ci
 npm run build-app      # writes dist/Fathom.app
 ```
 
-Building needs a Mac, Node 26 with npm, [uv](https://docs.astral.sh/uv/), and the Xcode Command Line Tools, which compile the speech helper. The first build needs a network connection: it fetches Electron, a Python 3.14 of its own, the locked Python packages and the free local search model. Later builds reuse the caches. The app is built for the Mac that builds it, and it is not signed or notarized.
+Building needs a Mac, Node 26 with npm, [uv](https://docs.astral.sh/uv/), and the Xcode Command Line Tools, which compile the speech helper. The first build needs a network connection: it fetches Electron, a Python 3.14 of its own, the locked Python packages and the free local search model. Later builds reuse the caches. The app is built for the Mac that builds it: it is signed for that Mac only, and not notarized. After a rebuild that changes the app, macOS may ask again whether Fathom may use the microphone and speech recognition. If voice stays silent though both are allowed, turn Fathom off and on again in System Settings, under Privacy & Security.
 
 In the app you can:
 
@@ -29,14 +29,14 @@ In the app you can:
 - keep each class's files on its Files screen;
 - answer the questions due today on the Review tab, and see how each class is doing;
 - open the Map tab for the course map: the topics of your files, in course order, with the pages that cover each;
-- point at an answer, or tab into it, to show its small icon buttons and when the question was asked; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
+- see small icon buttons under the last answer, with when the question was asked, and point at an earlier answer, or tab into it, to show its own; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
 - press Guide me through this under an answer for hints first and the full answer on request;
 - ask in one of three modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), or Worked example (a step-by-step solved problem from your files). Guide me started inside a chat remembers the questions before it;
 - under a worked example, press Practice problem for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
 - open the page or slide a citation number points to, with the passage marked;
 - see each class's saved chats in the sidebar, newest first, and start a new one with + beside the class;
 - copy an answer with its sources, using the Copy icon under it;
-- press Cmd-K to search classes, chats and actions, or to ask a typed question;
+- press Cmd-K to search classes, files, chats and actions, or to ask a typed question;
 - switch between the light and dark look from Cmd-K, or follow the Mac's setting;
 - ask by voice with the microphone button. Voice works only in the built app, and the first press asks for microphone and speech recognition permission. Recognition runs on the Mac and never falls back to a server.
 
@@ -84,7 +84,7 @@ npm run desktop
 
 ## Checks
 
-The checks CI runs are free. None calls Claude or any other answer model. The drive and the tests that search by meaning need the local search model, so fetch it first. Without it the drive fails and those tests skip; CI sets `GCT_REQUIRE_MODEL=1`, which makes them fail instead. The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` need Google Chrome at `/Applications/Google Chrome.app`; they skip without it, and CI sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
+The checks CI runs are free. None calls Claude or any other answer model. The drive and the tests that search by meaning need the local search model, so fetch it first. Without it the drive fails and those tests skip; CI sets `GCT_REQUIRE_MODEL=1`, which makes them fail instead. The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` need Google Chrome, at `/Applications/Google Chrome.app` on a Mac or `/usr/bin/google-chrome` on Linux; they skip without it, and CI sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
 
 ```sh
 uv run ruff check
