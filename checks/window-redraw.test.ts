@@ -511,9 +511,9 @@ test("Guide me: after an answer, a choice, a hint, a try that fails, Stop guidin
 	}),
 );
 
-test("keyboard focus returns to the button that was pressed also when a Guide me step arrives before what it asked for: Next page in Files, Try again on Home", { skip }, (t: TestContext) =>
+test("keyboard focus returns to the button that was pressed also when a Guide me step arrives before what it asked for: Add files in Files, Try again on Home", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2&claude=unknown", async (page) => {
-		const nextPage = q(".source-panel [aria-label='Next page']");
+		const addFiles = q(".add-tile");
 		const tryAgain = q(".claude-foot.unknown .act");
 		const stepPending = q(".chat-row:disabled");
 		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string): Promise<void> => {
@@ -531,16 +531,14 @@ test("keyboard focus returns to the button that was pressed also when a Guide me
 			assert.ok(await page.evaluate<boolean>(`document.activeElement === ${button}`), `${name} has focus again once it is enabled`);
 		};
 		await openChat(page, 2);
-		await openFiles(page);
-		await page.click(q(".file-card"));
-		await page.waitFor(`${nextPage}?.disabled === false`);
 		await page.evaluate(`(() => {
-			const { readPage, status } = tutor;
-			tutor.readPage = (...asked) => new Promise((done) => { window.__answer = () => done(readPage(...asked)); });
+			const { status } = tutor;
+			__harness.chosen = ["/fictional/new-a.pdf"];
+			tutor.importFiles = (className) => new Promise((done) => { window.__answer = () => done({ shown: "done", className, files: [], stopped: false }); });
 			tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); });
 			tutor.guide = (className) => new Promise((done) => { window.__step = () => done({ shown: "hint", className, notice: null, hint: "Reread the page.", citations: [], question: "Which one?", choices: ["Groundwater", "Rain"] }); });
 		})()`);
-		await stepArrivesFirst(q("[aria-label='Guide me through this']"), () => openFiles(page), nextPage, "Next page");
+		await stepArrivesFirst(q("[aria-label='Guide me through this']"), () => openFiles(page), addFiles, "Add files");
 		await stepArrivesFirst(q(".choice"), () => page.click(byText(".nav-row", "Home")), tryAgain, "Try again");
 	}),
 );
@@ -1181,20 +1179,22 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await page.click(cover(1));
 		await page.waitFor(q(".source-panel [aria-label='Next page']:enabled"));
 		await page.click(q(".source-panel [aria-label='Next page']"));
-		const previousPage = cursorOn(q(".source-panel [aria-label='Previous page']"));
-		await page.waitFor(`${previousPage} && ${q(".source-panel [aria-label='Next page']:disabled")} !== null`);
+		const onThePage = cursorOn(q(".source-panel .source-scroll"));
+		await page.waitFor(`${onThePage} && ${q(".source-panel [aria-label='Next page']:disabled")} !== null`);
 		assert.equal(await page.evaluate("document.activeElement.matches(':focus-visible')"), false, "after a press with the mouse no ring shows");
 		await page.tick();
-		assert.equal(await page.evaluate(previousPage), true, "a minute tick does not move the cursor");
+		assert.equal(await page.evaluate(onThePage), true, "a minute tick does not move the cursor");
 		await page.click(q(".source-panel .back"));
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(cursorOn(cover(1))), true, "Close pressed on the last page also puts the cursor back on the file");
 
 		await page.click(cover(1));
 		await page.waitFor(panelOpened);
+		await page.waitFor(q(".source-panel [aria-label='Previous page']:enabled"));
 		await page.evaluate("tutor.readPage = () => new Promise(() => undefined)");
-		await page.click(q(".source-panel [aria-label='Next page']"));
-		assert.equal(await page.evaluate(panelOpened), false, "while the next page loads, Close does not take the cursor, so a second Return on Next page cannot close the file");
+		await page.click(q(".source-panel [aria-label='Previous page']"));
+		await page.waitFor(`${q(".source-panel [aria-live]")}.textContent.startsWith("Page 1 of ")`);
+		assert.equal(await page.evaluate(panelOpened), false, "while the next page loads, Close does not take the cursor, so a second Return on the page button cannot close the file");
 	});
 	await withWindow(t, "set=small", async (page) => {
 		await openMapTopic(page);
@@ -1917,16 +1917,65 @@ test("after Send is pressed with the mouse, the next question can be typed at on
 	}),
 );
 
-test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small", async (page) => {
+test("page keys and scrolling work together in the file and source readers: after a click on the page, and after a page arrow goes off under the cursor, where Enter does not turn back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		const area = q(".source-panel .source-scroll");
+		const box = q(".source-panel [name=page]");
+		const next = q(".source-panel [aria-label='Next page']");
+		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
+		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
+			await page.evaluate(`${area}.scrollTo(0, 0)`);
+			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
+			await page.waitFor(`${area}.scrollTop > 0`);
+		};
+		const readers: [string, () => Promise<void>, string][] = [
+			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],
+			["source", async () => { await openChat(page, 3); await page.click(q(".replies > li .cite")); await page.waitFor(`${q(".page-picture")} !== null`); }, ".reader-label"],
+		];
+		await page.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 420, deviceScaleFactor: 1, mobile: false });
+		for (const [name, open, words] of readers) {
+			await open();
+			await page.waitFor(sidebarsRest);
+			await page.click(q(words));
+			assert.equal(await page.evaluate(cursorOn(area)), true, `${name}: a click on the page puts the cursor there`);
+			await scrolls("ArrowDown", 40);
+			await scrolls("Space", 32, " ");
+			await page.key("Home", "Home", 36);
+			await page.waitFor(shows(1));
+			await page.key("ArrowRight", "ArrowRight", 39);
+			await page.waitFor(shows(2));
+
+			await page.evaluate(`${next}.focus()`);
+			for (const number of [3, 4, 5]) {
+				await page.key("ArrowRight", "ArrowRight", 39);
+				await page.waitFor(shows(number));
+			}
+			assert.equal(await page.evaluate(cursorOn(next)), true, `${name}: Next keeps the cursor while pages load`);
+			await page.key("End", "End", 35);
+			await page.waitFor(`${next}.disabled && ${cursorOn(area)}`);
+			await press(page, "Enter", "Enter", "\r");
+			await press(page, "Enter", "Enter", "\r");
+			assert.equal(await page.evaluate(shows(12)), true, `${name}: Enter on the last page does not turn back`);
+			await page.key("ArrowLeft", "ArrowLeft", 37);
+			await page.waitFor(shows(11));
+			await pressEsc(page);
+			await page.waitFor(`${q(".source-panel")} === null`);
+		}
+	}),
+);
+
+test("keyboard focus returns to Try again after the check it asked for ends and the button comes back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&claude=unknown", async (page) => {
 		await openFiles(page);
-		await page.click(q(".file-card"));
-		await page.waitFor("document.querySelector('.source-panel [aria-label=\"Next page\"]') !== null && document.querySelector('.source-body') !== null");
-		const next = "document.querySelector('.source-panel [aria-label=\"Next page\"]')";
-		await page.click(next);
-		await page.waitFor(`${next}.disabled === false && document.querySelector('.source-body') !== null`);
+		const again = q(".claude-foot.unknown .act");
+		await page.waitFor(`${again}?.disabled === false`);
+		await page.evaluate("(() => { const { status } = tutor; tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); }); })()");
+		await page.click(again);
+		await page.waitFor(`window.__answer !== undefined && ${again}.disabled`);
+		await page.evaluate("__answer()");
+		await page.waitFor(`!${again}.disabled`);
 		await page.wait(300);
-		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${next}`), true, "Next page has focus again once it is enabled");
+		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${again}`), true, "Try again has focus again once it is enabled");
 	}),
 );
 
