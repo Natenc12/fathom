@@ -116,8 +116,18 @@ it needs and draws what comes back.
   its scroll position. (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
-  for seven seconds after both have left. A notice without a button is said beside an Undo, not in its
-  place. Whenever an Undo goes unpressed, its delete is sent then, also when the window closes. Adding files to a class first sends a file delete waiting
+  for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
+  own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
+  holds them all. Three show in full where there is room, and the rest are scrolled to. A notice without
+  a button is said beside the newest Undo on offer, not in its place. Whenever an Undo goes unpressed, its delete
+  is sent then, also when the window closes. A class's delete is sent after those waiting inside it.
+  Undo of a chat in a class deleted since brings it back with the class. Undo of a move is not offered
+  while the chat was moved on or deleted, or the class it came from was deleted; it comes back, with its
+  full time, if that is undone. The library gives chat numbers out again, so a notice points to the
+  notice of its chat's next move and never looks a chat up by its number. A class's delete waits until
+  a chat that Undo moves out of it is out; if the move is refused, the class's Undo has its full time
+  again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
+  name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals or the
   way accents are stored, because the library refuses names that read the same. Anything that has Claude write
@@ -321,6 +331,16 @@ it needs and draws what comes back.
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
+  files of every class, each file with its class beside it; the class's name also narrows files. A
+  word matches at the start of a word or inside one, and letters scattered through a name do not
+  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
+  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
+  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  Search stays open with the typed words. Among equal matches the open
+  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
+  `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, and a class that its new name has moved. A hidden list that comes back shows the
