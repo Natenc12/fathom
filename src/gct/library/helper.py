@@ -801,7 +801,7 @@ class Helper:
         unfinished = adding.unfinished()
         picked = request.optional_texts("files")
         if picked is None:
-            files, waiting = None, adding_here or bool(held & unfinished)
+            files, waiting = None, adding_here
             nothing_yet = held <= unfinished
         else:
             files = [each for each in picked if each not in unfinished]
