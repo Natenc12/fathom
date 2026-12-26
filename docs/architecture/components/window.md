@@ -67,6 +67,20 @@ it needs and draws what comes back.
   the source again when it is next opened, so the new picture shows once it is drawn. If that asking
   meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
   could not be drawn again is not asked for any more.
+- **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
+  80": a number past either end opens the nearest page, and anything else gives way to the page on
+  show. While the cursor is in the panel and not in a text field, the left and right arrows and Page
+  Up and Page Down turn pages, and Home and End go to the ends. A held key
+  waits for each page to show. In the file reader one page is fetched at a time, and quick presses go
+  straight to the page they add up to. In the source reader each press asks for its page at once, so
+  a page still to be drawn holds up no other.
+  Previous and Next are off only at the ends of the file, not while a page loads. A click on the
+  page puts the cursor there, and so does a page arrow that goes off under it, not on the other
+  arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
+  A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
+  the picture above the text. The helper sends the picture along only when it is already drawn, so
+  the text never waits for a drawing. A page opened before that shows its text alone, and its picture
+  the next time it is opened or turned to.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
@@ -280,7 +294,7 @@ it needs and draws what comes back.
   chooses.
   (`desktop/renderer/mount.ts`)
 - **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
-  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  row, the neighbour of a deleted one, what Undo brought back, the answer shown or
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
