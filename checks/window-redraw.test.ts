@@ -1018,7 +1018,7 @@ test("Enter pressed again after a new name, Delete or Move to does not send the 
 			await page.click(q(".toast-undo"));
 			await rightClick(rating, cursorAt, "Move to another class");
 			await pressEnter(5);
-			await page.waitFor(byText(".toast-text", "Moved to Cell Biology"));
+			await page.waitFor(byText(".toast-text", "Moved \u201cHow is a rating curve built (Hydrology"));
 			await nothingSent(`Move to on a chat, right-clicked with the cursor ${where}`);
 		}
 
@@ -1504,15 +1504,49 @@ test("a notice that goes from under the cursor leaves it on what Undo brought ba
 		const files = q(".files-head h2");
 		await openFiles(page);
 		await chooseByKey(page, chatMore, "Delete");
-		await page.evaluate("(() => { const move = tutor.moveConversation; tutor.moveConversation = (...given) => new Promise((moved) => { window.__moved = () => { moved(move(...given)); }; }); })()");
-		await chooseByKey(page, chatMore, "Move to another class");
-		await enter(page);
 		await page.evaluate(`${undoButton}.focus()`);
 		await hideList();
-		await page.evaluate(`${undoButton}.focus()`);
-		await page.evaluate("window.__moved()");
-		await page.waitFor(cursorOn(files));
-		assert.deepEqual(await deletesSent(page), ["deleteConversation"], "the delete is final once another notice takes the place of its Undo");
+		await pressByKey(page, undoButton);
+		assert.equal(await page.evaluate(cursorOn(files)), true, "Undo on Files with the class list hidden");
+	}),
+);
+
+test("several Undo notices stand one above the other, the newest lowest, each with a name of its own and in reach of Tab, and undoing one leaves the others as they are", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await shortNotices(page);
+		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.class[data-chosen] .chat-row')].map((each) => each.textContent)");
+		const [first = "", second = ""] = names;
+		const undoOf = (name: string): string => q(`[aria-label="Undo: Deleted “${name}”"]`);
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${undoOf(first)}.focus()`);
+		await page.evaluate(`(() => {
+			window.__first = ${undoOf(first)}.closest(".toast");
+			window.__said = [];
+			new MutationObserver((changes) => { for (const each of changes) window.__said.push(...[...each.addedNodes].map((node) => node.textContent), ...(each.type === "characterData" ? [each.target.data] : [])); }).observe(document.querySelector(".toasts"), { childList: true, subtree: true, characterData: true });
+		})()`);
+		await page.evaluate(`${chatMore}.click()`);
+		await page.waitFor(q(".popup"));
+		await page.evaluate(`${undoOf(first)}.focus()`);
+		await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+		await page.waitFor(undoOf(second));
+		assert.equal(await page.evaluate(`${undoOf(first)}.closest(".toast") === window.__first`), true, "the first is the same element");
+		assert.deepEqual(await page.evaluate("window.__said.length"), 1, "only the new notice is added to the page, so only it is read out");
+		assert.equal(await page.evaluate(`window.__said[0].includes(${JSON.stringify(second)})`), true);
+		assert.equal(await page.evaluate("document.querySelectorAll('.toast [role=status]').length === 2 && document.querySelector('.toasts').closest('[role=status], [aria-live]') === null"), true, "each notice is read by itself");
+		assert.equal(await page.evaluate(`${undoOf(first)}.getBoundingClientRect().bottom <= ${undoOf(second)}.closest(".toast").getBoundingClientRect().top`), true);
+
+		await page.evaluate(`${undoOf(second)}.focus()`);
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(undoOf(first))), true, "Tab goes on to the older one");
+		await page.wait(3 * noticeTime);
+		assert.equal(await page.evaluate("document.querySelectorAll('.toast').length"), 2, "the cursor on one holds both");
+		await enter(page);
+		await page.waitFor(cursorAt(".chat-item", first));
+		assert.equal(await page.evaluate(`${undoOf(second)} !== null`), true, "the other keeps its Undo");
+		assert.deepEqual(await deletesSent(page), []);
+		await page.waitFor(`${q(".toast")} === null`);
+		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
 	}),
 );
 

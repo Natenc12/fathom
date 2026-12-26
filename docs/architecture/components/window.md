@@ -156,8 +156,18 @@ it needs and draws what comes back.
   (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
-  for seven seconds after both have left. A notice without a button is said beside an Undo, not in its
-  place. Whenever an Undo goes unpressed, its delete is sent then, also when the window closes. Adding files to a class first sends a file delete waiting
+  for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
+  own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
+  holds them all. Three show in full where there is room, and the rest are scrolled to. A notice without
+  a button is said beside the newest Undo on offer, not in its place. Whenever an Undo goes unpressed, its delete
+  is sent then, also when the window closes. A class's delete is sent after those waiting inside it.
+  Undo of a chat in a class deleted since brings it back with the class. Undo of a move is not offered
+  while the chat was moved on or deleted, or the class it came from was deleted; it comes back, with its
+  full time, if that is undone. The library gives chat numbers out again, so a notice points to the
+  notice of its chat's next move and never looks a chat up by its number. A class's delete waits until
+  a chat that Undo moves out of it is out; if the move is refused, the class's Undo has its full time
+  again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
+  name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals,
   because the library refuses names that differ only in capitals. Anything that has Claude write
