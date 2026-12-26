@@ -15,9 +15,18 @@ import tracemalloc
 import zipfile
 import zlib
 
+import pypdfium2 as pdfium
 import pytest
 from pypdf import PdfReader, PdfWriter, get_configuration
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    IndirectObject,
+    NameObject,
+    NullObject,
+    NumberObject,
+)
 
 import gct.ingest.parse as parse_mod
 from gct.ingest.parse import ParsedUnit, ParseError, _slide_notes, parse_file
@@ -58,6 +67,60 @@ class TestPdfHappyPath:
         units = parse_file(path)
 
         assert [u.page_or_slide for u in units] == [1, 3]
+
+    @pytest.mark.parametrize("nested", [False, True])
+    @pytest.mark.parametrize("found_there", ["nothing", "null", "a number", "an empty page"])
+    def test_a_page_that_cannot_be_found_keeps_its_number_as_it_does_where_pages_are_drawn(
+        self, pdf_factory, found_there, nested
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Fourth"])
+        _lose_third_page(path, found_there, nested)
+        counted = []
+
+        units = parse_file(path, read=lambda number, total: counted.append((number, total)))
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [
+            (1, "First"),
+            (2, "Second"),
+            (4, "Fourth"),
+        ]
+        assert counted == [(1, 4), (2, 4), (4, 4)]
+        with pdfium.PdfDocument(path) as drawn:
+            assert len(drawn) == 4
+            for unit in units:
+                text = drawn[unit.page_or_slide - 1].get_textpage().get_text_range()
+                assert text.strip() == unit.text.strip()
+
+    def test_an_empty_part_of_the_list_of_pages_counts_as_the_page_it_is_drawn_as(
+        self, pdf_factory
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Third"])
+        writer = PdfWriter(clone_from=path)
+        empty = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Pages")}))
+        pages = writer.root_object["/Pages"]
+        pages["/Kids"].insert(1, empty)
+        pages[NameObject("/Count")] = NumberObject(3)
+        writer.write(path)
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [(1, "First"), (3, "Third")]
+        with pdfium.PdfDocument(path) as drawn:
+            assert drawn[2].get_textpage().get_text_range().strip() == "Third"
+
+    def test_a_pdf_whose_list_of_pages_never_ends_is_unparseable(self, pdf_factory):
+        path = pdf_factory("circle.pdf", ["First"])
+        writer = PdfWriter(clone_from=path)
+        pages = writer.root_object["/Pages"]
+        inner = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Pages")}))
+        inner.get_object()[NameObject("/Kids")] = ArrayObject([inner])
+        pages["/Kids"].append(inner)
+        writer.write(path)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
 
     def test_unit_never_spans_pages(self, pdf_factory):
         path = pdf_factory("deck.pdf", ["Alpha content", "Beta content"])
@@ -877,6 +940,32 @@ class TestNulSanitization:
 
         # The existing `empty` terminal, not a new failure kind (ADR 0020's taxonomy is closed).
         assert excinfo.value.reason == "empty"
+
+
+def _lose_third_page(path, found_there, nested):
+    writer = PdfWriter(clone_from=path)
+    lost = {
+        "nothing": IndirectObject(9999, 0, writer),
+        "null": NullObject(),
+        "a number": writer._add_object(NumberObject(7)),
+        "an empty page": writer._add_object(DictionaryObject()),
+    }[found_there]
+    pages = writer.root_object["/Pages"]
+    first, second, fourth = pages["/Kids"]
+    kids = [first, second, lost, fourth]
+    if nested:
+        inner = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Pages"),
+                NameObject("/Parent"): writer.root_object.raw_get("/Pages"),
+                NameObject("/Count"): NumberObject(2),
+                NameObject("/Kids"): ArrayObject([second, lost]),
+            }
+        )
+        kids = [first, writer._add_object(inner), fourth]
+    pages[NameObject("/Kids")] = ArrayObject(kids)
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
 
 
 def _pdf_with_character_map(path, page_texts, character_map):
