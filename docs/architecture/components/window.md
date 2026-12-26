@@ -128,7 +128,7 @@ it needs and draws what comes back.
   a chat that Undo moves out of it is out; if the move is refused, the class's Undo has its full time
   again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
   name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
-  in that class. Making a class first sends the waiting delete of a class with that name, and
+  in that class. Making a class, or renaming one, first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals or the
   way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)

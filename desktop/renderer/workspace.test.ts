@@ -4294,6 +4294,8 @@ test("a class renamed to the name of one waiting to be deleted, in the same or o
 		]);
 		assert.deepEqual(noticesOf(step.workspace), []);
 	}
+	const accented = run(inHydrology, { kind: "remove", target: classTarget("Ge\u0301ologie") }, { kind: "rename-start", target: classTarget(given.hydrology) }, { kind: "rename", name: "G\u00e9ologie" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteClass", "renameClass"], "accents stored another way read the same");
 	const other = renamedTo("Rivers");
 	assert.deepEqual(sentDeletes(other.requests), []);
 	assert.equal(offered(other.workspace).length, 1);

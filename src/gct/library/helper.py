@@ -42,6 +42,7 @@ from gct.library.store import (
     ReviewScope,
     SavedCitation,
     SavedFile,
+    UnknownClassError,
     UnknownDocumentError,
     UnknownPassageError,
 )
@@ -1051,6 +1052,8 @@ class Helper:
         class_name = request.text("class")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
+            if target.name.casefold() != class_name.strip().casefold():
+                raise UnknownClassError("That class is not in this library; refresh the list.")
             library.delete_class(target.id)
         return _Reply(result={"class": target.name})
 

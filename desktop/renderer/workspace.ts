@@ -2952,7 +2952,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return waitForClass(now);
 			}
 			if (target.kind === "class") {
-				const taken = (held: Pending): boolean => held.target.kind === "class" && held.target.name.toLowerCase() === next.toLowerCase();
+				const taken = (held: Pending): boolean => held.target.kind === "class" && asRead(held.target.name) === asRead(next);
 				const flushed = commitPending(now, (held) => taken(held) || (busyAnywhere(now) && owner(held.target) === target.name));
 				const sent = changeSent({ ...flushed.workspace, renaming: { target, refused: undefined } }, { renamed: target.name }, "The new name is saved as soon as Fathom finishes what it is doing.");
 				return joined(sent, { workspace: sent.workspace, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] });

@@ -292,6 +292,10 @@ def test_two_classes_that_already_read_the_same_both_stay_usable(
         library.create_class(composed)
         library.create_class(apart)
 
+    assert _ok(request_("delete-class", **{"class": apart})) == {"class": apart}
+    assert request_("delete-class", **{"class": apart})["ok"] is False
+    with Library(path) as library:
+        library.create_class(apart)
     assert _ok(request_("rename-class", **{"class": apart, "name": "Rocks"})) == {"class": "Rocks"}
     assert _ok(request_("rename-class", **{"class": composed, "name": "Maps"})) == {"class": "Maps"}
 

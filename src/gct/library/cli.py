@@ -469,8 +469,8 @@ def _class(library: Library, place: _Place, name: str) -> LibraryClass:
     alike = [found.name for found in classes if class_as_read(found.name) == class_as_read(wanted)]
     if len(alike) > 1:
         raise _Stop(
-            f"More than one class matches {name!r}: {', '.join(alike)}. Type one exactly as it "
-            "is written, capital letters included."
+            f"More than one class matches {name!r}: {', '.join(alike)}. Copy the one you mean "
+            "from this list."
         )
     message = f"There is no class called {name!r} in this library. Its classes are: {names}."
     prefix = f"{class_as_read(wanted)} "

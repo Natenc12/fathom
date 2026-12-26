@@ -440,8 +440,7 @@ def test_an_exact_name_wins_over_one_that_differs_only_in_capitals(
     assert run("ask", "BIO", "How do cells divide?", generator=never) == (
         1,
         "",
-        "More than one class matches 'BIO': Bio, bio. Type one exactly as it is written, capital "
-        "letters included.\n",
+        "More than one class matches 'BIO': Bio, bio. Copy the one you mean from this list.\n",
     )
     assert run("add-class", "Bio", generator=never) == (
         1,
