@@ -165,7 +165,8 @@ def photo() -> io.BytesIO:
 
 
 @pytest.mark.parametrize(
-    ("crop", "read"), [((0, 0), (2000, 1500)), ((0.45, 0.45), (4000, 3000)), ((-1, -1), (2000, 1500))]
+    ("crop", "read"),
+    [((0, 0), (2000, 1500)), ((0.45, 0.45), (4000, 3000)), ((-1, -1), (2000, 1500))],
 )
 def test_a_photo_is_read_only_as_large_as_it_needs_and_looks_the_same(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crop: tuple[float, float], read
