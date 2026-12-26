@@ -4,8 +4,10 @@ import errno
 import hashlib
 import math
 import os
+import re
 import stat
 import threading
+from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, wait
 from contextlib import contextmanager
@@ -15,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
+from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, is_slide_deck
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -33,6 +35,12 @@ MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
 DRAWING_SHARE = 0.5
 UNSEARCHABLE_SHARE = 1 / 4
+NEARLY_EVERY_PAGE = 4 / 5
+FEWEST_REPEATS = 3
+LONGEST_REPEATED = 60
+
+_PAGE_NUMBER = re.compile(r"\W*(?:(?:page|pg|p)\W*)?(\d{1,6}|[ivxlc]+)(?:\W+\d+|\W*of\W*\d+)?\W*")
+_SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
 STOP_CHECK_SECONDS = 0.05
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
@@ -259,6 +267,69 @@ def _draw_pictures(
             return
 
 
+def _roman(number: int) -> str:
+    written = ""
+    for value, letters in ((100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x")):
+        written += letters * (number // value)
+        number %= value
+    return written + ("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix")[number]
+
+
+_ROMAN = {_roman(number): number for number in range(1, 200)}
+
+
+def _page_number(line: str) -> int | None:
+    found = _PAGE_NUMBER.fullmatch(line.casefold()) if len(line) <= LONGEST_REPEATED else None
+    if found is None:
+        return None
+    return int(found[1]) if found[1].isdecimal() else _ROMAN.get(found[1])
+
+
+def _is_scanner_name(line: str) -> bool:
+    return len(line) <= LONGEST_REPEATED and _SCANNER_NAME.fullmatch(line) is not None
+
+
+def _pages_with_only_printed_lines(
+    filename: str, units: list[ParsedUnit]
+) -> tuple[set[int], set[int]]:
+    if is_slide_deck(filename):
+        return set(), set()
+    lines = {
+        unit.page_or_slide: {" ".join(line.split()) for line in unit.text.splitlines()} - {""}
+        for unit in units
+    }
+    enough = max(FEWEST_REPEATS, len(units) * NEARLY_EVERY_PAGE)
+    shifts: Counter[int] = Counter()
+    for page, each in lines.items():
+        numbers = {_page_number(line) for line in each}
+        shifts.update({number - page for number in numbers if number is not None})
+
+    def number_on(page: int, line: str) -> int | None:
+        number = _page_number(line)
+        if number is None or (number != page and shifts[number - page] < enough):
+            return None
+        return number
+
+    words: dict[int, set[str]] = {}
+    like_years: set[int] = set()
+    for page, each in lines.items():
+        known = {line: number_on(page, line) for line in each}
+        words[page] = {
+            line for line, number in known.items() if number is None and not _is_scanner_name(line)
+        }
+        if any(number != page and number >= 1000 for number in known.values() if number):
+            like_years.add(page)
+    repeats = Counter(line for each in words.values() for line in each)
+    stamped = {page for page, each in words.items() if not each} - like_years
+    repeated = {
+        page
+        for page, each in words.items()
+        if sum(len(line) for line in each) <= LONGEST_REPEATED
+        and all(repeats[line] >= enough for line in each)
+    }
+    return stamped, repeated - stamped
+
+
 def _unsearchable(
     snapshot: FileSnapshot,
     count: int,
@@ -267,12 +338,21 @@ def _unsearchable(
 ) -> int:
     enough = count * UNSEARCHABLE_SHARE
     without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
-    if len(without_text) < enough:
+    stamped, repeated = _pages_with_only_printed_lines(snapshot.name, units)
+    if len(without_text) + len(stamped) + len(repeated) < enough:
         return 0
     try:
-        found = _reader.count_with_pictures(snapshot, without_text, stop)
+        found = _reader.count_with_pictures(snapshot, without_text, stop) if without_text else 0
+        scans, covered = (
+            _reader.count_with_pictures(snapshot, pages, stop, covering=True) if pages else 0
+            for pages in (stamped, repeated)
+        )
     except Exception:
         return 0
+    if scans == len(units):
+        empty, kind = RefusalReason.EMPTY, _KINDS[Path(snapshot.name).suffix.lower()]
+        raise _Refusal(empty, _parse_message(empty, snapshot.name, kind))
+    found += scans + covered
     return found if found >= enough else 0
 
 
