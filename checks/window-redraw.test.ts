@@ -2659,6 +2659,29 @@ test("Cmd-Z takes back what came last: words typed after a delete before the del
 	}),
 );
 
+test("taking a file that was not added off the list by keyboard (issue 894) puts the cursor on the next one's button, then on the one before, then on the Files heading", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`(() => {
+			__harness.chosen = ["/a/one.pdf", "/a/two.pdf", "/a/three.pdf"];
+			tutor.importFiles = async (className, paths, batch) => {
+				for (const file of paths) for (const listener of __harness.listeners.progress) listener({ step: "finished", file, imported: false, message: "It cannot be opened.", length: null, batch });
+				return { shown: "done", className, files: paths.map((file) => ({ file, imported: false, message: "It cannot be opened." })), stopped: false };
+			};
+		})()`);
+		await openFiles(page);
+		await page.click(q(".files-head .quiet-button"));
+		const off = (name: string): string => q(`[aria-label='Take ${name}.pdf off the list']`);
+		await page.waitFor(`${off("three")} !== null`);
+		await pressByKey(page, off("two"));
+		assert.equal(await page.evaluate(cursorOn(off("three"))), true, "the next one");
+		await enter(page);
+		assert.equal(await page.evaluate(cursorOn(off("one"))), true, "the one before");
+		await enter(page);
+		assert.equal(await page.evaluate(cursorOn(q(".files-title h2"))), true);
+		assert.equal(await page.evaluate(`${q("[aria-label='Files that were not added']")} === null`), true);
+	}),
+);
+
 test("redo does not bring words typed in another class (issue 894), and brings back words typed in this one", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const box = typedIn(questionBox);

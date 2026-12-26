@@ -2690,6 +2690,10 @@ kbd {
 	line-height: 1.45;
 }
 
+.file.removable {
+	grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+
 .cover {
 	display: grid;
 	place-items: center;

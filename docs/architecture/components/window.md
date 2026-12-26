@@ -255,7 +255,8 @@ it needs and draws what comes back.
   follow a renamed class, wait while the class's delete, or that of one of its files, can still be
   undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
   stopping does, and what was not added then says why. What was not added stays listed in its class until
-  that file is added again or Fathom closes, whatever is added to this or another class meanwhile. A
+  that file is added again, the × on its row takes it off the list or Fathom closes, whatever is added to this or
+  another class meanwhile. After the × the cursor goes to the next row's, and a file taken off is not counted any more. A
   file of the same name from another folder takes it off once it is in the class, one for one among files added
   together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
   count of files added is that of the latest lots in the class. Closing Fathom drops the ones

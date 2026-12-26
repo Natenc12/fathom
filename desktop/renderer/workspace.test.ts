@@ -10690,6 +10690,36 @@ test("Return on a blank class name says that a name is needed, once, and makes t
 	}
 });
 
+test("a file that was not added can be taken off the list on Files, by its own button, is said once and stays off when the adding ends (issue 894)", () => {
+	const paths = ["/a/one.pdf", "/a/two.pdf", "/a/three.pdf"];
+	const finished = (file: string, imported: boolean): Message => ({ kind: "progress", progress: { batch: 1, step: "finished", file, imported, message: imported ? "Added." : `${file} cannot be opened.`, length: imported ? "1 page" : null } });
+	const listed = (now: Workspace): string[] => nodes(view(now), (each) => each.attrs["aria-label"] === "Files that were not added").flatMap((list) => withClass(list, "name").map(texts));
+	const offButton = (now: Workspace, name: string): Node => only(nodes(view(now), (each) => each.attrs["aria-label"] === `Take ${name} off the list`));
+	const adding = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "drop", paths }, finished("/a/one.pdf", false), finished("/a/two.pdf", false)).workspace;
+	assert.deepEqual(listed(adding), ["one.pdf", "two.pdf"]);
+	const during = run(adding, offButton(adding, "one.pdf").click ?? assert.fail("the row has no button"));
+	assert.deepEqual([listed(during.workspace), during.requests], [["two.pdf"], []]);
+	assert.equal(spoken(during.workspace), "\u201cone.pdf\u201d is off the list.");
+	const { workspace } = run(during.workspace, finished("/a/three.pdf", true), { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: paths.map((file, at) => ({ file, imported: at === 2, message: "" })) } });
+	assert.deepEqual(listed(workspace), ["two.pdf"]);
+	assert.match(texts(only(withClass(view(workspace), "files-title"))), /1 of 2 files added\./);
+	const none = run(workspace, offButton(workspace, "two.pdf").click ?? assert.fail("the row has no button")).workspace;
+	assert.deepEqual(listed(none), []);
+	assert.match(texts(only(withClass(view(none), "files-title"))), /1 of 1 file added\./);
+	const again = run(none, { kind: "drop", paths: ["/a/two.pdf"] }, { kind: "progress", progress: { batch: 2, step: "finished", file: "/a/two.pdf", imported: false, message: "No.", length: null } }).workspace;
+	assert.deepEqual(listed(again), ["two.pdf"], "refused again, it is listed again");
+});
+
+test("two files of one name that a quit left out are taken off the list one at a time", () => {
+	const left = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "leftImport", left: { className: given.hydrology, files: ["one.pdf", "one.pdf"] } }).workspace;
+	const buttons = (now: Workspace): Node[] => nodes(view(now), (each) => each.attrs["aria-label"] === "Take one.pdf off the list");
+	const keys = nodes(view(left), (each) => each.attrs["class"] === "file failed removable").map((each) => each.key);
+	assert.equal(new Set(keys).size, 2);
+	const once = run(left, buttons(left)[0]?.click ?? assert.fail("the row has no button")).workspace;
+	assert.equal(buttons(once).length, 1);
+	assert.equal(buttons(run(once, buttons(once)[0]?.click ?? assert.fail("the row has no button")).workspace).length, 0);
+});
+
 test("each further Return on a blank class name is said again, in the same words", () => {
 	const asked = (times: number): Node => {
 		const now = run(loaded, { kind: "making", open: true }, ...Array.from({ length: times }, (): Message => ({ kind: "make", name: "" }))).workspace;

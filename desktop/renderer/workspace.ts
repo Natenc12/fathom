@@ -297,6 +297,7 @@ export type Message =
 	| { kind: "drop-over"; over: boolean }
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
+	| { kind: "off-list"; batch: number; file: string }
 	| { kind: "stopAsk" }
 	| { kind: "stopRefused"; request: StopRequest }
 	| { kind: "addHere"; reply: number; question: string }
@@ -447,6 +448,7 @@ export interface Importing extends Batch {
 	listing?: boolean;
 	earlier?: true;
 	told?: true;
+	takenOff?: string[];
 }
 
 type RefusalInChat = InChat & { reply: number; question: string };
@@ -1402,7 +1404,13 @@ export function outcomesOf(now: Workspace, className?: string): Importing[] {
 		const kept = <Outcome extends { file: string; imported: boolean }>(outcomes: Outcome[]): Outcome[] => {
 			const names = paths.map(lastPart);
 			const repaired = [...new Set(wentIn)].map(lastPart);
+			const takenOff = [...(each.takenOff ?? [])];
 			return outcomes.filter(({ file, imported }) => {
+				const off = takenOff.indexOf(file);
+				if (off !== -1) {
+					takenOff.splice(off, 1);
+					return false;
+				}
 				if (imported && each.earlier !== true) {
 					return true;
 				}
@@ -4156,6 +4164,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "leftImport":
 			return leftByQuit(now, message.left);
+		case "off-list": {
+			const without = (each: Importing): Importing => (each.batch === message.batch && each.className === chosen ? { ...each, takenOff: [...(each.takenOff ?? []), message.file] } : each);
+			return { workspace: { ...now, importing: now.importing && without(now.importing), imported: now.imported.map(without) } };
+		}
 		case "progress": {
 			const { progress } = message;
 			if (!importsOf(now).some((each) => each.batch === progress.batch)) {
@@ -4722,6 +4734,8 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 			return filesAreIn(before, now);
 		case "stop":
 			return stopWords(before, now);
+		case "off-list":
+			return { className: chosen, words: `\u201c${apart(lastPart(message.file))}\u201d is off the list.` };
 		case "status":
 			return (before.claude?.state === "unknown" || before.claude?.state === "signed-out") && now.claude?.state === "ready" && noticesOf(now).every((each) => noticesOf(before).includes(each)) ? { className: now.chosen, words: readyWords } : undefined;
 		case "review": {

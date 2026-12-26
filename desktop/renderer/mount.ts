@@ -840,6 +840,11 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 	return at === -1 ? [] : [...places.slice(at + 1), ...places.slice(0, at).reverse()];
 }
 
+function placesAfterRow(root: PageRoot, held: PageElement | null): () => PageElement[] {
+	const others = neighbours([...root.querySelectorAll(".off-list")], held);
+	return () => [...others, ...root.querySelectorAll(".files-title h2")];
+}
+
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
 	if (!["button", "input", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
@@ -1565,7 +1570,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
+			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : message?.kind === "off-list" ? placesAfterRow(root, held) : undefined;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
