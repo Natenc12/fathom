@@ -4018,7 +4018,7 @@ test("a drop that adds files takes away what an earlier drop said, and no drop t
 	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf")).workspace), ["Deleted membranes.pdfUndo"]);
 	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf", "/a/readme.txt")).workspace), [`Deleted membranes.pdf ${skipped}Undo`]);
 	assert.deepEqual(run(beside.workspace, { kind: "undo" }).workspace.pending, []);
-	assert.deepEqual(toast(run(beside.workspace, { kind: "expired", id: deleted.ticket }).workspace), []);
+	assert.deepEqual(toast(run(beside.workspace, { kind: "expired", id: deleted.ticket }, { kind: "expired", id: deleted.ticket }).workspace), []);
 });
 
 test("a file deleted and then added again is deleted first, so it comes back instead of being lost when the hold ends, and a delete that is not in the way keeps its Undo", () => {
