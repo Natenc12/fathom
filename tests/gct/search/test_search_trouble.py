@@ -59,8 +59,8 @@ def test_a_search_that_fails_says_what_to_do_next(
         keyword.search(library, class_id, "aquifer")
 
     assert str(told.value) == (
-        "The class could not be searched; try again, and if it keeps happening, quit and open "
-        "the app again."
+        "The class could not be searched; try again, and if it keeps happening, quit "
+        "Fathom and open it again."
     )
 
 

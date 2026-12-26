@@ -39,7 +39,7 @@ def test_a_login_refused_by_its_status_alone_says_how_to_sign_in(monkeypatch: py
 def test_the_installed_claude_is_used_when_the_app_carries_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    monkeypatch.setattr(sdk, "__file__", str(tmp_path / "__init__.py"))
+    monkeypatch.setattr(sdk.__spec__, "origin", str(tmp_path / "__init__.py"))
     monkeypatch.setattr(shutil, "which", lambda name: f"/somewhere/{name}")
 
     assert claude_program() == "/somewhere/claude"
