@@ -439,6 +439,10 @@ it needs and draws what comes back.
   at each step. The browser says which presses belong together, by time and place, so quick clicks on
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
+  On Send and Stop, which take each other's place, a press within 0.7 seconds of the first and 5 px of
+  it also counts as the second one, even when the browser says it is a new click. So a double click on
+  Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
+  that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
