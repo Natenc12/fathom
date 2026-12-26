@@ -4855,9 +4855,8 @@ test("a file opened again from Files is on the page it was left at, also after i
 	const other = run(left, { kind: "open-file", id: "d-9f42" });
 	assert.equal(other.workspace.viewing?.page, 1);
 	assert.equal(run(other.workspace, { kind: "open-file", id: "d-1c0a" }).workspace.viewing?.page, 9);
-	const fromSearch = paletteResults(left, "watershed-notes").flatMap(({ message }) => (message.kind === "open-file" ? [message] : []));
-	assert.equal(fromSearch.length, 1);
-	assert.equal(run(pick(left, given.cellBiology).workspace, ...fromSearch).workspace.viewing?.page, 9, "Search opens it at its first page");
+	const fromSearch = run(pick(left, given.cellBiology).workspace, { kind: "search", open: true }, { kind: "typed", query: "watershed-notes" }, { kind: "choose" });
+	assert.deepEqual([fromSearch.workspace.chosen, fromSearch.workspace.viewing?.page], [given.hydrology, 9], "Search opens it at its first page");
 	const renamed = run(left, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
 	assert.equal(renamed.lastPages["d-1c0a"], 9);
 });
