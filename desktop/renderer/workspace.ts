@@ -1318,7 +1318,6 @@ function askRows(now: Workspace, query: string): Pick[] {
 	const classes = question === "" ? (now.chosen === undefined ? [] : [now.chosen]) : now.chosen === undefined ? classNamed(now) : [now.chosen];
 	return classes
 		.filter((name) => !cannotAsk(now, name))
-		.slice(0, shownResults)
 		.map((name): Pick => ({
 			label: question === "" ? `Ask ${name}` : `Ask ${name}: \u201c${question}\u201d`,
 			hint: "Question",
@@ -1344,15 +1343,19 @@ export function paletteResults(now: Workspace): Pick[] {
 	const asks = query.endsWith("?") || ranked.length === 0 ? all : all.slice(0, shownAsks);
 	if (query.endsWith("?")) {
 		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
-		return [...same, ...asks, ...ranked.filter((each) => !same.includes(each))].slice(0, shownResults);
+		const others = ranked.filter((each) => !same.includes(each));
+		return [...same, ...asks, ...others.slice(0, Math.max(0, shownResults - asks.length - same.length))];
 	}
-	const found = ranked.slice(0, shownResults - asks.length);
+	const found = ranked.slice(0, Math.max(0, shownResults - asks.length));
 	return query === "" ? [...asks, ...found] : [...found, ...asks];
 }
 
+function classesWithFiles(now: Workspace): string[] {
+	return classNamed(now).filter((name) => !noFiles(now, name));
+}
+
 function asksSeveral(now: Workspace): boolean {
-	const [first, second] = paletteResults(now);
-	return now.chosen === undefined && first?.message.kind === "askIn" && second?.message.kind === "askIn";
+	return now.chosen === undefined && paletteResults(now)[0]?.message.kind === "askIn" && classesWithFiles(now).length > 1;
 }
 
 export function whyNotAsked(now: Workspace): string | undefined {
@@ -1370,11 +1373,11 @@ export function whyNotAsked(now: Workspace): string | undefined {
 	if (now.asking !== undefined) {
 		return "You can ask this once the current answer is in.";
 	}
-	if (now.chosen === undefined ? now.changing.length > 0 && classNamed(now).some((name) => !noFiles(now, name)) : changing(now, now.chosen)) {
+	if (now.chosen === undefined ? now.changing.length > 0 && classesWithFiles(now).length > 0 : changing(now, now.chosen)) {
 		return "You can ask this once the change to this class is saved.";
 	}
 	if (now.chosen === undefined) {
-		return "Add files to a class first, then ask about them.";
+		return classesWithFiles(now).length > 0 ? "Open the class first, then ask there." : "Add files to a class first, then ask about them.";
 	}
 	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
 }

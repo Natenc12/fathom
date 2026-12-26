@@ -2359,6 +2359,15 @@ test("search: from Home a question can go to every class with files, and to the 
 	const names = ["Art", "Biology", "Chemistry", "Drama", "Economics", "French"];
 	assert.deepEqual(rows(searching(home(names), "Why?")), names.map((name) => `Ask ${name}: \u201cWhy?\u201d`));
 	assert.equal(run(searching(home(["Art"]), "Why?"), { kind: "choose" }).workspace.asking?.className, "Art");
+
+	const failedIn = (names: string[], className: string): Workspace => {
+		const talk = { conversation: 1, replies: [], opening: undefined, newChat: undefined, failed: "Could not open it." };
+		return { ...home(names), talks: { [className]: talk } };
+	};
+	const oneAway = searching(failedIn(["Art", "Biology"], "Biology"), "Why?");
+	assert.deepEqual(rows(oneAway), ["Ask Art: \u201cWhy?\u201d"]);
+	assert.equal(run(oneAway, { kind: "choose" }).workspace, oneAway, "the question may be for the class that cannot be asked now");
+	assert.equal(texts(only(withClass(view(searching(failedIn(["Art"], "Art"), "Why?")), "none"))), "Open the class first, then ask there.");
 });
 
 test("search: a file of any class is found by its name, says its class, and choosing it opens that class's Files screen with the file open", () => {
@@ -2520,7 +2529,7 @@ test("search (review): two cited passages on one page give one Open row, and man
 	const notes = { id: "d-3a61", filename: "week-1-notes.pdf", length: "4 pages", unit: "page" as const, pageCount: 4, addedAt: null, firstPage: "Week 1 notes" };
 	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name, pair) => ({ name, pair, pagesCited: 0, files: [{ ...notes, id: `${notes.id}-${name}` }] })) } }).workspace;
 	const asking = searching(many, "what is a hydrograph");
-	assert.equal(paletteResults(asking).length, 12);
+	assert.equal(paletteResults(asking).length, 15, "with nothing else to show, every class can be asked");
 	assert.equal(paletteResults(searching(many, "week notes")).filter((each) => each.message.kind === "askIn").length, 4, "files that match leave room for four classes to ask");
 	assert.equal(paletteResults(run(many, { kind: "search", open: true }).workspace).length, 12);
 	assert.ok(paletteResults(searching(many, "class")).length <= 12);
