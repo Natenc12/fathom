@@ -602,11 +602,11 @@ class Helper:
         now = self._clock()
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
+            asked = library.review_question(target.id, number)
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
             except Exception as exc:
                 return _failed_review(model, exc)
-            asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return _Reply(
                 ok=False,
