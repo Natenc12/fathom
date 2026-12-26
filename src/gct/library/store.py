@@ -664,6 +664,10 @@ _ASKABLE = (
     "AND asked.document_id = passages.document_id "
     "AND asked.page_or_slide = passages.page_or_slide)"
 )
+_LEFT_NUMBERS: dict[str, int] = {}
+"""The highest number a chat of each class had when it left, so that a request still
+waiting for that chat never finds a newer one."""
+
 _NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id = ?)"
 
 
@@ -1517,10 +1521,7 @@ class Library:
         with self._transaction("The question and its answer were not saved"):
             self._refuse_unknown_class(class_id)
             if conversation is None:
-                number = self._connection.execute(
-                    "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
-                    (class_id,),
-                ).fetchone()[0]
+                number = self._next_number(class_id)
                 conversation_id = self._connection.execute(
                     "INSERT INTO conversations (class_id, number) VALUES (?, ?) RETURNING id",
                     (class_id, number),
@@ -1598,6 +1599,7 @@ class Library:
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
             self._connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+        self._number_left(class_id, number)
 
         self._delete(work, "The conversation was not deleted")
 
@@ -1637,10 +1639,7 @@ class Library:
             if class_id == to_class_id:
                 raise LibraryError("That conversation is already in this class; choose another.")
             conversation_id = self._conversation_id(class_id, number)
-            moved = self._connection.execute(
-                "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
-                (to_class_id,),
-            ).fetchone()[0]
+            moved = self._next_number(to_class_id)
             if (
                 want is not None
                 and want >= 1
@@ -1655,7 +1654,17 @@ class Library:
                 "UPDATE conversations SET class_id = ?, number = ? WHERE id = ?",
                 (to_class_id, moved, conversation_id),
             )
-        return int(moved)
+        self._number_left(class_id, number)
+        return moved
+
+    def _next_number(self, class_id: str) -> int:
+        highest = self._connection.execute(
+            "SELECT coalesce(max(number), 0) FROM conversations WHERE class_id = ?", (class_id,)
+        ).fetchone()[0]
+        return max(int(highest), _LEFT_NUMBERS.get(class_id, 0)) + 1
+
+    def _number_left(self, class_id: str, number: int) -> None:
+        _LEFT_NUMBERS[class_id] = max(number, _LEFT_NUMBERS.get(class_id, 0))
 
     def list_conversations(self, class_id: str) -> list[ConversationSummary]:
         with self._reading("The conversations could not be listed"):

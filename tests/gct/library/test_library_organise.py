@@ -530,6 +530,25 @@ def test_moving_a_conversation_numbers_it_after_the_targets_and_keeps_its_messag
     assert library.check() == []
 
 
+def test_a_new_chat_never_gets_the_number_of_one_that_was_deleted_or_moved_away(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Rivers?"), conversation=None)
+
+    library.delete_conversation(hydrology.id, 2)
+    with Library(library_path) as reopened:
+        assert reopened.save_exchange(hydrology.id, _asked("Lakes?"), conversation=None) == 3
+        assert reopened.move_conversation(hydrology.id, 3, geology.id) == 1
+        assert reopened.save_exchange(hydrology.id, _asked("Snow?"), conversation=None) == 4
+        with pytest.raises(UnknownConversationError):
+            reopened.delete_conversation(hydrology.id, 3)
+        assert reopened.move_conversation(geology.id, 1, hydrology.id, want=3) == 3
+        assert reopened.move_conversation(hydrology.id, 1, geology.id) == 2
+
+
 def test_a_move_to_the_same_class_or_between_unknown_classes_changes_nothing(library: Library):
     hydrology = library.create_class("Hydrology")
     library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)

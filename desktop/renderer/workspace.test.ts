@@ -3913,6 +3913,22 @@ test("Undo of a chat move waits for a rename of either class, and keeps its plac
 	assert.deepEqual(run(undone.workspace, { kind: "moved", from: "Medieval Trade", number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace.changing, []);
 });
 
+test("Undo of a chat move waits for a question that is being answered in either class", () => {
+	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
+	for (const className of [given.hydrology, "Medieval Trade"]) {
+		const asking = run(pick(done, className).workspace, { kind: "send", question: "What is base flow?" }).workspace;
+		const early = run({ ...asking, toast: done.toast }, { kind: "undo" });
+		assert.deepEqual(early.requests.filter((each) => each.call !== "hold"), [], `the chat was moved back while a question in ${className} was being answered`);
+		assert.equal(early.workspace.toast?.text, "Wait for this class to finish what it is doing, then press Undo again.");
+	}
+});
+
+test("a rename says that it waits while a worked example in another class is being checked", () => {
+	const checking = run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
+	assert.equal(renamed.workspace.toast?.text, "The new name is saved as soon as Fathom finishes what it is doing.");
+});
+
 test("a chat name the library refuses says why, and the old name comes back", () => {
 	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
 	const sent = run(listedHydrology, { kind: "rename-start", target }, { kind: "rename", name: "x".repeat(153) });
