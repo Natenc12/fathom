@@ -21,7 +21,7 @@ function read(node: Node): Node[] {
 }
 
 function words(node: Node): string {
-	return node.children.map((child) => (typeof child === "string" ? child : child.tag === "svg" ? "" : words(child))).join("");
+	return node.children.map((child) => (typeof child === "string" ? child : child.tag === "svg" || child.attrs["aria-hidden"] === "true" ? "" : words(child))).join("");
 }
 
 function withRole(now: Workspace, role: string): string[] {
@@ -220,7 +220,7 @@ test("a control that shows only a number, a cover or a picture is named by what 
 	assert.deepEqual(alts(nextDrawn), ["Page 4 of watershed-notes.pdf"]);
 });
 
-test("each problem is said once to a screen reader, in the words it is shown in", () => {
+test("each problem is read out at once and only once by a screen reader, in the words it is shown in", () => {
 	const listFailed = run(launched, { kind: "listed", className, ticket: launched.lists[className]?.newest ?? 0, view: problem("Chats could not be read.") });
 	const openingChat = run(chatsListed, { kind: "chat", className, conversation: 1 });
 	const topicTicket = mapOpen.maps[className]?.newest ?? 0;
@@ -242,6 +242,7 @@ test("each problem is said once to a screen reader, in the words it is shown in"
 	];
 	for (const [what, now, message] of cases) {
 		saidOnce(now, what, message);
+		assert.ok(withRole(now, "alert").some((said) => said.includes(message)), `${what} is read out at once`);
 	}
 });
 
@@ -307,7 +308,7 @@ test("a control that can do nothing now is disabled, and works again once it can
 		["Practice problem, made up by Claude", askedAgain(example), example],
 		["Ask again", flagged, free(flagged)],
 		["Ask by voice", asking, free(asking)],
-		["ARain", askedForHint, guidedTwice],
+		["Rain", askedForHint, guidedTwice],
 		["Give me a hint", askedForHint, guidedTwice],
 		["Explain it to me", run(guidedTwice, { kind: "anotherHint" }), guidedTwice],
 		["Stop guiding", askedForHint, guidedTwice],
