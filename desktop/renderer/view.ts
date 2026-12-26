@@ -1103,7 +1103,7 @@ function conversation(now: Workspace, className: string): Node {
 }
 
 function badgeOf(name: string): string {
-	const ending = /\.([a-z0-9]{1,4})$/i.exec(name)?.[1]?.toUpperCase();
+	const ending = /\.(?=\d*[a-z])([a-z0-9]{1,4})$/i.exec(name)?.[1]?.toUpperCase();
 	return ending === "PPTX" ? "PPT" : (ending ?? "FILE");
 }
 

@@ -310,7 +310,7 @@ def test_a_path_with_no_file_and_a_folder_get_plain_messages(run, tmp_path: Path
         1,
         f"There is no file at {missing}. Check the file's name and folder, then try again; "
         "you can drag the file from Finder onto Terminal to type its path.\n"
-        f"{folder} is a folder, not a file. Import the PDF or PowerPoint files inside it "
+        f"{folder} is a folder, not a file. Add the PDF or PowerPoint files inside it "
         "instead.\n",
         "",
     )
