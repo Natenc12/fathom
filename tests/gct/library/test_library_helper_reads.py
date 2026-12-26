@@ -404,6 +404,17 @@ def test_a_question_waiting_behind_an_import_is_stopped_at_once_and_never_begins
     assert questions_saved(course) == [1]
 
 
+def test_a_stop_for_a_question_already_answered_says_there_is_nothing_to_stop(
+    serve: Callable[..., Served],
+):
+    served = serve()
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert served.next()["ok"] is True
+
+    served.send("stop-ask", target="ask")
+    assert served.next()["result"] == {"target": "ask", "stopping": False}
+
+
 def test_a_question_sent_right_after_a_stop_is_answered_and_a_late_stop_leaves_it_alone(
     course: Course, serve: Callable[..., Served]
 ):
@@ -839,6 +850,23 @@ def test_a_pack_that_comes_up_with_the_person_waiting_behind_it_is_put_off(
     [packed] = [each["result"] for each in replies if each["id"] == "pack"]
     assert packed == {"remaining": remaining}
     assert (emptied.path.stat().st_size < size) is (remaining == 0)
+
+
+def test_a_question_stopped_while_it_waited_does_not_put_a_pack_off(
+    emptied: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+    served.send("pack")
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    served.send("stop-ask", target="ask")
+    assert {str(served.next()["id"]) for _ in range(2)} == {"ask", "stop-ask"}
+    held.release.set()
+    replies = {str(each["id"]): each["result"] for each in [served.next(), served.next()]}
+
+    assert replies["pack"] == {"remaining": 0}
 
 
 def pack_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:

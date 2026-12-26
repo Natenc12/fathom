@@ -719,7 +719,8 @@ kbd {
 	transform: none;
 }
 
-.link-list [data-tip]::after {
+.link-list [data-tip]::after,
+.stop-answer[data-tip]::after {
 	width: max-content;
 	max-width: 260px;
 	white-space: normal;

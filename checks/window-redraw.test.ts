@@ -1203,7 +1203,7 @@ test("after Send is pressed with the mouse, the next question can be typed at on
 
 test("Stop is reached with Tab, puts the question back with the cursor in the box, and from another class puts it back in its own", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&askDelay=60000", async (page) => {
-		const stop = q('.composer [aria-label="Stop"]');
+		const stop = q('.composer [aria-label^="Stop answering"]');
 		const typed = `${questionBox}.value`;
 		const enter = (): Promise<void> => page.key("Enter", "Enter", 13);
 		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
