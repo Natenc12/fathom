@@ -1427,7 +1427,7 @@ kbd {
 	z-index: 20;
 	left: 50%;
 	top: calc(100% + 8px);
-	display: block;
+	display: none;
 	width: 250px;
 	padding: 10px;
 	border: 1px solid var(--ln);
@@ -1444,7 +1444,7 @@ kbd {
 	opacity: 0;
 	visibility: hidden;
 	transform: translate(calc(-50% + var(--nudge, 0px)), var(--pop));
-	transition: opacity var(--fast) var(--eo), transform var(--fast) var(--eo), visibility 0s var(--fast);
+	transition: opacity var(--fast) var(--eo), transform var(--fast) var(--eo), visibility 0s var(--fast), display var(--fast) allow-discrete;
 }
 
 .preview[data-side="above"] {
@@ -1455,10 +1455,24 @@ kbd {
 
 .cite-wrap:hover .preview,
 .cite-wrap:has(.cite:focus-visible) .preview {
+	display: block;
 	opacity: 1;
 	visibility: visible;
 	transform: translate(calc(-50% + var(--nudge, 0px)), 0);
 	transition-delay: 0s;
+}
+
+@starting-style {
+	.cite-wrap:hover .preview,
+	.cite-wrap:has(.cite:focus-visible) .preview {
+		opacity: 0;
+		transform: translate(calc(-50% + var(--nudge, 0px)), var(--pop));
+	}
+
+	.cite-wrap:hover .preview[data-side="above"],
+	.cite-wrap:has(.cite:focus-visible) .preview[data-side="above"] {
+		transform: translate(calc(-50% + var(--nudge, 0px)), calc(0px - var(--pop)));
+	}
 }
 
 /* A source button inside code sits in a box that scrolls sideways, which would cut its preview off. The preview is placed against the whole code block instead, at its button. */
