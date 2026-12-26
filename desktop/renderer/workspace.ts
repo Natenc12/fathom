@@ -48,6 +48,7 @@ import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
 import { busy, changeReviewFile, noReview, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
+import { apart } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
 export type Tab = "ask" | "files" | "review" | "map";
@@ -706,7 +707,7 @@ function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean)
 			: `Fathom closed before this was answered. ${hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
 		kept.mode === "guide" ? "Guide me starts again from the first step." : "",
 		kept.chatGone === true ? "The chat it was asked in could not be opened, so this is a new one." : "",
-		gone.length === 0 ? "" : `${gone.join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,
+		gone.length === 0 ? "" : `${gone.map(apart).join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,
 	]
 		.filter((part) => part !== "")
 		.join(" ");
@@ -757,7 +758,7 @@ export function waitingLine(now: Workspace, className: string): string {
 		return "";
 	}
 	if (asking.begun !== true && importing !== undefined && importing.result === undefined && importing.steps.length > 0) {
-		return `Waiting for the files being added to ${importing.className}…`;
+		return `Waiting for the files being added to ${apart(importing.className)}…`;
 	}
 	if (asking.late) {
 		return "Still working…";
@@ -1204,7 +1205,7 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 	];
 	const cited = here === undefined ? [] : citedHere(now, here);
 	const opens = (searching ? cited : cited.slice(0, shownOpens)).map(
-		({ reply, citation }): Pick => ({ label: `Open ${citation.file}, ${where(citation)}`, hint: "Source", message: { kind: "open", reply, citation } }),
+		({ reply, citation }): Pick => ({ label: `Open ${apart(citation.file)}, ${where(citation)}`, hint: "Source", message: { kind: "open", reply, citation } }),
 	);
 	const next: Look = now.shown === "dark" ? "light" : "dark";
 	const views: Pick[] = [
@@ -1233,7 +1234,7 @@ function askRows(now: Workspace, query: string): Pick[] {
 		.filter((name) => !cannotAsk(now, name))
 		.slice(0, shownAsks)
 		.map((name): Pick => ({
-			label: question === "" ? `Ask ${name}` : `Ask ${name}: \u201c${question}\u201d`,
+			label: question === "" ? `Ask ${apart(name)}` : `Ask ${apart(name)}: \u201c${apart(question)}\u201d`,
 			hint: "Question",
 			message: { kind: "askIn", className: name, question },
 		}));
@@ -1257,7 +1258,7 @@ function besideUndo(now: Workspace, words: string): Step {
 	if (toast?.undo === undefined) {
 		return toasted(now, words);
 	}
-	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
+	const said = /[.?!…]\u2069?”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
 	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...toast, text: `${said} ${words}` } } };
 }
 
@@ -1329,12 +1330,12 @@ function targetLabel(now: Workspace, target: Target): string {
 	switch (target.kind) {
 		case "chat": {
 			const chat = chatsOf(now, target.className).find((each) => each.number === target.conversation);
-			return chat === undefined ? "this chat" : `\u201c${chatName(chat)}\u201d`;
+			return chat === undefined ? "this chat" : `\u201c${apart(chatName(chat))}\u201d`;
 		}
 		case "class":
-			return target.name;
+			return apart(target.name);
 		case "file":
-			return target.filename;
+			return apart(target.filename);
 	}
 }
 
@@ -1711,7 +1712,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	} else {
 		step = { workspace: next, requests: step.requests ?? [] };
 	}
-	const text = undoing ? `Moved back to ${to}` : `Moved to ${to}`;
+	const text = undoing ? `Moved back to ${apart(to)}` : `Moved to ${apart(to)}`;
 	const undo: Undo | undefined = undoing ? undefined : { kind: "unmove", from, to, number, conversation: view.conversation };
 	return progressChanged(joined(step, toasted(step.workspace, text, undo)));
 }
@@ -1879,7 +1880,7 @@ function heard(now: Workspace, what: Heard): Workspace {
 function withReview(now: Workspace, message: ReviewMessage): Step {
 	const { session } = now.review;
 	if (message.kind === "begin" && session?.phase === "checking" && session.className !== message.className) {
-		return toasted(now, `Wait for your answer in ${session.className} to be checked, then try again.`);
+		return toasted(now, `Wait for your answer in ${apart(session.className)} to be checked, then try again.`);
 	}
 	const wanted = message.kind === "begin" || message.kind === "add" ? message.className : message.kind === "answer" ? session?.className : undefined;
 	if (wanted !== undefined && changing(now, wanted)) {

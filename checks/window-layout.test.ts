@@ -1753,3 +1753,72 @@ test("sending the first question slides the message box to the bottom, the same 
 		}
 	}),
 );
+
+test("a question and an answer in Hebrew run from right to left with their marks and numbers in place, and English beside them and the layout stay as they are", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		const asked = "מהי זרימת בסיס (base flow)? הסבר בקצרה, ומה קורה לה בשנה יבשה במיוחד לעומת שנה רגילה.";
+		await page.evaluate(`__harness.answer = ${JSON.stringify("זרימת בסיס (base flow) מגיעה ממי תהום. [1]\n\nBase flow comes from groundwater. [2]\n\n- מי תהום [1]\n- base flow\n\n```\nq = k * i [1]\n```")}`);
+		const direction = (of: string): Promise<string> => page.evaluate(`getComputedStyle(${of}).direction`);
+		const inPlace = (of: string): string => `(() => {
+			const e = ${of};
+			const words = [...e.childNodes].filter((each) => each.nodeType === 3 && each.data.trim() !== "");
+			const at = (node, from) => { const range = document.createRange(); range.setStart(node, from); range.setEnd(node, from + 1); const { left, right, top } = range.getBoundingClientRect(); return { left, right, top }; };
+			const last = words.at(-1);
+			return { first: at(words[0], 0), last: at(last, last.data.trimEnd().length - 1), box: (({ left, right }) => ({ left, right }))(e.getBoundingClientRect()) };
+		})()`;
+		interface Placed {
+			first: { left: number; right: number; top: number };
+			last: { left: number; right: number; top: number };
+			box: { left: number; right: number };
+		}
+
+		await openChat(page, 2);
+		assert.equal(await direction(questionBox), "ltr", "an empty message box keeps its cursor at the left");
+		await page.click(questionBox);
+		await page.type(asked);
+		assert.equal(await direction(questionBox), "rtl");
+		await page.key("Enter", "Enter", 13);
+		const answer = ".replies > li:last-child .answer";
+		await page.waitFor(`document.querySelectorAll(".replies > li .answer").length === 3`);
+		assert.equal(await direction(questionBox), "ltr", "the emptied box is back at the left");
+
+		const [bubble, english] = [await page.evaluate<Placed>(inPlace(q(".replies > li:last-child .question"))), await page.evaluate<Placed>(inPlace(q(".replies > li:first-child .question")))];
+		assert.ok(bubble.box.right - bubble.first.right <= 17, "the question starts at the right of its bubble");
+		assert.ok(bubble.last.left < bubble.last.right && bubble.last.top > bubble.first.top, "the question takes more than one line");
+		assert.equal(bubble.box.right, english.box.right, "the bubble is where an English one is");
+		assert.ok(english.first.left - english.box.left <= 17);
+
+		const hebrew = await page.evaluate<Placed>(inPlace(q(`${answer} > .text`)));
+		const cite = await page.evaluate<{ left: number; right: number }>(`(({ left, right }) => ({ left, right }))(${q(`${answer} > .text .cite`)}.getBoundingClientRect())`);
+		assert.ok(hebrew.box.right - hebrew.first.right <= 1 && hebrew.last.right < hebrew.first.left, "the full stop is at the left end of the sentence");
+		assert.ok(cite.right <= hebrew.last.left && hebrew.last.left - cite.right <= 4, "its source number follows the full stop");
+		assert.equal(await direction(q(`${answer} > .text .preview`)), "ltr");
+		assert.equal(await direction(q(`${answer} > .text ~ .text`)), "ltr");
+		assert.equal(await direction(q(`${answer} .code`)), "ltr");
+		assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${answer} .points, ${answer} .points p")].map((e) => getComputedStyle(e).direction)`), ["rtl", "rtl", "rtl"], "a list has its bullets on one side");
+		assert.deepEqual(await page.evaluate(`(({ paddingLeft, paddingRight }) => [paddingLeft, paddingRight])(getComputedStyle(${q(`${answer} .points`)}))`), ["0px", "28px"]);
+	}),
+);
+
+test("a long name in Hebrew starts where an English one does, shows its beginning and is cut off at its end", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`void (tutor.listConversations = ((listed) => async (className) => { const view = await listed(className); view.conversations[0].title = "זרימת בסיס בנחלים בשנים יבשות ומה קורה למי התהום אחרי הגשם הראשון"; return view; })(tutor.listConversations))`);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		const name = byText(".chat-row .label", "זרימת");
+		await page.waitFor(name);
+		const label = await page.evaluate<{ direction: string; cut: boolean; left: number; others: number[]; firstShows: boolean }>(`(() => {
+			const label = ${name};
+			const box = label.getBoundingClientRect();
+			const range = document.createRange();
+			range.setStart(label.firstChild, 0);
+			range.setEnd(label.firstChild, 1);
+			const first = range.getBoundingClientRect();
+			return { direction: getComputedStyle(label).direction, cut: label.scrollWidth > label.clientWidth, left: box.left, others: [...document.querySelectorAll(".chat-row .label")].map((e) => e.getBoundingClientRect().left), firstShows: first.left >= box.left && first.right <= box.right + 1 };
+		})()`);
+		assert.deepEqual({ ...label, others: label.others.every((left) => left === label.left) }, { direction: "rtl", cut: true, left: label.left, others: true, firstShows: true });
+		assert.equal(await page.evaluate(`(() => { const label = ${name}; label.textContent = "זרימה"; const range = document.createRange(); range.selectNodeContents(label); return Math.round(range.getBoundingClientRect().left - label.getBoundingClientRect().left); })()`), 0, "a short one stands beside its icon like an English one");
+	}),
+);

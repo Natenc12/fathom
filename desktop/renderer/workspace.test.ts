@@ -6008,3 +6008,16 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 	const elsewhere = run(back, { kind: "classes", view: { shown: "classes", classes: twins } }, { kind: "renamed-file", className: given.cellBiology, id: "d-52b7", view: { shown: "renamed", name: "cells.pdf" } }).workspace;
 	assert.deepEqual(unanswered(elsewhere)?.files, files, "a file with the same name was renamed in another class");
 });
+
+test("a Hebrew or Arabic name inside one of Fathom's sentences is kept apart, so that it cannot reorder the words around it, and an English one is left as it is", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd 101";
+	const apart = `\u2068${name}\u2069`;
+	const now = pick(classesPaired([[name, 0], ["Hydrology", 1]]), name).workspace;
+	assert.ok(texts(view(now)).includes(`${apart} has no files yet`));
+	assert.equal(run(now, { kind: "remove", target: { kind: "class", name } }).workspace.toast?.text, `Deleted ${apart}`);
+	assert.equal(run(now, { kind: "remove", target: { kind: "class", name: "Hydrology" } }).workspace.toast?.text, "Deleted Hydrology");
+
+	const file = { ...notesNow, filename: "\u062f\u0631\u0633 2.pdf" };
+	const held = holding(inHydrology, { [given.hydrology]: [file] });
+	assert.equal(run(held, { kind: "remove", target: { kind: "file", className: given.hydrology, id: file.id, filename: file.filename } }).workspace.toast?.text, `Deleted \u2068${file.filename}\u2069`);
+});

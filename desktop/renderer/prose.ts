@@ -202,3 +202,11 @@ export function sourceRows(source: PageText): { rows: SourceRow[]; first: number
 	}
 	return { rows, first, last };
 }
+
+export function hasRightToLeft(text: string): boolean {
+	return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(text);
+}
+
+export function apart(name: string): string {
+	return hasRightToLeft(name) ? `\u2068${name}\u2069` : name;
+}

@@ -168,6 +168,24 @@ kbd {
 	flex: none;
 }
 
+/* A name in Hebrew or Arabic runs from right to left and is cut off at its own end, but keeps its place in the layout. */
+:is(b, h2, small, span)[dir="auto"] {
+	text-align: match-parent;
+}
+
+:is(.t, .choice > span)[dir="auto"] {
+	text-align: start;
+}
+
+:is(.names, .resume-text small) bdi:dir(rtl),
+.source-card .label b:dir(rtl) {
+	display: inline-block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+}
+
 .label {
 	min-width: 0;
 	overflow: hidden;
@@ -1153,6 +1171,7 @@ kbd {
 	font-size: 15px;
 	line-height: 24px;
 	white-space: pre-wrap;
+	unicode-bidi: plaintext;
 	overflow-wrap: anywhere;
 	user-select: text;
 	-webkit-user-select: text;
@@ -1213,7 +1232,7 @@ kbd {
 
 .answer .points {
 	margin: 0 0 0.6em;
-	padding-left: 28px;
+	padding-inline-start: 28px;
 	list-style: disc;
 }
 
@@ -1252,7 +1271,7 @@ kbd {
 
 .answer .listed ul {
 	list-style: disc;
-	padding-left: 20px;
+	padding-inline-start: 20px;
 }
 
 .answer .listed {
@@ -1373,7 +1392,8 @@ kbd {
 	min-width: 15px;
 	height: 15px;
 	padding: 0 4px;
-	margin: 0 1px 0 3px;
+	margin: 0;
+	margin-inline: 3px 1px;
 	border-radius: 4px;
 	background: var(--tag-bg);
 	color: var(--t2);
@@ -1472,6 +1492,7 @@ kbd {
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 	margin-top: 6px;
+	text-align: start;
 	font-size: 13px;
 	line-height: 1.5;
 	color: var(--t1);
@@ -3344,8 +3365,8 @@ mark {
 
 .cited-quote {
 	margin: 0;
-	padding-left: 12px;
-	border-left: 3px solid rgb(232, 183, 60);
+	padding-inline-start: 12px;
+	border-inline-start: 3px solid rgb(232, 183, 60);
 	font-size: 15px;
 	line-height: 24px;
 	color: var(--t1);

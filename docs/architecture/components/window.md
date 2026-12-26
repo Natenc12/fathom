@@ -259,6 +259,10 @@ it needs and draws what comes back.
   slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
   moves an element beside it, because an edge that is taken out and put back loses the pointer that
   drags it. (`desktop/renderer/mount.ts`)
+- **What a person or a file wrote decides its own direction.** Hebrew and Arabic run from right to left, in
+  a field, a question, an answer, a quote or a name. A name keeps its place in the layout, which stays as it
+  is, and inside one of Fathom's sentences it is kept apart (`apart` in `desktop/renderer/prose.ts`) so that
+  it cannot reorder the words around it.
 - **What moves the window goes by the order of the page.** Where an area that moves the window and one
   that does not overlap, the later one decides, whatever is drawn on top. So the strip
   along the top that moves the window comes first of all, each edge comes after the headers it lies
