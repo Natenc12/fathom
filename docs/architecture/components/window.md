@@ -459,6 +459,8 @@ it needs and draws what comes back.
   While a Guide me step is written, or files are added with "Add files that cover it", it is in the
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
+  A menu command that needs a class says "Make a class first." and opens the name field when there is
+  none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
   While an answer is checked the cursor is in its box, while Review questions are written on the line
   that says so, and while files are added to a class without any on "Adding files…". It goes on from
   there to what comes next, or back to Add files when none was chosen. Cancel in signing in leaves it on

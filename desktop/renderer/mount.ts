@@ -971,7 +971,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			return;
 		}
 		case "command": {
-			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
+			const opens = message.command === "search" || message.command === "new-class" || message.command === "back" || (now.making && now.chosen === undefined);
 			if (opens) {
 				focusWhatOpened(message.command === "back");
 			} else if (message.command !== "add-files") {

@@ -179,7 +179,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 
 test("an empty answer cannot be sent, and a check that fails keeps the question open with the helper's words", () => {
 	const asking = started(onReview.workspace);
-	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests, []);
+	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const broken = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { shown: "problem", message: "The tutor could not check this answer." } } });
 	assert.equal(texts(only(withClass(view(broken.workspace), "trouble"))), "The tutor could not check this answer.");

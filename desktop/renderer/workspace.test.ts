@@ -594,6 +594,47 @@ test("menu commands: Search chosen again while it is open keeps the list and the
 	assert.deepEqual([reopened.palette?.query, paletteSelected(reopened)], ["", 0]);
 });
 
+test("menu commands without a class (issue 887): with none made they say to make one first and open its name field, with none open they say to open one, each said once", () => {
+	const home = run(inHydrology, { kind: "home" }).workspace;
+	const none = run(opening, { kind: "classes", view: given.emptyLibrary }).workspace;
+	const hidden = { ...none, frame: { ...none.frame, sidebarHidden: true } };
+	for (const command of ["new-chat", "add-files", "tab-ask", "tab-files", "tab-review", "tab-map", "focus-question"]) {
+		const making = run(hidden, { kind: "command", command }).workspace;
+		assert.deepEqual([making.toast?.text, making.announcement, making.making, making.frame.sidebarHidden], ["Make a class first.", "Make a class first.", true, false], command);
+		const again = run(making, { kind: "command", command }).workspace;
+		assert.deepEqual([noticesOf(again).length, again.making, again.announcement === making.announcement], [1, true, false], `${command} again`);
+		const open = run(home, { kind: "command", command }).workspace;
+		assert.deepEqual([open.toast?.text, open.announcement, open.making, open.chosen], ["Open a class first.", "Open a class first.", false, undefined], command);
+		assert.equal(run(opening, { kind: "command", command }).workspace.toast, undefined, `${command} while the library opens`);
+		assert.equal(run(inHydrology, { kind: "command", command }).workspace.toast, undefined, `${command} in a class`);
+	}
+});
+
+test("Return in an empty message box and Check on an empty answer say what is missing (issue 887), and nothing while Fathom is busy", () => {
+	const missing = (from: Workspace, message: Message): (string | undefined)[] => {
+		const { workspace, requests } = run(from, message);
+		assert.deepEqual(requests.filter((each) => each.call !== "hold"), []);
+		return [workspace.toast?.text, workspace.announcement];
+	};
+	const twice = (words: string): string[] => [words, words];
+	const send: Message = { kind: "send", question: "  " };
+	assert.deepEqual(missing(inHydrology, send), twice("Type a question first."));
+	assert.deepEqual(missing(run(inHydrology, { kind: "mode", mode: "example" }).workspace, send), twice("Name a topic first."));
+	const guiding = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const quiet = { ...guiding, announcement: "" };
+	assert.deepEqual(missing(quiet, send), twice("Type your answer first."));
+	assert.deepEqual(missing(quiet, { kind: "say", text: "" }), twice("Type your answer first."));
+	const example = { ...run(afterAnswers(given.solvedExample), { kind: "workOut", reply: 0 }).workspace, announcement: "" };
+	assert.deepEqual(missing(example, { kind: "check", reply: 0, answer: " " }), twice("Type your answer first."));
+	const checking = run(example, { kind: "check", reply: 0, answer: "3" }).workspace;
+	assert.equal(run(checking, { kind: "check", reply: 0, answer: "" }).workspace.toast, undefined);
+	assert.equal(run(askingInConversation1(), send).workspace.toast, undefined);
+	assert.deepEqual(missing(reviewing(2), { kind: "review", message: { kind: "answer", answer: " " } }), twice("Type your answer first."));
+	const reviewed = run(reviewing(2), { kind: "review", message: { kind: "answer", answer: "soil" } }, { kind: "review", message: { kind: "answer", answer: "" } }).workspace;
+	assert.equal(reviewed.toast, undefined);
+	assert.equal(run(reviewing(2), { kind: "review", message: { kind: "answer", answer: null } }).workspace.toast, undefined, "I don't know");
+});
+
 test("menu commands: every command closes an open row menu, and one with nothing to do leaves the window as it was", () => {
 	const menu = run(inHydrology, { kind: "menu", target: { kind: "class", name: given.hydrology }, x: 10, y: 10 }).workspace;
 	for (const command of ["home", "search", "new-chat", "new-class", "add-files", "tab-ask", "tab-files", "tab-review", "tab-map", "focus-question", "toggle-sidebar", "back"]) {
@@ -1106,7 +1147,7 @@ test("ask: the question shows at once with a waiting line, the class and convers
 	assert.match(texts(waiting), /What is base flow\?Looking through your 2 files…/);
 	assert.equal(only(withClass(waiting, "waiting")).attrs["data-enter-delay"], "200");
 	assert.equal(withClass(waiting, "send").length, 0, "Stop has Send's place");
-	assert.deepEqual(ask(inHydrology, "  ").requests, []);
+	assert.deepEqual(ask(inHydrology, "  ").requests.map((each) => each.call), ["hold"], "only the notice's clock");
 
 	const first = run(asking.workspace, { kind: "asked", view: given.answered(given.grounded, 4) });
 	const answeredView = view(first.workspace);
@@ -3430,7 +3471,7 @@ test("worked example (brief): the mode menu choice sends the example mode with t
 
 test("worked example (brief): Check sends the typed answer with the reply's position in the saved chat, a blank answer sends nothing, and a second press while waiting sends nothing", () => {
 	const now = workingOut(afterAnswers(given.solvedExample));
-	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests, []);
+	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 
 	const first = run(now, sent(only(withClass(view(now), "try-form")), { "answer-0": " 0.2 million " }));
 	assert.deepEqual(first.requests, [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, answer: "0.2 million" }]);
@@ -4317,7 +4358,7 @@ test("Guide me (AS-15): an empty free response sends nothing", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const writing = run(shown, { kind: "guideHow", how: "write" });
 
-	assert.deepEqual(run(writing.workspace, sent(only(withClass(guideCard(writing.workspace), "guide-free")), { answer: "   " })).requests, []);
+	assert.deepEqual(run(writing.workspace, sent(only(withClass(guideCard(writing.workspace), "guide-free")), { answer: "   " })).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 });
 
 test("Guide me through this: under every answer it starts a guided session on that answer's question", () => {

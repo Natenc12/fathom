@@ -1271,6 +1271,21 @@ test("while Claude checks or writes, or files are added, the cursor is on what s
 	);
 });
 
+test("without a class the menu's commands put the cursor in the new class's name field, also with the class list hidden (issue 887)", { skip }, async (t: TestContext) => {
+	for (const command of ["new-chat", "add-files", "tab-files", "tab-review", "focus-question"]) {
+		await withWindow(t, "set=none&hidden=1", async (page) => {
+			await page.waitFor(byText(".main h2", "Make your first class"));
+			await sendCommand(page, command);
+			const field = q("input[name=name]");
+			assert.equal(await page.evaluate(cursorOn(field)), true, command);
+			assert.equal(await page.evaluate(`${q(".toast-text")}.textContent`), "Make a class first.");
+			await page.type("Geology");
+			await sendCommand(page, command);
+			assert.deepEqual([await page.evaluate(cursorOn(field)), await page.evaluate(`${field}.value`)], [true, "Geology"], "pressed again");
+		});
+	}
+});
+
 test("Search and a row menu opened during a Review question take the typing and Esc, and the question keeps its half-typed answer", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
