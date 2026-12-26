@@ -41,11 +41,12 @@ swapping providers never changes product behavior.
 ```
 answer(
     question: str,
-    retrieved: [ RetrievedChunk{ chunk_id, text, file, page_or_slide, score } ],  # rank order; score never read
+    retrieved: [ RetrievedChunk{ chunk_id, text, file, page_or_slide, score, part } ],  # rank order; score never read
                                    # ^ gct.contracts.RetrievedChunk, the type search returns
     owner_id: str,                 # carried, not used to filter; gct.library.ask passes "library"
     *,
     generator: Generation,
+    on_stage: ReportStage | None = None,   # told how far the answer has got
 ) -> GrounderResult
 
 GrounderResult = Grounded | Partial | Refusal | IntegrityFlagged | Failed   # one class per state

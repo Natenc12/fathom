@@ -12,8 +12,8 @@ the person falls silent. The words land in the Ask box; nothing is asked on the 
 
 - The window's voice button calls the bridge's start and stop calls.
 - The bridge starts the listener as a child process and reads its output one JSON line per event.
-- Each event is either a meter reading, a partial transcript, a final transcript, a quiet stop, or a
-  failure. The bridge drops any reading that arrives after a stop.
+- Each event is either the start of listening, a meter reading, a partial transcript, a final
+  transcript, a quiet stop, or a failure. The bridge drops any reading that arrives after a stop.
 - The listener is compiled into one program that carries its own property list, with the two privacy
   usage strings. The build step checks those strings are present.
 
@@ -31,8 +31,9 @@ the person falls silent. The words land in the Ask box; nothing is asked on the 
   (`desktop/renderer/workspace.ts`)
 - **Silence is not an error.** When the person says nothing, the listener stops quietly. Only real
   failures are reported.
-- **A stop has a grace period.** The bridge asks the listener to stop, waits three seconds, and only
-  then kills it. A dead listener is reported as stopped unexpectedly.
+- **A stop has a grace period.** The bridge asks the listener to stop, and ends it if it is still
+  running after three seconds, by force after six. A dead listener is reported as stopped
+  unexpectedly.
 
 ## Code files
 

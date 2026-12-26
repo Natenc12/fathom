@@ -1,9 +1,9 @@
 """Opening an older library brings it up to the current version, or leaves it exactly as it was
 (#290).
 
-There is no real format change yet, so these tests make up later versions: they add a `notes`
-table at version 3 and a column to it at version 4, with the upgrade steps that get there, and
-open a library the real code made at today's version.
+These tests make up the two versions after today's: they add a `notes` table in the first and a
+column to it in the second, with the upgrade steps that get there, and open a library the real
+code made at today's version.
 """
 
 from __future__ import annotations

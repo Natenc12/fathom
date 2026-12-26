@@ -33,8 +33,9 @@ request, or a line in the vision.
 - The eval questions, their expected answers and Claude's recorded replies
   (`eval/synthetic/replies/claude.json`). Changing them changes what the grounder is measured
   against. Only the owner re-records Claude's replies, on the owner's own login
-  (`scripts/record_replies.py`; `--suite examples` records `eval/examples/replies/claude.json`,
-  the worked-example eval's replies).
+  (`scripts/record_replies.py`; `--guide` records `eval/synthetic/replies/claude_guide.json`,
+  Guide me's replies, and `--suite examples` records `eval/examples/replies/claude.json`, the
+  worked-example eval's replies).
 - Anything on the vision's Out list, and any edit to `docs/vision.md` itself.
 
 ## Running the tutor safely
@@ -62,7 +63,8 @@ request, or a line in the vision.
   bare `uv run pytest` runs a test that calls Claude on the owner's login. With `GCT_PROVIDERS`
   unset or `claude`, any command that generates an answer (`tutor ask`, the recorder) calls Claude
   on the owner's login even with no `claude` on `PATH`, because the Claude Agent SDK bundles its
-  own copy. Test those cases through the provider selection function, the command overview or
+  own copy. From a git worktree an unset `GCT_PROVIDERS` is refused instead, and only `claude`
+  calls it. Test those cases through the provider selection function, the command overview or
   `--help`, never through `ask`.
 - Do not open the desktop window (`npm run desktop`, or an app that `npm run build-app` built)
   from an automated run: it opens on the owner's screen. Test desktop code without a window.
@@ -96,7 +98,7 @@ uv run python tools/drive.py
 uv run pytest -m "not live"
 
 npm ci
-npm run check                       # tsc, eslint and the node tests in checks/
+npm run check                       # tsc, eslint and the node tests in checks/ and desktop/
 ```
 
 - Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
