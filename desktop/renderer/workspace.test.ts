@@ -3954,7 +3954,7 @@ test("a notice without a button is said beside an Undo, which stays seven second
 	const id = removed.ticket;
 	const words = "Only PDF and PowerPoint files can be added.";
 	const told = run(removed, { kind: "drop", paths: ["/a/readme.txt"] });
-	assert.equal(told.workspace.toast?.text, `${removed.toast?.text ?? ""} ${words}`);
+	assert.equal(told.workspace.toast?.text, `${removed.toast?.text ?? ""}. ${words}`);
 	assert.deepEqual(told.requests, [{ call: "hold", id, ms: 7000 }]);
 	const later = run(told.workspace, { kind: "drop", paths: ["/a/readme.txt"] }, { kind: "expired", id }, { kind: "expired", id }).workspace;
 	assert.equal(later.toast?.text, told.workspace.toast.text, "the same words are not said twice");
@@ -4060,7 +4060,7 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	const deleted = run(inHydrology, { kind: "remove", target: elsewhere }).workspace;
 	const both = { ...deleted, importing: adding.importing };
 	const moving = run(both, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace;
-	assert.deepEqual(moving.toast, { ...deleted.toast, text: `${deleted.toast?.text ?? ""} This chat moves as soon as Fathom finishes what it is doing.` });
+	assert.deepEqual(moving.toast, { ...deleted.toast, text: `${deleted.toast?.text ?? ""}. This chat moves as soon as Fathom finishes what it is doing.` });
 	assert.deepEqual(run(moving, { kind: "undo" }).workspace.pending, []);
 
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
