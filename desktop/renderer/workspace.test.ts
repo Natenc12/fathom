@@ -9960,6 +9960,23 @@ test("kept questions of a library that is gone go when a new one is started, and
 	assert.deepEqual([cardsIn(made), questionsToKeep(made)], [[], null]);
 });
 
+test("the files that were refused in a library that is gone leave the window when a new one is started, and are not noted again with the next one", () => {
+	const scan = { className: "Rocks", files: [{ file: "scan.pdf", message: "scan.pdf is probably a scan." }] };
+	const listed: ClassesView = { shown: "classes", classes: [...(given.library.shown === "classes" ? given.library.classes : []), { name: "Rocks", pair: 4, pagesCited: 0, files: [] }] };
+	const back = run({ ...loaded, classes: listed }, { kind: "leftImport", left: { className: "", files: [], refused: [scan] } }).workspace;
+	assert.equal(back.imported.length, 1);
+	const made = run(back, { kind: "made", view: { shown: "made", name: "Rocks", pair: 4, newLibrary: true, classes: { shown: "classes", classes: [{ name: "Rocks", pair: 4, pagesCited: 0, files: [] }] } } });
+	assert.deepEqual([made.workspace.imported, made.workspace.importing], [[], undefined]);
+	assert.deepEqual(made.requests.filter((each) => each.call === "noteRefused"), [{ call: "noteRefused", refused: [] }]);
+});
+
+test("the same words stopped in one unsaved chat and failed in another are both kept while one of them is back in the message box", () => {
+	const both: KeptQuestions = { ...leftByQuit, others: [{ ...leftByQuit, stopped: true }] };
+	const back = run(loaded, { kind: "kept", question: both }).workspace;
+	assert.equal(inBox(back), leftByQuit.question);
+	assert.deepEqual(questionsToKeep(back), both);
+});
+
 test("stop: from another class a question asked in another mode than the one shown is kept on its card, which asks again in its own mode", () => {
 	const exampleAsked = ask(run(inHydrology, { kind: "mode", mode: "example" }).workspace, "Sediment loss").workspace;
 	const guideAsked = ask(inGuideMode, "Sediment loss").workspace;

@@ -9,6 +9,8 @@ import { saveDelay } from "./window-state.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
 
+type Change = (all: Saved[]) => Saved[];
+
 type Chats = Pick<LibraryCalls, "listClasses" | "listConversations" | "showConversation">;
 
 export interface Keeping {
@@ -283,6 +285,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		}
 	};
 	let notYetBack: Saved[] = [];
+	const looking = new Set<Change[]>();
 	const isTexts = (value: unknown): value is string[] => isListOf(value, isText);
 	const leaving = (): string[] => savedIn(leavingFile(folder), isTexts)[library] ?? [];
 	const writeLeaving = (chats: string[]): void => {
@@ -310,14 +313,19 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		replace(file, entries);
 	};
 	const keep = (question: KeptQuestions | null): void => {
-		const before = lastTime();
+		const before = lastTime().filter((each) => !notYetBack.some((saved) => isDeepStrictEqual(saved, each)));
 		const { others = [], ...latest } = question ?? {};
 		const askedAt = (each: KeptQuestion): string => before.find((saved) => sameQuestion(saved, each))?.askedAt ?? now().toISOString();
 		const kept = (isKeptQuestion(latest) ? [...others, latest] : others).map((each): Saved => {
 			const edits = each.edited === true ? before.findLast((saved) => saved.question === each.question) : undefined;
 			return { ...each, askedAt: edits?.askedAt ?? askedAt(each) };
 		});
-		write([...notYetBack.filter((each) => !kept.some((saved) => sameQuestion(saved, each))), ...kept]);
+		const notAskedAnew: Change = (all) => all.filter((each) => !kept.some((saved) => sameQuestion(saved, each)));
+		notYetBack = notAskedAnew(notYetBack);
+		for (const changes of looking) {
+			changes.push(notAskedAnew);
+		}
+		write([...notYetBack, ...kept]);
 	};
 	let unsure: string[] = atStart(leaving) ?? [];
 	const { changeDrafts, held, ...drafts } = draftsIn(folder, library, (key) => unsure.some((chat) => key.startsWith(`${chat}\u0000`)));
@@ -325,9 +333,12 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		changeDrafts((words) => followed(words, from, to));
 	};
 	const changeQuestions = (isOf: (saved: Saved) => boolean, to?: Partial<Saved>): void => {
-		const changed = (all: Saved[]): Saved[] => all.flatMap((saved) => (!isOf(saved) ? [saved] : to === undefined ? [] : [{ ...saved, ...to }]));
+		const changed: Change = (all) => all.flatMap((saved) => (!isOf(saved) ? [saved] : to === undefined ? [] : [{ ...saved, ...to }]));
 		const all = lastTime();
 		notYetBack = changed(notYetBack);
+		for (const changes of looking) {
+			changes.push(changed);
+		}
 		if (all.some(isOf)) {
 			write(changed(all));
 		}
@@ -365,7 +376,9 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 	};
 	let released: KeptDrafts = {};
 	const settle = async (chats: Chats): Promise<void> => {
-		for (const chat of unsure) {
+		const looked = new Set<string>();
+		for (let chat = unsure[0]; chat !== undefined; chat = unsure.find((each) => !looked.has(each))) {
+			looked.add(chat);
 			const there = await isThere(chats, chat);
 			if (!unsure.includes(chat) || there === undefined) {
 				continue;
@@ -450,19 +463,38 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		},
 		unanswered: async (chats) => {
 			const saved = lastTime();
-			notYetBack = saved.filter((each, at) => at < saved.length - 1 || noted(each));
-			if (unsure.length > 0) {
-				await settled(chats);
-			}
-			const all = lastTime().filter((each) => saved.some((one) => isDeepStrictEqual(one, each)) && !noted(each));
-			const found: { saved: Saved; left: KeptQuestion | null | "unavailable" }[] = [];
-			for (const saved of all) {
-				found.push({ saved, left: await withoutAnswer(chats, saved) });
+			notYetBack = saved.filter((each, at) => at < saved.length - 1 || each.mode !== "practice" || noted(each));
+			const changes: Change[] = [];
+			looking.add(changes);
+			const now = (each: Saved): Saved[] => changes.reduce((left, change) => change(left), [each]);
+			const found: { one: Saved; each: Saved; left: KeptQuestion | null | "unavailable" }[] = [];
+			try {
+				if (unsure.length > 0) {
+					await settled(chats);
+				}
+				for (const one of saved) {
+					for (let [each] = now(one); each !== undefined && !noted(each); ) {
+						const left = await withoutAnswer(chats, each);
+						const [after] = now(one);
+						if (isDeepStrictEqual(after, each)) {
+							found.push({ one, each, left });
+							break;
+						}
+						each = after;
+					}
+				}
+			} finally {
+				looking.delete(changes);
+				notYetBack = notYetBack.filter(noted);
 			}
 			const kept = lastTime();
-			const still = found.filter(({ saved }) => kept.some((each) => isDeepStrictEqual(each, saved)));
-			notYetBack = notYetBack.filter(noted);
-			if (all.length === 1 && still.some(({ left }) => left === "unavailable")) {
+			const still = found.flatMap(({ one, each, left }) =>
+				now(one).flatMap((saved) => {
+					const question = left === null || left === "unavailable" ? left : { ...left, className: saved.className, conversation: left.conversation === each.conversation ? saved.conversation : left.conversation };
+					return kept.some((other) => isDeepStrictEqual(other, saved)) ? [{ saved, left: question }] : [];
+				}),
+			);
+			if (saved.length === 1 && still.some(({ left }) => left === "unavailable")) {
 				throw new Error("Fathom couldn’t check the saved practice problem.");
 			}
 			const answered = still.filter(({ left }) => left === null);

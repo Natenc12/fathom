@@ -686,8 +686,36 @@ test("several questions: a new one asked while the saved ones are looked up does
 	const looked = current.unanswered({ ...chats({}), showConversation: () => loading.promise });
 	current.keep(inNewChat);
 	loading.resolve({ shown: "conversation", className: "Hydrology", conversation: 4, replies: [] });
-	assert.deepEqual(await looked, { ...inChat9, others: [inGeology] });
-	assert.deepEqual(await keeping(folder).unanswered(chats({})), { ...inNewChat, others: [inGeology, inChat9] });
+	assert.deepEqual(await looked, three);
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), { ...inNewChat, others: [inGeology, inChat9, inChat4] });
+});
+
+test("several questions: one asked again while the saved ones are looked up is there once, and those of a class renamed or a chat moved or deleted meanwhile come back under the new name, or not at all", async (t) => {
+	const looks = (folder: string): { current: Keeping; looked: Promise<KeptQuestions | null>; found: () => void } => {
+		keeping(folder).keep(three);
+		const current = keeping(folder);
+		const loading = Promise.withResolvers<undefined>();
+		const looked = current.unanswered({ ...chats({}), showConversation: (className, conversation) => loading.promise.then(() => ({ shown: "conversation", className, conversation, replies: [] })) });
+		return { current, looked, found: () => { loading.resolve(undefined); } };
+	};
+	const again = looks(appFolder(t));
+	again.current.keep(inChat4);
+	again.found();
+	assert.deepEqual(await again.looked, { ...inChat9, others: [inGeology] });
+
+	const folder = appFolder(t);
+	const renamed = looks(folder);
+	renamed.current.classGone("Hydrology", "Rivers");
+	renamed.current.wordsGone("Rivers\u00009", "Biology\u00002");
+	renamed.found();
+	const after = { ...inChat4, className: "Rivers", others: [inGeology, { ...inChat9, className: "Biology", conversation: 2 }] };
+	assert.deepEqual(await renamed.looked, after);
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), after);
+
+	const gone = looks(appFolder(t));
+	gone.current.classGone("Hydrology");
+	gone.found();
+	assert.deepEqual(await gone.looked, inGeology);
 });
 
 test("several questions: keeping one more does not make the others look newly asked", async (t) => {

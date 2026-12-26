@@ -797,7 +797,7 @@ function withoutLastTime(now: Workspace): Workspace {
 	const since = typedSince(kept, now.lastTime.drafts);
 	const isOld = (key: string): boolean => key in kept && !(key in since);
 	const stays = <Value,>(held: Readonly<Record<string, Value>>): Record<string, Value> => Object.fromEntries(Object.entries(held).filter(([key]) => !isOld(key)));
-	const left: Workspace = { ...now, drafts: stays(now.drafts), aimed: stays(now.aimed), guides: now.guides.filter((each) => !isOld(guideKey(each.className, each.conversation, each.newChat))), lastTime: { drafts: {} } };
+	const left: Workspace = { ...now, drafts: stays(now.drafts), aimed: stays(now.aimed), guides: now.guides.filter((each) => !isOld(guideKey(each.className, each.conversation, each.newChat))), lastTime: { drafts: {} }, importing: now.importing?.result === undefined ? now.importing : undefined, imported: [] };
 	if (question === undefined) {
 		return left;
 	}
@@ -1389,7 +1389,7 @@ export function questionsToKeep(now: Workspace): KeptQuestions | null {
 		? undefined
 		: waiting === undefined
 			? neverSeen(now)
-			: now.failedAsks.findLast((each) => each.className === className && each.conversation === conversation && each.question === question && (each.mode === "practice") === (mode === "practice"));
+			: now.failedAsks.findLast((each) => each.className === className && each.conversation === conversation && each.question === question && each.stopped === latest.stopped && (each.mode === "practice") === (mode === "practice"));
 	const place = asks ? (now.guides.find((each) => each.id === asking.guide) ?? asking.away ?? talkOf(now, className)) : (card ?? talkOf(now, className));
 	const cards = cardsToKeep(now).filter((each) => each !== card);
 	const chats = [...cards, { className, newChat: conversation === place.conversation ? place.newChat : undefined }];

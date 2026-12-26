@@ -1674,7 +1674,9 @@ test("a chat delete whose answer never came: at the next start its question and 
 test("a class just made is told to the kept files under its name, so nothing kept for one deleted before is taken for its own", async (t) => {
 	const folder = path.join(scratchFolder(t, "made-again-"), "app");
 	const before = keepingIn(folder, "");
-	before.keep({ className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] });
+	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer" as const, files: [] };
+	const elsewhere = { ...kept, className: "Biology", question: "What is a cell?" };
+	before.keep({ ...kept, others: [elsewhere, { ...kept, conversation: 1, question: "What is runoff?", stopped: true }] });
 	void before.keepDrafts({ Hydrology: "What is ba", Biology: "What is a cell" });
 	before.saveDrafts();
 	keepingImportsIn(folder, "").waiting([{ className: "Hydrology", paths: ["/a/one.pdf"] }, { className: "Biology", paths: ["/a/two.pdf"] }]);
@@ -1688,7 +1690,8 @@ test("a class just made is told to the kept files under its name, so nothing kep
 	helper.answer(1, true, listed);
 	await made;
 	assert.deepEqual(questions.drafts(), { Biology: "What is a cell" });
-	assert.equal(existsSync(path.join(folder, "question.json")), false);
+	assert.partialDeepStrictEqual(JSON.parse(readFileSync(path.join(folder, "question.json"), "utf8")), { "": elsewhere });
+	assert.doesNotMatch(readFileSync(path.join(folder, "question.json"), "utf8"), /Hydrology/);
 	assert.doesNotMatch(readFileSync(path.join(folder, "import.json"), "utf8"), /one\.pdf|Hydrology/, "the name is off before the window asks for the files");
 	const both = { classes: [...listed.classes, { name: "Biology", files: [], pair: 1, pages_cited: 0 }] };
 	assert.deepEqual(await imports.left(new LibraryCalls(new StandInHelper({ reply: { ok: true, result: both, error: null } }))), { className: "Biology", files: ["two.pdf"] });

@@ -83,8 +83,8 @@ closed on.
   removes the file. A failure to save, clear or read a question shows a notice in the window.
   The helper can still save an answer in the three seconds after the window closes. At startup
   Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
-  It checks each question by itself. If the latest changed during this check, Fathom leaves the new
-  entry alone and keeps the others beside it.
+  It checks each question by itself. One asked during this check is kept beside the others, and a class
+  renamed meanwhile is looked up under its new name.
   (`desktop/kept-question.ts`)
 - **Files that were not added when Fathom closed are named at the next start.** `import.json` sits
   beside `question.json`, private in the same way, with an entry for each library. While files are
