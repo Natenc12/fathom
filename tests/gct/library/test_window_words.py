@@ -216,8 +216,7 @@ def test_no_error_or_notice_the_helper_sends_the_window_names_a_command(
     }
     assert named == {}
     assert window.heard["library damaged"] == [
-        "The class could not be searched: the library file is damaged; "
-        "restore it from a backup."
+        "The class could not be searched: the library file is damaged; restore it from a backup."
     ]
 
 
