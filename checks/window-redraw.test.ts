@@ -587,7 +587,7 @@ test("an answer leaves the page at an earlier question found in Search meanwhile
 	});
 });
 
-test("a Guide me step written for one chat offers nothing in another chat of the class that is being read, and an ordinary question keeps its own chat on screen", { skip }, (t: TestContext) =>
+test("a Guide me step written for one chat offers nothing in another chat of the class that is being read, nor does the answer to a question, which stays with its own chat (issue 916)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		const other = byText(".chat-row", "Why does infiltration slow down");
 		await page.evaluate(guideReplies(hintStep));
@@ -596,11 +596,22 @@ test("a Guide me step written for one chat offers nothing in another chat of the
 		await holdReplies(page);
 		await page.evaluate("tutor.showConversation = window.__show");
 		await sendQuestion(page);
+		const own = byText(".chat-row", "What is base flow");
+		const otherOpen = `${q(".reply.pending")} === null && ${other}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length === 12`;
 		await page.evaluate(`${other}.click()`);
+		await page.waitFor(otherOpen);
+		assert.equal(await page.evaluate<string>(`${q(".still-answering span")}.textContent`), "Still answering your question in another chat. You can send the next question once it is in.");
+		await page.evaluate(`${own}.click()`);
+		await page.waitFor(`${q(".reply.pending")} !== null && document.querySelectorAll(".replies > li").length === 13`);
+		await page.evaluate(`${other}.click()`);
+		await page.waitFor(otherOpen);
 		await page.wait(100);
-		assert.equal(await page.evaluate(`${q(".reply.pending")} !== null`), true, "another chat waits until the question is answered");
+		assert.equal(await scrollChatTo(page, 300), 300);
 		await releaseReply(page);
-		await page.waitFor(answeredWhole);
+		await page.waitFor(`${q(".still-answering")} === null`);
+		assert.deepEqual(await page.evaluate(`[${scrollTopNow}, ${toAnswerShown}, document.querySelectorAll(".replies > li").length]`), [300, null, 12]);
+		await page.evaluate(`${own}.click()`);
+		await page.waitFor(`${own}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length === 12`);
 		await page.evaluate(`${guideMeThrough}.click()`);
 		await page.waitFor(q(".stop-answer"));
 		await page.click(other);
