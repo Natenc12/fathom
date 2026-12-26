@@ -21,6 +21,8 @@ from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pypdf import PdfWriter
+from pypdf.generic import NameObject, NullObject, NumberObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -355,6 +357,24 @@ def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_answers_can
     assert isinstance(result, Imported)
     assert result.message == expected
     assert library.list_documents(biology) == [result.document]
+
+
+def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_found(
+    library, biology, files
+):
+    path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN, SCAN])
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].append(NullObject())
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
+    seen = []
+
+    result = import_file(library, biology, path, read=lambda number, of: seen.append((number, of)))
+
+    assert isinstance(result, Imported)
+    assert "(4 pages). Answers cannot use 2 of its pages" in result.message
+    assert seen[-1] == (4, 4), "the import would seem to stop before its last page"
 
 
 def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(

@@ -152,8 +152,8 @@ def _page_numbers(reader: PdfReader) -> tuple[int, list[int]]:
             total += 1
             continue
         kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
-        if kind == "/Pages":
-            kids = node["/Kids"] if "/Kids" in node else None
+        if kind == "/Pages" and "/Kids" in node:
+            kids = node["/Kids"]
             levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
             continue
         total += 1
@@ -196,6 +196,8 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
         read(i, total)
         if text.strip():
             units.append(ParsedUnit(text=text, file=path.name, page_or_slide=i))
+    if numbers and numbers[-1] != total:
+        read(total, total)
     return units
 
 

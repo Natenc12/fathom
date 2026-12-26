@@ -91,6 +91,23 @@ class TestPdfHappyPath:
                 text = drawn[unit.page_or_slide - 1].get_textpage().get_text_range()
                 assert text.strip() == unit.text.strip()
 
+    def test_an_empty_part_of_the_list_of_pages_counts_as_the_page_it_is_drawn_as(
+        self, pdf_factory
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Third"])
+        writer = PdfWriter(clone_from=path)
+        empty = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Pages")}))
+        pages = writer.root_object["/Pages"]
+        pages["/Kids"].insert(1, empty)
+        pages[NameObject("/Count")] = NumberObject(3)
+        writer.write(path)
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [(1, "First"), (3, "Third")]
+        with pdfium.PdfDocument(path) as drawn:
+            assert drawn[2].get_textpage().get_text_range().strip() == "Third"
+
     def test_a_pdf_whose_list_of_pages_never_ends_is_unparseable(self, pdf_factory):
         path = pdf_factory("circle.pdf", ["First"])
         writer = PdfWriter(clone_from=path)
