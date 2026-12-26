@@ -26,7 +26,7 @@ from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
 from gct.library import Library, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
-from gct.library.store import Exchange, SavedCitation
+from gct.library.store import Exchange, LibraryUnavailableError, SavedCitation
 from gct.providers import active
 from gct.providers.standin import StandInGeneration
 from gct.search import meaning, model
@@ -1095,6 +1095,107 @@ def test_stopping_while_search_is_prepared_keeps_a_file_that_was_already_in_the_
         assert [each.filename for each in library.list_documents(hydrology)] == ["long.pdf"]
         left = library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)
         assert len(left) == 1, "what was prepared before the stop is kept too"
+
+
+def _refusing_to_delete(monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+    real = Library.delete_document
+    refusals = iter(range(times))
+
+    def delete_document(library: Library, class_id: str, document_id: str) -> None:
+        if next(refusals, None) is not None:
+            raise LibraryUnavailableError("The file was not deleted: the disk is full.")
+        real(library, class_id, document_id)
+
+    monkeypatch.setattr(Library, "delete_document", delete_document)
+
+
+def _files_held(path: Path) -> list[str]:
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        return [each.filename for each in library.list_documents(hydrology.id)]
+
+
+@pytest.mark.parametrize(
+    ("pages", "when_finished"),
+    [(pictures.PAGES_PER_STEP * 2 + 1, False), (2, True)],
+    ids=["while pictures are drawn", "after the pictures"],
+)
+def test_a_file_that_stop_could_not_take_out_again_is_reported_as_added(
+    path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pages: int,
+    when_finished: bool,
+):
+    _refusing_to_delete(monkeypatch, times=1000)
+    file = _written_pdf(tmp_path / "long.pdf", pages)
+    result = _stopped_after(path, file, monkeypatch, when_finished=when_finished)
+
+    message = f"Imported long.pdf ({pages} pages)."
+    assert result["files"] == [{"file": str(file), "imported": True, "message": message}]
+    assert _files_held(path) == ["long.pdf"]
+
+
+def test_a_file_that_can_be_taken_out_at_the_second_try_is_not_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _refusing_to_delete(monkeypatch, times=1)
+    file = _written_pdf(tmp_path / "long.pdf", pictures.PAGES_PER_STEP * 2 + 1)
+    result = _stopped_after(path, file, monkeypatch, when_finished=False)
+
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    _nothing_kept(path)
+
+
+def test_a_file_someone_else_deleted_before_stop_took_it_out_is_not_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    real = Library.delete_document
+
+    def deleted_already(library: Library, class_id: str, document_id: str) -> None:
+        real(library, class_id, document_id)
+        real(library, class_id, document_id)
+
+    monkeypatch.setattr(Library, "delete_document", deleted_already)
+    file = _written_pdf(tmp_path / "short.pdf", 2)
+    result = _stopped_after(path, file, monkeypatch, when_finished=True)
+
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    _nothing_kept(path)
+
+
+def test_a_file_that_stop_could_not_take_out_while_search_is_prepared_is_reported_as_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    _refusing_to_delete(monkeypatch, times=1000)
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    embedded: list[int] = []
+
+    class StopPressed:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            embedded.append(len(texts))
+            helper._stops.add("import-1")
+            return np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning, "load_model", StopPressed)
+    pages = meaning.PASSAGES_PER_STEP * 2
+    files = [str(_written_pdf(tmp_path / name, pages)) for name in ("long.pdf", "next.pdf")]
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": files}))
+
+    [reply] = [each for each in map(json.loads, written) if each["type"] == "reply"]
+    result = _ok(reply)
+    assert embedded == [meaning.PASSAGES_PER_STEP]
+    assert result["stopped"] is True
+    assert result["files"] == [
+        {"file": files[0], "imported": True, "message": f"Imported long.pdf ({pages} pages)."},
+        {"file": files[1], "imported": False, "message": NOT_STARTED},
+    ]
+    assert _files_held(path) == ["long.pdf"]
 
 
 def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(
