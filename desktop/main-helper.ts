@@ -395,8 +395,9 @@ function pageView(outcome: Outcome): PageView {
 		return failed(outcome);
 	}
 	const { class: className, id, file, unit, page_or_slide: pageOrSlide, page_count: pageCount, text } = result;
+	const picture = sourcePicture(result["picture"]);
 	return isText(className) && isText(id) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isWholeNumber(pageCount) && isText(text)
-		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text }
+		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text, ...(picture === null ? {} : { picture }) }
 		: failed(outcome);
 }
 
