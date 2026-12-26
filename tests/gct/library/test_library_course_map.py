@@ -7,10 +7,12 @@ import base64
 import io
 import itertools
 import json
+import os
 import sqlite3
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -765,6 +767,55 @@ def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
     [copy] = hydrology.parent.glob("fathom-preview-*/1-infiltration.pdf")
     assert stat.S_IMODE(copy.stat().st_mode) == 0o400
     assert copy.read_bytes() == opened[0].data
+
+
+def previews_in(folder: Path) -> list[str]:
+    return sorted(each.name for each in folder.glob("fathom-preview-*/*"))
+
+
+def test_a_deleted_file_takes_its_preview_copies_with_it_and_a_deleted_class_all_of_them(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    names = ["1-infiltration.pdf", "2-runoff-and-hydrographs.pdf"]
+    for name in (*names, names[0]):
+        cited = passage_on(hydrology, name, 1)
+        assert helper("preview", **{"class": "Hydrology"}, passage=cited, page=1)["ok"]
+    assert previews_in(hydrology.parent) == [names[0], *names]
+    with Library(hydrology) as library:
+        [found] = library.list_classes()
+        ids = {each.filename: each.id for each in library.list_documents(found.id)}
+
+    assert helper("delete-file", **{"class": "Hydrology"}, file=ids[names[0]])["ok"]
+    assert previews_in(hydrology.parent) == [names[1]]
+
+    assert helper("delete-class", **{"class": "Hydrology"})["ok"]
+    assert previews_in(hydrology.parent) == []
+
+
+def test_starting_clears_only_old_preview_copies_of_ones_own(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    kept, old = tmp_path / "fathom-preview-new", tmp_path / "fathom-preview-old"
+    elsewhere, other = tmp_path / "notes", tmp_path / "other-old"
+    for folder in (kept, old, elsewhere, other):
+        folder.mkdir()
+        (folder / "notes.pdf").write_bytes(b"%PDF")
+    (old / "notes.pdf").chmod(0o400)
+    link = tmp_path / "fathom-preview-link"
+    link.symlink_to(elsewhere)
+    two_days_ago = time.time() - 2 * 24 * 60 * 60
+    for folder in (old, other):
+        os.utime(folder, (two_days_ago, two_days_ago))
+    os.utime(link, (two_days_ago, two_days_ago), follow_symlinks=False)
+
+    Helper(cli._place(str(tmp_path / "x.sqlite3")), StandInGeneration, print).serve(io.BytesIO())
+
+    assert {each.name for each in tmp_path.iterdir()} == {
+        kept.name,
+        link.name,
+        elsewhere.name,
+        other.name,
+    }
+    assert (elsewhere / "notes.pdf").exists()
 
 
 def test_an_interrupted_preview_write_removes_the_partial_copy_and_keeps_the_original(

@@ -9,7 +9,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
@@ -28,7 +27,7 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.library import cli, course_map, pictures, usual
+from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
@@ -292,6 +291,7 @@ class Helper:
             ThreadPoolExecutor(max_workers=1) as checker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
+            checker.submit(previews.clear_old)
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
@@ -993,7 +993,9 @@ class Helper:
         class_name = request.text("class")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
+            files = [each.id for each in library.list_documents(target.id)]
             library.delete_class(target.id)
+        previews.clear_deleted(files)
         return _Reply(result={"class": target.name})
 
     def _delete_file(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -1002,6 +1004,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             library.delete_document(target.id, file)
+        previews.clear_deleted([file])
         return _Reply(result={"class": target.name, "file": file})
 
     def _delete_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -1263,7 +1266,7 @@ class Helper:
         in_preview = Path(file).suffix.lower() == ".pdf"
         try:
             with ExitStack() as on_failure:
-                folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
+                folder = previews.new_folder(cited.document_id)
                 on_failure.callback(shutil.rmtree, folder, ignore_errors=True)
                 copy = folder / Path(file).name
                 copy.write_bytes(original)
