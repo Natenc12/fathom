@@ -17,10 +17,8 @@ from itertools import takewhile
 from pathlib import Path
 from typing import TypedDict
 
-from pypdf.errors import DependencyError
-
+from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
-from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
@@ -229,6 +227,8 @@ def _theirs(told: _Read) -> Exception:
     if "refused" in told:
         return ParseError(told["refused"], told["why"])
     if "missing" in told:
+        from pypdf.errors import DependencyError
+
         return DependencyError(told["missing"])
     return OSError(told["errno"], told["why"])
 
@@ -338,6 +338,8 @@ def _allow(seconds: float, stuck_seconds: float = 0) -> None:
 
 
 def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
+    from pypdf.errors import DependencyError
+
     from gct.ingest.parse import parse_file
     from gct.ingest.pictures import count_with_pictures
 
