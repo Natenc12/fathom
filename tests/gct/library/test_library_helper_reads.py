@@ -404,6 +404,26 @@ def test_a_question_waiting_behind_an_import_is_stopped_at_once_and_never_begins
     assert questions_saved(course) == [1]
 
 
+def test_a_question_sent_right_after_a_stop_is_answered_and_a_late_stop_leaves_it_alone(
+    course: Course, serve: Callable[..., Served]
+):
+    model = EndableModel(RuntimeError("ended"))
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send("ask", **HYDROLOGY, id=1, question="What feeds base flow?")
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", id=2, target=1)
+    served.send("ask", **HYDROLOGY, id=3, question="What feeds base flow?")
+    served.send("stop-ask", id=4, target=1)
+    replies = {each["id"]: each for each in served.rest()}
+
+    assert replies[1]["error_kind"] == "stopped"
+    assert replies[3]["ok"] is True
+    assert replies[4]["ok"] is True
+    assert questions_saved(course) == [1, 1]
+
+
 def test_stopping_a_question_that_is_not_there_changes_nothing(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):

@@ -6209,6 +6209,7 @@ test("stop: while an answer is made Stop has Send's place, one press asks once a
 	assert.deepEqual(withClass(view(asking), "send"), []);
 	assert.equal(stopButton(asking).attrs["type"], "button");
 	assert.equal(run(asking, { kind: "send", question: "And recharge?" }).workspace, asking, "Enter in the box neither sends nor stops");
+	assert.deepEqual(withClass(view(asking), "ghost"), [], "no suggestion, so Tab goes on to Stop instead of filling the box");
 
 	const stopping = run(asking, clicked(stopButton(asking)));
 	assert.deepEqual(stopping.requests, [{ call: "stopAsk" }]);
@@ -6237,7 +6238,6 @@ test("stop: other words in the box stay, and the question is kept on a card with
 	assert.deepEqual(questions(view(typed)), ["What is base flow?"]);
 	assert.ok(texts(view(typed)).includes("You stopped this question."));
 	assert.deepEqual(withClass(view(typed), "state-error"), [], "a question stopped on purpose is no error");
-	assert.equal(unanswered(typed), null);
 	assert.deepEqual(toastWords(typed), ["Stopped. Your question is kept in the chat."]);
 	assert.deepEqual(run(typed, clicked(only(askAgainButtons(typed)))).requests.flatMap((each) => (each.call === "ask" ? [each.question] : [])), ["What is base flow?"]);
 });
@@ -6302,4 +6302,35 @@ test("stop: a later step leaves the guide where it was, and gives back a try tha
 	const withOthers = run(typed, { kind: "draft", question: "What is recharge?" }, { kind: "stopAsk" }, guideCancelled).workspace;
 	assert.equal(inBox(withOthers), "What is recharge?");
 	assert.equal(texts(only(nodes(view(withOthers), (each) => each.attrs["name"] === "answer"))), "It seeps up", "the try waits in the guide's own field");
+});
+
+test("stop: after a quit the stopped question is there once: from the box as unsent words, or on its card in words that say it was stopped", () => {
+	const asking = run(ask(inHydrology, "What is base flow?").workspace, { kind: "stopAsk" }).workspace;
+	assert.deepEqual(unanswered(asking), leftByQuit, "until the stop is confirmed the question is still kept");
+	assert.equal(unanswered(run(asking, cancelled).workspace), null, "in the box it is saved with the unsent words");
+
+	const typed = run(asking, { kind: "draft", question: "What is recharge?" }, cancelled).workspace;
+	const kept = unanswered(typed);
+	assert.deepEqual(kept, { ...leftByQuit, stopped: true });
+	const back = broughtBack(kept, { ...loaded, drafts: typed.drafts }).workspace;
+	assert.equal(inBox(back), "What is recharge?");
+	assert.deepEqual(questions(view(back)), ["What is base flow?"]);
+	assert.ok(texts(view(back)).includes("You stopped this question. Press Ask again to send it."));
+	assert.doesNotMatch(texts(view(back)), /Fathom closed/);
+	assert.deepEqual(unanswered(back), kept);
+	const same = broughtBack(kept, { ...loaded, drafts: { [given.hydrology]: "What is base flow?" } }).workspace;
+	assert.deepEqual([inBox(same), same.failedAsks], ["What is base flow?", []]);
+	assert.equal(unanswered(run(typed, clicked(labelled(view(typed), "Remove \u201cWhat is base flow?\u201d"))).workspace), null);
+});
+
+test("stop: a question sent right after a stop is asked as usual, and one sent while Fathom is still stopping stays in the box", () => {
+	const stopping = run(ask(inHydrology, "What is base flow?").workspace, { kind: "stopAsk" }, { kind: "draft", question: "What is recharge?" }).workspace;
+	const early = run(stopping, { kind: "send", question: "What is recharge?" });
+	assert.deepEqual(early.requests, []);
+	assert.equal(inBox(early.workspace), "What is recharge?");
+	const next = run(early.workspace, cancelled, { kind: "send", question: "What is recharge?" });
+	assert.deepEqual(next.requests.flatMap((each) => (each.call === "ask" ? [each.question] : [])), ["What is recharge?"]);
+	assert.equal(next.workspace.asking?.stopping, undefined);
+	const answered = run(next.workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.equal(unanswered(answered)?.question, "What is base flow?", "the stopped card is still kept");
 });

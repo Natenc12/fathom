@@ -787,7 +787,7 @@ function composer(now: Workspace, className: string): Node {
 	const empty = noFiles(now, className);
 	const listening = listeningNow(now);
 	const hints = listening || trying || empty || now.mode === "guide" ? [] : hintsFor(now, className);
-	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
+	const suggestion = hints.length === 0 || now.asking !== undefined ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
 		h(

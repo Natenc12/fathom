@@ -723,7 +723,9 @@ function cancelledQuestion(now: Workspace, className: string, asked: Omit<Failed
 	const here = now.chosen === className && now.tab === "ask";
 	const typed = draftOf(now, className).trim();
 	if (typed !== "" && typed !== question) {
-		return mentioned(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true }), here ? "Stopped. Your question is kept in the chat." : `Stopped. Your question is kept in ${className}.`);
+		const names = filesOf(now, className).filter((file) => files.includes(file.id)).map((file) => file.filename);
+		const kept: KeptQuestion = { className, conversation: null, question, mode, files: names, stopped: true };
+		return mentioned(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true, leftByQuit: { files: names, withoutFiles: broughtBackWords(now, kept, false, false) } }), here ? "Stopped. Your question is kept in the chat." : `Stopped. Your question is kept in ${className}.`);
 	}
 	const elsewhere = now.chosen !== undefined && now.chosen !== className;
 	const back: Workspace = { ...withDraft(now, className, question), aimed: { ...now.aimed, [className]: files }, mode: mode === "practice" || elsewhere ? now.mode : mode };
@@ -777,9 +779,9 @@ function guided(now: Workspace, view: GuideView): Step {
 }
 
 function cardLeftByQuit(now: Workspace): KeptQuestion | null {
-	for (const { className, conversation, question, mode, leftByQuit } of now.failedAsks) {
+	for (const { className, conversation, question, mode, stopped, leftByQuit } of now.failedAsks) {
 		if (leftByQuit !== undefined) {
-			return { className, conversation, question, mode, files: leftByQuit.files };
+			return { className, conversation, question, mode, files: leftByQuit.files, ...(stopped === undefined ? {} : { stopped }) };
 		}
 	}
 	return null;
@@ -827,7 +829,7 @@ function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean,
 	return [
 		kept.mode === "practice"
 			? `Fathom closed before this practice problem was ready. ${hasFiles ? "Press" : "Once this class has a file, press"} Practice problem to ask for it again.`
-			: `Fathom closed before this was answered. ${!inBox ? (hasFiles ? "Press Ask again to send it." : "Once this class has a file, press Ask again to send it.") : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
+			: `${kept.stopped === true ? "You stopped this question." : "Fathom closed before this was answered."} ${!inBox ? (hasFiles ? "Press Ask again to send it." : "Once this class has a file, press Ask again to send it.") : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
 		kept.mode === "guide" ? "Guide me starts again from the first step." : "",
 		kept.chatGone === true ? "The chat it was asked in could not be opened, so this is a new one." : "",
 		gone.length === 0 ? "" : `${gone.join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,
@@ -862,7 +864,7 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	const typed = draftOf(now, className).trim();
 	if (typed !== "" && typed !== question) {
 		const files = picked.map((file) => file.id);
-		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, leftByQuit: { files: kept.files, withoutFiles: broughtBackWords(now, kept, false, false) } });
+		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, ...(kept.stopped === undefined ? {} : { stopped: kept.stopped }), leftByQuit: { files: kept.files, withoutFiles: broughtBackWords(now, kept, false, false) } });
 		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => ({ ...each, after: Infinity })) } };
 	}
 	return { ...opened, workspace: { ...withDraft(back, className, question), waiting: kept, unseen: undefined, mode } };

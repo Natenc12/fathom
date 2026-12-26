@@ -370,6 +370,7 @@ export interface KeptQuestion {
 	question: string;
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
+	stopped?: true;
 	chatGone?: true;
 }
 

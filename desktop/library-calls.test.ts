@@ -1567,7 +1567,7 @@ test("every page call is refused from any other page or with malformed arguments
 	assert.deepEqual(signIns, []);
 	const keepQuestion = calls[channels.keepQuestion];
 	assert.ok(keepQuestion);
-	for (const wrong of [undefined, "What is base flow?", { ...waiting, className: 7 }, { ...waiting, conversation: "1" }, { ...waiting, question: null }, { ...waiting, mode: "quiz" }, { ...waiting, chatGone: "yes" }]) {
+	for (const wrong of [undefined, "What is base flow?", { ...waiting, className: 7 }, { ...waiting, conversation: "1" }, { ...waiting, question: null }, { ...waiting, mode: "quiz" }, { ...waiting, chatGone: "yes" }, { ...waiting, stopped: "yes" }]) {
 		await assert.rejects(keepQuestion(from("tutor://app/"), wrong), /needs/, `kept ${JSON.stringify(wrong)}`);
 	}
 	assert.deepEqual(kept, []);
@@ -1620,7 +1620,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[28]?.progress({ id: 29, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[29]?.progress({ id: 30, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
