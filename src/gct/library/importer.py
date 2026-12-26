@@ -71,6 +71,7 @@ class Imported:
     document: Document
     already_in_class: bool
     unreadable: tuple[int, ...] = ()
+    cut_short: tuple[int, ...] = ()
     unsearchable: int = 0
 
     @property
@@ -82,9 +83,11 @@ class Imported:
         imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
         if self.unreadable:
             imported = f"{imported} {_could_not_be_read(self.unreadable, kind.unit)}"
+        if self.cut_short:
+            imported = f"{imported} {_read_only_in_part(self.cut_short, kind.unit)}"
         if not self.unsearchable:
             return imported
-        cannot = "also cannot" if self.unreadable else "cannot"
+        cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
         return (
             f"{imported} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
             f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
@@ -93,15 +96,26 @@ class Imported:
         )
 
 
-def _could_not_be_read(pages: tuple[int, ...], unit: str) -> str:
-    if len(pages) == 1:
-        return (
-            f"{unit.capitalize()} {pages[0]:,} could not be read, so its words are not searchable."
-        )
+def _named(pages: tuple[int, ...], unit: str) -> str:
     numbers = [f"{page:,}" for page in pages]
-    named = f"{unit.capitalize()}s {', '.join(numbers[:-1])} and {numbers[-1]}"
-    which = named if len(pages) <= MOST_PAGES_NAMED else _units(len(pages), unit)
-    return f"{which} could not be read, so their words are not searchable."
+    if len(pages) == 1:
+        return f"{unit.capitalize()} {numbers[0]}"
+    if len(pages) > MOST_PAGES_NAMED:
+        return _units(len(pages), unit)
+    return f"{unit.capitalize()}s {', '.join(numbers[:-1])} and {numbers[-1]}"
+
+
+def _could_not_be_read(pages: tuple[int, ...], unit: str) -> str:
+    whose = "its" if len(pages) == 1 else "their"
+    return f"{_named(pages, unit)} could not be read, so {whose} words are not searchable."
+
+
+def _read_only_in_part(pages: tuple[int, ...], unit: str) -> str:
+    whose = "its" if len(pages) == 1 else "their"
+    return (
+        f"{_named(pages, unit)} could be read only in part, so some of {whose} words are not "
+        "searchable."
+    )
 
 
 @dataclass(frozen=True)
@@ -221,9 +235,12 @@ def _import(
     with _working_copy(name), _installed(name):
         snapshot = FileSnapshot(name, original)
         count, units = _parse(snapshot, kind, read, stop)
+    texts = [unit for unit in units if not unit.unreadable]
+    with_text = {unit.page_or_slide for unit in texts}
+    broken = [unit.page_or_slide for unit in units if unit.unreadable]
     try:
         free = _free_name(library, class_id, name)
-        saved = library.save_document(class_id, free, original, count, units)
+        saved = library.save_document(class_id, free, original, count, texts)
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -234,8 +251,12 @@ def _import(
         ) from exc
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
-    unreadable = tuple(unit.page_or_slide for unit in units if unit.unreadable)
-    imported = Imported(saved.document, saved.already_in_class, unreadable=unreadable)
+    imported = Imported(
+        saved.document,
+        saved.already_in_class,
+        unreadable=tuple(page for page in broken if page not in with_text),
+        cut_short=tuple(page for page in broken if page in with_text),
+    )
     if not saved.already_in_class:
         try:
             imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))

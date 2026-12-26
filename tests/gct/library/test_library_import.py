@@ -618,6 +618,27 @@ def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
     assert library.check() == []
 
 
+def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, biology, files):
+    path = write_pdf(files / "Reader.pdf", ["One", "Two", "Three", "Four"])
+    writer = PdfWriter(clone_from=path)
+    whole = writer.pages[1]["/Contents"].get_object().get_data()
+    for number, content in ((2, whole[: whole.rindex(b"ET")]), (3, b"BT (")):
+        stream = DecodedStreamObject()
+        stream.set_data(content)
+        writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        "Imported Reader.pdf (4 pages). Page 3 could not be read, so its words are not "
+        "searchable. Page 2 could be read only in part, so some of its words are not searchable."
+    )
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == ["One", "Two", "", "Four"]
+
+
 def test_a_broken_page_is_told_apart_from_scans(library, biology, files):
     pages = ["Contents", "Broken", SCAN, SCAN, "Index"]
     path = break_page(write_part_scanned_pdf(files / "Reader.pdf", pages), 2)

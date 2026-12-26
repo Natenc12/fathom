@@ -80,7 +80,10 @@ pictures of pages and slides for the window.
   until the file is deleted, more files are added or the app closes.
 - **A PDF page that cannot be read costs only itself.** The other pages are added under their own
   numbers. The message names each broken page, or counts them when there are more than five, apart from
-  any scans. Nothing about it is stored: opened later, such a page says that no text was found and that
+  any scans. pypdf often gives a damaged page back as an empty one, so the import checks for itself that
+  the page's content is there, unpacks to its end and does not stop inside a run of text; a blank page
+  passes. When some words of a damaged page were read they are kept, and the message says that the page
+  could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
   it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
   passes a limit.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
