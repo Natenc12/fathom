@@ -14,7 +14,9 @@ pictures of pages and slides for the window.
 - The helper's import operation calls the importer with the class and the file.
 - The importer checks the file, parses it, splits it into passages, and saves them through the
   library's store. It then prepares the passages for meaning search.
-- The window receives progress events while a file is read.
+- The window receives progress events while a file is read, and then how much of it is ready: the
+  first half is its pictures, the second half its passages prepared for meaning search, with
+  any that an earlier file still had waiting.
 - A file that cannot be read is refused with a plain reason, and nothing from it is saved.
 
 ## Key decisions and why
@@ -54,6 +56,14 @@ pictures of pages and slides for the window.
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
+  page's picture. Their words are read after the question they stand beside or below, each on a line of
+  its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
+  placed, they come after its text. A cited answer is marked by its whole box, unless the page has over
+  2,000. Ticks are drawn and add no words. Passwords, hidden boxes and boxes
+  with no room on the page add no words either, and typed words past 50,000 letters on one page are
+  left out. Typed words
+  do not make a scan readable: whether a page is a scan is decided by its printed words alone.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
@@ -61,9 +71,23 @@ pictures of pages and slides for the window.
   be found or cited. When a quarter or more of a file's pages hold a picture and no text, the file is
   still added, and the message says how many of its pages answers cannot use. Handwriting (ink), a shape
   filled with a picture, and a chart or embedded object whose words cannot be read, count as pictures on
-  a slide; blank pages, other drawn shapes and empty tables are not counted. Once the import ends, the
+  a slide; blank pages, other drawn shapes and empty tables are not counted. A PDF page also counts when
+  a picture covers at least half of it and its only words are its page number, the name of a
+  scanner's app ("Scanned with …") or a few short lines, 60 letters at most, that stand on four fifths
+  of the file's pages with text, three at least. The file is refused as a scan only when no page has
+  more than the first two. A page number may
+  start anywhere if it goes up by one from page to page; numbers from 1,000 that do so may be years, so
+  they lead to the message, not to a refusal. Once the import ends, the
   window shows the message above the class's files, or under the refusal the files were added from,
   until the file is deleted, more files are added or the app closes.
+- **A PDF page that cannot be read costs only itself.** The other pages are added under their own
+  numbers. The message names each broken page, or counts them when there are more than five, apart from
+  any scans. pypdf often gives a damaged page back as an empty one, so the import checks for itself that
+  the page's content is there, can be unpacked and does not break off inside a string or an instruction; a
+  blank page passes, and so does a page that is only written carelessly. When some words of a damaged page were read they are kept, and the message says that the page
+  could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
+  it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
+  passes a limit.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
@@ -77,6 +101,13 @@ pictures of pages and slides for the window.
   pypdf may need to scan the whole file. During that step the declared stream limit can grow
   to the size of the open file. Page extraction and progress callbacks use the usual limits
   again. The 16 MB stream limit also covers ASCII85 decoding.
+- **A file is never read again by itself.** It keeps the words and page numbers it was added with. When it
+  is added again and is now read with other words or page numbers, the message says that it is read
+  differently now, that deleting it and adding it again gives the new reading, and that its Review
+  questions and some old answers' sources are lost by it. A file that would now be refused gets no such
+  advice, and differences in spacing alone are not mentioned. The file is known by its contents, so it is
+  read only to compare it and never saved again. When that reading is stopped, fails or takes over
+  20 seconds, the message only says that the file is already in the class.
 - **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
   helper, so the window stays responsive and the helper can answer other requests.
 - **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
@@ -107,11 +138,11 @@ pictures of pages and slides for the window.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
-  window find a file by its name, so a different file with a taken name, whatever its capitals, is
-  saved with the next free number: `Lecture 5 (2).pdf`, then `(3)`. The window gives the new name,
-  read from the helper's own message, beside how many files were added. The same file added again is
-  recognised by its contents and adds nothing. A class that already holds two files of one name keeps
-  both names until one is renamed.
+  window find a file by its name, so a different file with a taken name, whatever its capitals or
+  the way its accents are stored, is saved with the next free number: `Lecture 5 (2).pdf`, then
+  `(3)`. The window gives the new name, read from the helper's own message, beside how many files
+  were added. The same file added again is recognised by its contents and adds nothing. A class that
+  already holds two files of one name keeps both names until one is renamed.
 
 ## Code files
 

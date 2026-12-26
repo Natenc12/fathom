@@ -10,9 +10,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from itertools import chain
 from os.path import commonprefix
-
-import numpy as np
-import numpy.typing as npt
+from typing import TYPE_CHECKING
 
 from gct.ingest.parse import NOTES_HEADING, split_slide
 from gct.library import schema
@@ -21,6 +19,10 @@ from gct.library.store import Library
 from gct.search import keyword, meaning, model
 from gct.search.passages import _snapshot
 from gct.text_forms import comparable
+
+if TYPE_CHECKING:
+    import numpy as np
+    import numpy.typing as npt
 
 MOST_PAGES = 6
 CLOSE_IN_MEANING = 0.36
@@ -154,6 +156,8 @@ class PageFinder:
         files: Mapping[str, bool],
         asked: npt.NDArray[np.float32],
     ) -> list[tuple[str, int, int]]:
+        import numpy as np
+
         near: list[tuple[float, bool, str, int, int]] = []
         for document_id, here in files.items():
             vectors = self._vectors.get(document_id)
@@ -195,6 +199,8 @@ def _folded_page(document_id: str, number: int, text: str) -> _Page:
 
 
 def _vectors(connection: sqlite3.Connection, document_id: str) -> _Vectors:
+    import numpy as np
+
     rows = connection.execute(_VECTORS, (document_id,)).fetchall()
     ready = [row for row in rows if row[2] is not None]
     joined = b"".join(vector for _, _, vector in ready)
