@@ -1208,6 +1208,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let owed: PageElement | undefined;
 	let places: (() => PageElement[]) | undefined;
 	let onSignIn = false;
+	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -1232,7 +1233,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			const held = page.activeElement;
 			const hadBox = questionField() !== null;
-			onSignIn ||= (message?.kind === "signIn" || message?.kind === "status") && inside(held, signInButtons);
+			if (!onSignIn && (message?.kind === "signIn" || message?.kind === "status") && inside(held, signInButtons)) {
+				onSignIn = true;
+				signInCard = held?.closest?.(".reply") ?? null;
+			}
 			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
 				waitsInReview = inside(held, ".review-screen");
 			}
@@ -1256,7 +1260,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				panelFrom = cameFrom;
 			}
 			if (onSignIn && (cursor() === null || cursor()?.getAttribute("disabled") !== null)) {
-				const next = root.querySelector("[data-sign-in]:not([disabled])") ?? root.querySelector(".banner.sign-in button") ?? (signingIn(now) ? null : (questionField() ?? root.querySelector(".main h2")));
+				const next = signInCard?.querySelector("[data-sign-in]:not([disabled])") ?? [...root.querySelectorAll("[data-sign-in]:not([disabled])")].at(-1) ?? root.querySelector(".banner.sign-in button") ?? (signingIn(now) ? null : (questionField() ?? root.querySelector(".main h2")));
 				if (next !== null) {
 					rest(next);
 				}
