@@ -80,6 +80,14 @@ pictures of pages and slides for the window.
   they lead to the message, not to a refusal. Once the import ends, the
   window shows the message above the class's files, or under the refusal the files were added from,
   until the file is deleted, more files are added or the app closes.
+- **A PDF page that cannot be read costs only itself.** The other pages are added under their own
+  numbers. The message names each broken page, or counts them when there are more than five, apart from
+  any scans. pypdf often gives a damaged page back as an empty one, so the import checks for itself that
+  the page's content is there, can be unpacked and does not break off inside a string or an instruction; a
+  blank page passes, and so does a page that is only written carelessly. When some words of a damaged page were read they are kept, and the message says that the page
+  could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
+  it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
+  passes a limit.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
@@ -93,6 +101,13 @@ pictures of pages and slides for the window.
   pypdf may need to scan the whole file. During that step the declared stream limit can grow
   to the size of the open file. Page extraction and progress callbacks use the usual limits
   again. The 16 MB stream limit also covers ASCII85 decoding.
+- **A file is never read again by itself.** It keeps the words and page numbers it was added with. When it
+  is added again and is now read with other words or page numbers, the message says that it is read
+  differently now, that deleting it and adding it again gives the new reading, and that its Review
+  questions and some old answers' sources are lost by it. A file that would now be refused gets no such
+  advice, and differences in spacing alone are not mentioned. The file is known by its contents, so it is
+  read only to compare it and never saved again. When that reading is stopped, fails or takes over
+  20 seconds, the message only says that the file is already in the class.
 - **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
   helper, so the window stays responsive and the helper can answer other requests.
 - **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
