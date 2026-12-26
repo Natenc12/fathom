@@ -153,6 +153,7 @@ export type Message =
 	| { kind: "make"; name: string }
 	| { kind: "add" }
 	| { kind: "chose"; paths: string[] }
+	| { kind: "chooserFailed" }
 	| { kind: "ask"; question: string }
 	| { kind: "mode"; mode: Mode }
 	| { kind: "reveal"; reply: number; all?: true }
@@ -700,7 +701,7 @@ function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "
 }
 
 function saidIfAway(now: Workspace, className: string, what: "question" | "practice problem"): Step {
-	return now.chosen === className && now.tab === "ask" ? { workspace: now } : noticed(now, `Your ${what} in ${className} was not answered. Go back to it to try again.`);
+	return now.chosen === className && now.tab === "ask" ? { workspace: now } : mentioned(now, `Your ${what} in ${className} was not answered. Go back to it to try again.`);
 }
 
 function guided(now: Workspace, view: GuideView): Step {
@@ -1330,17 +1331,20 @@ function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo ==
 	return { workspace: { ...now, ticket: id, toast: { id, text, undo } }, requests: [{ call: "hold", id, ms }] };
 }
 
-function noticed(now: Workspace, text: string): Step {
-	return now.toast?.undo === undefined ? toasted(now, text) : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
+function mentioned(now: Workspace, text: string): Step {
+	if (now.toast?.undo === undefined) {
+		return toasted(now, text);
+	}
+	return now.toast.text.includes(text) ? { workspace: now } : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
 }
 
 function troubled(now: Workspace, view: Trouble): Step {
-	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : toasted(now, view.message);
+	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : mentioned(now, view.message);
 }
 
 function listFailed(now: Workspace, view: Trouble): Step {
 	if (view.shown === "problem" && now.toast?.undo !== undefined) {
-		return { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${view.message}` } } };
+		return mentioned(now, view.message);
 	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
 }
@@ -2390,6 +2394,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			const returnTo = { className, conversation, reply, citation };
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
 		}
+		case "chooserFailed":
+			return mentioned({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
 		case "stepPage": {
 			const { reading } = now;
 			if (reading?.source?.shown !== "source") {
@@ -2560,7 +2566,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				clear: "Fathom couldn’t clear the saved question. It may appear again next time.",
 				restore: "Fathom couldn’t check for an unanswered question from last time.",
 			}[message.action];
-			return noticed(now, text);
+			return mentioned(now, text);
 		}
 		case "classes": {
 			if (message.ticket !== undefined && message.ticket !== now.classTicket) {
@@ -2628,6 +2634,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (now.lists[className]?.newest !== ticket) {
 				return { workspace: now };
 			}
+			if (view.shown !== "conversations" && now.lists[className].view?.shown === "conversations") {
+				return troubled(now, view);
+			}
 			return { workspace: unfolded({ ...now, lists: { ...now.lists, [className]: { newest: ticket, view } } }) };
 		}
 		case "shown":
@@ -2636,6 +2645,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			const { className, ticket, view } = message;
 			if (now.maps[className]?.newest !== ticket) {
 				return { workspace: now };
+			}
+			if (view.shown !== "map" && now.maps[className].view?.shown === "map") {
+				return troubled(now, view);
 			}
 			const loaded = { ...now, topics: selectionAfterMap(now, className, view), maps: { ...now.maps, [className]: { newest: ticket, view } } };
 			return { workspace: loaded, requests: loaded.tab === "map" && loaded.chosen === className ? wantedThumbnails(loaded, className, chosenTopic(loaded, className)) : [] };
@@ -2766,7 +2778,9 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: { ...now, trouble: view.message } };
 			}
 			if (view.shown === "problem") {
-				const told = toasted(now, view.message);
+				const { [className]: withUnsavedTitle, ...others } = now.lists;
+				const lists = withUnsavedTitle === undefined ? others : { ...others, [className]: { ...withUnsavedTitle, view: undefined } };
+				const told = toasted({ ...now, lists }, view.message);
 				return joined(told, listing(told.workspace, className));
 			}
 			return { workspace: now };
