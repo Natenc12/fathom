@@ -3,8 +3,12 @@ from __future__ import annotations
 import ctypes
 import gc
 import io
+import os
 import unicodedata
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections import deque
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -29,6 +33,10 @@ from gct.ingest.parse import paragraph_text, slide_shapes
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
 WEBP_QUALITY = 80
+MOST_PACKED_AT_ONCE = 4
+MOST_PIXELS = 100_000_000
+PICTURE_FORMATS = ("BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP")
+_LARGEST_SHAPE = 20
 
 _EMU_PER_POINT = 12_700
 _SLIDE_BACKGROUND = (255, 255, 255)
@@ -77,39 +85,57 @@ _COLUMN_GAP_HEIGHTS = 3.0
 _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
 
 
+class Original:
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+        self._pdf: pdfium.PdfDocument | None = None
+        self._deck = None
+
+    def close(self) -> None:
+        if self._pdf is not None:
+            self._pdf.close()
+            self._pdf = None
+        if self._deck is not None:
+            self._deck = None
+            gc.collect()
+
+    def pdf(self) -> pdfium.PdfDocument:
+        if self._pdf is None:
+            self._pdf = pdfium.PdfDocument(self._data)
+        return self._pdf
+
+    def deck(self):
+        if self._deck is None:
+            self._deck = Presentation(io.BytesIO(self._data))
+        return self._deck
+
+
 def draw_pages(
     original: bytes, suffix: str, pages: Sequence[int], passages: Sequence[WantedPassage] = ()
 ) -> Drawn:
     drawn = Drawn([], {})
-    for picture, marks in draw_each(original, suffix, pages, passages):
-        if picture is not None:
-            drawn.pictures.append(picture)
-            drawn.marks.update(marks)
+    with closing(Original(original)) as opened:
+        for _, picture, marks in draw_each(opened, suffix, pages, passages):
+            if picture is not None:
+                drawn.pictures.append(picture)
+                drawn.marks.update(marks)
     return drawn
 
 
-type _DrawnPage = tuple[PagePicture | None, dict[int, list[Box]]]
-
-
-def _not_told(page: int) -> None:
-    pass
+type _DrawnPage = tuple[int, PagePicture | None, dict[int, list[Box]]]
 
 
 def draw_each(
-    original: bytes,
+    original: Original,
     suffix: str,
-    pages: Sequence[int],
+    pages: Iterable[int],
     passages: Sequence[WantedPassage] = (),
-    starting: Callable[[int], None] = _not_told,
 ) -> Generator[_DrawnPage]:
     suffix = suffix.lower()
     if suffix == ".pdf":
-        yield from _draw_pdf(original, pages, passages, starting)
+        yield from _draw_pdf(original.pdf(), pages, passages)
     elif suffix == ".pptx":
-        try:
-            yield from _draw_slides(original, pages, starting)
-        finally:
-            gc.collect()
+        yield from _draw_slides(original.deck(), pages)
     else:
         raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
 
@@ -154,20 +180,49 @@ def _picture(number: int, image: Image.Image) -> PagePicture:
     return PagePicture(number, image.width, image.height, _webp(image))
 
 
+class _Packing(ThreadPoolExecutor):
+    def __init__(self) -> None:
+        self._most = min(MOST_PACKED_AT_ONCE, os.process_cpu_count() or 1)
+        self._waiting: deque[tuple[int, Future[PagePicture], dict[int, list[Box]]]] = deque()
+        super().__init__(max_workers=self._most)
+
+    def start(self, number: int, image: Image.Image) -> dict[int, list[Box]]:
+        try:
+            packed = self.submit(_picture, number, image)
+        except RuntimeError:
+            packed = Future()
+            try:
+                packed.set_result(_picture(number, image))
+            except Exception as exc:
+                packed.set_exception(exc)
+        marks: dict[int, list[Box]] = {}
+        self._waiting.append((number, packed, marks))
+        return marks
+
+    def nothing_for(self, number: int) -> None:
+        packed: Future[PagePicture] = Future()
+        packed.set_exception(ValueError("nothing was drawn"))
+        self._waiting.append((number, packed, {}))
+
+    def finished(self, keep: int | None = None) -> Iterator[_DrawnPage]:
+        keep = self._most - 1 if keep is None else keep
+        while self._waiting and (len(self._waiting) > keep or self._waiting[0][1].done()):
+            number, packed, marks = self._waiting.popleft()
+            try:
+                yield number, packed.result(), marks
+            except Exception:
+                yield number, None, {}
+
+
 def _draw_pdf(
-    original: bytes,
-    pages: Sequence[int],
-    passages: Sequence[WantedPassage],
-    starting: Callable[[int], None],
+    document: pdfium.PdfDocument, pages: Iterable[int], passages: Sequence[WantedPassage]
 ) -> Iterator[_DrawnPage]:
-    document = pdfium.PdfDocument(original)
-    try:
-        on_page: dict[int, list[WantedPassage]] = {}
-        for passage in passages:
-            on_page.setdefault(passage.page_or_slide, []).append(passage)
+    on_page: dict[int, list[WantedPassage]] = {}
+    for passage in passages:
+        on_page.setdefault(passage.page_or_slide, []).append(passage)
+    with _Packing() as packing:
         for number in pages:
-            starting(number)
-            found: _DrawnPage = (None, {})
+            marks = None
             try:
                 page = document[number - 1]
                 try:
@@ -177,19 +232,17 @@ def _draw_pdf(
                         MAX_PICTURE_SIDE / max(width_points, height_points),
                     )
                     bitmap = page.render(scale=scale).to_pil()
-                    picture = _picture(number, bitmap)
-                    found = (picture, {})
-                    found = (
-                        picture,
-                        _place_on_page(page, bitmap.width, bitmap.height, on_page.get(number, [])),
+                    marks = packing.start(number, bitmap)
+                    marks.update(
+                        _place_on_page(page, bitmap.width, bitmap.height, on_page.get(number, []))
                     )
                 finally:
                     page.close()
             except Exception:
-                pass
-            yield found
-    finally:
-        document.close()
+                if marks is None:
+                    packing.nothing_for(number)
+            yield from packing.finished()
+        yield from packing.finished(keep=0)
 
 
 def _page_characters(text_page: pdfium.PdfTextPage) -> list[str]:
@@ -433,25 +486,23 @@ def _background(part, palette: Mapping[str, tuple[int, int, int]]):
     return _fill_colour(part.background.fill, palette)
 
 
-def _draw_slides(
-    original: bytes, pages: Sequence[int], starting: Callable[[int], None]
-) -> Iterator[_DrawnPage]:
-    presentation = Presentation(io.BytesIO(original))
+def _draw_slides(presentation, pages: Iterable[int]) -> Iterator[_DrawnPage]:
     slides = list(presentation.slides)
     slide_width = int(presentation.slide_width or 9_144_000)
     slide_height = int(presentation.slide_height or 5_143_500)
-    scale = PICTURE_WIDTH / slide_width
-    size = (PICTURE_WIDTH, max(1, round(slide_height * scale)))
-    for number in pages:
-        starting(number)
-        picture = None
-        try:
-            image = Image.new("RGB", size, _SLIDE_BACKGROUND)
-            _paint_slide(image, slides[number - 1], _Frame(0, 0, scale, scale))
-            picture = _picture(number, image)
-        except Exception:
-            pass
-        yield picture, {}
+    scale = min(PICTURE_WIDTH / slide_width, MAX_PICTURE_SIDE / slide_height)
+    size = (max(1, round(slide_width * scale)), max(1, round(slide_height * scale)))
+    with _Packing() as packing:
+        for number in pages:
+            try:
+                image = Image.new("RGB", size, _SLIDE_BACKGROUND)
+                _paint_slide(image, slides[number - 1], _Frame(0, 0, scale, scale))
+            except Exception:
+                packing.nothing_for(number)
+            else:
+                packing.start(number, image)
+            yield from packing.finished()
+        yield from packing.finished(keep=0)
 
 
 def _paint_slide(image: Image.Image, slide, frame: _Frame) -> None:
@@ -489,6 +540,8 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if shape.left is None or shape.top is None or shape.width is None or shape.height is None:
         return
     x0, y0, x1, y1 = frame.box(shape.left, shape.top, shape.width, shape.height)
+    if max(x1 - x0, y1 - y0) > _LARGEST_SHAPE * max(image.size):
+        return
     try:
         kind = shape.shape_type
     except NotImplementedError:
@@ -596,8 +649,21 @@ def _paint_group(image: Image.Image, draw: ImageDraw.ImageDraw, group, frame: _F
 
 def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, float]) -> None:
     width, height = max(1, round(box[2] - box[0])), max(1, round(box[3] - box[1]))
+    left, top = round(box[0]), round(box[1])
+    seen = (
+        max(0, -left),
+        max(0, -top),
+        min(width, image.width - left),
+        min(height, image.height - top),
+    )
+    if seen[0] >= seen[2] or seen[1] >= seen[3]:
+        return
     try:
-        with Image.open(io.BytesIO(shape.image.blob)) as source:
+        with Image.open(io.BytesIO(shape.image.blob), formats=PICTURE_FORMATS) as source:
+            if source.width * source.height > MOST_PIXELS:
+                source.draft("RGB", (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE))
+            if source.width * source.height > MOST_PIXELS:
+                raise ValueError("the picture has too many pixels")
             kept = (
                 round(source.width * shape.crop_left),
                 round(source.height * shape.crop_top),
@@ -607,11 +673,15 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
             cropped = source.convert("RGBA").crop(kept)
             if 0 in cropped.size:
                 raise ValueError("the crop keeps less than one pixel")
-            fitted = cropped.resize((width, height))
+            across, down = cropped.width / width, cropped.height / height
+            fitted = cropped.resize(
+                (seen[2] - seen[0], seen[3] - seen[1]),
+                box=(seen[0] * across, seen[1] * down, seen[2] * across, seen[3] * down),
+            )
     except Exception:
         _paint_placeholder(ImageDraw.Draw(image), box, "Picture")
         return
-    image.paste(fitted, (round(box[0]), round(box[1])), fitted)
+    image.paste(fitted, (left + seen[0], top + seen[1]), fitted)
 
 
 def _paint_placeholder(

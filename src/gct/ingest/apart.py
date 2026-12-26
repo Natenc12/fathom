@@ -10,21 +10,27 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
+from itertools import takewhile
+from pathlib import Path
 from typing import TypedDict
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
+from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
+READ_PAGE_SECONDS = 60.0
+READ_STUCK_SECONDS = 240.0
 MOST_MEMORY = 3 * 1024**3
+MOST_KEPT_MEMORY = 512 * 1024**2
 IDLE_SECONDS = 20.0
 STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
-_LARGEST_PICTURE = 64 * 1024 * 1024
+_MOST_DATA = 64 * 1024 * 1024
 _SIZES = struct.Struct(">II")
 
 
@@ -35,8 +41,25 @@ class _Asked(TypedDict):
     passages: list[tuple[int, int, int, str]]
 
 
+class _AskedToRead(TypedDict):
+    read: str
+    count_pictures_on: list[int] | None
+
+
+class _Read(TypedDict, total=False):
+    page: int
+    of: int
+    text_of: int
+    found: int
+    refused: str
+    why: str
+    missing: str
+    errno: int
+
+
 class _Told(TypedDict, total=False):
     page: int
+    finished: int
     width: int
     height: int
     marks: list[tuple[int, list[tuple[float, float, float, float]]]]
@@ -48,11 +71,15 @@ class DrawingStoppedError(Exception):
     pass
 
 
-class DrawingNotStartedError(Exception):
+class ReadingStoppedError(Exception):
     pass
 
 
-class DrawingInterrupted(BaseException):
+class NotStartedError(Exception):
+    pass
+
+
+class Interrupted(BaseException):
     pass
 
 
@@ -65,6 +92,7 @@ class Attempt:
     drawn: Drawn = field(default_factory=lambda: Drawn([], {}))
     tried: list[int] = field(default_factory=list)
     stopped_at: int | None = None
+    stopped_among: list[int] = field(default_factory=list)
 
 
 def _read_exactly(file: int, count: int) -> bytes:
@@ -78,9 +106,11 @@ def _read_exactly(file: int, count: int) -> bytes:
     return b"".join(parts)
 
 
-def _receive(file: int) -> tuple[_Asked, bytes]:
+def _receive(file: int, most_data: int) -> tuple[bytes, bytes]:
     note, data = _SIZES.unpack(_read_exactly(file, _SIZES.size))
-    return json.loads(_read_exactly(file, note)), _read_exactly(file, data)
+    if note > _LONGEST_NOTE or data > most_data:
+        raise _Ended
+    return _read_exactly(file, note), _read_exactly(file, data)
 
 
 def _send(file: int, note: Mapping[str, object], data: bytes = b"") -> None:
@@ -94,54 +124,15 @@ def _send(file: int, note: Mapping[str, object], data: bytes = b"") -> None:
 _COMMAND = (sys.executable, "-I", "-B", "-m", "gct.ingest.apart")
 
 
-class Drawer:
+class _Apart:
     def __init__(self, command: Sequence[str] = _COMMAND) -> None:
         self._command = command
         self._alone = threading.Lock()
         self._process: subprocess.Popen[bytes] | None = None
-        self._holds: str | None = None
 
-    def draw(
-        self,
-        document_id: str,
-        original: Callable[[], bytes],
-        suffix: str,
-        pages: Sequence[int],
-        passages: Sequence[WantedPassage] = (),
-        stop: Callable[[], None] | None = None,
-    ) -> Attempt:
-        with self._alone:
-            for reused in (self._process is not None, False):
-                same = reused and self._holds == document_id
-                data = b"" if same else original()
-                note: _Asked = {
-                    "same": same,
-                    "suffix": suffix,
-                    "pages": list(pages),
-                    "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
-                }
-                self._holds = None
-                attempt = self._ask(note, data, stop)
-                if self._process is not None:
-                    self._holds = document_id
-                    return attempt
-                if attempt.tried:
-                    return attempt
-                if not reused:
-                    break
-            raise DrawingStoppedError("Drawing this file was stopped before its first page.")
-
-    def _wait(self, replies: int, stop: Callable[[], None]) -> None:
-        while not select.select([replies], [], [], LOOK_SECONDS)[0]:
-            try:
-                stop()
-            except BaseException as exc:
-                self.stop()
-                raise DrawingInterrupted from exc
-
-    def _ask(self, note: _Asked, data: bytes, stop: Callable[[], None] | None) -> Attempt:
-        attempt = Attempt()
-        at: int | None = None
+    def _replies(
+        self, note: Mapping[str, object], data: bytes, stop: Callable[[], None] | None
+    ) -> Generator[tuple[bytes, bytes]]:
         process = self._process or self._start()
         assert process.stdin is not None and process.stdout is not None
         try:
@@ -149,37 +140,17 @@ class Drawer:
             while True:
                 if stop is not None:
                     self._wait(process.stdout.fileno(), stop)
-                sizes = _read_exactly(process.stdout.fileno(), _SIZES.size)
-                note_size, picture_size = _SIZES.unpack(sizes)
-                if note_size > _LONGEST_NOTE or picture_size > _LARGEST_PICTURE:
-                    raise _Ended
-                told: _Told = json.loads(_read_exactly(process.stdout.fileno(), note_size))
-                picture = _read_exactly(process.stdout.fileno(), picture_size)
-                if "failed" in told:
-                    raise DrawingStoppedError(told["failed"])
-                if "done" in told:
-                    if told["done"]:
-                        attempt.tried = note["pages"]
-                    return attempt
-                if "page" in told:
-                    at = int(told["page"])
-                    continue
-                if at is None:
-                    raise _Ended
-                if picture:
-                    width, height = int(told["width"]), int(told["height"])
-                    attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
-                    attempt.drawn.marks.update(
-                        {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
-                    )
-                attempt.tried.append(at)
-                at = None
-        except _Ended, OSError, ValueError:
-            self.stop()
-            if at is not None:
-                attempt.tried.append(at)
-                attempt.stopped_at = at
-            return attempt
+                yield _receive(process.stdout.fileno(), _MOST_DATA)
+        except OSError as exc:
+            raise _Ended from exc
+
+    def _wait(self, replies: int, stop: Callable[[], None]) -> None:
+        while not select.select([replies], [], [], LOOK_SECONDS)[0]:
+            try:
+                stop()
+            except BaseException as exc:
+                self.stop()
+                raise Interrupted from exc
 
     def _start(self) -> subprocess.Popen[bytes]:
         try:
@@ -192,14 +163,160 @@ class Drawer:
                 bufsize=0,
             )
         except OSError as exc:
-            raise DrawingNotStartedError("The drawing process could not be started.") from exc
+            raise NotStartedError("The separate process could not be started.") from exc
         return self._process
 
     def stop(self) -> None:
-        process, self._process, self._holds = self._process, None, None
+        process, self._process = self._process, None
         if process is not None:
             process.kill()
             process.communicate()
+
+
+class Reader(_Apart):
+    def read(
+        self, snapshot: FileSnapshot, read: Read, stop: Callable[[], None] | None = None
+    ) -> list[ParsedUnit]:
+        return self._ask(snapshot, None, read, stop)[0]
+
+    def count_with_pictures(
+        self, snapshot: FileSnapshot, pages: Collection[int], stop: Callable[[], None] | None = None
+    ) -> int:
+        return self._ask(snapshot, sorted(pages), None, stop)[1]
+
+    def _ask(
+        self,
+        snapshot: FileSnapshot,
+        count_pictures_on: list[int] | None,
+        read: Read | None,
+        stop: Callable[[], None] | None,
+    ) -> tuple[list[ParsedUnit], int]:
+        note: _AskedToRead = {"read": snapshot.name, "count_pictures_on": count_pictures_on}
+        with self._alone:
+            for reused in (self._process is not None, False):
+                units: list[ParsedUnit] = []
+                heard = finished = False
+                try:
+                    for text, page_text in self._replies(note, snapshot.data, stop):
+                        told: _Read = json.loads(text)
+                        heard = True
+                        if "text_of" in told:
+                            unit = ParsedUnit(page_text.decode(), snapshot.name, told["text_of"])
+                            units.append(unit)
+                        elif "page" in told:
+                            if read is not None:
+                                read(told["page"], told["of"])
+                        else:
+                            finished = True
+                            if "found" not in told:
+                                raise _theirs(told)
+                            return units, told["found"]
+                except _Ended:
+                    if heard or not reused:
+                        break
+                except Interrupted as interrupted:
+                    assert interrupted.__cause__ is not None
+                    raise interrupted.__cause__ from None
+                finally:
+                    if not finished:
+                        self.stop()
+            raise ReadingStoppedError("Reading this file was stopped.")
+
+
+def _theirs(told: _Read) -> Exception:
+    if "refused" in told:
+        return ParseError(told["refused"], told["why"])
+    if "missing" in told:
+        from pypdf.errors import DependencyError
+
+        return DependencyError(told["missing"])
+    return OSError(told["errno"], told["why"])
+
+
+class Drawer(_Apart):
+    def __init__(self, command: Sequence[str] = _COMMAND) -> None:
+        super().__init__(command)
+        self._holds: str | None = None
+        self._alone_in: tuple[str, set[int]] = ("", set())
+
+    def draw(
+        self,
+        document_id: str,
+        original: Callable[[], bytes],
+        suffix: str,
+        pages: Sequence[int],
+        passages: Sequence[WantedPassage] = (),
+        stop: Callable[[], None] | None = None,
+    ) -> Attempt:
+        with self._alone:
+            while True:
+                reused = self._process is not None
+                same = reused and self._holds == document_id
+                data = b"" if same else original()
+                note: _Asked = {
+                    "same": same,
+                    "suffix": suffix,
+                    "pages": self._together(document_id, pages),
+                    "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
+                }
+                self._holds = None
+                attempt = self._ask(note, data, stop)
+                if self._process is not None:
+                    self._holds = document_id
+                    return attempt
+                if attempt.stopped_among:
+                    before = self._alone_in[1] if self._alone_in[0] == document_id else set()
+                    self._alone_in = document_id, before | {*attempt.stopped_among}
+                if attempt.tried:
+                    return attempt
+                if not reused and not attempt.stopped_among:
+                    raise DrawingStoppedError(
+                        "Drawing this file was stopped before its first page."
+                    )
+
+    def _together(self, document_id: str, pages: Sequence[int]) -> list[int]:
+        among = self._alone_in[1] if self._alone_in[0] == document_id else set()
+        return [*takewhile(lambda page: page not in among, pages)] or [*pages[:1]]
+
+    def _ask(self, note: _Asked, data: bytes, stop: Callable[[], None] | None) -> Attempt:
+        attempt = Attempt()
+        begun: list[int] = []
+        try:
+            for text, picture in self._replies(note, data, stop):
+                told: _Told = json.loads(text)
+                if "failed" in told:
+                    raise DrawingStoppedError(told["failed"])
+                if "done" in told:
+                    if told["done"]:
+                        attempt.tried = note["pages"]
+                    return attempt
+                if "page" in told:
+                    begun.append(int(told["page"]))
+                    continue
+                at = int(told["finished"])
+                if at not in begun:
+                    raise _Ended
+                begun.remove(at)
+                if picture:
+                    width, height = int(told["width"]), int(told["height"])
+                    attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
+                    attempt.drawn.marks.update(
+                        {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
+                    )
+                attempt.tried.append(at)
+            raise _Ended
+        except _Ended, ValueError, KeyError:
+            self.stop()
+            if len(begun) == 1:
+                attempt.stopped_at = begun[0]
+                attempt.tried += begun
+            else:
+                attempt.stopped_among = begun
+            return attempt
+
+    def stop(self) -> None:
+        super().stop()
+        self._holds = None
 
 
 def _memory() -> int:
@@ -215,13 +332,49 @@ def _keep_within(memory: int, parent: int) -> None:
     os._exit(1)
 
 
-def _allow(seconds: float) -> None:
+def _allow(seconds: float, stuck_seconds: float = 0) -> None:
     signal.setitimer(signal.ITIMER_PROF, seconds)
-    signal.setitimer(signal.ITIMER_REAL, seconds and STUCK_SECONDS)
+    signal.setitimer(signal.ITIMER_REAL, stuck_seconds)
+
+
+def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
+    from pypdf.errors import DependencyError
+
+    from gct.ingest.parse import parse_file
+    from gct.ingest.pictures import count_with_pictures
+
+    name, pages = asked["read"], asked["count_pictures_on"]
+
+    def read(number: int, total: int) -> None:
+        _allow(READ_PAGE_SECONDS, READ_STUCK_SECONDS)
+        _send(replies, {"page": number, "of": total})
+
+    _allow(READ_PAGE_SECONDS, READ_STUCK_SECONDS)
+    found = 0
+    try:
+        if pages is None:
+            for unit in parse_file(FileSnapshot(name, original), read=read):
+                _send(replies, {"text_of": unit.page_or_slide}, unit.text.encode())
+        else:
+            found = count_with_pictures(original, Path(name).suffix, pages)
+    except ParseError as exc:
+        _send(replies, {"refused": exc.reason, "why": str(exc)})
+    except DependencyError as exc:
+        _send(replies, {"missing": str(exc)})
+    except _Ended, MemoryError, BrokenPipeError:
+        raise
+    except OSError as exc:
+        _send(replies, {"errno": exc.errno or 0, "why": exc.strerror or str(exc)})
+    except Exception as exc:
+        why = f"{type(exc).__name__} while reading the file"
+        _send(replies, {"refused": "unparseable", "why": why})
+    else:
+        _send(replies, {"found": found})
+    _allow(0)
 
 
 def main() -> None:
-    from gct.ingest.pictures import draw_each
+    from gct.ingest.pictures import Original, draw_each
 
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:
@@ -230,48 +383,60 @@ def main() -> None:
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     threading.Thread(target=_keep_within, args=(MOST_MEMORY, os.getppid()), daemon=True).start()
-    original = b""
+    original = Original(b"")
+    done = True
 
-    first_page_at: float | None = None
-
-    def starting(page: int) -> None:
-        nonlocal first_page_at
-        first_page_at = first_page_at or time.monotonic()
-        _allow(PAGE_SECONDS)
-        _send(replies, {"page": page})
+    def begun_in_time(pages: Sequence[int]) -> Iterator[int]:
+        nonlocal done
+        ends_at: float | None = None
+        for page in pages:
+            if ends_at is not None and time.monotonic() > ends_at:
+                done = False
+                return
+            ends_at = ends_at or time.monotonic() + STEP_SECONDS
+            _allow(PAGE_SECONDS, STUCK_SECONDS)
+            _send(replies, {"page": page})
+            yield page
 
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
-        asked, data = _receive(requests)
+        text, data = _receive(requests, sys.maxsize)
+        if "read" in json.loads(text):
+            _read_file(replies, json.loads(text), data)
+            del data
+            if _memory() > MOST_KEPT_MEMORY:
+                return
+            continue
+        asked: _Asked = json.loads(text)
         if not asked["same"]:
-            original = data
+            original.close()
+            original = Original(data)
         del data
         passages = [WantedPassage(*each) for each in asked["passages"]]
-        _allow(PAGE_SECONDS)
-        first_page_at = None
+        _allow(PAGE_SECONDS, STUCK_SECONDS)
         done = True
         try:
-            each_page = draw_each(original, asked["suffix"], asked["pages"], passages, starting)
-            with closing(each_page):
-                for picture, marks in each_page:
+            pages = begun_in_time(asked["pages"])
+            with closing(draw_each(original, asked["suffix"], pages, passages)) as each_page:
+                for page, picture, marks in each_page:
                     if picture is None:
-                        _send(replies, {})
+                        _send(replies, {"finished": page})
                     else:
                         boxes = [
                             [key, [[b.x0, b.y0, b.x1, b.y1] for b in found]]
                             for key, found in marks.items()
                         ]
                         size = {"width": picture.width, "height": picture.height}
-                        _send(replies, {**size, "marks": boxes}, picture.image)
+                        _send(replies, {"finished": page, **size, "marks": boxes}, picture.image)
                     if _memory() > MOST_MEMORY:
+                        _send(replies, {"done": False})
                         return
-                    if first_page_at and time.monotonic() - first_page_at > STEP_SECONDS:
-                        done = False
-                        break
         except Exception as exc:
             _send(replies, {"failed": f"{type(exc).__name__} while opening the file"})
         else:
             _send(replies, {"done": done})
         _allow(0)
+        if _memory() > MOST_KEPT_MEMORY:
+            original.close()
 
 
 if __name__ == "__main__":

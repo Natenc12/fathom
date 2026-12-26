@@ -10,8 +10,8 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from gct.ingest.apart import DrawingInterrupted
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
+from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
+from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -103,10 +103,14 @@ _KINDS = {
         max_units=MAX_SLIDES,
         split="Split it into smaller decks and import each one.",
         too_long="{name} is too big for the tutor once unpacked: the limits are 1 GB in all, "
-        "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
-        "Remove large videos or pictures, or split the deck, and import it again.",
+        "512 MB for any one picture or video, 32 MB for the text and charts of any one slide, "
+        "128 MB for those of all slides, and 10,000 slides, pictures and other pieces. "
+        "Remove large videos, pictures or charts, or split the deck, and import it again.",
     ),
 }
+
+
+_reader = Reader()
 
 
 class _Refusal(Exception):
@@ -169,7 +173,8 @@ def _import(
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
     original = _read(path)
     with _working_copy(name), _installed(name):
-        count, units = _parse(FileSnapshot(name, original), kind, read)
+        snapshot = FileSnapshot(name, original)
+        count, units = _parse(snapshot, kind, read, stop)
     try:
         free = _free_name(library, class_id, name)
         saved = library.save_document(class_id, free, original, count, units)
@@ -186,7 +191,7 @@ def _import(
     imported = Imported(saved.document, saved.already_in_class)
     if not saved.already_in_class:
         try:
-            imported = replace(imported, unsearchable=_unsearchable(original, name, count, units))
+            imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
             _draw_pictures(library, saved.document, stop)
         except BaseException:
             _drop(library, class_id, imported)
@@ -219,21 +224,24 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
             with pictures.stopped_by(stop):
                 if not pictures.draw_step(library, document.id, document.filename):
                     return
-        except DrawingInterrupted:
+        except Interrupted:
             continue
         except Exception:
             return
 
 
-def _unsearchable(original: bytes, name: str, count: int, units: list[ParsedUnit]) -> int:
+def _unsearchable(
+    snapshot: FileSnapshot,
+    count: int,
+    units: list[ParsedUnit],
+    stop: Callable[[], None] | None,
+) -> int:
     enough = count * UNSEARCHABLE_SHARE
     without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
     if len(without_text) < enough:
         return 0
     try:
-        from gct.ingest.pictures import count_with_pictures
-
-        found = count_with_pictures(original, Path(name).suffix, without_text)
+        found = _reader.count_with_pictures(snapshot, without_text, stop)
     except Exception:
         return 0
     return found if found >= enough else 0
@@ -303,7 +311,9 @@ def _installed(name: str) -> Iterator[None]:
         ) from exc
 
 
-def _parse(snapshot: FileSnapshot, kind: _Kind, read: Read | None) -> tuple[int, list[ParsedUnit]]:
+def _parse(
+    snapshot: FileSnapshot, kind: _Kind, read: Read | None, stop: Callable[[], None] | None
+) -> tuple[int, list[ParsedUnit]]:
     name = snapshot.name
     count = 0
 
@@ -320,10 +330,22 @@ def _parse(snapshot: FileSnapshot, kind: _Kind, read: Read | None) -> tuple[int,
             read(number, total)
 
     try:
-        units = parse_file(snapshot, read=read_within_limit)
+        units = _reader.read(snapshot, read_within_limit, stop)
     except ParseError as exc:
         reason = RefusalReason(exc.reason)
         raise _Refusal(reason, _parse_message(reason, name, kind)) from exc
+    except ReadingStoppedError as exc:
+        raise _Refusal(
+            RefusalReason.TOO_LONG,
+            f"{name} took too much time or memory to read, so the tutor stopped. "
+            f"{kind.split} Saving a fresh copy first may also help.",
+        ) from exc
+    except NotStartedError as exc:
+        raise _Refusal(
+            RefusalReason.NO_WORKING_COPY,
+            f"The tutor could not start reading {name}. "
+            "Try again; if it keeps happening, restart the Mac.",
+        ) from exc
     return count, units
 
 
