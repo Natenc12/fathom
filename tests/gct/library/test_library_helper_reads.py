@@ -918,12 +918,11 @@ def test_a_read_sent_after_a_change_waits_for_it_even_while_claude_is_answering(
 
     served.send("add-class", name="Geology")
     served.send("list")
-    served.send("status")
-    assert served.next()["id"] == "status"
+    made, listed = served.next(), served.next()
     model.release.set()
-    asked, made, listed = served.rest()
+    [asked] = served.rest()
 
-    assert [asked["id"], made["id"], listed["id"]] == ["ask", "add-class", "list"]
+    assert [made["id"], listed["id"], asked["id"]] == ["add-class", "list", "ask"]
     assert asked["ok"] is True
     result = listed["result"]
     assert isinstance(result, dict)
@@ -1897,6 +1896,53 @@ def test_what_is_sent_after_a_question_waits_for_the_answer(
     model.release.set()
 
     assert [(each["id"], each["ok"]) for each in served.rest()] == [("ask", True), (sent, True)]
+
+
+def test_a_change_to_another_class_and_a_lookup_after_it_do_not_wait_for_an_answer(
+    course: Course, serve: Serve
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("add-class", name="Geology")
+    served.send("add-class", name="Biology")
+    assert [served.next()["ok"], served.next()["ok"]] == [True, True]
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+
+    served.send("rename-class", **{"class": "Geology"}, name="Rocks")
+    served.send("delete-class", **{"class": "Biology"})
+    served.send("conversations", **HYDROLOGY)
+    ahead = [served.next()["id"] for _ in range(3)]
+    served.send("rename-class", **{"class": "Rocks"}, name="Hydrology")
+    served.send("list")
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    model.release.set()
+
+    assert ahead == ["rename-class", "delete-class", "conversations"]
+    asked, refused, listed = served.rest()
+    assert (asked["id"], asked["ok"], refused["ok"]) == ("ask", True, False)
+    result = listed["result"]
+    assert isinstance(result, dict)
+    assert [each["name"] for each in result["classes"]] == ["Hydrology", "Rocks"]
+
+
+def test_packing_the_library_waits_for_the_answer_and_for_nothing_that_went_ahead_of_it(
+    course: Course, serve: Serve
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("add-class", name="Geology")
+    served.send("pack")
+
+    assert served.next()["id"] == "add-class"
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    model.release.set()
+
+    assert [each["id"] for each in served.rest()] == ["ask", "pack"]
 
 
 def test_a_question_waits_for_a_change_sent_before_it_and_not_for_the_import_sent_after_that(
