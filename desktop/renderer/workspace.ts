@@ -530,7 +530,11 @@ export function withDraft(now: Workspace, className: string, draft: string): Wor
 		return now;
 	}
 	const others = Object.entries(now.drafts).filter(([name]) => name !== className);
-	return { ...now, drafts: Object.fromEntries(draft === "" ? others : [...others, [className, draft]]) };
+	if (draft === "") {
+		const freed = noticesOf(now).map((each) => (each.undo?.kind === "unmove" && each.undo.to === className && each.undo.words === undefined ? { ...each, undo: { ...each.undo, words: "" } } : each));
+		return withNotices({ ...now, drafts: Object.fromEntries(others) }, freed);
+	}
+	return { ...now, drafts: Object.fromEntries([...others, [className, draft]]) };
 }
 
 function inSameChat(failed: FailedAsk, { conversation, newChat }: Talk): boolean {
@@ -2045,6 +2049,8 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	}
 	if (goes) {
 		next = withDraft(withDraft(next, from, ""), to, draft);
+		const ids = backAt.map(({ id }) => id);
+		next = withNotices(next, noticesOf(next).map((each) => (ids.includes(each.id) && each.undo?.kind === "unmove" ? { ...each, undo: { ...each.undo, words: draft } } : each)));
 	}
 	if (wasOpen && now.chosen === from) {
 		step = joined(step, update({ ...next, chosen: to }, { kind: "resume", conversation: view.conversation }));

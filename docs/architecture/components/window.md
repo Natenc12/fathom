@@ -198,7 +198,9 @@ it needs and draws what comes back.
   or Home, and after Fathom is quit, until they are sent or erased, so a question never sits in another
   class's box ready to be sent there. The mode is not kept with them. They follow a renamed class. They
   also follow the open chat to another class when it is moved, unless words are waiting there. Undo
-  brings them back with the chat, wherever it is pressed, and leaves words that were waiting there. Deleting
+  brings them back with the chat, also from another class or Home, and never takes the words that were
+  waiting there. They stay where they are if other words now wait in the class the chat came from, or if
+  they were changed and the chat then closed. Deleting
   the class drops them once Undo can no longer bring it back. Dictated words are kept as they are
   heard, in the class they were spoken in, so leaving or quitting before a dictation ends keeps what
   the box showed. How they are saved is on the [bridge](bridge.md) page.
