@@ -678,7 +678,7 @@ def test_the_slides_with_an_equation_that_cannot_be_read_are_named(
 
     assert isinstance(result, Imported)
     count = f"{len(equations)} slide{'s' * (len(equations) > 1)}"
-    assert result.message == f"Imported Wells.pptx ({count}).{said}"
+    assert result.message == f"Added Wells.pptx ({count}).{said}"
 
 
 def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, biology, files):
