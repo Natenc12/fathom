@@ -10784,6 +10784,17 @@ test("what a drop says goes with the next drop that adds files, also from beside
 
 const notAdded = (now: Workspace, className: string): string[] => withClass(filesPage(now, className), "failed").map((each) => texts(only(withClass(each, "name"))));
 
+test("a file that was not added has its name kept apart in the reason too", () => {
+	const reason = (name: string): Node["children"] => {
+		const refused: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: `/a/${name}`, imported: false, message: `could not read PDF ${name}: it ends too soon`, length: null } };
+		const now = run(dropping(loaded, given.hydrology, `/a/${name}`).workspace, refused, endOf(given.hydrology, [`/a/${name}`])).workspace;
+		return only(withClass(only(withClass(filesPage(now, given.hydrology), "failed")), "muted")).children;
+	};
+	const turned = "notes\u202e21.pdf";
+	assert.deepEqual(reason(turned), ["could not read PDF ", { tag: "bdi", attrs: { dir: "auto" }, children: [turned] }, ": it ends too soon"]);
+	assert.deepEqual(reason("$& notes.pdf"), ["could not read PDF $& notes.pdf: it ends too soon"]);
+});
+
 test("files not added stay listed when others are added later: in another class, in the same class, and until that file itself is added again, one for each of that name", () => {
 	const left = { className: given.hydrology, files: ["week-6.pdf", "notes.pdf"], waiting: [{ className: medieval, files: ["towns.pdf"] }, { className: given.hydrology, files: ["notes.pdf", "week-7.pdf"] }] };
 	const back = run(loaded, { kind: "leftImport", left }).workspace;
