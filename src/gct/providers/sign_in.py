@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -28,7 +29,7 @@ def main(fathom: BinaryIO) -> int:
 
 def _end_with_fathom(fathom: BinaryIO, child: subprocess.Popen[bytes]) -> None:
     try:
-        while fathom.read(4096):
+        while os.read(fathom.fileno(), 4096):
             pass
     except OSError, ValueError:
         pass
