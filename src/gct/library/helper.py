@@ -31,6 +31,7 @@ from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
+    FILE_GONE,
     Document,
     Exchange,
     Library,
@@ -65,8 +66,8 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 QUIET_SECONDS = 3.0
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. "
-    "Try again, and if it keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. "
+    "Try again, and if it keeps happening, quit Fathom and open it again."
 )
 READS = (
     "list",
@@ -470,8 +471,7 @@ class Helper:
         try:
             parsed = _parsed(line)
             request = parsed.id
-            with cli._pdf_reader_quiet():
-                reply = self._reply(parsed, notices)
+            reply = self._reply(parsed, notices)
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -1282,7 +1282,7 @@ class Helper:
             else:
                 document = next((each for each in documents if each.id == document_id), None)
             if document is None:
-                raise UnknownDocumentError("That file is not in this class; refresh the list.")
+                raise UnknownDocumentError(FILE_GONE)
             drawn: list[Message] = []
             for page in dict.fromkeys(wanted):
                 try:
@@ -1372,7 +1372,10 @@ class Helper:
 
     def _library_file(self, request: _Request, notices: io.StringIO) -> _Reply:
         file = self._place.path.absolute()
-        return _Reply(result={"file": str(file), "exists": file.exists()})
+        if file.exists():
+            return _Reply(result={"file": str(file), "exists": True})
+        missing = cli._no_library(self._place)
+        return _Reply(result={"file": str(file), "exists": False, "missing": missing})
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
@@ -1466,7 +1469,7 @@ def _said(failure: Exception) -> str:
 def _cannot_open(name: str) -> str:
     return (
         f"Fathom could not open {name} because part of Fathom is missing; the file itself is "
-        "fine. Build the app again, then add the file."
+        "fine. Put a fresh copy of Fathom on this Mac, then add the file again."
     )
 
 
