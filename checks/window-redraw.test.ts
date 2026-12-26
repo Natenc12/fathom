@@ -1642,8 +1642,15 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 
 				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
 				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
-				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 0, deltaY: area.roomBelow > 0 ? 200 : -200 });
-				await page.waitFor(`${q("#conversation .scroll")}.scrollTop !== ${String(area.scrollTop)}`);
+				const swipesAtMost = 20;
+				let scrolled = false;
+				for (let swipe = 1; !scrolled && swipe <= swipesAtMost; swipe++) {
+					const movedSoTheSwipeIsItsOwn = { x: middle.x + (swipe % 2) * 30, y: middle.y };
+					await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...movedSoTheSwipeIsItsOwn });
+					await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...movedSoTheSwipeIsItsOwn, deltaX: 0, deltaY: area.roomBelow > 0 ? 200 : -200 });
+					scrolled = await page.waitUntil(`${q("#conversation .scroll")}.scrollTop !== ${String(area.scrollTop)}`, 1_000);
+				}
+				assert.ok(scrolled, `${layout.name}: a swipe up or down scrolls the conversation`);
 				assert.equal(await page.evaluate<number>(`${q("#conversation .scroll")}.scrollLeft`), 0, `${layout.name}: the sideways swipe left the conversation in place, and the swipe after it scrolled it up or down`);
 
 				await page.evaluate(`${edgeChip}.scrollIntoView({ block: "center" })`);

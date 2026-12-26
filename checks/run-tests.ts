@@ -9,6 +9,8 @@ const runsFolder = path.join(tmpdir(), `test-runs-${String(process.getuid?.() ??
 
 const runName = /-(\d+)-(\d+)$/;
 
+const projectNameLimit = 9;
+
 const longestRun = 12 * 60 * 60 * 1000;
 
 function isAlive(pid: number): boolean {
@@ -45,7 +47,7 @@ function removeEndedRuns(): void {
 function startRun(): string {
 	mkdirSync(runsFolder, { recursive: true });
 	removeEndedRuns();
-	const project = path.basename(repositoryRoot).replace(/[^A-Za-z0-9_.]+/g, "_");
+	const project = path.basename(repositoryRoot).replace(/[^A-Za-z0-9_.]+/g, "_").slice(0, projectNameLimit);
 	const folder = path.join(runsFolder, `${project}-${String(process.pid)}-${String(Date.now())}`);
 	mkdirSync(folder);
 	return folder;
