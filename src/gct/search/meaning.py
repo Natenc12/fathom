@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from functools import cache
 from itertools import batched
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 
 import numpy as np
@@ -26,6 +27,7 @@ ModelLoader = Callable[[], Embeds]
 PASSAGES_PER_STEP = 8
 PASSAGES_PER_LOOK = 200
 PASSAGES_BETWEEN_LOOKS_UP = 2
+_LOADING = Lock()
 
 
 @cache
@@ -34,7 +36,8 @@ def _load(folder: Path) -> model.Embedder:
 
 
 def load_model() -> model.Embedder:
-    return _load(model.model_dir())
+    with _LOADING:
+        return _load(model.model_dir())
 
 
 def prepare(
