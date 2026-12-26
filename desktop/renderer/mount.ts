@@ -772,6 +772,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
 			return;
+		case "topic":
+		case "sits":
+			if (now.tight) {
+				focusPanel();
+			}
+			return;
 		case "search":
 		case "making":
 		case "menu":
@@ -791,6 +797,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
 			if (opens) {
 				focusWhatOpened(message.command === "back");
+			} else if (now.listOver) {
+				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
 			} else {
 				focusQuestion();
 			}
@@ -977,6 +985,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 					root.querySelector(".review-session")?.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
 				}
 			}
+			if (now.tight && cursor() === null && openOver(now).length === 0 && (inside(held, ".sidebar") || inside(cameFrom, ".sidebar"))) {
+				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
+			}
 			if (middle !== undefined && before.asking === undefined && now.asking !== undefined) {
 				slideFrom(middle, root);
 			}
@@ -1082,7 +1093,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	};
 	follow("(prefers-color-scheme: dark)", (matches) => ({ kind: "lookSeen", look: matches ? "dark" : "light" }));
 	follow("(width < 880px)", (narrow) => ({ kind: "narrow", narrow }));
-	follow("(width < 520px)", (tight) => ({ kind: "tight", tight }));
+	follow("(width < 520px)", (tight) => ({ kind: "tight", tight, typing: tight && inside(root.ownerDocument.activeElement, ".main input, .main textarea") }));
 	draw(root, now, dispatch, undefined, drag, false);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {

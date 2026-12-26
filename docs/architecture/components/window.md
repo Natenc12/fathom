@@ -259,7 +259,8 @@ it needs and draws what comes back.
   fit, the page has the whole window: the class list lies over it only while its button asks for it,
   and goes once something in it is opened, the page is pressed or Esc. None of that is saved. A source,
   a file or a topic then takes the page's place under the top bar, and the Map shows its topics until
-  one is clicked.
+  one is clicked. Notices stay in sight above it. When the window gets this narrow while something is
+  being typed in the page, what is open on the right closes, so the words go on in their box.
   The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes

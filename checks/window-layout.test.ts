@@ -1624,6 +1624,64 @@ test("long names and zoom (goal): in the smallest window, at 150% and at 200%, S
 	}
 });
 
+test("zoomed in: words being typed beside a source go on in the box, a failure shows above an open source, and the cursor follows what opens and closes", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=2&pictures=1",
+		async (page) => {
+			const sizeTo = async (width: number): Promise<void> => {
+				await page.send("Emulation.setDeviceMetricsOverride", { ...smallest, width, deviceScaleFactor: 2, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)}`);
+			};
+			const cursor = async (on: string, why: string): Promise<void> => {
+				assert.ok(await page.waitUntil(cursorOn(on)), why);
+			};
+			const listButton = q(".sidebar-button");
+			await openChat(page, 2);
+			await page.evaluate(`${q(".replies .cite")}.click()`);
+			await page.waitFor(q(".source-head .back"));
+			await page.click(questionBox);
+			await page.type("half a quest");
+			await sizeTo(506);
+			await page.type("ion");
+			assert.equal(await page.evaluate<string>(`${questionBox}.value`), "half a question");
+			assert.equal(await page.evaluate<boolean>(`${q(".source-panel")} === null`), true, "the box being typed in is not covered");
+
+			await page.evaluate("tutor.openInPreview = async () => ({ shown: 'stopped', message: 'Fathom lost touch with your library.' })");
+			await page.evaluate(`${q(".replies .cite")}.click()`);
+			const inPreview = q(".pager button[aria-label^=Open]");
+			await page.waitFor(inPreview);
+			await page.evaluate(`${inPreview}.click()`);
+			await page.waitFor(q(".banner [role=alert]"));
+			const [banner, panel] = await page.evaluate<[Box & { seen: boolean }, Box]>(`[".banner", ".source-panel"].map((each) => { const e = document.querySelector(each); const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom, seen: e.checkVisibility({ visibilityProperty: true }) && e.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)) }; })`);
+			assert.ok(banner.seen && banner.bottom <= panel.top, JSON.stringify({ banner, panel }));
+			await pressEsc(page);
+			await page.waitFor(`${q(".source-panel")} === null`);
+
+			await page.click(listButton);
+			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
+			await page.evaluate(`${q(".chat-row")}.focus()`);
+			await pressEsc(page);
+			await cursor(listButton, "Esc in the class list puts the cursor on its button");
+			await page.click(listButton);
+			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
+			await page.click(byText(".nav-row", "Home"));
+			await cursor(listButton, "so does opening Home from it");
+
+			await sizeTo(760);
+			await openMapTopic(page);
+			await sizeTo(506);
+			await page.evaluate(`${q(".topic-panel .back")}?.click()`);
+			await page.waitFor(`${q(".topic-panel")} === null`);
+			await page.evaluate(`(() => { const row = ${q(".topic-row")}; row.focus(); row.click(); })()`);
+			await cursor(q(".topic-panel .back"), "a topic opened with the keyboard takes the cursor");
+			await pressEsc(page);
+			await cursor(q(".topic-row"), "and gives it back");
+		},
+		{ width: 600, height: smallest.height },
+	),
+);
+
 test("long names (goal): a class of one long word stays in its card on Home, a file's name takes two lines before its dots, and in Search a chat's title keeps more room than its class", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
