@@ -387,7 +387,7 @@ def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tm
 
     refused = (
         "Broken.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
-        "PDF. Download it again, or open it and save a fresh copy, then import that."
+        "PDF. Download it again, or open it and save a fresh copy, then add that copy."
     )
     assert reply["error"] == refused
     assert reply["result"] == {

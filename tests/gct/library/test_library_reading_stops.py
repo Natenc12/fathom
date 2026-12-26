@@ -124,8 +124,8 @@ def test_a_file_that_stops_the_reading_is_refused_and_the_next_one_is_read(
 
     assert refused == Refused(
         RefusalReason.TOO_LONG,
-        "wells.pptx took too much time or memory to read, so the tutor stopped. "
-        "Split it into smaller decks and import each one. "
+        "wells.pptx took too much time or memory to read, so Fathom stopped. "
+        "Split it into smaller decks and add each one. "
         "Saving a fresh copy first may also help.",
     )
     assert seen == list(range(1, at))
@@ -214,7 +214,7 @@ def test_a_reading_process_that_cannot_start_is_a_plain_refusal(
 
     assert importer.import_file(library, class_id, deck) == Refused(
         RefusalReason.NO_WORKING_COPY,
-        "The tutor could not start reading wells.pptx. "
+        "Fathom could not start reading wells.pptx. "
         "Try again; if it keeps happening, restart the Mac.",
     )
 
