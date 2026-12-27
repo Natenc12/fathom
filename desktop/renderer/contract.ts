@@ -35,7 +35,7 @@ export type ImportStep =
 	| { step: "started"; file: string }
 	| { step: "read"; file: string; unit: Unit; number: number; of: number }
 	| { step: "ready"; file: string; percent: number }
-	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; partlyRead?: string };
+	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; added?: string; nameTakenBy?: string; partlyRead?: string };
 
 export type ImportProgress = ImportStep & { batch: number };
 
@@ -434,6 +434,8 @@ export interface KeptQuestion {
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
 	stopped?: true;
+	notYet?: true;
+	failed?: true;
 	chatGone?: true;
 	edited?: true;
 	newChat?: number;

@@ -7,8 +7,8 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 The bridge is the only door between the window and everything that does work. On one side it
 offers the window a fixed set of named calls. On the other it sends those calls, one JSON line at a
 time, to the Python helper, and it starts the voice listener. It also opens the window itself, sets
-its menu, and remembers where the window was, how wide its sidebars were and a question Fathom was
-closed on.
+its menu, and remembers where the window was, how wide its sidebars were, words not yet sent, and the
+question or the files Fathom was closed on.
 
 ## How it connects
 
@@ -37,11 +37,13 @@ closed on.
 - **The end of an import comes after everything told about its files.** While the window is busy
   drawing, Electron can hand it the reply to a call before events that were sent earlier. The bridge
   sends one last event when an import ends, on the events' own way, and the preload holds the reply
-  until that event is there. The window can then count the files that could not be added.
+  until that event is there. The window can then count the files that could not be added. The last
+  event about a file that was added carries the id it is saved under and, if its name was taken by just one file, the id of that file, so the window can tell the new
+  file from the one that already had its name.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
-  it started has stopped. The helper gets three seconds to finish. If it is packing the library
-  file, that is waited for first, up to a minute, so that a delete sent as the window closes is
-  still saved. Then it and every program it started are asked to stop, which is what ends Claude in
+  it started has stopped. The helper gets three seconds to finish. Deletes still being
+  saved, and the library file being packed, are waited for first, up to a minute: clearing the
+  text of a very large class from the file can take longer than three seconds. Then it and every program it started are asked to stop, which is what ends Claude in
   the middle of an answer, and anything still running two seconds later is killed. The programs of a
   helper that ends first, or crashes, are ended the same way.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
@@ -76,7 +78,7 @@ closed on.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder. Each library has its own entry: the latest question,
-  and under `others` the earlier ones that were stopped or failed and are still on a card. A damaged one
+  and under `others` the earlier ones still on a card that were stopped, or that failed and the person has not seen yet. A damaged one
   costs only itself. Each follows its class and its chat, and goes with them. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
   rename. A failed write leaves the previous questions intact. When no question remains, Fathom
@@ -159,8 +161,8 @@ closed on.
   The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move
   behind an import or an answer is saved in the helper's three seconds, not lost.
   (`desktop/main-helper.ts`)
-- **Claude's sign-in runs beside the helper, never through it.** The helper answers one request at a
-  time, lookups aside, and a sign-in can wait for minutes in the browser. So the main process starts
+- **Claude's sign-in runs beside the helper, never through it.** The helper asks Claude for one thing at a
+  time, and a sign-in can wait for minutes in the browser. So the main process starts
   `gct.providers.sign_in` as its own process group and holds its input open. That module watches
   its input, so the sign-in also ends if the app dies. Only one sign-in runs at a time: a second
   Sign in joins the first. Open the page again ends the running sign-in and starts a fresh one,
@@ -190,6 +192,7 @@ closed on.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
+- `desktop/privacy.ts`: the two answers in the Help menu, what is sent to Claude and how to remove everything.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
@@ -199,6 +202,6 @@ closed on.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
-  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
+  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/privacy.test.ts`, `desktop/served-paths.test.ts`,
   `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,
   `desktop/kept-import.test.ts`.

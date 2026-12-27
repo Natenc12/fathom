@@ -1,0 +1,45 @@
+import path from "node:path";
+import type { MessageBoxOptions } from "electron";
+
+export const sentQuestion = "What is sent when I ask?";
+export const removeQuestion = "How do I remove everything?";
+export const showButton = 1;
+
+export function whatIsSent(): MessageBoxOptions {
+	return {
+		message: sentQuestion,
+		detail: [
+			"Your question goes to Claude, on your own Claude account, with the few passages of your files that fit it best and the names and page numbers of those files.",
+			"In a chat, up to five earlier questions and their answers go along. Guide me also sends its earlier hints and your replies.",
+			"Review, and Add to Review under an answer, send a passage to write a question about it. Check sends the answer you typed, with the question and what it is checked against.",
+			"Everything else stays on this Mac: the rest of your files and chats, what you look up in Search, and your voice.",
+			"The Claude program inside Fathom also sends its maker, Anthropic, small reports about how it runs. No questions or course text were found in them.",
+			"If the sidebar says \u201cthrough\u201d and an address under Claude ready, your questions go by way of that address.",
+			"How long Claude keeps what you send, and whether it may be used to improve Claude, is set in your Claude account: on claude.ai, under Settings, Privacy.",
+		].join("\n\n"),
+		buttons: ["Done"],
+		defaultId: 0,
+		cancelId: 0,
+	};
+}
+
+export function howToRemove(folder: string, library: string | undefined): MessageBoxOptions {
+	const name = path.basename(folder);
+	const steps = `press Show in Finder, quit Fathom, put the folder \u201c${name}\u201d in the Trash`;
+	const elsewhere = library === undefined || path.dirname(library) === folder ? undefined : library;
+	return {
+		message: removeQuestion,
+		detail: [
+			"One thing: open the \u22ef menu beside a class, a chat or a file and choose Delete. Your own file in Finder stays where it is. A copy of your library that Fathom made before an update can still hold it, sometimes until you delete that copy.",
+			elsewhere === undefined
+				? `Everything: ${steps} and empty the Trash. The folder holds your classes, the copies of your files, your chats and the words you typed. This can\u2019t be undone.`
+				: `Everything: ${steps}, put your library there too, and empty the Trash. The folder holds the words you typed. Your library, with your classes, files and chats, is ${elsewhere}. Take any file beside it whose name starts with \u201c${path.parse(elsewhere).name}.before-upgrade\u201d as well. This can\u2019t be undone.`,
+			"Earlier versions kept the library in your home folder. If a file there has a name that starts with \u201ctutor.sqlite3\u201d or \u201ctutor.before-upgrade\u201d, put it in the Trash too.",
+			"A file you opened from Fathom in Preview or another app also left a copy among the Mac\u2019s temporary files. Fathom removes it when it opens a day or more later; without Fathom, the Mac clears it.",
+			"This does not remove what was already sent to Claude. Your Claude account decides how long that is kept. Your sign-in to Claude stays too, because other Claude programs on this Mac may use it.",
+		].join("\n\n"),
+		buttons: ["Done", "Show in Finder"],
+		defaultId: 0,
+		cancelId: 0,
+	};
+}

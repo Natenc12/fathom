@@ -31,6 +31,7 @@ flowchart LR
   I --> L[("Library file<br/>one SQLite file")]
   S --> L
   R --> L
+  R --> C
   G --> C["Claude link<br/>src/gct/providers"]
   T --> I
   T --> G
@@ -137,7 +138,7 @@ flowchart TD
     L[("Library file<br/>~/Library/Application Support/Fathom/tutor.sqlite3<br/>classes, files, passages, conversations, review")]
     U["Upgrade copy<br/>made beside the library before any upgrade"]
     M["Search model folder<br/>~/Library/Application Support/Fathom/models"]
-    A["Window position and sidebar widths,<br/>a question<br/>still waiting for its answer<br/>and unsent words in the message box<br/>in the app's own data folder"]
+    A["Window position, sidebars and light or dark look,<br/>a question<br/>still waiting for its answer,<br/>unsent words in the message box<br/>and files still to be added<br/>in the app's own data folder"]
   end
   C["Claude, when the Claude link is used"]
   L -->|"the question and chosen passages, plus earlier turns, hints or a typed answer, or one passage for a review question"| C
@@ -154,24 +155,31 @@ flowchart TD
 - **The search model** is a pinned file downloaded into its own folder. The app checks it before use.
 - **A question still waiting for its answer** is kept in `question.json` in the app's own data folder,
   readable only by the person's account, until its answer is in. It is there so that closing Fathom
-  mid-answer does not lose the question. Questions that were stopped or failed and still wait on a card
-  are kept there too.
+  mid-answer does not lose the question. Questions still on a card that were stopped, or that
+  failed and the person has not seen yet, are kept there too.
 - **Words typed in the message box but not sent**, and which files were picked for them, are kept in `drafts.json` in the same folder, for each
   class of each library, readable only by the person's account, until they are sent or erased or their
   class is deleted. A Guide me under way is kept there too, with its hints and tries, until it ends, is stopped or its chat or class is
   deleted. They are nowhere else and leave the Mac only when the person sends them.
 - **A chat whose delete has not been answered yet** is noted by its class and number in `leaving.json` in the same
   folder, readable only by the person's account, until the library has said whether the chat is gone.
-- **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
-  stand-in model is free, local and sends nothing.
+- **The names of files still to be added, and of files that were refused** are kept in `import.json` in the same
+  folder with their class, and a refused one with its reason, readable only by the person's account. A file still to
+  be added is there so that the next start can name what closing Fathom left out. A refused one stays until it is
+  added or taken off the class's list, or the class is deleted.
+- **What leaves the Mac:** what a request to Claude carries, under the person's own login, and the
+  usage reports the Claude program sends to its maker by itself, in which no question or course text
+  was found. The stand-in model is free, local and sends nothing. The Help menu tells the person the
+  same, and how to remove everything (`desktop/privacy.ts`); keep it true when this list changes.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
     passages chosen for it, each with its file name and page or slide number.
-  - A follow-up also sends the earlier questions and answers, with the steps of any worked example or
-    practice problem among them. Guide me also sends the earlier hints and the person's replies.
+  - A follow-up also sends the chat's last five questions and answers, with the steps of any worked
+    example or practice problem among them. Guide me also sends the earlier hints and the person's
+    replies.
   - Writing a review question sends a passage, before the person has typed an answer. A review does
     this each time it needs a new question, and so does Add to Review.
-  - Starting Guide me with a typed question inside a chat also sends that chat's earlier questions
-    and answers, the same ones a follow-up sends.
+  - Starting Guide me with a typed question inside a chat also sends the same five questions and
+    answers a follow-up sends.
   - Checking a typed answer sends it with the question, the answer it expects and the passage behind
     it in a review, or with the problem and its answer under a worked example or practice problem.
 - **Never in the repository:** a real library, its course files, or any `.env` file. The repository

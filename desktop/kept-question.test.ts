@@ -446,6 +446,17 @@ test("a question whose answer was saved while Fathom was closing does not come b
 	}
 });
 
+test("a question that holds half a character does not come back once its answer was saved, though the library keeps a replacement mark instead", async (t) => {
+	const folder = appFolder(t);
+	for (const [kept, found] of [
+		[{ ...inNewChat, question: "Why \ud83d?" }, startedWith("Why \ufffd?", "2026-12-22T09:15:31Z")],
+		[{ ...inChat4, question: "Why \ud83d?" }, repliedWith("Why \ufffd?", "2026-12-22T09:15:31Z")],
+	] as const) {
+		keeping(folder).keep(kept);
+		assert.equal(await keeping(folder).unanswered(chats(found)), null);
+	}
+});
+
 test("an older answer to the same question, or a newer answer to another one, does not count as its answer", async (t) => {
 	for (const [asked, found] of [
 		[inNewChat, startedWith(inNewChat.question, "2026-12-22T09:15:29+00:00")],
@@ -542,6 +553,15 @@ test("when its chat is gone the question comes back for a new chat and says so, 
 	keeping(folder).keep({ ...inChat4, mode: "practice" });
 	assert.equal(await keeping(folder).unanswered(gone), null);
 	assert.equal(existsSync(questionFile(folder)), false);
+});
+
+test("a question not found while files were being added comes back as that one", async (t) => {
+	const stopped = { shown: "stopped", message: "The tutor stopped working." } as const;
+	const folder = appFolder(t);
+	keeping(folder).keep({ ...inChat4, notYet: true });
+	assert.deepEqual(await keeping(folder).unanswered(chats({ listed: stopped, shown: stopped })), { ...inChat4, notYet: true });
+	writeFileSync(questionFile(folder), readFileSync(questionFile(folder), "utf8").replace('"notYet":true', '"notYet":1'));
+	assert.equal(await keeping(folder).unanswered(chats({ listed: stopped, shown: stopped })), null);
 });
 
 test("when the library cannot be read at the start, the question comes back unchanged", async (t) => {

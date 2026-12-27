@@ -54,6 +54,7 @@ from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, s
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
 from gct.search.combined import NEEDS_THE_MODEL
+from gct.text_forms import storable
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
@@ -576,7 +577,7 @@ def _import_one(
     missing: Callable[[Path], str] = _no_typed_file,
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
-    partly_read: Callable[[str], None] | None = None,
+    added: Callable[[str, bool, str | None], None] | None = None,
     ready: Callable[[float], None] | None = None,
     deleted: Callable[[str], Document | None] | None = None,
 ) -> tuple[bool, str, str | None]:
@@ -599,16 +600,16 @@ def _import_one(
         return False, incomplete(file.name), None
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
-    added = outcome.document
-    unread = outcome.unreadable or outcome.cut_short or outcome.unread_equations
-    partly = outcome.unsearchable or unread
-    if partly and partly_read is not None:
-        partly_read(added.id)
-    return True, outcome.message, _units(added.filename, added.page_count)
+    saved = outcome.document
+    if added is not None:
+        unread = outcome.unreadable or outcome.cut_short or outcome.unread_equations
+        partly = bool(outcome.unsearchable or unread)
+        added(saved.id, partly, outcome.name_taken_by)
+    return True, outcome.message, _units(saved.filename, saved.page_count)
 
 
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:
-    question = " ".join(arguments.question).strip()
+    question = storable(" ".join(arguments.question)).strip()
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         asked, model = _asked(
@@ -734,18 +735,15 @@ def _print_failure(
     failed: Failed,
     model: _Watched,
     out: TextIO,
-    *,
-    said: Callable[[Exception], str] = str,
-    notice: Callable[[str], str] = _with_fetch,
 ) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
     print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
-    failure = failed.error.message if model.failure is None else said(model.failure)
+    failure = failed.error.message if model.failure is None else str(model.failure)
     print(f"\n{failure}", file=out)
     if asked.notice:
-        print(f"\n{notice(asked.notice)}", file=out)
+        print(f"\n{_with_fetch(asked.notice)}", file=out)
 
 
 def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:

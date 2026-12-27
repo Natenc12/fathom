@@ -40,7 +40,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, chatGone, edited, newChat } = value;
+	const { className, conversation, question, mode, files, stopped, notYet, failed, chatGone, edited, newChat } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -49,6 +49,8 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		Array.isArray(files) &&
 		files.every((file) => typeof file === "string") &&
 		(stopped === undefined || stopped === true) &&
+		(notYet === undefined || notYet === true) &&
+		(failed === undefined || failed === true) &&
 		(chatGone === undefined || chatGone === true) &&
 		(edited === undefined || edited === true) &&
 		(newChat === undefined || isNumber(newChat))
@@ -529,7 +531,7 @@ async function isThere(chats: Chats, chat: string): Promise<boolean | undefined>
 async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {
 	const { askedAt, question } = parted(saved);
 	const wholeSecond = Math.floor(Date.parse(askedAt) / 1000) * 1000;
-	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question && Date.parse(at) >= wholeSecond;
+	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question.toWellFormed() && Date.parse(at) >= wholeSecond;
 	const { className, conversation } = question;
 	if (conversation === null) {
 		const listed = await chats.listConversations(className);

@@ -238,7 +238,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
-				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
+				reply({ kind: "review", message: { kind: "added", className: request.className, passageId: request.passageId, view } });
 			});
 			return;
 		case "listConversations":
@@ -303,7 +303,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "deleteFile":
 			void orUnfinished(tutor.deleteFile(request.className, request.fileId)).then((view) => {
-				reply({ kind: "removed", id: request.id, view });
+				reply({ kind: "removed", id: request.id, fileId: request.fileId, view });
 			});
 			return;
 		case "readPage":
