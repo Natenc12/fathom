@@ -454,6 +454,11 @@ def _could_not_open(path: Path) -> str:
 def _cause(exc: sqlite3.Error) -> str:
     if _is_damaged(exc):
         return "the library file is damaged; restore it from a backup"
+    if getattr(exc, "sqlite_errorcode", 0) == sqlite3.SQLITE_READONLY_DBMOVED:
+        return (
+            "the library file was moved or replaced while Fathom had it open; put it back, or quit "
+            "Fathom and open it again"
+        )
     text = str(exc).lower()
     if "locked" in text or "busy" in text:
         return "another window is using the library; close it and try again"

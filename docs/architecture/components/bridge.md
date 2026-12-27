@@ -38,6 +38,12 @@ closed on.
   drawing, Electron can hand it the reply to a call before events that were sent earlier. The bridge
   sends one last event when an import ends, on the events' own way, and the preload holds the reply
   until that event is there. The window can then count the files that could not be added.
+- **One copy of Fathom at a time.** A second copy, also one in another folder, closes itself and
+  brings the open window forward, so two never write the same kept words or act on a chat the other
+  has changed. If the first is already quitting, it opens again once it has ended. When Fathom's own
+  folder cannot be written, it says so, because that also looks like a second copy. A copy run from a
+  worktree has a folder of its own and opens beside the installed app. Anything that stops the window
+  from opening, such as a full disk, is said in a message. (`desktop/opening.ts`)
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
   it started has stopped. The helper gets three seconds to finish. If it is packing the library
   file, that is waited for first, up to a minute, so that a delete sent as the window closes is
@@ -190,6 +196,7 @@ closed on.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
+- `desktop/opening.ts`: says in plain words why the app cannot open, and keeps one copy open.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
@@ -199,6 +206,6 @@ closed on.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
-  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
+  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/opening.test.ts`, `desktop/served-paths.test.ts`,
   `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,
   `desktop/kept-import.test.ts`.
