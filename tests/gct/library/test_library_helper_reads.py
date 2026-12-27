@@ -98,6 +98,7 @@ class Course:
         return {
             "list": {},
             "conversations": HYDROLOGY,
+            "questions": {},
             "show": {**HYDROLOGY, "number": 1},
             "source": {**HYDROLOGY, "passage": self.passage},
             "map": HYDROLOGY,
@@ -460,6 +461,83 @@ def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     assert acknowledged["result"] == {"target": "review-check", "stopping": True}
     assert graded["ok"] is True
     assert due_now(course) == []
+
+
+@pytest.fixture(params=["check-answer", "review-add"])
+def small_work(request: pytest.FixtureRequest, course: Course) -> tuple[str, dict[str, object]]:
+    """A check of a worked example's answer, or a question for Review, each one call to Claude."""
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        library.save_exchange(
+            hydrology.id,
+            Exchange(
+                asked_at=datetime(2026, 12, 17, tzinfo=UTC),
+                question="How much is lost?",
+                state=GrounderState.GROUNDED,
+                answer="",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(),
+                answered_by="a test model",
+                example=json.dumps(
+                    {"problem": {"text": "What is lost?"}, "answer": {"text": "2 million"}}
+                ),
+            ),
+            conversation=1,
+        )
+    fields: dict[str, dict[str, object]] = {
+        "check-answer": {"conversation": 1, "reply": 2, "answer": "3 million"},
+        "review-add": {"passage": course.passage},
+    }
+    return request.param, {**HYDROLOGY, **fields[request.param]}
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+def test_stopping_a_check_or_a_question_for_review_saves_nothing_and_lets_the_next_request_run(
+    failure: Exception,
+    course: Course,
+    small_work: tuple[str, dict[str, object]],
+    serve: Callable[..., Served],
+):
+    op, fields = small_work
+    model = EndableModel(failure)
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+
+    served.send("stop-ask", target=op)
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
+    assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
+    assert replies["ask"]["ok"] is True
+    assert due_now(course) == []
+
+
+def test_a_check_or_a_question_for_review_that_was_finished_when_stop_came_is_kept(
+    course: Course, small_work: tuple[str, dict[str, object]], serve: Callable[..., Served]
+):
+    op, fields = small_work
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    acknowledged = served.next()
+    model.release.set()
+    [finished] = served.rest()
+
+    assert acknowledged["result"] == {"target": op, "stopping": True}
+    assert finished["ok"] is True, finished
+    assert len(due_now(course)) == (1 if op == "review-add" else 0)
 
 
 @pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
@@ -908,6 +986,44 @@ def test_a_change_that_needs_the_one_still_running_as_the_app_quits_is_done_afte
     ]
     with Library(course.path) as library:
         assert library.list_classes() == []
+
+
+def test_every_change_held_back_as_the_app_quits_is_saved_when_the_app_is_already_gone(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask", **HYDROLOGY)
+    assert held.started.wait(WAIT)
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    served.send("rename-conversation", **{"class": "Water"}, number=1, name="Rivers")
+    served.send("delete-file", **{"class": "Water"}, file=course.file_id)
+
+    def gone(message: dict[str, object]) -> None:
+        raise BrokenPipeError
+
+    monkeypatch.setattr(served.helper, "_send", gone)
+    refusals = iter([LibraryError("The library is busy.")])
+    refused = threading.Event()
+    rename = Library.rename_class
+
+    def rename_class(*given):
+        for refusal in refusals:
+            refused.set()
+            raise refusal
+        return rename(*given)
+
+    monkeypatch.setattr(Library, "rename_class", rename_class)
+    served.send("quit")
+    assert refused.wait(WAIT)
+    held.release.set()
+
+    assert served.rest() == []
+    with Library(course.path) as library:
+        [water] = library.list_classes()
+        assert water.name == "Water"
+        assert [each.title for each in library.list_conversations(water.id)] == ["Rivers"]
+        assert library.list_documents(water.id) == []
 
 
 def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_its_classes(
