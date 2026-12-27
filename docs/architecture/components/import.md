@@ -111,7 +111,8 @@ pictures of pages and slides for the window.
   lost one, the import leaves it out, so no page gets another page's words. When some words of a damaged page were read they are kept, and the message says that the page
   could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
   it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
-  passes a limit.
+  passes a limit. pypdf also reports some plain damage, such as a broken font table, as a passed limit; that
+  costs only its page, as does a page packed in a way this copy of pypdf cannot unpack.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact

@@ -1922,6 +1922,138 @@ class TestPdfExpansionLimit:
         assert get_configuration() is before
 
 
+def _with_page_two(path, change):
+    writer = PdfWriter(clone_from=path)
+    change(writer, writer.pages[1])
+    writer.write(path)
+    return path
+
+
+def _spoil_length(path):
+    [_, page, _] = PdfReader(path).pages
+    number = page.raw_get("/Contents").idnum
+    data = path.read_bytes()
+    start = data.index(b"\n%d 0 obj" % number)
+    end = data.index(b"stream", start)
+    written = re.sub(rb"/Length \d+", b"/Length %d 0 R" % number, data[start:end])
+    path.write_bytes(data[:start] + written + data[end:])
+
+
+def _font(writer, page, **parts):
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            **{NameObject(f"/{name}"): part for name, part in parts.items()},
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})}
+    )
+
+
+def _backwards_widths(writer, page):
+    widths = ArrayObject(NumberObject(n) for n in (90, 10, 500))
+    below = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/CIDFontType2"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/W"): widths,
+        }
+    )
+    _font(
+        writer,
+        page,
+        Subtype=NameObject("/Type0"),
+        Encoding=NameObject("/Identity-H"),
+        DescendantFonts=ArrayObject([writer._add_object(below)]),
+    )
+
+
+def _overlong_character_code(writer, page):
+    table = _plain(
+        b"begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+        b"1 beginbfchar\n<" + b"41" * 40 + b"> <0041>\nendbfchar\nendcmap"
+    )
+    _font(writer, page, Subtype=NameObject("/Type1"), ToUnicode=writer._add_object(table))
+
+
+def _content_packed_with(name):
+    def change(writer, page):
+        packed = _packed(b"\x0b\x02\x80words\x03", name)
+        page[NameObject("/Contents")] = writer._add_object(packed)
+
+    return change
+
+
+class TestDamageIsNotCalledTooLong:
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            _spoil_length,
+            lambda path: _with_page_two(path, _backwards_widths),
+            lambda path: _with_page_two(path, _overlong_character_code),
+            lambda path: _with_page_two(path, _content_packed_with("/BrotliDecode")),
+        ],
+        ids=["points at itself", "font widths", "font characters", "Brotli"],
+    )
+    def test_a_damaged_page_costs_only_itself(self, pdf_factory, damage):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
+        damage(path)
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [
+            (1, "First"),
+            (2, ""),
+            (3, "Third"),
+        ]
+
+    def test_a_stated_length_is_a_limit_only_when_the_file_could_hold_it(
+        self, pdf_factory, monkeypatch
+    ):
+        monkeypatch.setattr(parse_mod, "_PDF_STREAM_MAX_BYTES", 400)
+        path = pdf_factory("lecture.pdf", ["First", "Second", "Third"])
+        whole = path.read_bytes()
+        packed = re.compile(rb"/Filter \[ /ASCII85Decode /FlateDecode \] /Length \d+")
+        [_, second, _] = packed.finditer(whole)
+        found = []
+
+        for length in (len(whole) - 1, 900_000):
+            stated = (b"/Length %d" % length).ljust(second.end() - second.start())
+            data = whole[: second.start()] + stated + whole[second.end() :]
+            path.write_bytes(data)
+            try:
+                found.append([u.page_or_slide for u in parse_file(path) if u.unreadable])
+            except ParseError as exc:
+                found.append(exc.reason)
+
+        assert found == ["too_long", [2]]
+
+    def test_a_pdf_packed_with_brotli_is_unparseable(self, pdf_factory):
+        path = pdf_factory("lecture.pdf", ["First"])
+        writer = PdfWriter(clone_from=path)
+        _content_packed_with("/BrotliDecode")(writer, writer.pages[0])
+        writer.write(path)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+    def test_a_list_of_pages_that_points_at_itself_is_unparseable(self, tmp_path):
+        path = _pack_page_list(_pdf_with_compressed_page(tmp_path / "lecture.pdf", 1000), 1000)
+        data = path.read_bytes()
+        [[number, packed]] = re.findall(rb"(\d+) 0 obj\n<</Type/ObjStm.*?(/Filter.*?)>>", data)
+        path.write_bytes(data.replace(packed, (b"/Length %s 0 R" % number).ljust(len(packed))))
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+
 class TestPptxArchiveLimits:
     def test_too_many_parts_is_too_long(self, pptx_factory, presentation_calls):
         path = pptx_factory("deck.pptx", ["Some text"])

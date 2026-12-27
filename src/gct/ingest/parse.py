@@ -36,6 +36,13 @@ _PDF_STREAM_LIMITS = (
     "zlib_maximum_output_length",
 )
 
+_STATED_LENGTH = re.compile(r"Declared stream length of (\d+) ")
+_ONLY_DAMAGE = re.compile(
+    r"Detected |CID width range|character widths|/ToUnicode|Row length|Number of columns|"
+    r"Color value|Root object recovery|Declared size|brotli is required|jbig2dec|"
+    r"maximum allowed length of \d{1,4}\.$"
+)
+
 _MOST_PAGES_MISSING = 2_000
 
 _MOST_FIELD_PARENTS = 32
@@ -579,13 +586,20 @@ def _is_damaged(page: PageObject) -> bool:
         return True
 
 
+def _is_only_damage(exc: Exception, size: int) -> bool:
+    stated = _STATED_LENGTH.match(str(exc))
+    if stated:
+        return int(stated[1]) > size
+    return _ONLY_DAMAGE.search(str(exc)) is not None
+
+
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     from pypdf import apply_configuration, get_configuration
     from pypdf.errors import DependencyError, LimitReachedError
 
+    size = source.seek(0, io.SEEK_END)
+    source.seek(0)
     try:
-        size = source.seek(0, io.SEEK_END)
-        source.seek(0)
         repair_limit = max(get_configuration().maximum_declared_stream_length, size)
         with apply_configuration(maximum_declared_stream_length=repair_limit):
             reader = _reader(source)
@@ -593,15 +607,11 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
                 raise ParseError("protected", f"{path.name} is password-protected")
             numbers, missing = _page_numbers(reader)
             has_form = "/AcroForm" in reader.root_object
-    except (
-        ParseError,
-        LimitReachedError,
-        DependencyError,
-        OSError,
-        MemoryError,
-    ):
+    except ParseError, OSError, MemoryError:
         raise
     except Exception as exc:
+        if isinstance(exc, (LimitReachedError, DependencyError)) and not _is_only_damage(exc, size):
+            raise
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
     total = max(numbers, default=0)
@@ -620,9 +630,13 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             damaged = _is_damaged(page)
             if damaged and not text.strip():
                 raise ValueError(f"page {i} is damaged")
-        except LimitReachedError, DependencyError, MemoryError:
+        except MemoryError:
             raise
         except Exception as exc:
+            if isinstance(exc, (LimitReachedError, DependencyError)) and not _is_only_damage(
+                exc, size
+            ):
+                raise
             failures.append(exc)
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
             text, damaged = "", False
