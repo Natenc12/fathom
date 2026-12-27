@@ -2204,7 +2204,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		return status("trouble", source.message);
 	}
 	const copied = now.copied?.className === className && now.copied.reply === -1;
-	const pictured = source.picture !== null;
+	const pictured = source.picture !== null || source.wordsOnly === true;
 	const noun = source.unit === "slide" ? "slide" : "page";
 	const notes = source.part === "notes";
 	const onCited = reading.page === source.pageOrSlide;
@@ -2220,6 +2220,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
 		onCited && pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: "picture-note" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
 		!pictured && textPage(source),
+		onCited && source.wordsOnly === true && h("div", { class: "words-meanwhile", "data-enter": `words-${citation.passageId}`, "data-enter-delay": "200" }, textPage(source)),
 		...(onCited ? [] : turnedWords(reading)),
 	);
 }
@@ -2227,7 +2228,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): Node {
 	const { citation, page, source } = reading;
 	const file = source?.shown === "source" ? source.file : citation.file;
-	const pictured = source?.shown === "source" && source.picture !== null ? source : undefined;
+	const pictured = source?.shown === "source" && (source.picture !== null || source.wordsOnly === true) ? source : undefined;
 	const turning = pictured === undefined ? {} : pageKeys(pictured.pageCount, page !== pictured.pageOrSlide && reading.drawn[page] === undefined);
 	const ofNotes = source?.shown === "source" && source.part === "notes" && page === source.pageOrSlide ? ` · ${speakerNotes}` : "";
 	const place = source?.shown === "source" ? `${pageAt(source.unit, page, source.pageCount)}${ofNotes}` : where(citation);
