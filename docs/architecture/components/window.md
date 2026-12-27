@@ -509,6 +509,17 @@ it needs and draws what comes back.
   While a Guide me step is written, or files are added with "Add files that cover it", it is in the
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
+  A menu command that needs a class says "Make a class first." and opens the name field when there is
+  none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
+  While an answer is checked the cursor is in its box, while Review questions are written on the line
+  that says so, and while files are added to a class without any on "Adding files…", or
+  on "Your files are waiting" while another class's files go first. It goes on from
+  there to what comes next, or back to Add files when none was chosen. Cancel in signing in leaves it on
+  Try again or Sign in to Claude. A Review result is scrolled into sight with Next question, which has the
+  cursor. When both do not fit, as at 200% zoom, the cursor is on the start of the result, so that Return
+  does not skip what was not read. The room a notice takes at the bottom does not count as in sight. That holds
+  too when the result came while a source, Search or Ask was open. Once a result has been seen, closing a source or
+  Search, or coming back from Ask, puts the cursor and the page back where they were.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
@@ -549,7 +560,8 @@ it needs and draws what comes back.
   already in it is often not read out. So one status line, which nobody sees, is always in the page,
   and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
   shown, a try checked, files being added, waiting, stopped or in, a Review result with its quote and page, the end of a review, or
-  why any of these failed. It names the class when that is not the one on screen, and is
+  why any of these failed. That an answer is being checked, and that it can be stopped, is said when the
+  check starts. It names the class when that is not the one on screen, and is
   emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
   the line says only that it was not answered. A question that failed off screen, and anything that was
