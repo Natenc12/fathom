@@ -78,7 +78,7 @@ it needs and draws what comes back.
   meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
   could not be drawn again is not asked for any more.
 - **An older answer's sources come without their pictures.** Opening a chat fetches every cited
-  source ahead, so its words show on hover. Only the two newest answers with sources bring page
+  source ahead, so its words show on hover. Only the twelve newest answers with sources bring page
   pictures too. Any other picture is fetched when its source is opened: the quote shows
   at once, with a waiting line in the picture's place. A long chat would otherwise
   hold hundreds of pictures nobody looks at. Sources that arrive are drawn together, and the wait

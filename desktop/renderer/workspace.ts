@@ -1538,7 +1538,7 @@ function stopSays(now: Workspace): Step {
 	return toldIn({ ...now, stopSaid }, stopSaid);
 }
 
-const repliesWithPictures = 2;
+const repliesWithPictures = 12;
 
 function peeksFor(now: Workspace, className: string, replies: ({ citations: Citation[] } | undefined)[]): Request[] {
 	const citedIn = (some: typeof replies): string[] => some.flatMap((reply) => reply?.citations ?? []).map((citation) => citation.passageId);
