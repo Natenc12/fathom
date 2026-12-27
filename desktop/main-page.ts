@@ -169,7 +169,15 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
-			isText(name) ? library.addClass(name) : refused("A new class needs its name as text."),
+			isText(name)
+				? library.addClass(name).then((view) => {
+						if (view.shown === "made" && view.newLibrary === true) {
+							questions.libraryStarted();
+							imports.libraryStarted();
+						}
+						return view;
+					})
+				: refused("A new class needs its name as text."),
 		[channels.chooseFiles]: () => chooseFiles(),
 		[channels.importFiles]: (event, className, paths, batch) => {
 			if (!isText(className) || !isTextList(paths) || typeof batch !== "number") {

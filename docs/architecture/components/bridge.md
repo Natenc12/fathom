@@ -113,9 +113,17 @@ closed on.
   class alone with a number when its chat was never saved. It holds the question, the earlier hints and tries, the
   last step with its citations, the words not sent and the ids of the picked files. A guide that is damaged, or
   that another version saved in another form, or whose step has a number without its source, is left out, and the rest still opens. (`desktop/kept-question.ts`, `desktop/renderer/words.ts`)
+- **A new library starts with nothing kept.** When the first class of a library is made, the bridge drops
+  what was kept for the library before it at that place: the question, the typed words and guides, and the
+  files still to be added. The window drops them too. What was typed or asked since Fathom opened stays. A
+  library that is only missing, on a disk that is not connected, or cannot be opened keeps everything.
+  (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
+- **A write that was cut off leaves nothing behind.** At the start the bridge removes the half-written files
+  of these three from its folder once they are a minute old. A younger one may still be on its way to being
+  saved by another copy of Fathom. (`desktop/left-over.ts`)
 - **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question, typed words, guides and waiting files itself, whatever the page remembers, so a
-  new class with an old name never gets them. Typed answers and guides also follow a moved chat and go with a deleted
+  new class with an old name does not normally get them. The question, typed answers and guides also follow a moved chat and go with a deleted
   chat, and typed answers with a deleted file and a graded review question, also when the reply comes after the window has closed.
   (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
@@ -165,6 +173,7 @@ closed on.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
 - `desktop/library-before.ts`: tells whether there was a usual library before.
+- `desktop/left-over.ts`: removes half-written files at the start.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,

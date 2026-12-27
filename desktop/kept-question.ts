@@ -4,7 +4,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion } from "./preload-bridge.ts";
-import { followed, withoutFile } from "./renderer/words.ts";
+import { chatOf, followed, typedSince, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
@@ -18,6 +18,7 @@ export interface Keeping {
 	drafts: () => KeptDrafts;
 	saveDrafts: () => void;
 	classGone: (className: string, newName?: string) => void;
+	libraryStarted: () => void;
 	wordsGone: (from: string, to?: string) => void;
 	fileGone: (className: string, fileId: string) => void;
 }
@@ -255,14 +256,23 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 	const wordsFollow = (from: string, to: string | undefined) => (): void => {
 		changeDrafts((words) => followed(words, from, to));
 	};
-	const questionOf = (className: string, newName: string | undefined): void => {
+	const changeQuestion = (isOf: (saved: Saved) => boolean, to?: Partial<Saved>): void => {
 		const all = savedIn(file, isSaved);
 		const saved = all[library];
-		if (saved?.className === className) {
+		if (saved !== undefined && isOf(saved)) {
 			const others = Object.entries(all).filter(([each]) => each !== library);
-			replace(file, newName === undefined ? others : [...others, [library, { ...saved, className: newName }]]);
+			replace(file, to === undefined ? others : [...others, [library, { ...saved, ...to }]]);
 		}
 	};
+	const atStart = <Kept>(read: () => Kept): Kept | undefined => {
+		try {
+			return read();
+		} catch {
+			return undefined;
+		}
+	};
+	const lastQuestion = atStart(() => savedIn(file, isSaved)[library]);
+	const lastDrafts = atStart(() => draftsSaved(draftsFile(folder))[library]) ?? {};
 	const gone = (...forgets: (() => void)[]): void => {
 		for (const forget of forgets) {
 			try {
@@ -277,11 +287,24 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		keep,
 		classGone: (className, newName) => {
 			gone(() => {
-				questionOf(className, newName);
+				changeQuestion((saved) => saved.className === className, newName === undefined ? undefined : { className: newName });
 			}, wordsFollow(className, newName));
 		},
 		wordsGone: (from, to) => {
-			gone(wordsFollow(from, to));
+			const chat = chatOf(from);
+			gone(() => {
+				changeQuestion((saved) => saved.className === chat?.className && saved.conversation === chat.conversation, to === undefined ? undefined : chatOf(to));
+			}, wordsFollow(from, to));
+		},
+		libraryStarted: () => {
+			gone(
+				() => {
+					changeQuestion((saved) => saved.question === lastQuestion?.question && saved.edited === lastQuestion.edited);
+				},
+				() => {
+					changeDrafts((words) => typedSince(words, lastDrafts));
+				},
+			);
 		},
 		fileGone: (className, fileId) => {
 			gone(() => {
