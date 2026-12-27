@@ -30,6 +30,8 @@ const removerPollMs = 500;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
 const keepThePageShownWhileTheDisplaySleeps = "--disable-backgrounding-occluded-windows";
+const keepOffTheMacsKeychain = "--use-mock-keychain";
+const mostOfACallShown = 200;
 const run = promisify(execFile);
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -45,6 +47,7 @@ export interface WindowPage {
 	pressAt(x: number, y: number, clickCount?: number): Promise<void>;
 	centreOf(selector: string): Promise<{ x: number; y: number }>;
 	type(text: string): Promise<void>;
+	compose(text: string): Promise<void>;
 	key(name: string, code: string, keyCode: number, modifiers?: number): Promise<void>;
 	tick(): Promise<number>;
 	wait(ms: number): Promise<void>;
@@ -164,9 +167,13 @@ const standsStill = (selector: string): string =>
 		look();
 	})`;
 
+const longestCoverMs = 1000;
+const fewestCoveredFrames = 30;
+
 const readyForAPress = (selector: string): string =>
 	`new Promise((ready, never) => {
 		const until = performance.now() + ${String(updateCeilingMs)};
+		let covered = null;
 		const moves = (animation, target) => {
 			const moved = animation.effect?.target;
 			return animation.playState === "running" && animation.effect.getComputedTiming().endTime !== Infinity && moved instanceof Element && (moved.contains(target) || target.contains(moved));
@@ -183,8 +190,12 @@ const readyForAPress = (selector: string): string =>
 			target?.scrollIntoView({ block: "nearest" });
 			const { left, top, width, height } = target?.getBoundingClientRect() ?? {};
 			const onTop = target && document.elementFromPoint(left + width / 2, top + height / 2);
-			if (onTop && target.contains(onTop) && !document.getAnimations().some((each) => moves(each, target))) return ready();
-			if (performance.now() > until) return never(new Error(target ? "it is moving, or covered by " + (onTop?.outerHTML.slice(0, 120) ?? "nothing: it is off screen") : "it is not in the window"));
+			const moving = target && document.getAnimations().some((each) => moves(each, target));
+			if (onTop && target.contains(onTop) && !moving) return ready();
+			covered = onTop && !target.contains(onTop) && !moving ? (covered ?? { since: performance.now(), frames: 0 }) : null;
+			if (covered) covered.frames += 1;
+			const staysCovered = covered && covered.frames > ${String(fewestCoveredFrames)} && performance.now() - covered.since > ${String(longestCoverMs)};
+			if (staysCovered || performance.now() > until) return never(new Error(target ? "it is moving, or covered by " + (onTop?.outerHTML.slice(0, 120) ?? "nothing: it is off screen") : "it is not in the window"));
 			requestAnimationFrame(look);
 		};
 		look();
@@ -243,6 +254,10 @@ function driveWith(send: Send): WindowPage {
 		},
 		async type(text) {
 			await send("Input.insertText", { text });
+			await wait(50);
+		},
+		async compose(text) {
+			await send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
 			await wait(50);
 		},
 		async key(name, code, keyCode, modifiers = 0) {
@@ -352,7 +367,7 @@ async function connect(address: string): Promise<Connection> {
 			}
 			const id = ++nextId;
 			const timer = setTimeout(() => {
-				settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds` } });
+				settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds to ${JSON.stringify(params).slice(0, mostOfACallShown)}` } });
 			}, chromeCeilingMs);
 			pendingReplies.set(id, (message) => {
 				clearTimeout(timer);
@@ -397,7 +412,7 @@ async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: 
 	const errorFile = path.join(profile, "chrome-errors.txt");
 	const chrome = startChromeThatQuitsWithThisProcess(
 		program,
-		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
+		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, keepOffTheMacsKeychain, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
 		profile,
 		errorFile,
 	);
@@ -422,8 +437,12 @@ async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: 
 	};
 	const answering = async (): Promise<Browser> => {
 		const portFile = path.join(profile, "DevToolsActivePort");
-		while (!existsSync(portFile) && !hasQuit()) await wait(50);
-		const [port = "", browserPath = ""] = readFileSync(portFile, "utf8").split("\n");
+		const written = (): string[] => existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n") : [];
+		let [port = "", browserPath = ""] = written();
+		while (browserPath === "" && !hasQuit()) {
+			await wait(50);
+			[port = "", browserPath = ""] = written();
+		}
 		const whole = await connect(`ws://127.0.0.1:${port}${browserPath}`);
 		connected = whole;
 		return {

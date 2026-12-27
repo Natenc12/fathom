@@ -140,7 +140,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 	assert.equal(texts(only(nodes(session, (each) => each.tag === "h3"))), first.question);
 	assert.deepEqual(
 		nodes(session, (each) => each.tag === "button").map(texts).filter((words) => words !== ""),
-		["Check⌘↵", "Show the page", "I don’t know"],
+		["Check↵", "Show the page", "I don’t know"],
 	);
 
 	const form = only(withClass(session, "q-card"));
@@ -408,7 +408,7 @@ test("Home counts only the classes it lists: a deleted class leaves the total at
 test("a file deleted and added again can have its sources added to Review again", () => {
 	const pick: Message = { kind: "pick", className: given.hydrology };
 	const answer: Message = { kind: "asked", view: given.answered(given.grounded) };
-	const added = run(loaded, pick, answer, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } }).workspace;
+	const added = run(loaded, pick, answer, { kind: "review", message: { kind: "added", className: given.hydrology, passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } }).workspace;
 	assert.ok(actionIcon(view(added), "Added to Review"));
 	const removing = run(added, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "2", filename: given.notesPage3.file } }).workspace;
 	const id = removing.ticket;
@@ -424,18 +424,58 @@ test("an answer adds a question to Review: the button asks once, then says added
 	assert.deepEqual(adding.requests, [{ call: "addReview", className: given.hydrology, passageId: given.notesPage3.passageId }]);
 	assert.equal(actionIcon(view(adding.workspace), "Adding to Review…").attrs["data-tip"], "Adding to Review…");
 	assert.deepEqual(run(adding.workspace, clicked(actionIcon(view(adding.workspace), "Adding to Review…"))).requests, []);
-	const added = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } });
+	const added = run(adding.workspace, { kind: "review", message: { kind: "added", className: given.hydrology, passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } });
 	assert.equal(actionIcon(view(added.workspace), "Added to Review").attrs["data-state"], undefined);
 	assert.deepEqual(added.requests, [{ call: "reviewOverview" }]);
-	const already = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: false } } });
+	const already = run(adding.workspace, { kind: "review", message: { kind: "added", className: given.hydrology, passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: false } } });
 	assert.equal(actionIcon(view(already.workspace), "Already in Review").attrs["data-state"], undefined);
-	const failed = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "problem", message: "Review could not be reached." } } });
+	const failed = run(adding.workspace, { kind: "review", message: { kind: "added", className: given.hydrology, passageId: given.notesPage3.passageId, view: { shown: "problem", message: "Review could not be reached." } } });
 	assert.equal(actionIcon(view(failed.workspace), "Review could not be reached.").attrs["data-state"], "failed");
+});
+
+test("what Add to Review said about a page is shown in the class it was asked in, also under that class's new name, and not in another class that cites the page", () => {
+	const passageId = given.notesPage3.passageId;
+	const line = "This page is in another class, so it cannot be added to this class's Review.";
+	const here = run(run(loaded, { kind: "pick", className: "Medieval Trade" }).workspace, { kind: "asked", view: { shown: "answered", className: "Medieval Trade", conversation: 9, notice: null, reply: given.grounded } }).workspace;
+	const both = run(run(here, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }, { kind: "pick", className: "Medieval Trade" }).workspace;
+	const adding = run(both, clicked(actionIcon(view(both), "Add to Review"))).workspace;
+	const stops = (now: Workspace): number => nodes(view(now), (each) => each.attrs["aria-label"] === "Stop adding to Review").length;
+	const old = (now: Workspace): Workspace => run(now, { kind: "pick", className: given.hydrology }).workspace;
+	assert.deepEqual([stops(adding), stops(old(adding))], [1, 0]);
+	const refused = run(adding, { kind: "review", message: { kind: "added", className: "Medieval Trade", passageId, view: { shown: "problem", message: line } } }).workspace;
+	assert.equal(actionIcon(view(refused), line).attrs["data-state"], "failed");
+	assert.equal(actionIcon(view(old(refused)), "Add to Review").attrs["data-state"], undefined);
+	const renamed = run(refused, { kind: "renamed-class", name: "Medieval Trade", view: { shown: "renamed", name: "Trade" } }).workspace;
+	assert.equal(actionIcon(view(renamed), line).attrs["data-state"], "failed");
+});
+
+test("two classes that cite the same page each ask, stop and keep their own word about adding it to Review", () => {
+	const passageId = given.notesPage3.passageId;
+	const reply = (className: string, view: ReviewAddView): Message => ({ kind: "review", message: { kind: "added", className, passageId, view } });
+	const to = (now: Workspace, className: string): Workspace => run(now, { kind: "pick", className }).workspace;
+	const trade = run(to(loaded, "Medieval Trade"), { kind: "asked", view: { shown: "answered", className: "Medieval Trade", conversation: 9, notice: null, reply: given.grounded } }).workspace;
+	const both = run(to(trade, given.hydrology), { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const first = run(both, clicked(actionIcon(view(both), "Add to Review"))).workspace;
+	const second = to(first, "Medieval Trade");
+	const asked = run(second, clicked(actionIcon(view(second), "Add to Review")));
+	assert.deepEqual(asked.requests, [{ call: "addReview", className: "Medieval Trade", passageId }]);
+	const stopping = run(asked.workspace, clicked(actionIcon(view(asked.workspace), "Stop adding to Review")));
+	assert.deepEqual(stopping.requests, [{ call: "stopAddReview", className: "Medieval Trade", passageId }]);
+	const added = run(stopping.workspace, reply(given.hydrology, { shown: "added", className: given.hydrology, added: true })).workspace;
+	assert.ok(actionIcon(view(added), "Stopping…"));
+	const refused = run(added, reply("Medieval Trade", { shown: "problem", message: "Review could not be reached." })).workspace;
+	assert.ok(actionIcon(view(refused), "Review could not be reached."));
+	assert.ok(actionIcon(view(to(refused, given.hydrology)), "Added to Review"));
+
+	const renamed = run(asked.workspace, { kind: "renamed-class", name: "Medieval Trade", view: { shown: "renamed", name: "Trade" } }).workspace;
+	const stop = run(renamed, clicked(actionIcon(view(renamed), "Stop adding to Review")));
+	assert.deepEqual(stop.requests, [{ call: "stopAddReview", className: "Medieval Trade", passageId }], "the add still runs under the name it began with");
+	assert.ok(actionIcon(view(run(stop.workspace, reply("Medieval Trade", { shown: "cancelled" })).workspace), "Add to Review"));
 });
 
 test("Stop adding to Review asks once and takes the button back to Add to Review with a word, a question already saved is shown as added, and a refused stop can be pressed again", () => {
 	const passageId = given.notesPage3.passageId;
-	const added = (reply: ReviewAddView): Message => ({ kind: "review", message: { kind: "added", passageId, view: reply } });
+	const added = (reply: ReviewAddView): Message => ({ kind: "review", message: { kind: "added", className: given.hydrology, passageId, view: reply } });
 	const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
 	const stops = (now: Workspace, name = "Stop adding to Review"): Node[] => nodes(view(now), (each) => each.attrs["aria-label"] === name);
 	assert.equal(stops(answered).length, 0);
@@ -444,7 +484,7 @@ test("Stop adding to Review asks once and takes the button back to Add to Review
 	assert.deepEqual(stopping.requests, [{ call: "stopAddReview", className: given.hydrology, passageId }]);
 	assert.equal(only(stops(stopping.workspace, "Stopping…")).attrs["disabled"], "");
 	assert.deepEqual(only(withClass(view(stopping.workspace), "answer-acts")).children.flatMap((each) => (typeof each === "string" || each.attrs["role"] !== "status" ? [] : [texts(each)])), ["Stopping…"]);
-	assert.deepEqual(run(stopping.workspace, { kind: "review", message: { kind: "stopAdd", passageId, reply: 0 } }).requests, []);
+	assert.deepEqual(run(stopping.workspace, { kind: "review", message: { kind: "stopAdd", className: given.hydrology, passageId, reply: 0 } }).requests, []);
 
 	const stopped = run(stopping.workspace, added({ shown: "cancelled" }));
 	assert.deepEqual(toastWords(stopped.workspace), ["Stopped. Nothing was added to Review."]);
@@ -499,6 +539,11 @@ test("first class made on a first launch: the review counts are asked for again,
 	const counted: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0, topics: [], week: [], next: null }] } } };
 	const screen = view(run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace);
 	assert.equal(texts(only(withClass(screen, "rv-text"))), "ReviewAdd files to this class to start reviewing.Start review");
+	const counting = run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace;
+	const lineWhile = (...paths: string[]): string => texts(only(withClass(view({ ...counting, queue: [{ batch: 1, className: given.hydrology, paths }] }), "rv-text")));
+	assert.equal(lineWhile("/a/notes.pdf"), "ReviewYou can start reviewing once adding finishes.Start review");
+	const reading = run(counting, { kind: "drop", paths: ["/a/notes.pdf", "/a/tides.pdf"] }).workspace;
+	assert.equal(texts(only(withClass(view({ ...reading, tab: "review" }), "rv-text"))), "ReviewYou can start reviewing once the first file is in.Start review");
 	assert.deepEqual(withClass(screen, "trouble"), []);
 });
 
@@ -1093,11 +1138,12 @@ test("Start review in a second class starts it while the first class's questions
 	const there = toCellBiology(writing);
 	const begun = run(there, clicked(button(view(there), "Start review")));
 	assert.deepEqual(begun.requests, [{ call: "startReview", className: given.cellBiology, ticket: 2 }]);
-	assert.equal(texts(only(withClass(view(begun.workspace), "waiting"))), "Writing questions from your pages…");
+	assert.equal(texts(only(withClass(view(begun.workspace), "waiting"))), "Waiting for the review in Hydrology to finish…");
 	assert.deepEqual(run(begun.workspace, { kind: "review", message: { kind: "begin", className: given.cellBiology } }).requests, []);
 
 	const late = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 2, trouble: null } } });
 	assert.equal(late.workspace.review.session, begun.workspace.review.session);
+	assert.equal(texts(only(withClass(view(late.workspace), "waiting"))), "Writing questions from your pages…");
 	const asking = run(late.workspace, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.cellBiology, cards: [second], total: 1, trouble: null } } }).workspace;
 	assert.equal(asking.review.session?.className, given.cellBiology);
 	assert.equal(texts(only(nodes(view(asking), (each) => each.tag === "h3"))), second.question);
