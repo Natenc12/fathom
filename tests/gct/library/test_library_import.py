@@ -735,7 +735,7 @@ def test_a_page_that_cannot_be_found_is_counted_named_and_opens_empty(
 
     assert isinstance(result, Imported)
     assert result.message == (
-        f"Imported Reader.pdf (3 pages). Page {lost} could not be read, so its words are not "
+        f"Added Reader.pdf (3 pages). Page {lost} could not be read, so its words are not "
         "searchable."
     )
     stored = library.document_pages(biology, result.document.id)
