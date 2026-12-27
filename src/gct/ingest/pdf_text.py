@@ -23,9 +23,9 @@ _SLASHES = ("/", "\u2044")
 
 _SMALLER = 0.97
 _OFF_THE_LINE = 0.03
-_SIZES = (0.5, 0.85)
-_RISES = (0.2, 0.7)
-_DROPS = (0.12, 0.7)
+SIZES = (0.5, 0.85)
+RISES = (0.2, 0.7)
+DROPS = (0.12, 0.7)
 _TOUCHING = 0.2
 _OVERLAP = 0.08
 _WORD_GAP = 0.6
@@ -100,8 +100,8 @@ class _Script:
         return 1 if self.rise > 0 else -1
 
     def looks_like_one(self) -> bool:
-        least, most = _RISES if self.rise > 0 else _DROPS
-        smallest, largest = _SIZES
+        least, most = RISES if self.rise > 0 else DROPS
+        smallest, largest = SIZES
         return (
             not self.doubtful
             and smallest * self.base.size <= self.texts[0].size <= largest * self.base.size
@@ -116,25 +116,23 @@ def may_hold_one(text: str) -> bool:
 
 def with_raised_numbers(
     original: bytes, pages: Mapping[int, str], typed: Mapping[int, Collection[int]] | None = None
-) -> dict[int, str]:
+) -> Iterator[tuple[int, str]]:
     import pypdfium2 as pdfium
 
-    rewritten = {}
     document = pdfium.PdfDocument(original)
     try:
         for number, text in pages.items():
-            rewritten[number] = text
             try:
                 page = document[number - 1]
                 try:
-                    rewritten[number] = _beside_typed(text, (typed or {}).get(number, ()), page)
+                    rewritten = _beside_typed(text, (typed or {}).get(number, ()), page)
                 finally:
                     page.close()
             except Exception:
                 continue
+            yield number, rewritten
     finally:
         document.close()
-    return rewritten
 
 
 def _beside_typed(text: str, typed: Collection[int], page: pdfium.PdfPage) -> str:

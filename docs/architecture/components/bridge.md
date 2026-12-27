@@ -39,9 +39,9 @@ closed on.
   sends one last event when an import ends, on the events' own way, and the preload holds the reply
   until that event is there. The window can then count the files that could not be added.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
-  it started has stopped. The helper gets three seconds to finish. If it is packing the library
-  file, that is waited for first, up to a minute, so that a delete sent as the window closes is
-  still saved. Then it and every program it started are asked to stop, which is what ends Claude in
+  it started has stopped. The helper gets three seconds to finish. Deletes still being
+  saved, and the library file being packed, are waited for first, up to a minute: clearing the
+  text of a very large class from the file can take longer than three seconds. Then it and every program it started are asked to stop, which is what ends Claude in
   the middle of an answer, and anything still running two seconds later is killed. The programs of a
   helper that ends first, or crashes, are ended the same way.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
