@@ -372,6 +372,9 @@ test("several files added to a class with no files: the first one in is listed a
 	const ended = run(second.workspace, { kind: "progress", progress: { batch: 1, ...partly } }, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [partly], stopped: false } }).workspace;
 	assert.equal(ended.tab, "ask");
 	assert.deepEqual(toastWords(ended), ["\u201crocks.pdf\u201d could be read only in part. See Files in Medieval Trade."]);
+	const alsoPartly = { ...partly, file: paths[1], partlyRead: "d-second" };
+	const several = run(ready, ...[alsoPartly, partly].map((step): Message => ({ kind: "progress", progress: { batch: 1, ...step } })), { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [alsoPartly, partly], stopped: false } }).workspace;
+	assert.deepEqual(toastWords(several), ["2 files added to Medieval Trade could be read only in part. See Files in that class."]);
 });
 
 test("first files on Ask: added from the page of a class with no files, by its button or by a drop, they leave the person there; it says Adding files until the class lists them, then asks about the class or holds the question that came back, and from any other page adding goes to Files", () => {
