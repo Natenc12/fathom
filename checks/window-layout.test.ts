@@ -689,7 +689,7 @@ test("the hint words in an empty field stand out at least 4.5 to 1, in light and
 			await page.key("Escape", "Escape", 27);
 			await openHydrology(page);
 			await page.waitFor(q("textarea[name=question]"));
-			await page.evaluate(`${q(".ghost")}?.remove()`);
+			await page.evaluate(`${q(".ghost")}?.remove(), ${q("textarea[name=question]")}.removeAttribute("data-suggests")`);
 			await readable("the message box", q("textarea[name=question]"));
 			await startReviewOfOneCard(page);
 			await readable("Review", q(".q-card textarea"));
@@ -1346,12 +1346,21 @@ test("a long line on Files about a file's new name leaves Add files on one line"
 	}),
 );
 
+const readerRests = async (page: WindowPage, place: string, shows = "true"): Promise<void> => {
+	let [before, now]: unknown[] = [0, 1];
+	while (before !== now) {
+		await page.waitFor(`document.querySelector(".source-scroll .page-picture img") !== null && document.getAnimations().every((each) => each.playState !== "running") && (${shows})`);
+		before = await page.evaluate(`JSON.stringify(${place})`);
+		await nextFrame(page);
+		now = await page.evaluate(`JSON.stringify(${place})`);
+	}
+};
+
 test("source reader: Next, Previous and the arrow keys start at the top of the page, a turn back does too, and opening a source still starts at its cited words", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		await openChat(page, 3);
 		await page.click(q(".replies > li .cite"));
-		await page.waitFor("document.querySelector('.source-scroll .page-picture') !== null");
-		await page.wait(700);
+		await readerRests(page, `${q(".source-body")}.getBoundingClientRect().top`);
 		const area = q(".source-scroll");
 		const counter = `${q("#beside-page")}.textContent`;
 		const pageTop = (): Promise<number> => page.evaluate(`Math.round(${q(".source-body")}.getBoundingClientRect().top - ${area}.getBoundingClientRect().top)`);
@@ -1385,12 +1394,15 @@ test("source reader: pressing a source's number again goes back to its cited wor
 			await page.evaluate(`${cite}.click()`);
 			await page.waitFor("document.querySelector('.source-scroll .page-picture img') !== null");
 		};
-		const quoteTop = (): Promise<number> => page.evaluate(`Math.round(${q(".source-body")}.getBoundingClientRect().top - ${area}.getBoundingClientRect().top)`);
+		const top = `Math.round(${q(".source-body")}.getBoundingClientRect().top - ${area}.getBoundingClientRect().top)`;
+		const quoteTop = (): Promise<number> => page.evaluate(top);
+		const counter = `${q("#beside-page")}.textContent`;
 		await press();
+		const cited = await page.evaluate<string>(counter);
 		for (const [width, height] of [[640, 400], [1100, 330], [760, 520]] as const) {
 			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-			await page.wait(700);
 			await press();
+			await readerRests(page, `[${top}, ${area}.clientWidth]`, `innerWidth === ${String(width)} && ${counter} === ${JSON.stringify(cited)}`);
 			await page.evaluate(`${area}.scrollTop = 0`);
 			const start = await quoteTop();
 			for (const turns of [0, 1]) {
@@ -1402,7 +1414,8 @@ test("source reader: pressing a source's number again goes back to its cited wor
 				await page.evaluate(`${area}.scrollTop = 1e6`);
 				assert.ok((await quoteTop()) < start - 20, `${name}: the reader is not scrolled`);
 				await press();
-				await page.wait(100);
+				await page.waitUntil(`${counter} === ${JSON.stringify(cited)} && ${top} >= -1 && ${top} <= ${String(start)}`);
+				await nextFrame(page);
 				const at = await quoteTop();
 				assert.ok(at >= -1 && at <= start, `${name}: the cited words are at ${String(at)}px`);
 				assert.deepEqual(await page.evaluate("(() => { const up = []; for (let e = document.querySelector('.source-scroll').parentElement; e !== null; e = e.parentElement) if (e.scrollTop !== 0) up.push(e.className); return up; })()"), [], `${name}: nothing around the reader scrolled`);
@@ -1421,8 +1434,7 @@ test("source reader: in Chrome's accessibility tree a turned page has its words 
 		const words = `[...document.querySelectorAll('.source-body .t')].map((e) => e.textContent)`;
 		await openChat(page, 3);
 		await page.click(q(".replies > li .cite"));
-		await page.waitFor("document.querySelector('.source-scroll .page-picture img') !== null");
-		await page.wait(700);
+		await readerRests(page, `${area}.getBoundingClientRect().left`);
 		await page.send("Accessibility.enable");
 		const quote = await page.evaluate<string>(`${q(".cited-quote")}.textContent`);
 		assert.ok((await told()).includes(quote));
@@ -1450,12 +1462,12 @@ test("source reader: Show the page in Review, pressed again, goes back to the ci
 		const show = `${byText(".q-actions button", "Show the page")}.click()`;
 		const area = q(".source-scroll");
 		await page.evaluate(show);
-		await page.waitFor("document.querySelector('.source-scroll .page-picture img') !== null");
-		await page.wait(700);
+		await readerRests(page, `${area}.getBoundingClientRect().left`);
 		await page.evaluate(`${area}.style.maxHeight = "300px", ${area}.scrollTop = 1e6`);
 		assert.ok((await page.evaluate<number>(`${area}.scrollTop`)) > 20);
 		await page.evaluate(show);
-		await page.wait(100);
+		await page.waitUntil(`${area}.scrollTop === 0`);
+		await nextFrame(page);
 		assert.equal(await page.evaluate(`${area}.scrollTop`), 0);
 	}),
 );
@@ -1473,12 +1485,13 @@ test("source reader: in a low, a narrow and a zoomed window with a long or a Heb
 			const whole = `[${buttons.join(", ")}].every((e) => { const r = e.getBoundingClientRect(); const on = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const panel = ${q(".source-panel")}.getBoundingClientRect(); return e.contains(on) && r.left >= panel.left && r.right <= Math.min(panel.right, innerWidth) && r.bottom <= innerHeight; })`;
 			await page.evaluate(`${q(".replies > li .cite")}.click()`);
 			await page.waitFor(`${q(".source-title")}.textContent === ${JSON.stringify(name)} && document.querySelector('.page-picture img') !== null`);
+			const cited = await page.evaluate<string>(`${q("#beside-page")}.textContent`);
 			for (const [width, height, narrowest] of [[1280, 800, true], [1100, 330, false], [760, 520, false], [640, 400, false], [400, 640, false]] as const) {
 				const where = `${String(width)}x${String(height)}, ${name.slice(0, 6)}`;
 				await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
 				await page.evaluate(`${q(".app")}.style.setProperty("--panel-width", "${narrowest ? "300px" : "360px"}")`);
 				await page.evaluate(`${q(".replies > li .cite")}.click()`);
-				await page.wait(400);
+				await readerRests(page, boxes, `innerWidth === ${String(width)} && ${q("#beside-page")}.textContent === ${JSON.stringify(cited)}`);
 				const still = await page.evaluate<number[][]>(boxes);
 				assert.equal(await page.evaluate(whole), true, `${where}: an arrow or Close is cut`);
 				assert.equal(new Set(still.map(([, top]) => top)).size, 1, `${where}: the arrows and Close are not in one row`);
