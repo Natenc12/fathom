@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { everyTestFile, partCalled, parts, partsOnAMac, partsOnLinux, programs, redrawPartsOnAMac, sharesSideBySide, startsPrograms, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
+import { everyTestFile, partCalled, parts, partsOnAMac, partsOnLinux, programs, redrawPartsOnAMac, rest, sharesSideBySide, startsPrograms, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
 import { dealer, needsAMac } from "./window-browser/share.ts";
 
@@ -296,9 +296,9 @@ test("every test file is in one of CI's parts, and a part that does not exist is
 	const tests = tracked.filter((file) => filesNodeRunsAsTests.some((each) => each.test(file)) && existsSync(path.join(repositoryRoot, file)));
 	assert.ok(tests.includes("checks/window-layout.test.ts") && tests.includes("desktop/renderer/workspace.test.ts"), "the test files are found");
 
-	const rest = partCalled("rest", repositoryRoot).files;
-	assert.deepEqual(partCalled(programs, repositoryRoot).files.filter((file) => !windowChecks.includes(file)), startsPrograms);
-	assert.deepEqual([...rest, ...startsPrograms, ...windowChecks].sort(), tests.sort(), "every test file is in the rest, among those that start programs or among the window checks");
+	const others = partCalled(rest, repositoryRoot).files.filter((file) => !windowChecks.includes(file));
+	assert.deepEqual(partCalled(programs, repositoryRoot).files, startsPrograms, "nothing else runs beside the ones that start programs");
+	assert.deepEqual([...others, ...startsPrograms, ...windowChecks].sort(), tests.sort(), "every test file is in the rest, among those that start programs or among the window checks");
 	assert.deepEqual(everyTestFile(repositoryRoot).sort(), tests, "a run without a part has every test file");
 	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
 });
@@ -435,9 +435,9 @@ test("with more than two idle processors each window check is in one of the proc
 	assert.deepEqual(checksRunBy([runTests], "", windowChecks), all);
 	assert.deepEqual(checksRunBy([runTests, "--test-isolation=none"], "", windowChecks), all);
 	assert.deepEqual(inParts(partsOnLinux), checksRunBy(["--test"], "1/1", ["checks/window-redraw.test.ts"]));
-	const besidePrograms = checksRunBy(["--test"], partCalled(programs, repositoryRoot).shareOf("checks/window-redraw.test.ts"), ["checks/window-redraw.test.ts"]);
-	assert.ok(besidePrograms.length > 0);
-	assert.deepEqual([...inParts(windowPartsOnAMac), ...besidePrograms].sort(), checksRunBy(["--test"], `${whatOnlyAMacShows}1/1`, windowChecks));
+	const inRest = checksRunBy(["--test"], partCalled(rest, repositoryRoot).shareOf("checks/window-redraw.test.ts"), ["checks/window-redraw.test.ts"]);
+	assert.ok(inRest.length > 0);
+	assert.deepEqual([...inParts(windowPartsOnAMac), ...inRest].sort(), checksRunBy(["--test"], `${whatOnlyAMacShows}1/1`, windowChecks));
 });
 
 test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", async (t) => {
@@ -452,9 +452,9 @@ test("a part whose machine has no Chrome fails when CI requires one, and only sk
 		await once(run, "close");
 		return run.exitCode;
 	};
-	const opensAWindow = [...partCalled("rest", repositoryRoot).files, ...startsPrograms].filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
+	const opensAWindow = [...partCalled(rest, repositoryRoot).files.filter((file) => !windowChecks.includes(file)), ...startsPrograms].filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
 	assert.deepEqual(opensAWindow, ["checks/window-browser.test.ts"]);
-	for (const wanted of [...parts.filter((part) => part !== programs && part !== "rest").map((part) => ["--part", part]), opensAWindow]) {
+	for (const wanted of [...parts.filter((part) => part !== programs && part !== rest).map((part) => ["--part", part]), opensAWindow]) {
 		assert.deepEqual(await Promise.all([status("1", wanted), status("", wanted)]), [1, 0], wanted.join(" "));
 	}
 });
