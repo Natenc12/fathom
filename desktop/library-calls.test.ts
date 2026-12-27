@@ -760,6 +760,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], ["d1"], 1);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["openSource"]?.("Hydrology", baseFlowPassage, true);
 	await bridge["pagePicture"]?.("Hydrology", baseFlowPassage, 4);
 	await bridge["openInPreview"]?.("Hydrology", baseFlowPassage, 3);
 	await bridge["courseMap"]?.("Hydrology");
@@ -823,6 +824,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], ["d1"], 1],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:open-source", "Hydrology", baseFlowPassage, true],
 		["tutor:page-picture", "Hydrology", baseFlowPassage, 4],
 		["tutor:open-in-preview", "Hydrology", baseFlowPassage, 3],
 		["tutor:course-map", "Hydrology"],
@@ -1323,6 +1325,10 @@ test("an opened source comes back split around its passage; a missing one keeps 
 	helper.answer(4, true, { ...page, document_id: "" });
 	assert.deepEqual(await identified, { ...await opened, documentId: "d-2" });
 	assert.deepEqual(await invalid, { shown: "problem", message: unfinished });
+	const wordsOnly = calls.openSource("Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent[5]?.fields, { op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true });
+	helper.answer(5, true, { ...page, words_only: true });
+	assert.deepEqual(await wordsOnly, { ...await opened, wordsOnly: true });
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
@@ -1669,6 +1675,25 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "stopping", "goes on"]);
 	helper.answer(again, false, null, "No.");
 	await going;
+});
+
+test("the page can ask for a source's words alone, and nothing else in that place", async () => {
+	const helper = new StandInHelper();
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const open = page[channels.openSource];
+	assert.ok(open);
+	void open(event, "Hydrology", baseFlowPassage);
+	void open(event, "Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent.map(({ fields }) => fields), [
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true },
+	]);
+	for (const wrong of [false, "yes", 1, null]) {
+		const refused = open(event, "Hydrology", baseFlowPassage, wrong);
+		assert.equal(helper.sent.length, 2, `${String(wrong)} went to the helper`);
+		await assert.rejects(refused, /needs/, String(wrong));
+	}
 });
 
 test("the page's class calls tell the kept questions and the kept files of a rename and a delete once the helper has done them, and not of one it refused", async () => {
