@@ -447,7 +447,10 @@ def test_a_moved_chat_cannot_add_a_page_of_its_old_class_to_the_new_ones_review(
 
     refused = start_helper(SignedOut)("review-add", **{"class": "Geology"}, passage=passage)
 
-    assert (refused["ok"], refused["error"]) == (False, "That page belongs to another class.")
+    assert (refused["ok"], refused["error"]) == (
+        False,
+        "This page is in another class, so it cannot be added to this class's Review.",
+    )
     with Library(hydrology_path) as library:
         [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
         assert library.passage(geology, passage).id == passage

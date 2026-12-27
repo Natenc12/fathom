@@ -1417,7 +1417,9 @@ class Library:
             (passage_id, class_id),
         ).fetchone()
         if row is None:
-            raise UnknownPassageError("That page belongs to another class.")
+            raise UnknownPassageError(
+                "This page is in another class, so it cannot be added to this class's Review."
+            )
         return int(row[0])
 
     def document_to_draw(self) -> tuple[str, str, int] | None:
