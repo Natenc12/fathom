@@ -775,6 +775,8 @@ def _check_declared_sizes(path: _Source, parts: list[zipfile.ZipInfo], xml: froz
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _DGM = "{http://schemas.openxmlformats.org/drawingml/2006/diagram}"
+_CHART = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+_MOST_ROWS_IN_A_SHEET = 1_048_576
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -860,10 +862,21 @@ def _chart_lines(chart) -> list[str]:
         if categories:
             lines.append("Categories: " + ", ".join(categories))
         for series in plot.series:
-            values = ", ".join(_number(v) for v in series.values)
+            values = ", ".join(_number(v) for v in _series_values(series))
             name = series.name or "Series"
             lines.append(f"{name}: {values}" if values else name)
     return lines
+
+
+def _series_values(series) -> list[float | None]:
+    data = series._element.val
+    if data is None:
+        data = series._element.yVal
+    if data is None:
+        return []
+    points = {point.get("idx"): point for point in reversed(list(data.iter(f"{_CHART}pt")))}
+    count = min(data.ptCount_val, _MOST_ROWS_IN_A_SHEET)
+    return [None if (point := points.get(str(at))) is None else point.value for at in range(count)]
 
 
 def _number(value) -> str:
