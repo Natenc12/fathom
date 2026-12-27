@@ -232,10 +232,15 @@ jobs:
 
       - run: npm ci
 
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
       - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
         env:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
 
   # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
   # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
@@ -335,10 +340,15 @@ jobs:
           tests/gct/library/test_library_usual_place.py
           tests/gct/search/test_model_root.py
 
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
       - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
         env:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
 
   # The check the branch rule requires. It passes only when every part passed. GitHub counts a
   # required job that was skipped as passed, and skips a job whose needs failed, so this one always

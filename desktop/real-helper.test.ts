@@ -218,6 +218,11 @@ test("real helper: an answer arrives with its stages, its citation, the file pic
 	assert.deepEqual(replies, [first.reply, second.reply].map((reply) => ({ ...reply, askedAt: toTheSecond(reply.askedAt) })));
 	const { conversations } = as(await calls.listConversations("Hydrology"), "conversations");
 	assert.deepEqual(conversations.map(({ number, questions, firstQuestion, title }) => ({ number, questions, firstQuestion, title })), [{ number: 1, questions: 2, firstQuestion: "What is base flow of a river?", title: null }]);
+	const { questions } = as(await calls.askedQuestions(), "questions");
+	assert.deepEqual(questions, [
+		{ className: "Hydrology", conversation: 1, reply: 1, question: "What is base flow of a river?" },
+		{ className: "Hydrology", conversation: 1, reply: 2, question: "How is it fed?" },
+	]);
 });
 
 test("real helper: a refusal, a bracketed number that is no citation and a citation of speaker notes each reach the window as what they are", async () => {
@@ -245,6 +250,13 @@ test("real helper: a worked example keeps its cited parts, a practice problem ci
 	const wrong = as(await calls.checkAnswer("Hydrology", example.conversation, 2, "7"), "checked");
 	assert.equal(wrong.verdict, "not yet");
 	assert.notEqual(wrong.feedback, "");
+
+	const waitsBehind = [calls.addClass("Tries"), calls.renameClass("Tries", "Trying"), calls.renameClass("Trying", "Tried")];
+	const checking = calls.checkAnswer("Hydrology", example.conversation, 2, "7");
+	await calls.stopCheckAnswer("Hydrology", example.conversation, 2);
+	as(await checking, "cancelled");
+	await Promise.all(waitsBehind);
+	assert.deepEqual(await calls.deleteClass("Tried"), { shown: "done" });
 });
 
 test("real helper: Guide me gives a cited hint with choices, goes on from an earlier step, a picked file and the chat it is in, and refuses what the files do not cover", async () => {
@@ -303,6 +315,12 @@ test("real helper: the Map names each page's passage, a page with no words has n
 test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, stops a check when asked to, and grades an answer against the page", async () => {
 	const passageId = await passageOnPageOne();
 	const documentId = await fileId("Hydrology");
+	const beforeAdding = [calls.addClass("Adds"), calls.renameClass("Adds", "Adding"), calls.renameClass("Adding", "Added")];
+	const adding = calls.addReview("Hydrology", passageId);
+	await calls.stopAddReview("Hydrology", passageId);
+	as(await adding, "cancelled");
+	await Promise.all(beforeAdding);
+	assert.deepEqual(await calls.deleteClass("Added"), { shown: "done" });
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: true });
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: false });
 	const due = present(as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology"));

@@ -28,7 +28,13 @@ from gct.grounder.answer import (
 from gct.ingest.parse import Read
 from gct.library import usual
 from gct.library.ask import ask, exchange
-from gct.library.importer import Imported, RefusalReason, Refused, import_file
+from gct.library.importer import (
+    Imported,
+    RefusalReason,
+    Refused,
+    import_file,
+    unless_stopped,
+)
 from gct.library.store import (
     Exchange,
     Library,
@@ -567,13 +573,13 @@ def _import_one(
     partly_read: Callable[[str], None] | None = None,
     ready: Callable[[float], None] | None = None,
 ) -> tuple[bool, str, str | None]:
-    if file.is_dir():
+    if unless_stopped(file.is_dir, stop):
         return (
             False,
             f"{file} is a folder, not a file. Add the PDF or PowerPoint files inside it instead.",
             None,
         )
-    if not file.exists():
+    if not unless_stopped(file.exists, stop):
         return False, missing(file), None
     outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
     if (
@@ -585,7 +591,8 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
-    if outcome.unsearchable and partly_read is not None:
+    partly = outcome.unsearchable or outcome.unreadable or outcome.cut_short
+    if partly and partly_read is not None:
         partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 

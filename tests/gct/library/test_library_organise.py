@@ -31,6 +31,7 @@ from gct.library.store import (
     Document,
     Exchange,
     SavedCitation,
+    SavedFile,
 )
 
 NOTES = ["Hydrology studies water.", "Base flow is fed by groundwater.", "Clay slows recharge."]
@@ -759,3 +760,113 @@ def test_pages_only_an_unchecked_answer_cited_are_not_counted_as_cited(library: 
         ("lecture-01.pdf", 1),
         ("lecture-01.pdf", 3),
     ]
+
+
+def _cites(library: Library, document: Document, *pages: int) -> Exchange:
+    passages = library.page_passages(document.class_id)[document.id]
+    return replace(
+        _asked("Water?"),
+        citations=tuple(
+            SavedCitation(f"S{n}", document.filename, page, passages[page])
+            for n, page in enumerate(pages, start=1)
+        ),
+        picked=(SavedFile(document.id, document.filename),),
+    )
+
+
+def _names(library: Library, class_id: str) -> list[tuple[list[str], list[str]]]:
+    return [
+        ([each.file for each in saved.citations], [each.filename for each in saved.picked])
+        for saved in library.conversation(class_id, 1)
+    ]
+
+
+def _credited(library: Library, class_id: str) -> set[tuple[str, int]]:
+    files = library.list_documents(class_id)
+    names = {each.id: each.filename for each in files}
+    marked = {
+        (names[document_id], page)
+        for document_id, page, _ in library.cited_document_pages(class_id, files)
+    }
+    assert marked == library.pages_cited_once(class_id)
+    assert len(marked) == library.cited_page_counts(library.document_covers())[class_id]
+    return marked
+
+
+def test_a_deleted_files_answers_keep_its_last_name_and_credit_no_file_with_its_first_name(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    used = _save(library, hydrology.id, "week1.pdf", NOTES)
+    library.save_exchange(hydrology.id, _cites(library, used, 1, 2), conversation=None)
+    library.rename_document(hydrology.id, used.id, "Chapter one")
+    _save(library, hydrology.id, "week1.pdf", NOTES[::-1])
+    original = library.original(used.id)
+    assert _credited(library, hydrology.id) == {("Chapter one.pdf", 1), ("Chapter one.pdf", 2)}
+
+    library.delete_document(hydrology.id, used.id)
+
+    assert _names(library, hydrology.id) == [(["Chapter one.pdf"] * 2, ["Chapter one.pdf"])]
+    assert _credited(library, hydrology.id) == set()
+
+    units = [ParsedUnit(text, "Lecture 1.pdf", page) for page, text in enumerate(NOTES, start=1)]
+    again = library.save_document(hydrology.id, "Lecture 1.pdf", original, len(NOTES), units)
+    assert _names(library, hydrology.id) == [(["Lecture 1.pdf"] * 2, ["Chapter one.pdf"])]
+    assert again.document.id != used.id
+    assert _credited(library, hydrology.id) == {("Lecture 1.pdf", 1), ("Lecture 1.pdf", 2)}
+
+
+def test_a_file_renamed_back_and_two_files_that_swapped_names_keep_their_own_answers(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    one = _save(library, hydrology.id, "one.pdf", NOTES)
+    two = _save(library, hydrology.id, "two.pdf", NOTES[::-1])
+    library.save_exchange(hydrology.id, _cites(library, one, 1), conversation=None)
+    library.save_exchange(hydrology.id, _cites(library, two, 2), conversation=1)
+    for document, name in ((one, "x"), (two, "one"), (one, "two"), (one, "y"), (one, "two")):
+        library.rename_document(hydrology.id, document.id, name)
+    swapped = [(["two.pdf"], ["two.pdf"]), (["one.pdf"], ["one.pdf"])]
+    assert _names(library, hydrology.id) == swapped
+
+    library.delete_document(hydrology.id, one.id)
+
+    assert _names(library, hydrology.id) == swapped
+    assert _credited(library, hydrology.id) == {("one.pdf", 2)}
+
+
+@pytest.mark.parametrize("whole_class", [False, True])
+def test_a_moved_chat_keeps_the_last_name_of_a_file_deleted_from_its_first_class(
+    library: Library, whole_class: bool
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    used = _save(library, hydrology.id, "week1.pdf", NOTES)
+    _save(library, geology.id, "week1.pdf", NOTES[::-1])
+    library.save_exchange(hydrology.id, _cites(library, used, 1), conversation=None)
+    library.move_conversation(hydrology.id, 1, geology.id)
+    library.rename_document(hydrology.id, used.id, "Chapter one")
+
+    if whole_class:
+        library.delete_class(hydrology.id)
+    else:
+        library.delete_document(hydrology.id, used.id)
+
+    assert _names(library, geology.id) == [(["Chapter one.pdf"], ["Chapter one.pdf"])]
+    assert _credited(library, geology.id) == set()
+
+
+def test_a_delete_that_fails_leaves_the_names_saved_with_answers_alone(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    used = _save(library, hydrology.id, "week1.pdf", NOTES)
+    library.save_exchange(hydrology.id, _cites(library, used, 1), conversation=None)
+    library.rename_document(hydrology.id, used.id, "Chapter one")
+
+    with pytest.raises(UnknownDocumentError):
+        library.delete_document(geology.id, used.id)
+
+    assert _rows(library_path, "SELECT file FROM citations") == [("week1.pdf",)]
+    assert _names(library, hydrology.id) == [(["Chapter one.pdf"], ["Chapter one.pdf"])]

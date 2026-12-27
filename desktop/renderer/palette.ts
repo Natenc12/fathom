@@ -2,10 +2,11 @@ interface Entry {
 	label: string;
 	hint?: string;
 	within?: string;
+	asked?: true;
 }
 
 function plain(text: string): string {
-	return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+	return text.replace(/[\u2066-\u2069]/g, "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
 const nameCharacter = /[\p{L}\p{N}]/u;
@@ -22,7 +23,7 @@ function startsAWord(text: string, word: string): boolean {
 function wordsOf(query: string): string[] {
 	return query
 		.split(/\s+/)
-		.map((word) => word.replace(/^[("'\u2018\u201c]+|[?!.,;:)"'\u2019\u201d]+$/g, ""))
+		.map((word) => word.replace(/^[("'\u2018\u201c]+|[?\u061f!.,;:)"'\u2019\u201d]+$/g, ""))
 		.filter((word) => word !== "");
 }
 
@@ -50,8 +51,11 @@ function score(text: string, query: string, words: string[]): number {
 	return lower.includes(query) || (words.length > 0 && words.every((word) => lower.includes(word))) ? 3 : 0;
 }
 
-function points({ label, hint = "", within }: Entry, query: string, words: string[]): number {
+function points({ label, hint = "", within, asked }: Entry, query: string, words: string[]): number {
 	const own = score(label, query, words);
+	if (asked === true) {
+		return own === 0 ? 0 : 2 + own / 10;
+	}
 	if (own > 0) {
 		return own;
 	}

@@ -315,6 +315,25 @@ def test_onnxruntimes_own_warnings_while_it_starts_are_not_shown(capfd):
     assert capfd.readouterr().err == "[E:onnxruntime:Default] a real error\n"
 
 
+def test_needs_the_model_the_library_that_runs_it_reports_to_nobody(embedder, tmp_path):
+    """onnxruntime sends its maker reports of its own, and keeps a number for the Mac beside them,
+    unless it is told not to before it starts. It stays quiet by itself where it sees a build
+    server, so this runs with an environment as empty as the Dock's."""
+    finished = subprocess.run(
+        [sys.executable, "-c", "from gct.search import model; model.load().embed(['stream'])"],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "GCT_MODEL_DIR": str(model.default_root()),
+        },
+        capture_output=True,
+        text=True,
+    )
+
+    assert (finished.returncode, finished.stderr) == (0, "")
+    assert list(tmp_path.rglob("*")) == []
+
+
 def test_the_tutor_starts_without_loading_onnxruntime():
     finished = subprocess.run(
         [
