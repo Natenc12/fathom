@@ -11887,14 +11887,15 @@ test("quit while files of three classes were still to be added: one notice count
 	const back = run(loaded, { kind: "leftImport", left }).workspace;
 	assert.deepEqual(toastWords(back), ["Fathom closed before it added 4 files to Hydrology and other classes. See Files in each class."]);
 	assert.match(filesTitle(back, medieval), /Stopped\. 0 of 2 files added\.$/);
-	const adding = dropping(back, given.hydrology, "/a/week-6.pdf").workspace;
+	const later = run(back, { kind: "expired", id: back.toast?.id ?? -1 }).workspace;
+	const adding = dropping(later, given.hydrology, "/a/week-6.pdf").workspace;
 	assert.deepEqual([given.hydrology, given.cellBiology, medieval].map((name) => notAdded(adding, name)), [[], ["cells.pdf"], ["week-6.pdf", "guilds.pdf"]]);
 	const both = dropping(adding, given.cellBiology, "/b/cells.pdf").workspace;
 	assert.deepEqual(notAdded(both, given.cellBiology), [], "a file that is being added again is still called not added");
 	const stopped = run(pick(both, medieval).workspace, { kind: "stop" }, { kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/week-6.pdf", imported: false, message: "" }], stopped: true } }).workspace;
 	assert.deepEqual(toastWords(stopped), ["Stopped. No files were added."]);
 	assert.deepEqual(notAdded(stopped, medieval), ["week-6.pdf", "guilds.pdf"]);
-	const partly = run(pick(dropping(back, given.hydrology, "/a/week-6.pdf", "/a/week-7.pdf").workspace, medieval).workspace, { kind: "stop" }, finishedStep(1, "/a/week-6.pdf"), { kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/week-6.pdf", imported: true, message: "" }, { file: "/a/week-7.pdf", imported: false, message: "" }], stopped: true } }).workspace;
+	const partly = run(pick(dropping(later, given.hydrology, "/a/week-6.pdf", "/a/week-7.pdf").workspace, medieval).workspace, { kind: "stop" }, finishedStep(1, "/a/week-6.pdf"), { kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/week-6.pdf", imported: true, message: "" }, { file: "/a/week-7.pdf", imported: false, message: "" }], stopped: true } }).workspace;
 	assert.deepEqual(toastWords(partly), ["Stopped. The file already added stays, and 1 was not added."]);
 	assert.doesNotMatch(run(partly, libraryListed).workspace.announcement, /of \d files? added/, "what the notice says was said twice");
 });
@@ -12969,3 +12970,43 @@ for (const name of ["constructor", "__proto__", "toString"]) {
 		assert.match(texts(view(removed)), /Rivers/);
 	});
 }
+
+test("ready elsewhere: a guide that ended, or an answer that was not saved, stays until it is seen when another chat of its class is opened first, and Open brings it back and takes the mark off", () => {
+	const ended: Message = { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } };
+	const unsaved: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: { ...given.grounded, question: "Where is the gauge?" }, message: "Not saved." } };
+	const guideSeen = (now: Workspace): unknown => now.guides.map((each) => each.ended?.shown);
+	const answerSeen = (now: Workspace): unknown => talkOf(now, given.hydrology).replies.map((each) => each.unsaved);
+	const cases: [string, Workspace, Message, (now: Workspace) => unknown, unknown][] = [
+		["a guide in a new chat", started().workspace, ended, guideSeen, ["refusal"]],
+		["an answer in a new chat", ask(listedHydrology, "Where is the gauge?").workspace, unsaved, answerSeen, ["Not saved."]],
+		["an answer in a saved chat", askingInConversation1(), unsaved, answerSeen, [null, null, null, "Not saved."]],
+	];
+	for (const [what, asking, end, seen, expected] of cases) {
+		for (const leave of [{ kind: "home" }, { kind: "pick", className: given.cellBiology }] satisfies Message[]) {
+			const there = run(asking, leave, end).workspace;
+			for (const go of [{ kind: "chat", className: given.hydrology, conversation: 2 }, { kind: "fresh", className: given.hydrology }] satisfies Message[]) {
+				const at = `${what}, ${leave.kind}, ${go.kind}`;
+				const other = run(there, go).workspace;
+				assert.deepEqual(markOf(other, given.hydrology)[0], ["New"], at);
+				const back = run(other, clicked(only(openButtons(other)))).workspace;
+				assert.deepEqual([seen(back), back.ready, back.unsavedAway, markOf(back, given.hydrology)[0]], [expected, [], [], []], at);
+				const again = run(back, { kind: "home" }, go).workspace;
+				assert.deepEqual([again.guides, again.unsavedAway, again.ready], [[], [], []], `${at}: once seen it goes as before`);
+			}
+		}
+	}
+});
+
+test("quit while files were being added and a question waited in another class: one notice says both, whichever comes first", () => {
+	const left: Message = { kind: "leftImport", left: { className: given.hydrology, files: ["week-6.pdf", "week-7.pptx"] } };
+	const files = `Fathom closed before it added 2 files to ${given.hydrology}. See Files in that class.`;
+	const opened = pick(loaded, given.cellBiology).workspace;
+	const second = { ...leftByQuit, question: "And in winter?" };
+	for (const kept of [leftByQuit, { ...leftByQuit, stopped: true as const }, { ...leftByQuit, others: [second] }]) {
+		const question: Message = { kind: "kept", question: kept };
+		const [alone = ""] = toastWords(run(opened, question).workspace);
+		assert.notEqual(alone, "");
+		assert.deepEqual(toastWords(run(opened, left, question).workspace), [`${files} ${alone}`]);
+		assert.deepEqual(toastWords(run(opened, question, left).workspace), [`${alone} ${files}`]);
+	}
+});
