@@ -152,7 +152,7 @@ def test_an_answer_the_library_could_not_save_still_comes_back_whole_with_why(
 ):
     asked = {**HYDROLOGY, "question": "How much storage is lost to sediment?", "mode": mode}
     saved = result(call("ask", **asked)[1])
-    monkeypatch.setattr(cli, "Library", lambda path: Library(path, timeout=0.1))
+    monkeypatch.setattr(cli, "Library", lambda path, **_: Library(path, timeout=0.1))
     other_window = sqlite3.connect(library_path, isolation_level=None)
     other_window.execute("BEGIN IMMEDIATE")
 
@@ -201,15 +201,15 @@ def test_a_worked_example_asked_as_a_follow_up_searches_with_the_question_as_und
 
 
 @pytest.mark.parametrize(
-    ("op", "fields", "heading"),
+    ("op", "fields"),
     [
-        ("ask", {"mode": "example"}, "ERROR: no answer.\n\n"),
-        ("guide", {"move": "next", "turns": []}, ""),
+        ("ask", {"mode": "example"}),
+        ("guide", {"move": "next", "turns": []}),
     ],
     ids=["worked-example", "guide"],
 )
 def test_a_worked_example_or_guide_step_whose_search_fails_says_so_and_writes_nothing(
-    call, library_path: Path, op: str, fields: dict[str, object], heading: str
+    call, library_path: Path, op: str, fields: dict[str, object]
 ):
     def send(line: str) -> None:
         call.written.append(line)
@@ -221,7 +221,7 @@ def test_a_worked_example_or_guide_step_whose_search_fails_says_so_and_writes_no
     progress, reply = call(op, **HYDROLOGY, question="sediment loss", **fields)
 
     assert (reply["ok"], reply["result"]) == (False, {})
-    assert str(reply["error"]).startswith(f"{heading}The class could not be searched")
+    assert str(reply["error"]).startswith("The class could not be searched")
     assert [each["stage"] for each in progress] == ["searching"]
 
 
@@ -519,7 +519,7 @@ def test_a_library_problem_after_claude_recovers_is_shown_as_the_library_problem
     )[1]
 
     assert reply["ok"] is False
-    assert "ERROR: no answer.\n\nThe class could not be searched" in str(reply["error"])
+    assert str(reply["error"]).startswith("The class could not be searched")
     assert "120 seconds" not in str(reply["error"])
 
 
@@ -769,6 +769,46 @@ def test_an_upgrade_that_would_leave_a_source_without_its_answer_is_undone_with_
 
     assert path.read_bytes() == original
     assert sorted(each.name for each in tmp_path.iterdir()) == beside
+
+
+def _add_a_source_whose_answer_is_gone(path: Path) -> None:
+    connection = sqlite3.connect(path)
+    [columns] = connection.execute("SELECT * FROM citations LIMIT 1")
+    names = [each[1] for each in connection.execute("PRAGMA table_info(citations)")]
+    row = {**dict(zip(names, columns, strict=True)), "message_id": 999_999}
+    marks = ", ".join("?" for _ in names)
+    with connection:
+        connection.execute(f"INSERT INTO citations VALUES ({marks})", tuple(row.values()))
+    connection.close()
+
+
+def test_a_source_that_had_already_lost_its_answer_does_not_stop_an_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """#667: the same source in a library of this version never stops it from opening."""
+    path = tmp_path / "tutor.sqlite3"
+    _version_10_library(path, monkeypatch)
+    _add_a_source_whose_answer_is_gone(path)
+
+    with Library(path) as upgraded:
+        assert upgraded.upgraded is not None
+        [hydrology] = upgraded.list_classes()
+        assert upgraded.conversation(hydrology.id, 1)
+
+
+def test_an_upgrade_that_loses_an_answer_is_undone_also_when_one_was_already_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "tutor.sqlite3"
+    _version_10_library(path, monkeypatch)
+    _add_a_source_whose_answer_is_gone(path)
+    original = path.read_bytes()
+    monkeypatch.setattr(schema, "UPGRADES", {**schema.UPGRADES, 11: LOSES_THE_FIRST_ANSWER})
+
+    with pytest.raises(UpgradeError, match="lost what it belongs to. The library is unchanged."):
+        Library(path)
+
+    assert path.read_bytes() == original
 
 
 def test_a_new_practice_problem_is_saved_made_up_and_the_terminal_says_made_up(

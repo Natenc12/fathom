@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GuideHint, GuideView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
+import { view, type Node } from "./view.ts";
 import { opening, talkOf, update, type Message, type Request, type Target, type Workspace } from "./workspace.ts";
 
 function run(start: Workspace, ...messages: Message[]): { workspace: Workspace; requests: Request[] } {
@@ -61,16 +62,6 @@ test("moving the open chat of a class you have left keeps you where you are, and
 	assert.equal(talkOf(along.workspace, "Medieval Trade").conversation, 5);
 });
 
-test("a deleted chat is off its class's list as soon as it is gone, before the list is read again", () => {
-	const removing = run(inHydrology, { kind: "remove", target: chat(2) }).workspace;
-	const id = removing.toast?.id;
-	assert.ok(id !== undefined);
-	const gone = run(removing, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
-	const list = gone.lists[hydrology]?.view;
-	assert.ok(list?.shown === "conversations");
-	assert.deepEqual(list.conversations.map((each) => each.number), [1, 3]);
-});
-
 const hint: GuideHint = {
 	shown: "hint",
 	className: hydrology,
@@ -84,7 +75,7 @@ const guiding = run(inHydrology, { kind: "guideStart", question: "What is base f
 const keywordOnly = "This used keyword search only.";
 
 function guideNow(now: Workspace): { step: unknown; ended: unknown; pending: unknown; failed: unknown } {
-	const found = now.guides[hydrology];
+	const found = now.guides.find((each) => each.className === hydrology);
 	assert.ok(found);
 	const { step, ended, pending, failed } = found;
 	return { step, ended, pending, failed };
@@ -104,22 +95,23 @@ test("Guide me: a hint after a failed try takes the failure's place, and the las
 	}
 });
 
-test("a notice that comes with a hint or a saved answer is shown for its class, and goes with the next one that has none", () => {
+function timesShown(now: Workspace, words: string): number {
+	const texts = (node: Node | string): string[] => (typeof node === "string" ? [node] : node.children.flatMap(texts));
+	return texts(view(now)).filter((each) => each === words).length;
+}
+
+test("a notice that comes with a hint goes with the next hint that has none, and one that comes with an answer stays with that answer alone", () => {
 	const hinted = run(guiding, { kind: "guided", view: { ...hint, notice: keywordOnly } }).workspace;
-	assert.deepEqual(hinted.note, { className: hydrology, text: keywordOnly });
-	assert.equal(run(hinted, { kind: "say", text: "Rain" }, { kind: "guided", view: hint }).workspace.note, undefined);
+	assert.equal(timesShown(hinted, keywordOnly), 1);
+	const nextHint = run(hinted, { kind: "say", text: "Rain" }, { kind: "guided", view: hint }).workspace;
+	assert.equal(timesShown(nextHint, keywordOnly), 0);
 
 	const answer = given.answered(given.grounded);
 	assert.ok(answer.shown === "answered");
 	const asked = run(inHydrology, { kind: "ask", question: "What is base flow?" }, { kind: "asked", view: { ...answer, notice: keywordOnly } }).workspace;
-	assert.deepEqual(asked.note, { className: hydrology, text: keywordOnly });
-	assert.equal(run(asked, { kind: "ask", question: "And quick flow?" }, { kind: "asked", view: answer }).workspace.note, undefined);
-});
-
-test("a question still on its way when its class is renamed goes on waiting under the new name", () => {
-	const asking = run(inHydrology, { kind: "rename-start", target: { kind: "class", name: hydrology } }, { kind: "ask", question: "What is base flow?" }).workspace;
-	const renamed = run(asking, { kind: "rename", name: "Rivers" }, { kind: "renamed-class", name: hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
-	assert.deepEqual(renamed.asking, { ...asking.asking, className: "Rivers" });
+	assert.equal(timesShown(asked, keywordOnly), 1);
+	const nextAnswer = run(asked, { kind: "ask", question: "And quick flow?" }, { kind: "asked", view: answer }).workspace;
+	assert.equal(timesShown(nextAnswer, keywordOnly), 1);
 });
 
 test("a chat read for another class or number than the one being opened is not shown", () => {

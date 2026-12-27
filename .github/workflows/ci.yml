@@ -9,15 +9,19 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A full run on main's newest commit, started by hand, for a time when pushes to main come faster
+  # than its Mac jobs finish.
+  workflow_dispatch:
 
-# A newer push to the same PR/branch cancels the older, still-running job.
+# A newer push to the same PR/branch cancels the older, still-running job. A run started by hand is
+# in a group of its own, so a push does not cancel it.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Each job below reports as its own check run, named after the job: `check` and `desktop`. A
-  # branch rule that requires checks names them, so renaming a job means changing that rule too.
+  # A branch rule requires two of the checks these jobs report, `check` and `desktop`, by name, so
+  # renaming either job means changing that rule too.
   check:
     name: check
     # A standard GitHub-hosted Linux machine: a fresh one for each job, no charge for a public
@@ -34,15 +38,14 @@ jobs:
     # a standing offer to any dependency that runs in it.
     permissions:
       contents: read
-    # Pin the interpreter for every uv command below. Without this, `uv python
-    # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
-    # resolve a different Python, so the suite might not run on the 3.14 that
-    # `.python-version` pins locally.
-    # A hung job should fail in minutes, not burn the 360-minute default. On a hosted Mac the
-    # job took about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a
-    # 10-minute limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
+    # A hung job, such as a test stuck on a lock or a wait, should fail in minutes, not burn the
+    # 360-minute default.
     timeout-minutes: 20
     env:
+      # Pin the interpreter for every uv command below. Without this, `uv python
+      # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
+      # resolve a different Python, so the suite might not run on the 3.14 that
+      # `.python-version` pins locally.
       UV_PYTHON: "3.14"
       # Applies --locked to EVERY uv command below, `uv run` included. Two things this buys:
       # `uv run` re-locks and re-syncs by default, so without it a dep added to pyproject.toml
@@ -74,6 +77,10 @@ jobs:
           echo "Runner: $seen; image ${ImageOS:-unknown} ${ImageVersion:-unknown}; $(uname -sr)"
           if [ "$seen" != "github-hosted/Linux/X64" ]; then
             echo "::error::This job runs only on a GitHub-hosted Linux X64 runner, not $seen."
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Only main has runs started by hand: they skip a pull request's own check."
             exit 1
           fi
 
@@ -156,31 +163,119 @@ jobs:
         timeout-minutes: 2
         run: uv run python tools/drive.py
 
-      - name: Tests (everything except paid-API `live`)
-        run: uv run pytest -m "not live"
+      # -n auto runs one worker process for each processor, four on this runner; worksteal gives an
+      # idle worker the tests another has not reached. Each test makes its own library and home
+      # folder, so they do not meet.
+      - name: Tests (everything except `live`, which calls Claude)
+        run: uv run pytest -m "not live" -n auto --dist worksteal
 
-  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/, and
-  # the Python tests that only run on a Mac.
-  desktop:
-    name: desktop
+  # The desktop code's checks run in the three jobs below, side by side: the TypeScript compiler and
+  # eslint; the window checks of what the window does, which only need Google Chrome; and what needs
+  # a Mac. GitHub gives few Macs at a time, so a check runs on one only when it needs one
+  # (checks/parts.ts says which part runs where).
+  desktop-lint:
+    name: desktop types and lint
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      # As in `check`: before the pull request's code is on the machine.
+      - name: Require a GitHub-hosted Linux X64 runner
+        run: test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = "github-hosted/Linux/X64"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx tsc --noEmit
+        timeout-minutes: 3
+
+      # It takes about ten seconds here. On GitHub's Macs it hung twice in one day, for over
+      # thirteen minutes, so a limit of its own ends it soon.
+      - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
+        timeout-minutes: 3
+
+  # On a pull request these run on Linux only; a run on main has them all on Macs as well.
+  desktop-windows:
+    name: desktop windows (${{ matrix.part }}, ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [redraw-1, redraw-2]
+        runner: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      # As in `check`: before the pull request's code is on the machine.
+      - name: Require a GitHub-hosted X64 runner
+        run: test "$RUNNER_ENVIRONMENT/$RUNNER_ARCH" = "github-hosted/X64"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
+      - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
+        env:
+          TMPDIR: ${{ runner.temp }}
+          FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
+
+  # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
+  # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
+  # checks/window-browser/share.ts), shared by three Macs; `programs`, the three test files that
+  # start whole programs, among them the speech helper's compiler, and have a Mac to themselves
+  # because they kept a window check beside them from answering in time; and `rest`, which is every
+  # other node test in checks/ and desktop/, a share of the second kind of window checks and the
+  # Python tests that only run on a Mac. Most of the node tests would pass on Linux too; they stay
+  # with the few that need a Mac. GitHub gives five Macs at a time. A window check goes to the share
+  # with the least to do, by the times in checks/window-browser/slow-checks.ts. A time that is wrong
+  # there only makes a part longer: every check still runs exactly once.
+  desktop-parts:
+    name: desktop part (${{ matrix.part }})
+    strategy:
+      # A failure in one part leaves the others running, so one push shows every failure.
+      fail-fast: false
+      matrix:
+        part: [windows-1, windows-2, windows-3, rest, programs]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
     # targeting macOS arm64 runners may experience longer queue times", and a job with no machine
     # after 15 minutes was cancelled ("not acquired by Runner of type hosted"), as this job and
     # `check` were. Every Apple silicon label, macos-15 included, waits for the same machines; the
-    # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests at
-    # the end need one; nothing it runs depends on the processor. GitHub still updates the image's
-    # tools and point releases on its own schedule.
+    # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests
+    # below need one; of what it runs, only the Node download depends on the processor. GitHub
+    # still updates the image's tools and point releases on its own schedule.
     # This is the last Intel label: macOS 26 is Apple's last release for Intel Macs, and GitHub has
     # said it stops offering Intel Macs after its macOS 15 image retires in fall 2027. When GitHub
-    # retires this label, the job goes back to an Apple silicon label and drops the two
-    # --no-install-package flags and the --no-sync below, which exist only for the Intel Mac.
+    # retires this label, the job goes back to an Apple silicon label, takes Node's arm64 download
+    # with its fingerprint, and drops the two --no-install-package flags and the --no-sync below,
+    # which exist only for the Intel Mac.
     runs-on: macos-26-intel
     permissions:
       contents: read
-    # The node tests took 7.5 of a 9-minute run when they ran in their own workflow, beside this
-    # file's other jobs on the same Mac, so a 10-minute limit would cancel ordinary runs.
+    # Several times what an ordinary run of the longest part takes.
     timeout-minutes: 20
     steps:
       # The runner check, as in `check` but for a Mac, before the pull request's code is on it.
@@ -198,34 +293,40 @@ jobs:
           # As in `check`: nothing later needs the token, so it is not left in .git/config.
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
+      # Not actions/setup-node, which took 12 to 52 seconds on these Macs, most of it writing Node's
+      # thousands of files to the disk twice. This writes only node and npm, once, from Node's own
+      # download, and only when it is the very file named here. To change the version, take the new
+      # fingerprint from https://nodejs.org/dist/v<version>/SHASUMS256.txt.
+      - name: Install Node 26
+        timeout-minutes: 3
+        env:
+          NODE: node-v26.15.1-darwin-x64
+          NODE_SHA256: e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32
+        run: |
+          version="${NODE#node-}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --retry-all-errors -o node.tar.gz "https://nodejs.org/dist/${version%%-*}/$NODE.tar.gz"
+          echo "$NODE_SHA256  node.tar.gz" | shasum -a 256 -c -
+          mkdir node
+          tar -xzf node.tar.gz -C node --strip-components 1 "$NODE/bin" "$NODE/lib/node_modules/npm"
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
 
       - run: npm ci
-
-      - run: npx tsc --noEmit
-
-      - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
-
-      - run: node checks/run-tests.ts
-        env:
-          TMPDIR: ${{ runner.temp }}
-          FATHOM_REQUIRE_BROWSER: "1"
 
       # The Python tests that `check` skips on Linux run here, on this job's Mac: where the search
       # model lives in a Mac's Application Support folder, and the refusal to open a library in the
       # owner's home folder written with other capitals or through the macOS firmlink. The tests of
       # moving the library run on both: they ask macOS's own lsof who has the file open. A Python
       # test that skips off macOS goes in this list. The settings are `check`'s, given per step so
-      # the node tests above keep their own environment.
+      # the node tests below keep their own environment.
       - name: Install uv
+        if: matrix.part == 'rest'
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
 
       - name: Install Python 3.14
+        if: matrix.part == 'rest'
         run: uv python install 3.14
 
       # uv.lock has no build for an Intel Mac of two packages: onnxruntime publishes none, and
@@ -233,6 +334,7 @@ jobs:
       # below import neither, so the sync leaves both out. tests/github/test_runner_pools.py holds
       # this list to exactly the locked packages with no Intel Mac build.
       - name: Sync Python dependencies
+        if: matrix.part == 'rest'
         env:
           UV_PYTHON: "3.14"
           UV_LOCKED: "1"
@@ -241,6 +343,7 @@ jobs:
       # --no-sync: by default `uv run` installs the whole lock first, onnxruntime included, which
       # fails on an Intel Mac.
       - name: Python tests that need a Mac
+        if: matrix.part == 'rest'
         env:
           UV_PYTHON: "3.14"
           UV_LOCKED: "1"
@@ -252,3 +355,33 @@ jobs:
           tests/gct/library/test_library_open.py
           tests/gct/library/test_library_usual_place.py
           tests/gct/search/test_model_root.py
+
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
+      - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
+        env:
+          TMPDIR: ${{ runner.temp }}
+          FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
+
+  # The check the branch rule requires. It passes only when every part passed. GitHub counts a
+  # required job that was skipped as passed, and skips a job whose needs failed, so this one always
+  # runs and reads the result itself: failure, cancelled and skipped all fail it.
+  desktop:
+    name: desktop
+    needs: [desktop-lint, desktop-windows, desktop-parts]
+    if: always()
+    runs-on: ubuntu-26.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          LINT: ${{ needs.desktop-lint.result }}
+          WINDOWS: ${{ needs.desktop-windows.result }}
+          PARTS: ${{ needs.desktop-parts.result }}
+        run: |
+          echo "Types and lint: $LINT; window checks: $WINDOWS; the parts on the Macs: $PARTS"
+          test "$LINT/$WINDOWS/$PARTS" = success/success/success

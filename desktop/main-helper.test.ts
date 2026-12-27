@@ -126,8 +126,10 @@ const answersAtItsOwnPace = standIn(`
 `);
 
 for (const [what, requests, graces, answered] of [
-	["waits for a pack the helper is working on, and gives the delete behind it the usual time", [{ op: "pack", takes: 1500 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, beforeTerm: 1000 }, [true, true]],
+	["waits for a pack the helper is working on, and for the delete behind it", [{ op: "pack", takes: 1500 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, beforeTerm: 1000 }, [true, true]],
 	["waits for a pack also while a sign-in check asked for before it is still open", [{ op: "status", takes: 60_000 }, { op: "pack", takes: 1500 }, { op: "delete-class", takes: 0 }], { forPacking: 60_000, beforeTerm: 1000 }, [false, true, true]],
+	["waits for deletes that take long, also behind each other", [{ op: "delete-class", takes: 700 }, { op: "delete-file", takes: 700 }], { forPacking: 60_000, beforeTerm: 100 }, [true, true]],
+	["does not wait for deletes that never end", [{ op: "delete-class", takes: 60_000 }, { op: "delete-file", takes: 0 }], { forPacking: 100, beforeTerm: 100 }, [false, false]],
 	["does not wait for a pack that never ends", [{ op: "pack", takes: 60_000 }, { op: "delete-class", takes: 0 }], { forPacking: 100, beforeTerm: 100 }, [false, false]],
 	["does not wait longer for a pack behind an answer still being written", [{ op: "ask", takes: 60_000 }, { op: "pack", takes: 0 }], { forPacking: 60_000, beforeTerm: 100 }, [false, false]],
 	["does not wait longer for an answer behind a pack", [{ op: "pack", takes: 100 }, { op: "ask", takes: 60_000 }], { forPacking: 60_000, beforeTerm: 100 }, [true, false]],
@@ -171,27 +173,28 @@ for (const [which, how] of [
 	});
 }
 
+function isPrevented(events: EventEmitter, event: string): boolean {
+	let prevented = false;
+	events.emit(event, {
+		preventDefault: () => {
+			prevented = true;
+		},
+	});
+	return prevented;
+}
+
 test("quitting closes the window at once, and the app ends when the helper has stopped", async () => {
 	const steps: string[] = [];
 	const events = new EventEmitter();
-	const isPrevented = (event: string): boolean => {
-		let prevented = false;
-		events.emit(event, {
-			preventDefault: () => {
-				prevented = true;
-			},
-		});
-		return prevented;
-	};
 	await new Promise<void>((ended) => {
 		const quit = (): void => {
-			if (isPrevented("before-quit")) {
+			if (isPrevented(events, "before-quit")) {
 				return;
 			}
 			if (!steps.includes("window closed")) {
 				steps.push("window closed");
 			}
-			if (!isPrevented("will-quit")) {
+			if (!isPrevented(events, "will-quit")) {
 				steps.push("app ended");
 				ended();
 			}
@@ -206,3 +209,38 @@ test("quitting closes the window at once, and the app ends when the helper has s
 
 	assert.deepEqual(steps, ["window closed", "helper told to stop", "helper stopped", "app ended"]);
 });
+
+for (const [when, stop] of [
+	["there is nothing left to stop", () => Promise.resolve()],
+	["the helper takes a while to stop", () => new Promise((resolve) => setTimeout(resolve, 50))],
+] as const) {
+	test(`one quit ends the app when ${when}, though Electron loses a quit asked for while it handles another`, { timeout: 5_000 }, async (t) => {
+		const events = new EventEmitter();
+		let handling = false;
+		let lost = 0;
+		await new Promise<void>((ended, failed) => {
+			const givenUp = setTimeout(() => {
+				failed(new Error(`the app is still running, and lost ${String(lost)} quit`));
+			}, 2_000);
+			t.after(() => {
+				clearTimeout(givenUp);
+			});
+			const quit = (): void => {
+				if (handling) {
+					lost += 1;
+					return;
+				}
+				handling = true;
+				if (!isPrevented(events, "will-quit")) {
+					ended();
+				}
+				setImmediate(() => {
+					handling = false;
+				});
+			};
+			stopOnceWindowsClose({ on: (event, listener) => events.on(event, listener), quit }, stop);
+			quit();
+		});
+		assert.equal(lost, 0);
+	});
+}

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal
 
 from gct.contracts import RetrievedChunk
+from gct.grounder.quoting import quoted_name, quoted_passage
 from gct.providers.base import Generation, Message, TransientGenerationError
 
 MAX_GENERATION_ATTEMPTS = 2
@@ -129,8 +130,7 @@ Rules:
 
 _EMPH = r"(?:\*\*|__|\*|_)"
 _COVERAGE_RE = re.compile(
-    rf"^[ \t]*{_EMPH}?[ \t]*COVERAGE[ \t]*{_EMPH}?[ \t]*:[ \t]*{_EMPH}?[ \t]*"
-    rf"(?P<body>.*?)[ \t]*{_EMPH}?[ \t]*$",
+    rf"^[ \t]*+{_EMPH}?[ \t]*+COVERAGE[ \t]*+{_EMPH}?[ \t]*+:[ \t]*+{_EMPH}?[ \t]*+(?P<body>.*)$",
     re.IGNORECASE | re.M,
 )
 _GAPS_PREFIX_RE = re.compile(r"^gaps\s*:\s*(?P<gaps>.+)$", re.IGNORECASE | re.S)
@@ -155,7 +155,8 @@ def _build_labeled_context(
     sources: dict[int, RetrievedChunk] = {}
     for ordinal, chunk in enumerate(retrieved, start=1):
         sources[ordinal] = chunk
-        blocks.append(f"[S{ordinal}] ({chunk.file}, p.{chunk.page_or_slide})\n{chunk.text}")
+        name, text = quoted_name(chunk.file), quoted_passage(chunk.text)
+        blocks.append(f"[S{ordinal}] ({name}, p.{chunk.page_or_slide})\n{text}")
     return "\n\n".join(blocks), sources
 
 
@@ -167,7 +168,9 @@ def _build_messages(question: str, context: str) -> list[Message]:
 
 
 def _parse_coverage(body: str) -> Coverage | None:
-    body = body.strip()
+    body = body.rstrip(" \t")
+    emphasis = next((mark for mark in ("**", "__", "*", "_") if body.endswith(mark)), "")
+    body = body.removesuffix(emphasis).strip()
     if body.lower() == "complete":
         return Coverage(complete=True, gaps=[])
     match = _GAPS_PREFIX_RE.match(body)
@@ -201,19 +204,22 @@ def _parse(raw: str) -> _ParsedAnswer:
     )
 
 
-def _validate(parsed: _ParsedAnswer, n_sources: int) -> list[str]:
+def _labels_of_no_source(ordinals: Iterable[int], oversized: Iterable[str], n: int) -> list[str]:
     reasons: list[str] = []
-
-    dangling = sorted({o for o in parsed.ordinals if not 1 <= o <= n_sources})
+    dangling = sorted({o for o in ordinals if not 1 <= o <= n})
     if dangling:
         labels = ", ".join(f"[S{o}]" for o in dangling)
-        reasons.append(f"cited label(s) {labels} were not in the {n_sources} sources provided")
-
-    for label in dict.fromkeys(parsed.oversized):
+        reasons.append(f"cited label(s) {labels} were not in the {n} sources provided")
+    for label in dict.fromkeys(oversized):
         reasons.append(
             f"cited label [S{label[:6]}…] has {len(label)} digits, too long to be one of the "
-            f"{n_sources} sources provided"
+            f"{n} sources provided"
         )
+    return reasons
+
+
+def _validate(parsed: _ParsedAnswer, n_sources: int) -> list[str]:
+    reasons = _labels_of_no_source(parsed.ordinals, parsed.oversized, n_sources)
 
     if parsed.prose and not parsed.ordinals:
         reasons.append("answer prose asserts claims with no citation labels at all")
