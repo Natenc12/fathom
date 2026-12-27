@@ -914,12 +914,25 @@ function talkAway(now: Workspace, className: string, chat: InChat): Talk | undef
 
 function leftAsking(now: Workspace, className: string): Workspace {
 	const { asking } = now;
-	if (asking === undefined || !answerComing(now, className)) {
-		return now;
-	}
 	const talk = talkOf(now, className);
 	const ticket = now.ticket + 1;
-	return { ...now, ticket, asking: { ...asking, away: talk.conversation === null ? { ...talk, newChat: talk.newChat ?? ticket } : talk } };
+	const away = talk.conversation === null ? { ...talk, newChat: talk.newChat ?? ticket } : talk;
+	if (asking !== undefined && answerComing(now, className)) {
+		return { ...now, ticket, asking: { ...asking, away } };
+	}
+	if (!unseenIn(now, className, talk) || talk.replies.every((each) => each.unsaved === null)) {
+		return now;
+	}
+	const ready = now.ready.map((each) => (chatReady(each, className, talk) ? { ...each, newChat: away.newChat } : each));
+	return { ...now, ticket, ready, unsavedAway: [...now.unsavedAway, { className, talk: away }] };
+}
+
+function chatReady(ready: Ready, className: string, chat: Omit<ReadyChat, "className">): boolean {
+	return ready.what !== "files" && ready.className === className && ready.conversation === chat.conversation && ready.newChat === chat.newChat;
+}
+
+function unseenIn(now: Workspace, className: string, chat: Omit<ReadyChat, "className">): boolean {
+	return now.ready.some((each) => chatReady(each, className, chat));
 }
 
 function backTo(now: Workspace, className: string, talk: Talk): Workspace {
@@ -1145,7 +1158,8 @@ function triedAgain(guide: Guided, words: string, boxFree: boolean): Guided {
 }
 
 function withoutEnded(now: Workspace, className: string): Workspace {
-	return guideHere(now, className)?.ended === undefined ? now : withoutGuide(now, className);
+	const guide = guideHere(now, className);
+	return guide?.ended === undefined || unseenIn(now, className, guide) ? now : withoutGuide(now, className);
 }
 
 function withoutAsk(now: Workspace, className: string): Workspace {
@@ -1591,11 +1605,11 @@ function cardsTold(now: Workspace, cards: FailedAsk[]): Step {
 		return { workspace: now };
 	}
 	if (away.length === 1) {
-		return toasted(now, card.stopped === true ? stoppedByStudent(card.className) : closedBefore(card.className));
+		return toasted(now, card.stopped === true ? stoppedByStudent(card.className) : closedBefore(card.className), undefined, noticeWindow, { refused: true });
 	}
 	const [first = "", second, third] = [...new Set(away.map((each) => each.className))].map(apart);
 	const where = second === undefined ? first : third === undefined ? `${first} and ${second}` : `${first} and other classes`;
-	return toasted(now, `${String(away.length)} questions in ${where} were not answered. Go back to them to try again.`);
+	return toasted(now, `${String(away.length)} questions in ${where} were not answered. Go back to them to try again.`, undefined, noticeWindow, { refused: true });
 }
 
 function asCard(now: Workspace, kept: KeptQuestion): Step {
@@ -3900,7 +3914,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	const along = <Held extends { className: string; conversation: number | null }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
 	const there = <Held extends { target: Target }>(held: Held | undefined): Held | undefined =>
 		held !== undefined && same(held.target, { kind: "chat", className: from, conversation: number }) ? { ...held, target: { kind: "chat", className: to, conversation: view.conversation } } : held;
-	let next: Workspace = { ...step.workspace, movedChats: noteMoved(now, from, number, to, undoing), menu: there(now.menu), renaming: there(now.renaming), failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), unsavedAway: now.unsavedAway.map((each) => (each.className === from && each.talk.conversation === number ? { className: to, talk: { ...each.talk, conversation: view.conversation } } : each)), palette: withQuestions(now.palette, along), worked: carried(step.workspace.worked), drafts: carried(step.workspace.drafts), expanded: { ...step.workspace.expanded, [to]: true } };
+	let next: Workspace = { ...step.workspace, movedChats: noteMoved(now, from, number, to, undoing), menu: there(now.menu), renaming: there(now.renaming), failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), palette: withQuestions(now.palette, along), worked: carried(step.workspace.worked), drafts: carried(step.workspace.drafts), expanded: { ...step.workspace.expanded, [to]: true } };
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
@@ -3916,6 +3930,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	if (wasOpen) {
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
 	}
+	next = { ...next, unsavedAway: next.unsavedAway.map((each) => (each.className === from && each.talk.conversation === number ? { className: to, talk: { ...each.talk, conversation: view.conversation } } : each)) };
 	next = readyMoved(next, along);
 	if (goes) {
 		next = withDraft(withDraft(next, from, ""), to, draft);
@@ -4081,7 +4096,7 @@ function leftByQuit(now: Workspace, left: LeftImport | null): Step {
 	const [first = "", second, third] = [...new Set(lost.map((each) => each.className))].map(apart);
 	const what = files.length === 1 && only !== undefined ? `\u201c${apart(only)}\u201d` : `${String(files.length)} files`;
 	const where = second === undefined ? `${first}. See Files in that class.` : third === undefined ? `${first} and ${second}. See Files in each class.` : `${first} and other classes. See Files in each class.`;
-	return toasted(listed, `Fathom closed before it added ${what} to ${where}`, undefined, undoWindow);
+	return toasted(listed, `Fathom closed before it added ${what} to ${where}`, undefined, undoWindow, { refused: true });
 }
 
 function needsClass(now: Workspace): Step {
