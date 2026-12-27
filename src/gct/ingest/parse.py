@@ -8,6 +8,7 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -827,30 +828,42 @@ def _frame_lines(text_frame) -> list[str]:
     return lines
 
 
+_READ_AS = {
+    f"{_CHART}{kind}Chart": f"{_CHART}{like}Chart"
+    for kind, like in {
+        "area3D": "area",
+        "bar3D": "bar",
+        "line3D": "line",
+        "pie3D": "pie",
+        "ofPie": "pie",
+        "stock": "line",
+        "surface": "line",
+        "surface3D": "line",
+    }.items()
+}
+
+
 def _graphic_lines(shape) -> list[str]:
-    lines: list[str] = []
-    with suppress(Exception):
+    try:
         if getattr(shape, "has_table", False):
-            found = _table_lines(shape.table)
-        elif getattr(shape, "has_chart", False):
-            found = _chart_lines(shape.chart)
-        else:
-            found = iter(_smartart_lines(shape))
-        for line in found:
-            lines.append(line)
-    return lines
+            return _table_lines(shape.table)
+        if getattr(shape, "has_chart", False):
+            return _chart_lines(shape.chart)
+        return _smartart_lines(shape)
+    except Exception:
+        return []
 
 
-def _table_lines(table) -> Iterator[str]:
-    number = 0
+def _table_lines(table) -> list[str]:
+    lines: list[str] = []
     for row in table.rows:
         cells = [
             "" if _is_spanned(cell) else " ".join(_frame_lines(cell.text_frame)).strip()
             for cell in row.cells
         ]
         if any(cells):
-            number += 1
-            yield f"Row {number}: " + " | ".join(cells)
+            lines.append(f"Row {len(lines) + 1}: " + " | ".join(cells))
+    return lines
 
 
 def _is_spanned(cell) -> bool:
@@ -860,20 +873,43 @@ def _is_spanned(cell) -> bool:
         return False
 
 
-def _chart_lines(chart) -> Iterator[str]:
+def _chart_lines(chart) -> list[str]:
+    lines = []
     if chart.has_title and chart.chart_title.has_text_frame:
         keep_within_bounds(chart.chart_title.text_frame._txBody)
         title = " ".join(_frame_lines(chart.chart_title.text_frame)).strip()
         if title:
-            yield f"Chart: {title}"
-    for plot in chart.plots:
-        categories = [str(c) for c in plot.categories if str(c).strip()]
-        if categories:
-            yield "Categories: " + ", ".join(categories)
+            lines.append(f"Chart: {title}")
+    read = damaged = 0
+    for plot in _plots(chart):
+        with suppress(Exception):
+            categories = [str(c) for c in plot.categories if str(c).strip()]
+            if categories:
+                lines.append("Categories: " + ", ".join(categories))
         for series in plot.series:
-            values = ", ".join(_number(v) for v in _series_values(series))
-            name = series.name or "Series"
-            yield f"{name}: {values}" if values else name
+            try:
+                values = ", ".join(_number(v) for v in _series_values(series))
+                name = series.name or "Series"
+            except Exception:
+                damaged += 1
+                continue
+            read += 1
+            lines.append(f"{name}: {values}" if values else name)
+    return [] if damaged and not read else lines
+
+
+def _plots(chart):
+    from lxml import etree
+    from pptx.chart.plot import PlotFactory
+    from pptx.oxml import parse_xml
+
+    area = chart._chartSpace.chart.plotArea
+    if not any(each.tag in _READ_AS for each in area.iter_xCharts()):
+        return chart.plots
+    known = deepcopy(area)
+    for each in known.iter_xCharts():
+        each.tag = _READ_AS.get(each.tag, each.tag)
+    return [PlotFactory(each, chart) for each in parse_xml(etree.tostring(known)).iter_xCharts()]
 
 
 def _series_values(series) -> list[float | None]:

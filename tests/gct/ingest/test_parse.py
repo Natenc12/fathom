@@ -862,20 +862,82 @@ class TestPptxGraphicFrames:
             "Myths collected: 12, ",
         ]
 
-    def test_a_chart_damaged_halfway_keeps_the_lines_before_the_damage(self, tmp_path):
+    @pytest.mark.parametrize(
+        ("made", "kind"),
+        [
+            ("bar", "bar3D"),
+            ("line", "line3D"),
+            ("line", "stock"),
+            ("line", "surface"),
+            ("line", "surface3D"),
+            ("pie", "pie3D"),
+            ("pie", "ofPie"),
+            ("area", "area3D"),
+        ],
+    )
+    def test_a_chart_kind_python_pptx_does_not_know_is_read_like_its_flat_one(
+        self, tmp_path, made, kind
+    ):
         from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
 
+        kinds = {
+            "bar": XL_CHART_TYPE.COLUMN_CLUSTERED,
+            "line": XL_CHART_TYPE.LINE,
+            "pie": XL_CHART_TYPE.PIE,
+            "area": XL_CHART_TYPE.AREA,
+        }
+        data = CategoryChartData()
+        data.categories = ["Mon", "Tue"]
+        data.add_series("Rain", (3, 5.5))
         deck = PresentationBuilder()
-        chart = _add_chart(_blank_slide(deck).shapes, title="Myths by region").chart
-        chart.plots[0].series[0]._element.val.numRef[-1].find(
-            "{http://schemas.openxmlformats.org/drawingml/2006/chart}ptCount"
-        ).set("val", "many")
+        _blank_slide(deck).shapes.add_chart(kinds[made], 0, 0, 100, 100, data)
+        path = tmp_path / "solid.pptx"
+        deck.save(str(path))
+        with zipfile.ZipFile(path) as saved:
+            flat = saved.read("ppt/charts/chart1.xml")
+        assert f"<c:{made}Chart>".encode() in flat
+        solid = flat.replace(f"c:{made}Chart>".encode(), f"c:{kind}Chart>".encode())
+
+        [unit] = parse_file(_replace_part(path, "ppt/charts/chart1.xml", solid))
+
+        assert unit.text.splitlines() == ["Categories: Mon, Tue", "Rain: 3, 5.5"]
+
+    @pytest.mark.parametrize(
+        ("damaged", "words"),
+        [
+            ([0], ["Chart: Rain", "Categories: Mon, Tue", "Cork: 4, 6"]),
+            ([0, 1], []),
+        ],
+    )
+    def test_a_damaged_series_costs_only_itself_and_a_chart_without_one_left_has_no_words(
+        self, tmp_path, damaged, words
+    ):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        data = CategoryChartData()
+        data.categories = ["Mon", "Tue"]
+        data.add_series("Leeds", (3, 5))
+        data.add_series("Cork", (4, 6))
+        deck = PresentationBuilder()
+        shapes = _blank_slide(deck).shapes
+        shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Weather"
+        chart = shapes.add_chart(XL_CHART_TYPE.LINE, 0, 0, 100, 100, data).chart
+        chart.has_title = True
+        chart.chart_title.text_frame.text = "Rain"
+        for at in damaged:
+            values = chart.plots[0].series[at]._element.val
+            [count] = values.iter("{http://schemas.openxmlformats.org/drawingml/2006/chart}ptCount")
+            count.set("val", "many")
         path = tmp_path / "half.pptx"
         deck.save(str(path))
 
         [unit] = parse_file(path)
 
-        assert unit.text.splitlines() == ["Chart: Myths by region", "Categories: Africa, Asia"]
+        assert unit.text.splitlines() == ["Weather", *words]
 
     def test_a_table_cell_with_an_odd_setting_keeps_its_words_and_the_other_rows(self, tmp_path):
         from pptx import Presentation as PresentationBuilder

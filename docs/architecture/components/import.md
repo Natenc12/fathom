@@ -51,7 +51,9 @@ pictures of pages and slides for the window.
   an equation or ink as several versions in one wrapper, which python-pptx skips. The reader and the
   slide's picture use the first version that holds a shape python-pptx can open, never two, so its
   words appear once. A newer chart opens but cannot be read, so it is drawn as the grey "Diagram" box,
-  even when PowerPoint kept a picture of it. Ink itself is left out, because python-pptx fails on it.
+  even when PowerPoint kept a picture of it. A chart in 3D, a pie of
+  pie, a stock chart and a surface are read like the flat kind, a value that is no number is left blank,
+  and a damaged series is left out. Ink itself is left out, because python-pptx fails on it.
   An equation is read as one line, `Q = −KA(dh/dl)`, and drawn as that line. Brackets are added wherever
   the line could be read another way: a fraction, a stack of lines and a matrix go without them only
   when alone on their line, and cases that open with a brace get one that closes them, `{1; 2}+1`. An
