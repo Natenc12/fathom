@@ -1423,6 +1423,32 @@ const enterTwice = async (page: WindowPage): Promise<void> => {
 	await press(page, "Enter", "Enter", "\r");
 	await press(page, "Enter", "Enter", "\r");
 };
+test("a file's row in Review starts that file's review from the keyboard with its question in sight, and Stop writing puts the cursor back on the row", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`(() => {
+			const topics = Array.from({ length: 40 }, (_, at) => ({ documentId: "d-" + at, file: "week-" + at + ".pdf", pages: 9, questions: 0, strength: 0, due: 0, left: 6, week: [], next: null }));
+			const info = { name: "Hydrology", due: 0, minutes: 0, total: 6, totalMinutes: 5, daily: 6, week: [], next: null, topics };
+			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
+			tutor.startReview = (className, scope) => new Promise((done) => { window.__start = () => done({ shown: "started", className, cards: [{ id: 1, question: "What is on " + scope.documentId + "?", file: scope.file, documentId: scope.documentId, unit: "page", pageOrSlide: 1, passageId: "p-1" }], total: 1, trouble: null }); });
+		})()`);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Review]"));
+		const row = q('[data-review="d-30"]');
+		await page.waitFor(row);
+		await pressByKey(page, row);
+		await page.waitFor(q(".stop-writing"));
+		await page.click(q(".stop-writing"));
+		await page.waitFor(cursorOn(row));
+		assert.equal(await page.evaluate(`(() => { const [at, list] = [${row}, ${q(pageScroll)}].map((each) => each.getBoundingClientRect()); return at.top >= list.top && at.bottom <= list.bottom; })()`), true, "the row is in sight again");
+		await page.click(row);
+		await page.waitFor(q(".stop-writing"));
+		await page.evaluate("__start()");
+		await page.waitFor(cursorOn(answerBox));
+		assert.equal(await page.evaluate(`${q("#review-question")}.textContent`), "What is on d-30?");
+		assert.equal(await page.evaluate(`(() => { const [at, list] = [${q(".r-top")}, ${q(pageScroll)}].map((each) => each.getBoundingClientRect()); return at.top >= list.top; })()`), true, "the question is shown from its start");
+	}),
+);
+
 const searchCommand = "__harness.listeners.command.forEach((listener) => { listener('search'); })";
 const answerBox = q("textarea[name=answer]");
 

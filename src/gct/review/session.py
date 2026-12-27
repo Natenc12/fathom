@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from gct.library import Library, Passage, ReviewQuestion, ReviewScope
+from gct.library import Library, Passage, ReviewOverview, ReviewQuestion, ReviewScope
 from gct.providers.base import Generation, TransientGenerationError
 from gct.review.check import Outcome, Unchecked, check
 from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered
@@ -67,6 +67,20 @@ def size(
 ) -> int:
     left = library.passages_left_to_ask_about(class_id, daily, declined, scope)
     return min(daily, due + left)
+
+
+def files_left(
+    library: Library, overview: ReviewOverview, declined: set[str], daily: int = DAILY_QUESTIONS
+) -> dict[str, int]:
+    return {
+        topic.document_id: library.passages_left_to_ask_about(
+            overview.class_id,
+            daily,
+            declined,
+            ReviewScope(topic.file, 1, topic.pages, topic.document_id),
+        )
+        for topic in overview.topics
+    }
 
 
 def _write_one(

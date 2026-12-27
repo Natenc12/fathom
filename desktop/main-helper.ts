@@ -50,6 +50,7 @@ import type {
 	ReviewResultView,
 	ReviewScope,
 	ReviewStartView,
+	ReviewNext,
 	ReviewTopic,
 	ReviewWork,
 	MovedView,
@@ -693,19 +694,23 @@ function reviewTopic(found: unknown): ReviewTopic | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { file, questions, strength } = found;
-	return isText(file) && isWholeNumber(questions) && isWholeNumber(strength) ? { file, questions, strength } : undefined;
+	const { document_id: documentId, file, pages, questions, strength, due, left } = found;
+	const week = shownList(found["week"], (count) => (isWholeNumber(count) ? count : undefined));
+	const next = reviewNext(found["next"]);
+	return isDocumentId(documentId) && isText(file) && isWholeNumber(pages) && isWholeNumber(questions) && isWholeNumber(strength) && isWholeNumber(due) && isWholeNumber(left) && week !== undefined && next !== undefined
+		? { documentId, file, pages, questions, strength, due, left, week, next }
+		: undefined;
 }
 
-function reviewNext(found: unknown): ReviewClass["next"] | undefined {
+function reviewNext(found: unknown): ReviewNext | null | undefined {
 	if (found === null) {
 		return null;
 	}
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { label, count } = found;
-	return isText(label) && isWholeNumber(count) ? { label, count } : undefined;
+	const { date, label, count } = found;
+	return isText(date) && isText(label) && isWholeNumber(count) ? { date, label, count } : undefined;
 }
 
 function reviewClass(found: unknown): ReviewClass | undefined {
@@ -716,8 +721,9 @@ function reviewClass(found: unknown): ReviewClass | undefined {
 	const week = shownList(found["week"], reviewDay);
 	const topics = shownList(found["topics"], reviewTopic);
 	const next = reviewNext(found["next"]);
-	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(total) && isWholeNumber(totalMinutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined
-		? { name, due, minutes, total, totalMinutes, daily, week, next, topics }
+	const minutesFor = shownList(found["minutes_for"], (count) => (isWholeNumber(count) ? count : undefined));
+	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(total) && isWholeNumber(totalMinutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined && minutesFor !== undefined
+		? { name, due, minutes, total, totalMinutes, daily, week, next, minutesFor, topics }
 		: undefined;
 }
 
