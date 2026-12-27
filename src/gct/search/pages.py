@@ -29,6 +29,7 @@ MOST_OF_ONE_FILE = 3
 FEW_PAGES = 2
 MOST_WORDS = 12
 MOST_LETTERS = 300
+PAGES_READ_AT_ONCE = 2000
 CLOSE_IN_MEANING = 0.36
 NEAR_THE_CLOSEST = 0.1
 SNIPPET_LENGTH = 90
@@ -58,6 +59,7 @@ _FILES = """
     SELECT documents.id, classes.name FROM documents JOIN classes ON classes.id = class_id
     ORDER BY classes.name, filename, documents.id
 """
+_PAGES = "SELECT page_or_slide, text FROM pages WHERE document_id = ? ORDER BY page_or_slide"
 _VECTORS = f"""
     SELECT passages.id, page_or_slide, vector FROM passages
     LEFT JOIN passage_vectors ON passage_id = passages.id
@@ -110,14 +112,16 @@ class PageFinder:
         query = query[:MOST_LETTERS].encode(errors="ignore").decode()
         words = _asked_words(query)[:MOST_WORDS]
         with self._one_at_a_time:
+            files = self._read(library, here, without)
+            if not words:
+                return []
+            held = _holding(
+                (page for each in files for page in self._pages[each]), words, _still_typed(query)
+            )
+            ordered = [(each.document_id, each.page) for each in _in_order(held, words, files)]
             with _snapshot(library) as connection:
-                files = self._files(connection, here, without)
-                if not words:
-                    return []
-                pages = (page for each in files for page in self._pages[each])
-                held = _holding(pages, words, _still_typed(query))
-                ordered = [(each.document_id, each.page) for each in _in_order(held, words, files)]
-                found = [_shown(connection, *place, held) for place in _best(ordered)]
+                texts = _texts(connection, dict.fromkeys(_best(ordered)))
+            found = [_shown(*each, held) for each in texts]
             if len(found) > FEW_PAGES or not _has_a_meaning(query):
                 return found
             try:
@@ -125,13 +129,15 @@ class PageFinder:
             except model.ModelError:
                 return found
             with _snapshot(library) as connection:
-                close = self._close(connection, self._files(connection, here, without), asked)
+                files = self._files(connection, here, without)
+                close = self._close(connection, files, asked)
                 more = _best([*ordered, *(place for place in close if place not in ordered)])
-                return found + [
-                    _shown(connection, *place, held, close[place])
-                    for place in more
-                    if place not in ordered
-                ]
+                texts = _texts(
+                    connection, {place: close[place] for place in more if place not in ordered}
+                )
+            return [each for each in found if each.document_id in files] + [
+                _shown(*each, held) for each in texts
+            ]
 
     def _files(
         self, connection: sqlite3.Connection, here: str | None, without: Collection[str]
@@ -144,16 +150,23 @@ class PageFinder:
         for gone in self._pages.keys() - files.keys():
             del self._pages[gone]
             self._vectors.pop(gone, None)
-        for document_id in files.keys() - self._pages.keys():
-            self._pages[document_id] = [
-                _folded_page(document_id, number, text)
-                for number, text in connection.execute(
-                    "SELECT page_or_slide, text FROM pages WHERE document_id = ? "
-                    "ORDER BY page_or_slide",
-                    (document_id,),
-                )
-            ]
         return {each: is_here for each, is_here in files.items() if each not in without}
+
+    def _read(
+        self, library: Library, here: str | None, without: Collection[str]
+    ) -> dict[str, bool]:
+        while True:
+            texts: dict[str, list[tuple[int, str]]] = {}
+            with _snapshot(library) as connection:
+                files = self._files(connection, here, without)
+                for document_id in files.keys() - self._pages.keys():
+                    texts[document_id] = connection.execute(_PAGES, (document_id,)).fetchall()
+                    if sum(map(len, texts.values())) >= PAGES_READ_AT_ONCE:
+                        break
+            if not texts:
+                return files
+            for document_id, rows in texts.items():
+                self._pages[document_id] = [_folded_page(document_id, *row) for row in rows]
 
     def _close(
         self,
@@ -315,23 +328,29 @@ def _in_order(
     return sorted(held[-1].counts, key=place)
 
 
+def _texts(
+    connection: sqlite3.Connection, places: Mapping[tuple[str, int], int | None]
+) -> list[tuple[str, int, str, str | None]]:
+    texts: list[tuple[str, int, str, str | None]] = []
+    for (document_id, number), passage in places.items():
+        near = connection.execute("SELECT text FROM passages WHERE id = ?", (passage,)).fetchone()
+        texts += (
+            (document_id, number, text, near and near[0])
+            for (text,) in connection.execute(
+                "SELECT text FROM pages WHERE document_id = ? AND page_or_slide = ?",
+                (document_id, number),
+            )
+        )
+    return texts
+
+
 def _shown(
-    connection: sqlite3.Connection,
-    document_id: str,
-    number: int,
-    held: Sequence[_Word],
-    passage: int | None = None,
+    document_id: str, number: int, text: str, near: str | None, held: Sequence[_Word]
 ) -> FoundPage:
-    (text,) = connection.execute(
-        "SELECT text FROM pages WHERE document_id = ? AND page_or_slide = ?", (document_id, number)
-    ).fetchone()
     title, body = _parts(text)
     line = _on_one_line(body)
     start = 0
-    if passage is not None:
-        (near,) = connection.execute(
-            "SELECT text FROM passages WHERE id = ?", (passage,)
-        ).fetchone()
+    if near is not None:
         start = max(0, line.find(_on_one_line(near.removeprefix(NOTES_HEADING))[:SNIPPET_LENGTH]))
     return FoundPage(
         document_id,

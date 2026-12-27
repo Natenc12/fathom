@@ -10,8 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -338,6 +340,102 @@ def test_finding_pages_leaves_the_library_as_it_was_and_sees_what_changes(librar
     assert {each.document_id for each in finder.find(library, "osmosis")} == {file, second}
     library.delete_document(library.list_classes()[0].id, file)
     assert [each.document_id for each in finder.find(library, "osmosis")] == [second]
+
+
+def test_pages_are_read_a_few_files_at_a_time_and_made_ready_while_the_library_is_free(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pages, "PAGES_READ_AT_ONCE", 2, raising=False)
+    files = [add(library, "Biology", f"{at}.pdf", ["Osmosis."]) for at in range(6)]
+    read_at_once: list[int] = []
+    in_hand = 0
+    is_open = False
+    snapshot, folded = pages._snapshot, pages._folded_page
+
+    @contextmanager
+    def watched(library: Library) -> Iterator[sqlite3.Connection]:
+        nonlocal in_hand, is_open
+        read_at_once.append(in_hand)
+        in_hand, is_open = 0, True
+        with snapshot(library) as connection:
+            yield connection
+        is_open = False
+
+    def counted(document_id: str, number: int, text: str) -> pages._Page:
+        nonlocal in_hand
+        assert not is_open, "the library is free while a page is made ready"
+        in_hand += 1
+        return folded(document_id, number, text)
+
+    monkeypatch.setattr(pages, "_snapshot", watched)
+    monkeypatch.setattr(pages, "_folded_page", counted)
+
+    found = PageFinder(missing).find(library, "osmosis")
+    assert {each.document_id for each in found} == set(files)
+    assert max(read_at_once) == 2 and sum(read_at_once) == 6
+
+
+def test_a_file_deleted_renamed_or_added_while_pages_are_read_is_found_as_it_is_now(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pages, "PAGES_READ_AT_ONCE", 1, raising=False)
+    files = [add(library, "Biology", f"{at}.pdf", ["Osmosis."]) for at in range(4)]
+    class_id = library.list_classes()[0].id
+    folded = pages._folded_page
+    ready: list[str] = []
+    expected: set[str] = set()
+
+    def meanwhile(document_id: str, number: int, text: str) -> pages._Page:
+        page = folded(document_id, number, text)
+        ready.append(document_id)
+        if len(ready) == 2:
+            waiting = next(each for each in files if each not in ready)
+            for gone in (ready[0], document_id, waiting):
+                library.delete_document(class_id, gone)
+            library.rename_class(class_id, "Botany")
+            expected.update({*files} - {*ready, waiting})
+            expected.add(add(library, "Botany", "new.pdf", ["Osmosis again."]))
+            expected.add(add(library, "Chemistry", "other.pdf", ["Osmosis."]))
+            left_out.append(add(library, "Chemistry", "left out.pdf", ["Osmosis."]))
+        return page
+
+    left_out: list[str] = []
+    monkeypatch.setattr(pages, "_folded_page", meanwhile)
+    finder = PageFinder(missing)
+
+    found = [each.document_id for each in finder.find(library, "osmosis", "botany", left_out)]
+    assert set(found) == expected and len(found) == 3
+    assert finder._pages.keys().isdisjoint({*files} - expected)
+    last = library.list_documents(library.list_classes()[1].id)
+    assert found[-1] in {each.id for each in last}, "the open class goes by its name now"
+
+
+def test_a_file_deleted_just_before_its_lines_are_read_is_not_shown(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    kept, gone = (add(library, "Biology", f"{at}.pdf", ["Osmosis."]) for at in range(2))
+    in_order = pages._in_order
+
+    def then_deleted(
+        held: Sequence[pages._Word], words: Sequence[str], files: Mapping[str, bool]
+    ) -> list[pages._Page]:
+        library.delete_document(library.list_classes()[0].id, gone)
+        return in_order(held, words, files)
+
+    monkeypatch.setattr(pages, "_in_order", then_deleted)
+
+    found = PageFinder(missing).find(library, "osmosis")
+    assert [each.document_id for each in found] == [kept]
+
+
+def test_a_file_deleted_while_the_search_model_loads_is_not_shown(library: Library):
+    file = add(library, "Biology", "a.pdf", ["Osmosis moves water."])
+
+    def load() -> meaning.Embeds:
+        library.delete_document(library.list_classes()[0].id, file)
+        return Turned({})
+
+    assert PageFinder(load).find(library, "osmosis") == []
 
 
 def test_the_search_model_is_loaded_only_when_few_pages_hold_the_words(library: Library):
