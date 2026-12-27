@@ -840,6 +840,7 @@ const pauseForOthers = (): Promise<void> => pauseFor(50);
 
 const waitBeforePacking = 5000;
 const answeredBesideTheRest = "status";
+const deletes: readonly unknown[] = ["delete-class", "delete-file", "delete-conversation"];
 
 const reviewCheck = (className: string): string => `review-check\u0000${className}`;
 const answerCheck = (className: string, conversation: number, reply: number): string => `check-answer\u0000${className}\u0000${String(conversation)}\u0000${String(reply)}`;
@@ -1230,7 +1231,7 @@ export class Helper {
 		void this.request({ op: "quit" });
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
-			await this.#packed();
+			await this.#deletedAndPacked();
 			await Promise.race([this.#exited, pauseFor(this.#graces.beforeTerm)]);
 		}
 		await this.#endHelperAndWhatItStarted();
@@ -1242,10 +1243,16 @@ export class Helper {
 		return this.#groupEnded;
 	}
 
-	async #packed(): Promise<void> {
-		const oldest = [...this.#pending.values()].find((each) => each.op !== answeredBesideTheRest);
-		if (oldest?.op === "pack") {
-			await Promise.race([oldest.outcome, pauseFor(this.#graces.forPacking)]);
+	async #deletedAndPacked(): Promise<void> {
+		const longEnough = pauseFor(this.#graces.forPacking).then(() => true);
+		const unfinished = (): Waiting | undefined => {
+			const open = [...this.#pending.values()].filter((each) => each.op !== answeredBesideTheRest);
+			return open.find((each) => deletes.includes(each.op)) ?? open.find((each, place) => place === 0 && each.op === "pack");
+		};
+		for (let next = unfinished(); next !== undefined; next = unfinished()) {
+			if (await Promise.race([next.outcome.then(() => false), longEnough])) {
+				return;
+			}
 		}
 	}
 
