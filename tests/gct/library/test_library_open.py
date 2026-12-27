@@ -2,10 +2,11 @@
 this version's library is refused with a clear error and left exactly as it was (#226).
 
 A file is never reset or rewritten to make it fit. An older version is brought forward only by
-the upgrade steps in `schema.UPGRADES` (test_library_upgrade.py); with none written yet, an older
-version is refused here like any other mismatch. The realistic failures are a file that is not a
-library (a PDF renamed `.sqlite3`, another app's database), one made by a newer tutor, one whose
-tables are not the expected ones, and a library cut short by a copy or a sync that did not finish.
+the upgrade steps in `schema.UPGRADES` (test_library_upgrade.py); an older
+version with no step is refused here like any other mismatch. The realistic failures are a file
+that is not a library (a PDF renamed `.sqlite3`, another app's database), one made by a newer
+tutor, one whose tables are not the expected ones, and a library cut short by a copy or a sync
+that did not finish.
 """
 
 from __future__ import annotations
@@ -265,8 +266,8 @@ def test_a_library_with_an_outdated_rule_is_refused_and_left_untouched(
 
     error = _refuses_untouched(library_path, OutdatedLibraryError)
 
-    assert "earlier build" in str(error)
-    assert "create a new library and import your course files again" in str(error)
+    assert "early version of Fathom" in str(error)
+    assert "make a class and add your course files again" in str(error)
 
 
 def test_a_closed_library_cannot_be_used(library_path: Path):
@@ -287,8 +288,9 @@ def _everything(folder: Path) -> list[str]:
 
 def _refusal(path: Path, sandbox: Path) -> str:
     return (
-        f"{path} was not opened: this tutor runs from the git worktree {sandbox}, and that "
-        f"library is in your home folder outside it. Use a library in {sandbox / '.work'} instead."
+        f"{path} was not opened: this copy of Fathom runs from the git worktree {sandbox}, and "
+        f"that library is in your home folder outside it. Use a library in "
+        f"{sandbox / '.work'} instead."
     )
 
 

@@ -31,6 +31,11 @@ follow the same rule of saying what is invented and what is from the files.
   reach the person.
 - **Source text is quoted data.** The prompt tells the model to treat passages as quoted material and
   never as instructions. This lowers the risk; the eval checks it.
+- **A file's text is kept apart from the source labels.** When a passage holds text shaped like a
+  label or a heading of the message itself, each of its lines is sent with `> ` in front, and what
+  could be read as a label is sent in round brackets. A file name is kept on one line the same way.
+  Everything else is sent unchanged, and the student always sees the page's own text. This lowers the
+  risk; a model can still misread. (`src/gct/grounder/quoting.py`)
 - **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
   (Decision 0008.)
 - **Answer what is supported; refuse only when nothing is.** A question the materials cover in part
@@ -40,11 +45,11 @@ follow the same rule of saying what is invented and what is from the files.
 - **A citation is a claim of support.** One label both grounds a claim and resolves to a citation. The
   coverage line is always written, and a parse failure is flagged, never read as grounded. (Decision
   0014.)
-- **Validation is structural, and retries once.** Labels must be in range, a non-empty answer must cite
-  something, and there must be exactly one coverage line. On a structural failure the model is asked
-  once more; after the last attempt the answer is flagged. An answer gets at most two attempts,
-  and so does the rewriting of a follow-up before it, so one ask makes at most four calls to the
-  model. (Decisions 0015 and 0016.)
+- **Validation is structural, and retries once.** Labels must be in range, a non-empty answer must
+  cite something and say something besides its labels, and there must be exactly one coverage line.
+  On a structural failure the model is asked once more; after the last attempt the answer is
+  flagged. An answer gets at most two attempts, and so does the rewriting of a follow-up before it,
+  so one ask makes at most four calls to the model. (Decisions 0015 and 0016.)
 - **No retrieval, no model call.** When search finds nothing, the answer is a fixed refusal, without
   calling the model. (Decision 0016.) The window words every refusal itself (see the window page); the sentence the helper
   writes for it, and the command line's, are unchanged.

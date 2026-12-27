@@ -56,13 +56,13 @@ def left_beside() -> Path | None:
     return None
 
 
-def opened(*, new: bool = False) -> Library:
+def opened(*, new: bool = False, timeout: float = 5.0) -> Library:
     place = current()
     if new and library_refusal(place) is None:
         with suppress(OSError):
             place.parent.mkdir(parents=True, exist_ok=True)
     try:
-        library = Library(place, create=new)
+        library = Library(place, create=new, timeout=timeout)
     except LibraryError:
         if current() == place:
             raise
@@ -70,7 +70,7 @@ def opened(*, new: bool = False) -> Library:
         if current() == place:
             return library
         library.close()
-    return Library(current(), create=False)
+    return Library(current(), create=False, timeout=timeout)
 
 
 def settle() -> None:
