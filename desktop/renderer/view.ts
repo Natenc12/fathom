@@ -1753,12 +1753,17 @@ function topicDetail(now: Workspace, className: string): Node | false {
 	);
 }
 
-const noLinks: MapLink[] = [];
-const linkedOnce = new WeakMap<MapLink[], ReadonlySet<string>>();
+const noneLinked: ReadonlySet<string> = new Set();
+const linkedOnce = new WeakMap<number[], { readonly files: MapFile[]; readonly made: ReadonlySet<string> }>();
 
-function linkedIn(links: MapLink[]): ReadonlySet<string> {
-	const made = linkedOnce.get(links) ?? new Set(links.flatMap(({ from, to }) => [from, to]));
-	linkedOnce.set(links, made);
+function linkedIn({ files, links }: { files: MapFile[]; links: number[] }): ReadonlySet<string> {
+	const known = linkedOnce.get(links);
+	if (known?.files === files) {
+		return known.made;
+	}
+	const places = files.flatMap((file) => file.topics);
+	const made = new Set([...new Set(linksIn(links).flatMap(({ from, to }) => [from, to]))].flatMap((place) => places[place]?.id ?? []));
+	linkedOnce.set(links, { files, made });
 	return made;
 }
 
