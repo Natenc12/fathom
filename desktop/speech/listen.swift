@@ -38,7 +38,9 @@ func levelOf(_ buffer: AVAudioPCMBuffer) -> Double {
 
 final class Listener {
 	let recognizer: SFSpeechRecognizer
-	let engine = AVAudioEngine()
+	var engine = AVAudioEngine()
+	var earlierEngines: [AVAudioEngine] = []
+	var changes = 0
 	var task: SFSpeechRecognitionTask?
 	var finished = false
 	var stopping = false
@@ -110,24 +112,69 @@ final class Listener {
 		}
 	}
 
+	struct NoSound: Error {}
+
+	// The recognizer keeps getting sound in the format it started with, whichever microphone it comes from.
+	func record(into request: SFSpeechAudioBufferRecognitionRequest, as wanted: AVAudioFormat) throws {
+		let input = engine.inputNode
+		let format = input.outputFormat(forBus: 0)
+		guard format.sampleRate > 0 && format.channelCount > 0 else { throw NoSound() }
+		let converter = format == wanted ? nil : AVAudioConverter(from: format, to: wanted)
+		if format != wanted && converter == nil { throw NoSound() }
+		input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+			let level = levelOf(buffer)
+			self.noteLevel(level)
+			say(["event": "level", "level": level])
+			guard let converter = converter else {
+				request.append(buffer)
+				return
+			}
+			let room = AVAudioFrameCount(Double(buffer.frameLength) * wanted.sampleRate / format.sampleRate) + 32
+			guard let converted = AVAudioPCMBuffer(pcmFormat: wanted, frameCapacity: room) else { return }
+			var given = false
+			converter.convert(to: converted, error: nil) { _, status in
+				status.pointee = given ? .noDataNow : .haveData
+				defer { given = true }
+				return given ? nil : buffer
+			}
+			if converted.frameLength > 0 { request.append(converted) }
+		}
+		engine.prepare()
+		try engine.start()
+	}
+
+	// The Mac stops the engine when the microphone changes, for example when headphones connect.
+	// An engine keeps the old microphone's format, so a new one takes over. The new microphone can
+	// need a moment before it gives sound, so this tries for about three seconds in all.
+	func microphoneChanged(_ request: SFSpeechAudioBufferRecognitionRequest, _ format: AVAudioFormat) {
+		if finished || stopping || engine.isRunning { return }
+		changes += 1
+		if changes > 10 {
+			unavailable("microphone-changed", "The microphone changed, so Fathom stopped listening. Press the microphone to go on.")
+		}
+		earlierEngines.append(engine)
+		engine = AVAudioEngine()
+		do {
+			try record(into: request, as: format)
+		} catch {
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.microphoneChanged(request, format) }
+		}
+	}
+
 	func fromMicrophone() {
 		let request = SFSpeechAudioBufferRecognitionRequest()
 		request.requiresOnDeviceRecognition = true
 		request.shouldReportPartialResults = true
 		request.addsPunctuation = true
-		let input = engine.inputNode
-		let format = input.outputFormat(forBus: 0)
+		let format = engine.inputNode.outputFormat(forBus: 0)
 		guard format.sampleRate > 0 else {
 			unavailable("no-microphone", "No microphone was found. Connect one, then try again.")
 		}
-		input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-			request.append(buffer)
-			let level = levelOf(buffer)
-			self.noteLevel(level)
-			say(["event": "level", "level": level])
+		NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { _ in
+			DispatchQueue.main.async { self.microphoneChanged(request, format) }
 		}
 		do {
-			try engine.start()
+			try record(into: request, as: format)
 		} catch {
 			unavailable("no-microphone", "The microphone could not be opened. Close other apps that are recording, then try again.")
 		}

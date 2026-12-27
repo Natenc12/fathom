@@ -8,6 +8,7 @@ import type {
 	Channels,
 	ClassesView,
 	ConversationsView,
+	QuestionsView,
 	ConversationView,
 	Frame,
 	GuideView,
@@ -15,7 +16,9 @@ import type {
 	DoneView,
 	ImportProgress,
 	ImportView,
-	KeptQuestion,
+	KeptDrafts,
+	KeptQuestions,
+	LeftImport,
 	LookChoice,
 	LookView,
 	MapView,
@@ -47,7 +50,11 @@ const listClasses: Channels["listClasses"] = "tutor:list-classes";
 const addClass: Channels["addClass"] = "tutor:add-class";
 const chooseFiles: Channels["chooseFiles"] = "tutor:choose-files";
 const importFiles: Channels["importFiles"] = "tutor:import-files";
+const leftImport: Channels["leftImport"] = "tutor:left-import";
+const noteWaiting: Channels["noteWaiting"] = "tutor:note-waiting";
+const noteRefused: Channels["noteRefused"] = "tutor:note-refused";
 const importProgress: Channels["importProgress"] = "tutor:import-progress";
+const importTold: Channels["importTold"] = "tutor:import-told";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
 const stopImport: Channels["stopImport"] = "tutor:stop-import";
 const renameClass: Channels["renameClass"] = "tutor:rename-class";
@@ -59,9 +66,14 @@ const renameConversation: Channels["renameConversation"] = "tutor:rename-convers
 const deleteConversation: Channels["deleteConversation"] = "tutor:delete-conversation";
 const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
+const askedQuestions: Channels["askedQuestions"] = "tutor:asked-questions";
 const ask: Channels["ask"] = "tutor:ask";
+const stopAsk: Channels["stopAsk"] = "tutor:stop-ask";
 const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
 const keptQuestion: Channels["keptQuestion"] = "tutor:kept-question";
+const keepDrafts: Channels["keepDrafts"] = "tutor:keep-drafts";
+const keptDrafts: Channels["keptDrafts"] = "tutor:kept-drafts";
+const heldWords: Channels["heldWords"] = "tutor:held-words";
 const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
@@ -74,6 +86,9 @@ const reviewOverview: Channels["reviewOverview"] = "tutor:review-overview";
 const startReview: Channels["startReview"] = "tutor:start-review";
 const moreReview: Channels["moreReview"] = "tutor:more-review";
 const checkReview: Channels["checkReview"] = "tutor:check-review";
+const stopReview: Channels["stopReview"] = "tutor:stop-review";
+const stopCheckAnswer: Channels["stopCheckAnswer"] = "tutor:stop-check-answer";
+const stopAddReview: Channels["stopAddReview"] = "tutor:stop-add-review";
 const addReview: Channels["addReview"] = "tutor:add-review";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
 const status: Channels["status"] = "tutor:status";
@@ -89,6 +104,12 @@ const startListening: Channels["startListening"] = "tutor:start-listening";
 const stopListening: Channels["stopListening"] = "tutor:stop-listening";
 const heard: Channels["heard"] = "tutor:heard";
 const bridgeName: typeof sharedBridgeName = "tutor";
+
+const everyStepTold = new Map<number, () => void>();
+ipcRenderer.on(importTold, (_event, batch: number) => {
+	everyStepTold.get(batch)?.();
+	everyStepTold.delete(batch);
+});
 
 const bridge: TutorBridge = {
 	status: () => ipcRenderer.invoke(status) as Promise<StatusView>,
@@ -109,8 +130,14 @@ const bridge: TutorBridge = {
 	listClasses: () => ipcRenderer.invoke(listClasses) as Promise<ClassesView>,
 	addClass: (name) => ipcRenderer.invoke(addClass, name) as Promise<AddClassView>,
 	chooseFiles: () => ipcRenderer.invoke(chooseFiles) as Promise<string[]>,
-	importFiles: (className, paths, batch) =>
-		ipcRenderer.invoke(importFiles, className, paths, batch) as Promise<ImportView>,
+	importFiles: async (className, paths, batch) => {
+		const told = new Promise<void>((resolve) => {
+			everyStepTold.set(batch, resolve);
+		});
+		const view = (await ipcRenderer.invoke(importFiles, className, paths, batch)) as ImportView;
+		await told;
+		return view;
+	},
 	onImportProgress: (listener) => {
 		ipcRenderer.on(importProgress, (_event, progress: ImportProgress) => {
 			listener(progress);
@@ -139,10 +166,18 @@ const bridge: TutorBridge = {
 			: ipcRenderer.invoke(moveConversation, className, conversation, to, want)) as Promise<MovedView>,
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
+	askedQuestions: () => ipcRenderer.invoke(askedQuestions) as Promise<QuestionsView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
+	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
 	keepQuestion: (question) => ipcRenderer.invoke(keepQuestion, question) as Promise<void>,
-	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
+	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,
+	noteWaiting: (waiting) => ipcRenderer.invoke(noteWaiting, waiting) as Promise<void>,
+	noteRefused: (refused) => ipcRenderer.invoke(noteRefused, refused) as Promise<void>,
+	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestions | null>,
+	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
+	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
+	heldWords: () => ipcRenderer.invoke(heldWords) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>
@@ -161,6 +196,9 @@ const bridge: TutorBridge = {
 	moreReview: (className, scope) => ipcRenderer.invoke(moreReview, className, scope) as Promise<ReviewMoreView>,
 	checkReview: (className, question, answer) =>
 		ipcRenderer.invoke(checkReview, className, question, answer) as Promise<ReviewResultView>,
+	stopReview: (className, work) => ipcRenderer.invoke(stopReview, className, work) as Promise<void>,
+	stopCheckAnswer: (className, conversation, reply) => ipcRenderer.invoke(stopCheckAnswer, className, conversation, reply) as Promise<void>,
+	stopAddReview: (className, passageId) => ipcRenderer.invoke(stopAddReview, className, passageId) as Promise<void>,
 	addReview: (className, passageId) => ipcRenderer.invoke(addReview, className, passageId) as Promise<ReviewAddView>,
 	onHelperStopped: (listener) => {
 		ipcRenderer.on(helperStopped, (_event, message: unknown) => {
