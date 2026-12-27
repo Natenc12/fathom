@@ -3327,6 +3327,139 @@ test("taking a file that was not added off the list by keyboard (issue 894) puts
 	}),
 );
 
+test("deleting an earlier file whose name a new one wanted (issue 1033) works by keyboard from the end of a long list, row by row, and nothing the cursor is on is under the offer in the smallest window", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		await page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 600, deviceScaleFactor: 1, mobile: false });
+		const long = [1, 2, 3, 5, 6].map((week) => `Week ${String(week)} - Streamflow and base flow in small rivers and streams of the northern uplands, part ${String(week)}.pdf`);
+		await page.evaluate(`(() => {
+			const list = tutor.listClasses;
+			const names = ${JSON.stringify(long)};
+			tutor.listClasses = async () => {
+				const view = await list();
+				const files = view.classes[0].files;
+				return { ...view, classes: view.classes.map((each, at) => (at === 0 ? { ...each, files: files.map((file) => ({ ...file, filename: file.filename.replace(/^hydrology-week-0([12356])/, (_all, week) => names[[1, 2, 3, 5, 6].indexOf(Number(week))].slice(0, -4)) })) } : each)) };
+			};
+			Object.assign(__harness, { importPagesPerFile: 3, chosen: [1, 2, 3, 5, 6].map((week) => "/new/hydrology-week-0" + week + ".pdf") });
+			const add = tutor.importFiles;
+			tutor.importFiles = (className, paths, batch) => {
+				const real = __harness.listeners.progress;
+				__harness.listeners.progress = real.map((tell) => (step) => tell({ ...step, file: "/new/" + names[paths.indexOf(step.file)], ...(step.message === undefined ? {} : { message: "Added " + names[paths.indexOf(step.file)].replace(".pdf", " (2).pdf") }) }));
+				return add(className, paths, batch).finally(() => { __harness.listeners.progress = real; });
+			};
+		})()`);
+		await openFiles(page);
+		await page.evaluate(`${q(".add-tile")}.scrollIntoView()`);
+		await page.click(q(".add-tile"));
+		await page.waitFor(`document.querySelectorAll(".earlier li").length === 5`);
+		assert.equal(await page.evaluate(`(() => { const box = ${q(".earlier")}.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && ${q(".earlier")}.scrollWidth <= ${q(".earlier")}.clientWidth; })()`), true, "the offer is in sight");
+		assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(".earlier .name")].map((each) => { const [box, words] = [each.getBoundingClientRect(), document.createRange()]; words.selectNodeContents(each); const drawn = words.getBoundingClientRect(); return drawn.right <= box.right + 1 && drawn.bottom <= box.bottom + 1 && getComputedStyle(each).textOverflow !== "ellipsis"; })`), Array(5).fill(true), "each name is shown to its end");
+
+		const covered = `(() => {
+			const [offer, held] = [${q(".earlier")}, document.activeElement];
+			if (offer === null || offer.contains(held)) return "";
+			const [over, under] = [offer, held].map((each) => each.getBoundingClientRect());
+			return under.top < over.bottom && under.bottom > over.top && under.left < over.right ? held.getAttribute("aria-label") + " " + Math.round(over.bottom - under.top) : "";
+		})()`;
+		await page.evaluate(`${q(".add-tile")}.focus()`);
+		for (let press = 0; press < 30; press++) {
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
+			assert.equal(await page.evaluate(covered), "", `covered after ${String(press + 1)} times Shift+Tab`);
+		}
+
+		await page.evaluate("new Promise((done) => setTimeout(done, 750))");
+		await page.evaluate(`document.querySelectorAll(".delete-earlier")[1].focus()`);
+		await enter(page);
+		await page.waitFor(`document.querySelectorAll(".earlier li").length === 4`);
+		assert.match(await page.evaluate<string>("document.activeElement.getAttribute('aria-label') ?? ''"), /^Delete the Week 3 /, "the cursor goes to the next row");
+		await page.evaluate(`${byText(".earlier-acts button", "Delete the 4 that were already there")}.focus()`);
+		await enter(page);
+		await page.waitFor(`${q(".earlier")} === null`);
+		assert.equal(await page.evaluate("document.activeElement.closest('.file-card') !== null"), true, "the cursor goes to a file");
+		await commandZ(page);
+		await page.waitFor(`${q(".earlier")} !== null`);
+		assert.equal(await page.evaluate(covered), "", "the offer came back over the cursor");
+		await page.evaluate(`${byText(".earlier-acts button", "Keep all")}.focus()`);
+		await enter(page);
+		await page.waitFor(`${q(".earlier")} === null`);
+		assert.equal(await page.evaluate(cursorOn(q(".files-title h2"))), true);
+	}),
+);
+
+test("while a batch comes in the offer to delete an earlier file (issue 1033) stays as it is, and when it grows the cursor goes to the same file's own button and no press that was on its way deletes anything", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		const on = "document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent";
+		const gone = `${byText(".toast", "Deleted")} !== undefined`;
+		const add = async (...files: string[]): Promise<void> => {
+			await page.evaluate(`Object.assign(__harness, { importPagesPerFile: 1e6, chosen: ${JSON.stringify(files.map((file) => `/new/${file}.pdf`))} })`);
+			await page.click(byText(".files-head button", "Add files"));
+		};
+		const nextFileIsIn = (): Promise<void> => page.evaluate("__harness.finishFileAfterNextPage = true");
+		await openFiles(page);
+		await add("hydrology-week-05");
+		await nextFileIsIn();
+		await page.waitFor(`${q(".delete-earlier")} !== null`);
+		await page.evaluate("new Promise((done) => setTimeout(done, 750))");
+		for (const [held, lands] of [[".delete-earlier", "Delete the hydrology-week-05.pdf that was already there"], [".earlier-acts button", "3 files of the same names"]] as const) {
+			const [before, next] = lands.startsWith("3") ? ["Delete the 2 that were already there", "hydrology-week-02"] : [lands, "hydrology-week-06"];
+			await add(next, `${next}-long`);
+			await page.evaluate(`${q(held)}.focus()`);
+			await page.evaluate(`(() => {
+				const seen = document.querySelectorAll(".earlier li").length;
+				window.__landed = undefined;
+				new MutationObserver((_all, watch) => {
+					if (document.querySelectorAll(".earlier li").length > seen) {
+						watch.disconnect();
+						window.__landed = ${on};
+						document.activeElement.click();
+						document.querySelector(".earlier-acts button").click();
+					}
+				}).observe(document.body, { childList: true, subtree: true });
+			})()`);
+			await nextFileIsIn();
+			await page.waitFor(`${q(`[data-file="d-new-/new/${next}.pdf"]`)} !== null`);
+			assert.deepEqual(await page.evaluate(`[${on}, window.__landed ?? null]`), [before, null], "the offer changes before the batch has ended");
+			await nextFileIsIn();
+			await page.waitFor("window.__landed !== undefined");
+			assert.ok((await page.evaluate<string>("window.__landed")).startsWith(lands), await page.evaluate<string>("window.__landed"));
+			assert.equal(await page.evaluate(gone), false, "a press on its way to the old button deletes");
+			await page.evaluate("new Promise((done) => setTimeout(done, 750))");
+		}
+		await enter(page);
+		assert.equal(await page.evaluate(gone), false, "Return on the words of the offer does something");
+		await page.evaluate(`${q('[aria-label="Delete the hydrology-week-05.pdf that was already there"]')}.focus()`);
+		await enter(page);
+		await page.waitFor(gone);
+		assert.equal(await page.evaluate("document.querySelectorAll('.earlier li').length"), 2);
+	}),
+);
+
+test("a letter typed on a button of the offer to delete an earlier file (issue 1033) goes to the message box in Ask, and does nothing on Files, which has none", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		const mine = q(".earlier .delete-earlier");
+		await openHydrology(page);
+		await page.evaluate(`Object.assign(__harness, { refuseQuestions: true, importPagesPerFile: 3, chosen: ["/new/hydrology-week-05.pdf"] })`);
+		await page.type("What is baseflow?");
+		await enter(page);
+		await page.waitFor(byText(".cover-button", "Add files that cover it"));
+		await page.click(byText(".cover-button", "Add files that cover it"));
+		await page.waitFor(`${mine} !== null`);
+		await page.evaluate("new Promise((done) => setTimeout(done, 750))");
+		await page.evaluate(`${mine}.focus()`);
+		await press(page, "w", "KeyW", "w");
+		assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${cursorOn(questionBox)}]`), ["w", true]);
+
+		await openFiles(page);
+		await page.waitFor(`${mine} !== null`);
+		await page.evaluate(`${mine}.focus()`);
+		await press(page, "h", "KeyH", "h");
+		assert.deepEqual(await page.evaluate(`[${cursorOn(mine)}, ${byText(".toast", "Deleted")} === undefined]`), [true, true]);
+		await enter(page);
+		await page.waitFor(byText(".toast", "Deleted"));
+		assert.equal(await page.evaluate("document.activeElement !== document.body"), true, "the cursor has a place");
+	}),
+);
+
 test("a class that is made while another name is being typed leaves the words and the cursor where they are (issue 894)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const nameBox = q("input[name=name]");
@@ -5112,7 +5245,7 @@ test("while an answer is written in a narrow window or at 200% zoom, the line ab
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(answer);
-		await page.waitFor(`${q(".waiting")}?.textContent.includes("Waiting for something else to finish")`);
+		await page.waitFor(`${q(".waiting")}?.textContent.includes("Looking through your")`);
 		const seen = (element: string): string => `(() => { const box = ${element}.getBoundingClientRect(); const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]; return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && ${element}.contains(document.elementFromPoint(x, y)); })()`;
 		for (const [width, height] of [[380, 620], [550, 310]] as const) {
 			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });

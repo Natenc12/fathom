@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { questionReturned, boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
+import { questionReturned, boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, earlierFiles, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 import { bigFilesLast } from "./words.ts";
 
@@ -272,6 +272,32 @@ function followMessageBox(root: PageRoot): void {
 			fitToWidth(chat);
 		});
 	}
+}
+
+function keepFocusClearOf(page: PageElement, offer: PageElement, cursor: PageElement | null): void {
+	const height = `--offer-height: ${String(offer.getBoundingClientRect?.().height ?? 0)}px`;
+	if (page.getAttribute("style") === height) {
+		return;
+	}
+	page.setAttribute("style", height);
+	const [over, under] = [offer.getBoundingClientRect?.(), cursor?.getBoundingClientRect?.()];
+	if (cursor !== null && over !== undefined && under !== undefined && inside(cursor, ".shelf") && under.top < over.bottom && under.bottom > over.top) {
+		cursor.scrollIntoView({ block: "nearest" });
+	}
+}
+
+function followOffer(root: PageRoot): void {
+	const offer = root.querySelector(".files-screen .earlier");
+	const page = offer?.closest?.(".scroll") ?? null;
+	if (offer === null || page === null) {
+		root.querySelector(".files-screen .scroll")?.removeAttribute("style");
+		return;
+	}
+	const keep = (): void => {
+		keepFocusClearOf(page, offer, root.ownerDocument.activeElement);
+	};
+	keep();
+	whenResized(offer, keep);
 }
 
 const roomKept = new WeakMap<object, { newest: number; all: number }>();
@@ -904,6 +930,23 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 function placesAfterRow(root: PageRoot, held: PageElement | null): () => PageElement[] {
 	const others = neighbours([...root.querySelectorAll(".off-list")], held);
 	return () => [...others, ...root.querySelectorAll(".files-title h2")];
+}
+
+function placesAfterEarlier(root: PageRoot, now: Workspace, message: Message | undefined, held: PageElement | null, cards: boolean): () => PageElement[] {
+	if (message?.kind === "keep-earlier") {
+		return () => placesOn(root, now);
+	}
+	if (message?.kind !== "remove") {
+		const file = held?.getAttribute("data-deletes") ?? "";
+		return () => [...root.querySelectorAll(`[data-deletes="${file}"]`), ...root.querySelectorAll("#earlier-words"), ...placesOn(root, now)];
+	}
+	const rows = neighbours([...root.querySelectorAll(".delete-earlier")], held);
+	const beyond = now.tab === "files" ? placesAfterRemoving(root, message.target, cards) : () => placesOn(root, now);
+	return () => [...rows, ...root.querySelectorAll(".delete-earlier"), ...beyond()];
+}
+
+function offered(now: Workspace): string {
+	return now.chosen === undefined ? "" : earlierFiles(now, now.chosen).map(({ earlier }) => earlier.id).join();
 }
 
 function rest(place: PageElement): void {
@@ -1751,6 +1794,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let lastKey: string | undefined;
 	let justLeft: { answer: PageElement | null } | undefined;
 	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
+	let offerChanged: object | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -1810,7 +1854,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
+			const afterRemoving = inside(held, ".earlier") && before.tab === now.tab && before.chosen === now.chosen ? placesAfterEarlier(root, now, message, held, cards) : message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
 			const quoted = held !== null && inside(held, ".quote-actions") ? pageArea(held) : null;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
@@ -1820,6 +1864,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const returnToResult = leaveResult(before);
 			wasReading = reader.reading();
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			followOffer(root);
 			forgetReplacedWords();
 			returnToPlace();
 			if (message?.kind === "topic" && pressedByKey) {
@@ -2050,6 +2095,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			event.preventDefault();
 		}
 	});
+	root.addEventListener("click", (event) => {
+		if (offerChanged !== undefined && inside(event.target as PageElement | null, ".earlier")) {
+			event.preventDefault();
+			event.stopPropagation?.();
+		}
+	}, true);
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === movedUnder?.kind) {
 			return;
@@ -2123,6 +2174,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const couldSendNext = root.querySelector(".send-next") !== null && boxOf(previous, previous.chosen) !== "";
 			now = step.workspace;
 			redraw(dispatch, message);
+			if (["classes", "made", "removed"].includes(message.kind) && offered(previous) !== offered(now)) {
+				const change = {};
+				offerChanged = change;
+				later(clock, unsteadyDoubleClick.ms, () => {
+					offerChanged = offerChanged === change ? undefined : offerChanged;
+				});
+			}
 			if (message.kind === "sendNext") {
 				heldOff("stopAsk");
 			} else if (couldSendNext && previous.asking !== undefined && now.asking === undefined) {

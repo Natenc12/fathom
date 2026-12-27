@@ -329,6 +329,8 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
     result(helper.request("add-class", name="Hydrology")[1])
 
     progress, reply = helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])
+    [listed] = result(helper.request("list")[1])["classes"]
+    ids = {file["filename"]: file["id"] for file in listed["files"]}
 
     def steps(file: Path, unit: str, count: int, message: str, length: str) -> list[Reply]:
         return [
@@ -351,6 +353,7 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
                 "imported": True,
                 "message": message,
                 "length": length,
+                "added": ids[file.name],
             },
         ]
 
@@ -567,6 +570,31 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]
     assert str(second["message"]).startswith(f"Added {names[second['partly_read']]} (")
+
+
+def test_an_import_names_the_saved_file_only_when_it_added_one(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    newer = tmp_path / "newer" / pdf.name
+    newer.parent.mkdir()
+    page = canvas.Canvas(str(newer))
+    page.drawString(72, 700, "Corrected")
+    page.save()
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    files = [str(pdf), str(pdf), str(newer)]
+    progress, _ = helper.request("import", **HYDROLOGY, files=files)
+
+    first, again, corrected = (each for each in progress if each["step"] == "finished")
+    [listed] = result(helper.request("list")[1])["classes"]
+    names = {file["id"]: file["filename"] for file in listed["files"]}
+    assert names[first["added"]] == pdf.name
+    assert "added" not in again
+    assert names[corrected["added"]] == f"{pdf.stem} (2).pdf"
+    assert "name_taken_by" not in first
+    assert corrected["name_taken_by"] == first["added"]
 
 
 def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):

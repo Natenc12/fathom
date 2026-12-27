@@ -73,7 +73,9 @@ of pages to open, never an answer, and it is a way of its own through the same w
 - **Search lists a page only when it holds the words or is really close in meaning.** A page has to hold
   every word, small words aside; the last one may be unfinished, so "kreb" finds Krebs. Words match as
   in keyword search: by their stem, in one Unicode form, without accents ("resume" finds "Résumé" and
-  the other way round). In writing without spaces between words, as in Chinese, Japanese, Thai, Lao, Khmer and
+  the other way round). A page is also found by what it holds in two pieces: a variable without the mark of its
+  subscript, as in the search for questions ("KM" finds "K_(M)", and so does "K M"; "C6H12O6" finds "C_(6)H_(12)O_(6)"), and a word broken by a hyphen at
+  the end of a line ("transpira-" and "tion"), whole or by its halves. In writing without spaces between words, as in Chinese, Japanese, Thai, Lao, Khmer and
   Burmese, a word is found inside the run of letters it stands in, unless a line of the page breaks it in two.
   In every other script a word has to start as the typed one does. An Arabic word is also found behind its
   article (ال, with و, ف, ب, ك or ل before it), and, below those, behind one of these letters alone, where "كرة" also
@@ -93,7 +95,7 @@ of pages to open, never an answer, and it is a way of its own through the same w
 - **Finding pages writes nothing and keeps the words of the pages in memory.** Each file's words are read
   once and dropped when the file is gone; files added since are read at the next search. They are read a few files at
   a time and made ready in between, while the library is free to save, and what is shown is looked up at the end, so a
-  file deleted meanwhile is not shown. A plain look
+  file deleted meanwhile is not shown. Pages of a file still being added are left out until it is in. A plain look
   through them is quicker than building an index for each letter typed. Opening Search asks with no words, which
   reads the files, so the first letters do not wait. The model takes about 250 MB, so it is loaded only when
   a search finds two pages or fewer by its words, and that search waits for it. Without the
