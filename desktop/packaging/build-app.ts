@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
-	existsSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -12,7 +11,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
-import { electronFramework, sign, turnOffDeveloperSwitches } from "./harden.ts";
+import { lockedElectronIsInstalled } from "./electron-package.ts";
+import { electronFramework, openToEveryoneButChangedByNone, sign, turnOffDeveloperSwitches } from "./harden.ts";
 import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
 import { addListener, setInfo, setUsageDescriptions, speechSources } from "./speech-build.ts";
@@ -46,16 +46,13 @@ function projectVersion(): string {
 
 function electronApp(): string {
 	const electronPackage = path.join(repositoryRoot, "node_modules", "electron");
-	if (!existsSync(path.join(electronPackage, "package.json"))) {
+	if (!lockedElectronIsInstalled(repositoryRoot)) {
 		step("Install the Node packages");
 		run("npm", ["ci"]);
 	}
-	const electron = path.join(electronPackage, "dist", "Electron.app");
-	if (!existsSync(electron)) {
-		step("Unpack Electron");
-		run(process.execPath, [path.join(electronPackage, "install.js")]);
-	}
-	return electron;
+	step("Unpack Electron, unless this version is there already");
+	run(process.execPath, [path.join(electronPackage, "install.js")]);
+	return path.join(electronPackage, "dist", "Electron.app");
 }
 
 function makeWindowApp(edition: Edition, stagedApp: string): void {
@@ -198,6 +195,7 @@ function addPython(resources: string): string {
 		requirements,
 	]);
 	rmSync(path.join(sitePackages, "bin"), { recursive: true, force: true });
+	rmSync(path.join(sitePackages, ".lock"), { force: true });
 
 	step("Copy the tutor's Python code that git tracks");
 	for (const file of trackedFiles(repositoryRoot, "src/gct")) {
@@ -261,6 +259,7 @@ function build(edition: Edition): void {
 
 		step("Turn off Electron's developer switches and sign the app for this Mac");
 		turnOffDeveloperSwitches(electronFramework(stagedApp));
+		openToEveryoneButChangedByNone(stagedApp);
 		sign(stagedApp);
 
 		step("Check the app before it replaces any earlier build");
@@ -298,5 +297,6 @@ if (edition === undefined) {
 	console.error("The app is built on a Mac, for that Mac.");
 	process.exitCode = 1;
 } else {
+	process.umask(0o022);
 	build(edition);
 }

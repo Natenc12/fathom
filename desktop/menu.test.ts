@@ -16,7 +16,7 @@ function titled(template: MenuItemConstructorOptions[], label: string): MenuItem
 
 test("each shortcut the vision's menus teach sends its page command", () => {
 	const sent: Command[] = [];
-	const template = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => sent.push(command), undoElsewhere: () => undefined, showLibrary: () => undefined });
+	const template = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => sent.push(command), undoElsewhere: () => undefined, showLibrary: () => undefined, tellWhatIsSent: () => undefined, tellHowToRemove: () => undefined });
 	const shortcuts: [string, string, Command][] = [
 		["New chat", "CmdOrCtrl+N", "new-chat"],
 		["New class", "Shift+CmdOrCtrl+N", "new-class"],
@@ -43,7 +43,7 @@ test("each shortcut the vision's menus teach sends its page command", () => {
 
 test("Cmd-Z and Edit > Undo ask the page to undo, and undo in the system's own panel when that has the keyboard, and Redo stays the system's", () => {
 	const done: string[] = [];
-	const edit = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => done.push(command), undoElsewhere: () => done.push("in the panel"), showLibrary: () => undefined }).filter((each) => each.label === "Edit");
+	const edit = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => done.push(command), undoElsewhere: () => done.push("in the panel"), showLibrary: () => undefined, tellWhatIsSent: () => undefined, tellHowToRemove: () => undefined }).filter((each) => each.label === "Edit");
 	const undo = titled(edit, "Undo");
 	assert.equal(undo.accelerator, "CmdOrCtrl+Z");
 	const press = undo.click as (item: unknown, focusedWindow: unknown) => void;
@@ -63,15 +63,28 @@ test("Show library in Finder is in the File menu and asks for the library's file
 		showLibrary: () => {
 			asked += 1;
 		},
+		tellWhatIsSent: () => undefined,
+		tellHowToRemove: () => undefined,
 	});
 	const item = titled(template.filter((each) => each.label === "File"), "Show library in Finder");
 	(item.click as () => void)();
 	assert.equal(asked, 1);
 });
 
+test("Help answers what is sent and how to remove everything, and nothing in it is greyed out", () => {
+	const told: string[] = [];
+	const template = menuTemplate({ name: "Fathom", isPackaged: true, send: () => undefined, undoElsewhere: () => undefined, showLibrary: () => undefined, tellWhatIsSent: () => told.push("sent"), tellHowToRemove: () => told.push("remove") });
+	const help = items(template.filter((each) => each.role === "help"));
+	assert.deepEqual(help.map(({ label, enabled }) => [label, enabled]), [["What is sent when I ask?", undefined], ["How do I remove everything?", undefined]]);
+	for (const { click } of help) {
+		(click as () => void)();
+	}
+	assert.deepEqual(told, ["sent", "remove"]);
+});
+
 test("reload and developer tools exist only in a run from the repository, never in the packaged app", () => {
 	const roles = (isPackaged: boolean): unknown[] =>
-		items(menuTemplate({ name: "Fathom", isPackaged, send: () => undefined, undoElsewhere: () => undefined, showLibrary: () => undefined })).map((each) => each.role);
+		items(menuTemplate({ name: "Fathom", isPackaged, send: () => undefined, undoElsewhere: () => undefined, showLibrary: () => undefined, tellWhatIsSent: () => undefined, tellHowToRemove: () => undefined })).map((each) => each.role);
 	assert.ok(roles(false).includes("toggleDevTools") && roles(false).includes("reload"));
 	assert.equal(roles(true).includes("toggleDevTools"), false);
 	assert.equal(roles(true).includes("reload"), false);

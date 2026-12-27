@@ -11,7 +11,7 @@ Claude answers for the eval.
 
 ## How it connects
 
-- The Grounder, the study guide, the worked examples and the review code all call `generate`. None
+- The Grounder, Guide me, the worked examples and the review code all call `generate`. None
   of them knows which implementation answered.
 - The Terminal command and the helper choose the implementation from the provider setting, and an
   unset setting means Claude, except in a git worktree.
@@ -64,13 +64,19 @@ Claude answers for the eval.
   the Agent SDK gives it five seconds to leave by itself, then ends it. An answer that has already
   arrived is kept. A test runs the real program against a server that never answers and checks that
   no program is left. The stand-in and the recorded replies need no stop.
-- **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
+- **What Claude is doing is told while it answers.** The program passes on each piece of a reply as it
+  comes. The link tells whoever asked only a sign, each time it changes: Claude is thinking, is writing, is
+  busy, cannot be reached, or is being asked again after another problem. The words stay here until the answer is whole, because an answer is checked before
+  it is shown. The option is added after the request that recorded replies are matched on, and what
+  Claude is sent is the same with it.
+- **Time limit and failure kinds.** A request ends after two minutes in which nothing came, and after five
+  minutes in all, so an answer that is still coming is not cut off. Rate limits, server errors and
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
   refusal, and the helper marks it with its own kind so the window can offer to sign in. The Claude
   program keeps trying by itself and reports each failed try. Four in a row with no reply from any
   server end the request with an error about the connection, which is not retried, so asking offline
-  does not wait out the limit. If the limit passes and the last failed try found Claude busy, the
-  error says that instead. A provider's batch and token limits belong inside this layer, not in the
+  does not wait out the limit. If two minutes pass in silence and the last failed try found Claude busy, the
+  error says that instead. A request ended at five minutes is not retried, busy or not. A provider's batch and token limits belong inside this layer, not in the
   pipeline above it.
 - **The stand-in is for tests and the free path.** It answers by quoting sentences from the top
   passages that share words with the question. It does not understand them. Tests use it by default.
