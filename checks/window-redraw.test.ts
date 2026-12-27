@@ -5823,6 +5823,32 @@ test("next question: a change typed, pasted over or put in with an input method 
 	}),
 );
 
+test("next question: when the answer before it fails while a third chat is open, its own chat opens with the card and Ask again in sight, also from a place far above", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const own = byText(".chat-row", "Why does infiltration slow down");
+		const opened = `${own}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length >= 12`;
+		await page.evaluate("tutor.ask = () => new Promise((settle) => { window.__fail = () => { settle({ shown: 'problem', message: 'Claude is busy.' }); }; })");
+		await openChat(page, 12);
+		await sendQuestion(page);
+		await page.click(own);
+		await page.waitFor(opened);
+		await page.click(questionBox);
+		await page.type("And downstream?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${waitingLine} !== null`);
+		await page.wait(100);
+		assert.equal(await scrollChatTo(page, 300), 300);
+		await page.click(`document.querySelector('.class [aria-label^="New chat"]')`);
+		await page.waitFor("document.querySelectorAll('.replies > li').length === 0");
+		await page.evaluate("window.__fail()");
+		await page.waitFor(`${waitingLine} === null`);
+		await page.click(own);
+		await page.waitFor(opened);
+		await page.wait(300);
+		assert.deepEqual(await page.evaluate(`(() => { const card = [...document.querySelectorAll(".replies > li")].at(-1); const again = card.querySelector(".again-button").getBoundingClientRect(); return [card.querySelector(".question").textContent, again.top >= ${q("#scroll")}.getBoundingClientRect().top, again.bottom <= ${q(".composer .box")}.getBoundingClientRect().top]; })()`), ["And downstream?", true, true]);
+	}),
+);
+
 test("next question: a double click on Send next only makes it wait, Don’t send yet takes it back, and a double click on Stop stops the answer and not the question that then goes", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		const middle = (selector: string): Promise<[number, number]> => page.evaluate(`(() => { const r = ${q(selector)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);

@@ -1467,7 +1467,7 @@ const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home"
 
 function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message: Message | undefined) => () => void {
 	let left = new Map<string, { message: number; past: number }>();
-	let unseen = new Map<string, NonNullable<Workspace["asking"]>>();
+	let unseen = new Map<string, { className: string; guide?: number | undefined }>();
 	let turn = 0;
 	const questionsShown = new WeakSet();
 	const messageTops = (): number[] => [...root.querySelectorAll(".replies > li")].map((each) => each.offsetTop ?? 0);
@@ -1496,6 +1496,12 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			const tops = messageTops();
 			const reading = tops.findLastIndex((top) => top <= leaving);
 			left.set(from, { message: reading, past: leaving - (tops[reading] ?? 0) });
+		}
+		for (const card of now.failedAsks.filter(({ id }) => before.failedAsks.every((each) => each.id !== id))) {
+			const place = askPlace(card.className, card.conversation ?? -(card.newChat ?? 0));
+			if (place !== to) {
+				unseen.set(place, { className: card.className });
+			}
 		}
 		const answeredIn = answered && answeredPlace(before, message, now, answered);
 		if (answered !== undefined && answeredIn !== undefined && answeredIn !== to) {

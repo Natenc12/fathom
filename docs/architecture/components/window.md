@@ -171,8 +171,8 @@ it needs and draws what comes back.
   Words not sent yet show in every chat of the class; the picks do not go with them. The words of a
   question that waits for another chat are the exception: the box shows that question's files with them,
   without a ×, until it has gone. A quit keeps the words with the files the box names, and both come back
-  on the new chat the class opens on. If Fathom was also closed on another question, that one is then on
-  its card in its own chat and gets none of those files.
+  on the new chat the class opens on. A question or practice problem Fathom was closed on besides them is
+  then on a card in its own chat, with its own files and none of those.
   Picks without words are not kept, but a guide keeps the files it is on.
   A question asked from Search, or asked or guided from the Map, searches all files and leaves the picks
   alone. Search's row says "about all files" when the open chat has some. If such a question is stopped
@@ -401,7 +401,9 @@ it needs and draws what comes back.
   question's own chat, with the words, the mode and the files in the box and the cursor where it was. A mode changed in another
   class opens that chat in its own class only, for when the student goes back. If the answer fails or a picked file is deleted
   meanwhile, the chat on show stays, the question is on a card in its own chat with Ask again, and the notice says so.
-  A renamed class keeps it. A quit keeps the words, unsent, also those on that card. While a file deleted in its class can still be brought back, it waits on, so
+  That chat then opens with the card in sight.
+  A renamed class keeps it. A quit keeps the words, unsent. If the box is empty, those on
+  the last such card come back in it instead; otherwise only one question on a card is kept at most. While a file deleted in its class can still be brought back, it waits on, so
   that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is
   ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in
   another. For the length of a double click after that, Stop does nothing, and nor does the microphone
@@ -441,9 +443,9 @@ it needs and draws what comes back.
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. One question
-  is kept at most, and the one being asked comes first. A Guide me question whose first step had not come starts again from it. If other words were typed in
-  that class's box while it was being answered, they stay there, and the question is on its own card
-  with Ask again, as one that failed. If the person has already opened a class when the question comes
+  is kept at most, and the one being asked comes first. A Guide me question whose first step had not come starts again from it. If other words were left in
+  that class's box, the class opens on a new chat with them, a notice says that the question or practice
+  problem was not finished, and it is on a card with Ask again in its own chat, as one that failed. If the person has already opened a class when the question comes
   back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
@@ -457,7 +459,7 @@ it needs and draws what comes back.
   last time is asked for once, when the classes are first shown, and a class just made does not keep
   it away. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
-  box. The reminder says which button to press. If the chat fails to open at startup, Fathom
+  box. When other words are there, it is on a card as told above; otherwise its chat opens with a reminder. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure
   leaves the reminder for the next start. It follows a moved chat and survives Undo. It clears
   when the chat opens on Ask, the person chooses a different chat in that class or the library

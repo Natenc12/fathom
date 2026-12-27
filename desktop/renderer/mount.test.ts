@@ -1265,7 +1265,15 @@ test("quit while Claude answered: a question on its own card stays saved while o
 			const open = started(false, { ...opening, drafts: { [given.hydrology]: "And quick flow?" } });
 			open.dispatch({ kind: "home" });
 			open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation, question: "What is base flow?", mode: "answer", files: [] } });
-			const chat = open.sent.find((each) => each.call === "showConversation");
+			assert.equal((open.root.querySelector("textarea[name=question]") ?? open.root.querySelector('[name="question"]'))?.value, "And quick flow?");
+			if (conversation === null) {
+				const row = open.root.querySelectorAll("button").find((each) => each.getAttribute("aria-label")?.startsWith("Chat: What is base flow?"));
+				assert.ok(row);
+				row.fire("click");
+			} else {
+				open.dispatch({ kind: "chat", className: given.hydrology, conversation });
+			}
+			const chat = open.sent.findLast((each) => each.call === "showConversation");
 			if (chat !== undefined) {
 				open.dispatch({ kind: "shown", className: given.hydrology, ticket: chat.ticket, view: given.hydrologyConversation1 });
 			}
