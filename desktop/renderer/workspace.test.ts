@@ -8437,6 +8437,18 @@ function withoutNotes(start: Workspace): { workspace: Workspace; requests: Reque
 	return run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } });
 }
 
+test("a renamed file has its new name in the open chat too when another class has a file of the old name, and an answer that cites the other class's file keeps that name", () => {
+	const classes = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === medieval ? { ...each, files: [...each.files, { ...fieldNotes, id: "d-other", filename: given.notesPage3.file }] } : each)) : [];
+	const both = run(loaded, { kind: "classes", view: { shown: "classes", classes } }, { kind: "pick", className: given.hydrology }, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const cites = (documentId: string): (string | undefined)[] => {
+		assert.ok(given.page3.shown === "source");
+		const seen = run(both, { kind: "peeked", view: { ...given.page3, documentId } }).workspace;
+		const renamed = run(seen, { kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: "week 1.pdf" } }).workspace;
+		return [renamed.talks[given.hydrology]?.replies[0]?.reply.citations.find((each) => each.passageId === given.notesPage3.passageId)?.file];
+	};
+	assert.deepEqual([cites(notesId), cites("d-other")], [["week 1.pdf"], [given.notesPage3.file]]);
+});
+
 test("an answer that cited a deleted file keeps that file's name, in its open source too, when a new file of the same name is renamed", () => {
 	const answered = withSources();
 	const [first] = cites(view(answered));
@@ -12545,10 +12557,10 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 	const reviewAdd: Message = { kind: "review", message: { kind: "add", className: given.hydrology, passageId } };
 	const toReview = run(inHydrology, { kind: "asked", view: given.answered(given.grounded, 4) }, reviewAdd).workspace;
 	const tryStopped: Message = { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "cancelled" } };
-	const addStopped: Message = { kind: "review", message: { kind: "added", passageId, view: { shown: "cancelled" } } };
+	const addStopped: Message = { kind: "review", message: { kind: "added", className: given.hydrology, passageId, view: { shown: "cancelled" } } };
 	const works: [Workspace, Message, string, Message, string][] = [
 		[trying, { kind: "stopTry", reply: 0 }, "Fathom could not stop checking your answer. Press Stop checking to try again.", tryStopped, "Stopped. Your answer was not checked."],
-		[toReview, { kind: "review", message: { kind: "stopAdd", passageId, reply: 0 } }, "Fathom could not stop adding to Review. Press Stop adding to Review to try again.", addStopped, "Stopped. Nothing was added to Review."],
+		[toReview, { kind: "review", message: { kind: "stopAdd", className: given.hydrology, passageId, reply: 0 } }, "Fathom could not stop adding to Review. Press Stop adding to Review to try again.", addStopped, "Stopped. Nothing was added to Review."],
 		[asking, { kind: "stopAsk" }, "Fathom could not stop answering. Press Stop to try again.", answered, "Answer ready."],
 		[asking, { kind: "stopAsk" }, "Fathom could not stop answering. Press Stop to try again.", cancelled, "Stopped. Your question is back in the message box."],
 		[adding, { kind: "stop" }, "Fathom could not stop adding files. Press Stop adding to try again.", { kind: "imported", view: { shown: "problem", message: "The disk is full." } }, ""],
@@ -12584,10 +12596,10 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 	const deletesFile: Message = { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-1", filename: "notes.pdf" } };
 	const twoExamples = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "asked", view: given.answered(given.solvedExample, 4) }, deletesFile).workspace;
 	const endsCheck = (reply: number): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply, view: { shown: "cancelled" } });
-	const endsAdd = (each: string): Message => ({ kind: "review", message: { kind: "added", passageId: each, view: { shown: "cancelled" } } });
+	const endsAdd = (each: string): Message => ({ kind: "review", message: { kind: "added", className: given.hydrology, passageId: each, view: { shown: "cancelled" } } });
 	const pairs: [Message[], Message, Message, string][] = [
 		[[0, 1].flatMap((reply): Message[] => [{ kind: "workOut", reply }, { kind: "check", reply, answer: "0.2 million" }, { kind: "stopTry", reply }]), endsCheck(0), endsCheck(1), "Stopped. Your answer was not checked."],
-		[["p-1", "p-2"].flatMap((each, reply): Message[] => [{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: each } }, { kind: "review", message: { kind: "stopAdd", passageId: each, reply } }]), endsAdd("p-1"), endsAdd("p-2"), "Stopped. Nothing was added to Review."],
+		[["p-1", "p-2"].flatMap((each, reply): Message[] => [{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: each } }, { kind: "review", message: { kind: "stopAdd", className: given.hydrology, passageId: each, reply } }]), endsAdd("p-1"), endsAdd("p-2"), "Stopped. Nothing was added to Review."],
 	];
 	for (const [starts, first, second, words] of pairs) {
 		const started = run(twoExamples, ...starts);

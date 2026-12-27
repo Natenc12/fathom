@@ -349,7 +349,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		startReview: { kind: "review", message: { kind: "started", ticket: 6, view: refused } },
 		checkReview: { kind: "review", message: { kind: "graded", ticket: 6, view: refused } },
 		moreReview: { kind: "review", message: { kind: "more", ticket: 6, view: refused } },
-		addReview: { kind: "review", message: { kind: "added", passageId: "p1", view: refused } },
+		addReview: { kind: "review", message: { kind: "added", className: "Hydrology", passageId: "p1", view: refused } },
 		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
 		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
 		stopReview: { kind: "stopRefused", request: { call: "stopReview", className: "Hydrology", work: "check" } },
