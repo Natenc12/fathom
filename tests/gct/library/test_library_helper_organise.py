@@ -26,7 +26,7 @@ from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
 from gct.library import Library, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
-from gct.library.store import Exchange, SavedCitation
+from gct.library.store import Exchange, MadeUp, SavedCitation
 from gct.providers import active
 from gct.providers.standin import StandInGeneration
 from gct.search import meaning, model
@@ -34,6 +34,12 @@ from gct.search import meaning, model
 Reply = dict[str, object]
 PAGES = ["Hydrology studies\nhow water   moves.", "Base flow is fed by groundwater."]
 LONG_PAGE = "word " * 100
+EXAMPLE = {
+    "kind": "practice",
+    "problem": {"text": "Find the base flow.", "labels": []},
+    "steps": [],
+    "answer": {"text": "2 cubic metres a second.", "labels": []},
+}
 ASKED = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
 FILE_GONE = (
@@ -132,6 +138,7 @@ def test_every_new_operation_is_listed(
         "page",
         "rename-file",
         "stop-import",
+        "stop-ask",
     } <= set(listed.split(", "))
 
 
@@ -251,6 +258,36 @@ def test_conversations_carry_the_newest_question_time_and_a_title_or_null(
         (1, "What is base flow?", "2026-12-06T12:09:00+00:00", None),
         (2, "What is a gauge?", "2026-12-06T12:03:00+00:00", "Gauges"),
     ]
+
+
+def test_the_questions_of_every_class_come_with_their_chat_and_reply_and_without_made_up_problems(
+    request_: Callable[..., Reply], path: Path, seeded: dict[str, str]
+):
+    with Library(path) as library:
+        hydrology, geology = (
+            next(each for each in library.list_classes() if each.name == name)
+            for name in ("Hydrology", "Geology")
+        )
+        made_up = replace(
+            _exchange("base flow", 10), state=MadeUp.MADE_UP, example=json.dumps(EXAMPLE)
+        )
+        library.save_exchange(hydrology.id, made_up, conversation=1)
+        library.save_exchange(hydrology.id, _exchange("And in winter?", 11), conversation=1)
+        library.save_exchange(geology.id, _exchange("What is a fault?", 12), conversation=None)
+
+    asked = _ok(request_("questions"))["questions"]
+
+    assert [
+        (each["class"], each["conversation"], each["reply"], each["question"]) for each in asked
+    ] == [
+        ("Geology", 1, 1, "What is a fault?"),
+        ("Hydrology", 1, 1, "What is base flow?"),
+        ("Hydrology", 1, 2, "And recharge?"),
+        ("Hydrology", 1, 4, "And in winter?"),
+        ("Hydrology", 2, 1, "What is a gauge?"),
+    ]
+    shown = _ok(request_("show", **{"class": "Hydrology", "number": 1}))["exchanges"]
+    assert shown[3]["question"] == "And in winter?"
 
 
 def test_renaming_a_class_replies_with_the_trimmed_name_and_a_blank_one_is_refused(
@@ -440,7 +477,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         imported.append(file.name)
         first_running.set()
         release.wait(30)
-        return True, f"Imported {file.name} (1 page).", "1 page"
+        return True, f"Added {file.name} (1 page).", "1 page"
 
     monkeypatch.setattr(cli, "_import_one", import_a_file)
 
@@ -465,7 +502,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         "class": "Hydrology",
         "stopped": True,
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf (1 page)."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf (1 page)."},
             {"file": "b.pdf", "imported": False, "message": NOT_STARTED},
             {"file": "c.pdf", "imported": False, "message": NOT_STARTED},
         ],
@@ -484,7 +521,7 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     monkeypatch.setattr(
         cli,
         "_import_one",
-        lambda library, target, file, **_: (True, f"Imported {file.name}.", "1 page"),
+        lambda library, target, file, **_: (True, f"Added {file.name}.", "1 page"),
     )
 
     lines.put(_line(7, "import", **{"class": "Hydrology", "files": ["a.pdf", "b.pdf"]}))
@@ -496,8 +533,8 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     assert reply["result"] == {
         "class": "Hydrology",
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf."},
-            {"file": "b.pdf", "imported": True, "message": "Imported b.pdf."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf."},
+            {"file": "b.pdf", "imported": True, "message": "Added b.pdf."},
         ],
     }
 
@@ -575,6 +612,50 @@ def test_stopping_within_one_file_abandons_it_unsaved_and_lists_it_with_the_file
     with Library(path) as library:
         [hydrology] = library.list_classes()
         assert [each.filename for each in library.list_documents(hydrology.id)] == ["a.pdf"]
+
+
+@pytest.mark.parametrize("at", ["looking for it", "reading it"])
+def test_stop_works_while_a_file_is_still_on_its_way_to_this_mac(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    helper, lines, written, thread = _serve(path)
+    waiting, arrived = threading.Event(), threading.Event()
+
+    chosen = _a_file(tmp_path, "a.pdf")
+    slow, step = (importer, "_contents") if at == "reading it" else (Path, "exists")
+    at_once = getattr(slow, step)
+
+    def on_its_way(file: Path) -> object:
+        if file == chosen:
+            waiting.set()
+            assert arrived.wait(60)
+        return at_once(file)
+
+    monkeypatch.setattr(slow, step, on_its_way)
+    lines.put(
+        _line(
+            "import-1",
+            "import",
+            **{"class": "Hydrology", "files": [str(chosen)]},
+        )
+    )
+    assert waiting.wait(30)
+    lines.put(_line("stop-1", "stop-import", target="import-1"))
+    lines.put(_line("add-1", "add-class", name="Biology"))
+    lines.put(None)
+    thread.join(20)
+    ended = not thread.is_alive()
+    arrived.set()
+    thread.join(60)
+
+    assert ended
+    replies = {each["id"]: each for each in written if each["type"] == "reply"}
+    assert replies["import-1"]["result"]["stopped"] is True
+    [outcome] = replies["import-1"]["result"]["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    assert replies["add-1"]["ok"] is True
 
 
 def _citing_the_file(path: Path) -> tuple[str, str]:
@@ -656,6 +737,16 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         attempt("Other")
         == "A file called 'Other.pdf' is already in this class; choose another name."
     )
+    _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "\u00e9.pdf"}))
+    other = next(
+        each["id"]
+        for cls in _ok(request_("list"))["classes"]
+        for each in cls["files"]
+        if each["filename"] == "other.pdf"
+    )
+    for alike in ("e\u0301.pdf", "\u00c9.pdf"):
+        refused = request_("rename-file", **{"class": "Hydrology", "file": other, "name": alike})
+        assert "is already in this class" in str(refused["error"])
     assert "slashes" in attempt("a/b.pdf")
     assert attempt("x.pdf", "Geology") == FILE_GONE
     assert request_("rename-file", **{"class": "Hydrology", "file": notes})["ok"] is False
@@ -1059,3 +1150,28 @@ def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(
     _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "Week 1.pdf"}))
 
     assert cited() == {"Week 1.pdf": 1, "other.pdf": 0}
+
+
+def test_a_file_being_made_ready_says_how_far_it_is(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    class Embeds:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            return np.ones((len(texts), model.DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning, "load_model", Embeds)
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    file = _written_pdf(tmp_path / "long.pdf", pictures.PAGES_PER_STEP * 4)
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": [str(file)]}))
+
+    steps = [each for each in map(json.loads, written) if each["type"] == "progress"]
+    kinds = [each["step"] for each in steps]
+    ready = [each["percent"] for each in steps if each["step"] == "ready"]
+    assert kinds == sorted(kinds, key=["started", "read", "ready", "finished"].index)
+    assert ready == sorted(set(ready))
+    assert (ready[-1], 50 in ready) == (100, True)
+    assert len([each for each in ready if each < 50]) >= 3
+    assert len([each for each in ready if each > 50]) >= 3

@@ -466,10 +466,10 @@ def test_an_open_that_began_in_the_old_place_follows_the_library(
     make(old, "Hydrology")
     new.parent.mkdir(parents=True)
 
-    def opened(path: Path, *, create: bool) -> Library:
+    def opened(path: Path, *, create: bool, timeout: float) -> Library:
         if path == old and fails:
             old.rename(new)
-        library = Library(path, create=create)
+        library = Library(path, create=create, timeout=timeout)
         if path == old:
             old.rename(new)
         return library
@@ -919,18 +919,21 @@ def test_a_clean_up_goes_behind_waiting_requests_and_quitting_ends_it(
     make(new, "Hydrology")
     lines: queue.Queue[bytes | None] = queue.Queue()
     sent: queue.Queue[str] = queue.Queue()
-    both_sent, checking = threading.Event(), threading.Event()
+    both_sent, stepped_aside, checking = (threading.Event() for _ in range(3))
     seen: list[str] = []
     real = Library.list_classes
 
     def listed(library: Library) -> object:
         assert both_sent.wait(60)
+        if seen:
+            assert stepped_aside.wait(20)
         seen.append("list")
         return real(library)
 
     def cleaned(now: datetime, stop: Callable[[], bool]) -> bool:
         if stop():
             seen.append("someone waits")
+            stepped_aside.set()
             return False
         checking.set()
         deadline = time.monotonic() + 60
