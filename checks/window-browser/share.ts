@@ -1,5 +1,5 @@
 import { test as runTest, type TestContext } from "node:test";
-import { alwaysOnAMac, whatOnlyAMacShows } from "../parts.ts";
+import { alwaysOnAMac, whatLinuxShowsToo, whatOnlyAMacShows } from "../parts.ts";
 import { slowChecks, usualSeconds } from "./slow-checks.ts";
 
 export const secondsOf = (name: string): number => slowChecks.find(([start]) => name.startsWith(start))?.[1] ?? usualSeconds;
@@ -35,12 +35,12 @@ export function needsAMac(file: string, name: string, run: string): boolean {
 
 const share = process.env["FATHOM_WINDOW_SHARE"] ?? "1/1";
 
-const onAMac = share.startsWith(whatOnlyAMacShows);
+const kind = [whatOnlyAMacShows, whatLinuxShowsToo].find((each) => share.startsWith(each));
 
-const isMine = dealer(onAMac ? share.slice(whatOnlyAMacShows.length) : share);
+const isMine = dealer(share.slice(kind?.length ?? 0));
 
 export function test(name: string, options: { skip: string | false }, run: (t: TestContext) => Promise<void> | void): void {
-	if (onAMac && !needsAMac(process.argv[1] ?? "", name, String(run))) {
+	if (kind !== undefined && needsAMac(process.argv[1] ?? "", name, String(run)) !== (kind === whatOnlyAMacShows)) {
 		return;
 	}
 	if (isMine(secondsOf(name))) {
