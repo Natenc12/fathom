@@ -1346,7 +1346,7 @@ function partlyRead(now: Workspace, className: string, imports: Importing[]): Ch
 	const steps = imports.flatMap((each) => each.steps);
 	const files = filesOf(now, className);
 	const rows = steps.flatMap((step) => (step.step === "finished" ? files.filter((file) => file.id === step.partlyRead).map((file) => fileRow("partly", file.filename, step.message)) : []));
-	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages Fathom cannot search" }, ...rows));
+	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files Fathom could read only in part" }, ...rows));
 }
 
 function typeOf(filename: string): string {

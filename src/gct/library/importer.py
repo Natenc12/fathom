@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
+from gct.ingest.equations import UNREAD
 from gct.ingest.parse import (
     MOST_TEXT,
     MOST_TEXT_ON_A_PAGE,
@@ -85,6 +86,7 @@ class Imported:
     already_in_class: bool
     unreadable: tuple[int, ...] = ()
     cut_short: tuple[int, ...] = ()
+    unread_equations: tuple[int, ...] = ()
     unsearchable: int = 0
     reads_differently_now: bool = False
 
@@ -106,6 +108,8 @@ class Imported:
             added = f"{added} {_could_not_be_read(self.unreadable, kind.unit)}"
         if self.cut_short:
             added = f"{added} {_read_only_in_part(self.cut_short, kind.unit)}"
+        if self.unread_equations:
+            added = f"{added} {_hold_unread_equations(self.unread_equations, kind.unit)}"
         if not self.unsearchable:
             return added
         cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
@@ -136,6 +140,17 @@ def _read_only_in_part(pages: tuple[int, ...], unit: str) -> str:
     return (
         f"{_named(pages, unit)} could be read only in part, so some of {whose} words are not "
         "searchable."
+    )
+
+
+def _hold_unread_equations(pages: tuple[int, ...], unit: str) -> str:
+    one = len(pages) == 1
+    has, them, their = (
+        ("has an equation", "it", "its") if one else ("have equations", "them", "their")
+    )
+    return (
+        f"{_named(pages, unit)} {has} Fathom cannot read, so answers cannot use {them}. "
+        f"You see {UNREAD} in {their} place."
     )
 
 
@@ -327,6 +342,9 @@ def _import(
         saved.already_in_class,
         unreadable=tuple(page for page in broken if page not in with_text),
         cut_short=tuple(page for page in broken if page in with_text),
+        unread_equations=tuple(
+            unit.page_or_slide for unit in texts if is_slide_deck(name) and UNREAD in unit.text
+        ),
     )
     if not saved.already_in_class:
         try:
