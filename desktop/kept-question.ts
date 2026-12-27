@@ -372,7 +372,7 @@ function parted({ askedAt, ...question }: Saved): { askedAt: string; question: K
 async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {
 	const { askedAt, question } = parted(saved);
 	const wholeSecond = Math.floor(Date.parse(askedAt) / 1000) * 1000;
-	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question && Date.parse(at) >= wholeSecond;
+	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question.toWellFormed() && Date.parse(at) >= wholeSecond;
 	const { className, conversation } = question;
 	if (conversation === null) {
 		const listed = await chats.listConversations(className);
