@@ -56,7 +56,7 @@ _STOPS = frozenset(".,:;!?")
 _FROM_THE_LEFT = frozenset(("left", "digit"))
 _UNITS = frozenset("%٪‰°")
 _YEHS_READ_AS_MARKS = frozenset("\u064b\u064c")
-_STRETCH = "\u0640"
+STRETCH = "\u0640"
 _LATIN_SIGNS = frozenset("∞∅∂∇∆′″")
 _BOUNDS = ("right", "wide")
 _OPENS = frozenset(_OPENING)
@@ -220,7 +220,7 @@ def _bare(text: str) -> str:
     return "".join(
         letter
         for letter in unicodedata.normalize("NFKC", text)
-        if not unicodedata.combining(letter) and letter != _STRETCH
+        if not unicodedata.combining(letter) and letter != STRETCH
     )
 
 
@@ -788,9 +788,7 @@ def _is_loose(token: _Token, before: _Token | None, after: Sequence[_Token]) -> 
             return True
         return after[0].text in (_CLOSING if token.is_settled else _CLOSES)
     return (
-        token.text == _STRETCH
-        and before is not None
-        and any(each.kind == "right" for each in after)
+        token.text == STRETCH and before is not None and any(each.kind == "right" for each in after)
     )
 
 

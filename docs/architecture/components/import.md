@@ -51,7 +51,9 @@ pictures of pages and slides for the window.
   an equation or ink as several versions in one wrapper, which python-pptx skips. The reader and the
   slide's picture use the first version that holds a shape python-pptx can open, never two, so its
   words appear once. A newer chart opens but cannot be read, so it is drawn as the grey "Diagram" box,
-  even when PowerPoint kept a picture of it. Ink itself is left out, because python-pptx fails on it.
+  even when PowerPoint kept a picture of it. A chart in 3D, a pie of pie, a stock chart and a surface
+  are read like the flat kind, a value that is no number is left blank, and a damaged series is left
+  out. Ink itself is left out, because python-pptx fails on it.
   An equation is read as one line, `Q = −KA(dh/dl)`, and drawn as that line. Brackets are added wherever
   the line could be read another way: a fraction, a stack of lines and a matrix go without them only
   when alone on their line, and cases that open with a brace get one that closes them, `{1; 2}+1`. An
@@ -97,7 +99,8 @@ pictures of pages and slides for the window.
     names, and a sign such as `+`, `=`, `<` or `√`) is not in the new text, or the new text holds a number
     of two or more digits that the old one does not. Pages with stacked fractions mostly fall here;
   - the page has over 50,000 letters or 1,000 on one line, or PDFium cannot read it or gives less than
-    half of it;
+    three quarters of it, or gives other words, as it can in a damaged file;
+  - some page of the file could not be read, or only in part;
   - reading it again takes over 2 seconds of work or ends the process. After three such pages, or after a
     minute and a quarter of a second for each page, ten minutes at most, the pages left keep their old
     text too. The file is always added.
@@ -136,11 +139,13 @@ pictures of pages and slides for the window.
   blank page passes, and so does a page that is only written carelessly. A page the file lists but no
   longer holds, as after a download with a hole in it, is counted and named the same way, up to the 2,000
   pages a file may have. Where such a hole makes pypdf read the next piece of the file in place of the
-  lost one, the import leaves it out, so no page gets another page's words. When some words of a damaged page were read they are kept, and the message says that the page
-  could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
-  it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
-  passes a limit. pypdf also reports some plain damage, such as a broken font table, as a passed limit; that
-  costs only its page, as does a page packed in a way this copy of pypdf cannot unpack.
+  lost one, the import leaves it out, so a lost page does not get the next page's words. A hole that
+  starts inside one page and ends inside the next can still join the two. When some words of a damaged
+  page were read they are kept, and the message says that the page could be read only in part. Nothing
+  about it is stored: opened later, such a page says that no text was found and that it may be a scan, a
+  picture or damaged. A file with no page to read is refused, and so is one that passes a limit. pypdf
+  also reports some plain damage, such as a broken font table, as a passed limit; that costs only its
+  page, as does a page packed in a way this copy of pypdf cannot unpack.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact

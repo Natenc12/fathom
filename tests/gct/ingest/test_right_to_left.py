@@ -497,16 +497,41 @@ def test_a_page_never_gets_the_words_of_another_page(mine, other):
     assert list(with_right_to_left(snapshot, [unit])) == [unit]
 
 
-def test_a_page_read_only_in_part_stays_marked_as_such():
-    whole = parse_file(FileSnapshot("page.pdf", data := pdf(HEBREW)))
-    marker = ParsedUnit("", "page.pdf", 1)
+def test_a_file_with_an_unread_page_keeps_its_first_text():
+    writer = PdfWriter(clone_from=BytesIO(pdf(HEBREW, HEBREW, HEBREW)))
+    broken = StreamObject()
+    broken.set_data(b"no such packing")
+    broken[NameObject("/Filter")] = NameObject("/FlateDecode")
+    writer.pages[1][NameObject("/Contents")] = writer._add_object(broken)
+    writer.write(damaged := BytesIO())
+    snapshot = FileSnapshot("page.pdf", damaged.getvalue())
+    first = parse_file(snapshot)
+    assert any(unit.unreadable for unit in first)
     reading = Reader()
     try:
-        units = reading._with_right_to_left(FileSnapshot("page.pdf", data), [marker, *whole], None)
+        assert reading.read(snapshot, lambda *_: None) == first
     finally:
         reading.stop()
-    assert units[0] == marker
-    assert [unit.text for unit in units[1:]] == read(data)
+
+
+def test_strokes_that_stretch_a_line_are_not_letters_that_get_lost(monkeypatch):
+    words = said(ARABIC[0]).split()
+    stretched = ParsedUnit(" ".join(f"{word[:1]}{'ـ' * 9}{word[1:]}" for word in words), "", 1)
+    again = right_to_left.Reading([(c, 0) for c in " ".join(reversed(words))], [])
+    monkeypatch.setattr(parse, "in_reading_order", lambda *_: again)
+    [found] = with_right_to_left(FileSnapshot("page.pdf", pdf(ARABIC)), [stretched])
+    assert found.text == again.text
+
+
+def test_a_page_keeps_its_text_when_letters_would_be_lost(monkeypatch):
+    words = said(HEBREW[0]).split()
+    snapshot = FileSnapshot("page.pdf", pdf(HEBREW))
+    unit = ParsedUnit(" ".join(words), "page.pdf", 1)
+    for kept, changes in ((5, False), (7, True)):
+        again = right_to_left.Reading([(c, 0) for c in " ".join(words[:kept][::-1])], [])
+        monkeypatch.setattr(parse, "in_reading_order", lambda *_, again=again: again)
+        [found] = with_right_to_left(snapshot, [unit])
+        assert (found != unit) == changes
 
 
 @pytest.mark.parametrize(
@@ -514,7 +539,11 @@ def test_a_page_read_only_in_part_stays_marked_as_such():
     [
         ("הסכום ידוע 1 + 2 = 3 תמיד", "הסכום תמיד 3 = 2 + 1 ידוע", True),
         ("הסכום ידוע 1 + 2 = 3 תמיד", "הסכום תמיד 1+2=3 ידוע", False),
-        ("כתובת www.a.org/x=1&y=2 של אתר האוניברסיטה כאן", "כאן כתובת אתר של האוניברסיטה", False),
+        (
+            "כתובת www.a.il/x=1 של אתר האוניברסיטה העברית בירושלים כאן",
+            "כאן בירושלים העברית כתובת אתר של האוניברסיטה",
+            False,
+        ),
         ("החלק 12 345 מהכל", "מהכל החלק 31425", True),
         ("בשנת 9102 למדנו", "למדנו בשנת 2019", False),
     ],

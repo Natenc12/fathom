@@ -13,7 +13,13 @@ export const partsOnLinux: readonly string[] = shared("redraw", 2);
 
 export const windowPartsOnAMac: readonly string[] = shared("windows", 3);
 
-export const partsOnAMac: readonly string[] = [...windowPartsOnAMac, "programs", "rest"];
+export const programs = "programs";
+
+export const rest = "rest";
+
+export const redrawPartsOnAMac: readonly string[] = [...windowPartsOnAMac, rest];
+
+export const partsOnAMac: readonly string[] = [...redrawPartsOnAMac, programs];
 
 export const whatOnlyAMacShows = "mac ";
 
@@ -23,7 +29,7 @@ export const parts: readonly string[] = [...partsOnLinux, ...partsOnAMac];
 
 export interface Part {
 	files: readonly string[];
-	share?: string;
+	shareOf: (file: string) => string;
 }
 
 function testsWithoutAWindow(root: string): string[] {
@@ -40,9 +46,10 @@ const sideBySide = 4;
 const processorsThatKeepsBusy = 2;
 
 export function sharesSideBySide(file: string, idleProcessors: number, share = "1/1"): string[] {
-	const [, onAMac = "", mine = "", of = ""] = /^(\D*)(\d+)\/(\d+)$/.exec(share) ?? [];
-	const more = windowChecks.includes(file) && idleProcessors > processorsThatKeepsBusy ? sideBySide : 1;
-	return Array.from({ length: more }, (_, before) => `${onAMac}${String(Number(mine) + before * Number(of))}/${String(Number(of) * more)}`);
+	if (!windowChecks.includes(file) || idleProcessors <= processorsThatKeepsBusy) {
+		return [share];
+	}
+	return Array.from({ length: sideBySide }, (_, before) => `${share},${String(before + 1)}/${String(sideBySide)}`);
 }
 
 export function partCalled(name: string, root: string): Part {
@@ -50,11 +57,21 @@ export function partCalled(name: string, root: string): Part {
 		throw new Error(`There is no part "${name}" of the tests. The parts are ${parts.join(", ")}.`);
 	}
 	const share = (among: readonly string[]): string => `${String(among.indexOf(name) + 1)}/${String(among.length)}`;
-	if (partsOnLinux.includes(name)) {
-		return { files: [redraw], share: share(partsOnLinux) };
+	const onLinux = partsOnLinux.includes(name);
+	const shareOf = (file: string): string => {
+		if (!windowChecks.includes(file)) {
+			return "1/1";
+		}
+		return onLinux ? share(partsOnLinux) : `${whatOnlyAMacShows}${share(file === layout ? windowPartsOnAMac : redrawPartsOnAMac)}`;
+	};
+	if (onLinux) {
+		return { files: [redraw], shareOf };
 	}
 	if (windowPartsOnAMac.includes(name)) {
-		return { files: windowChecks, share: `${whatOnlyAMacShows}${share(windowPartsOnAMac)}` };
+		return { files: windowChecks, shareOf };
 	}
-	return { files: name === "programs" ? startsPrograms : testsWithoutAWindow(root).filter((file) => !startsPrograms.includes(file)) };
+	if (name === programs) {
+		return { files: startsPrograms, shareOf };
+	}
+	return { files: [...testsWithoutAWindow(root).filter((file) => !startsPrograms.includes(file)), redraw], shareOf };
 }
