@@ -2216,9 +2216,13 @@ kbd {
 	box-shadow: var(--box-lift-on);
 }
 
-.box:hover,
-.box:focus-within {
+.box:hover {
 	border-color: var(--box-ln-on);
+}
+
+.box:has([name="question"]:focus) {
+	border-color: var(--ac-text);
+	box-shadow: 0 0 0 1px var(--ac-text), var(--box-lift);
 }
 
 .box textarea {
