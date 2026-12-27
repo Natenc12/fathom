@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, RefusedFiles, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -236,7 +236,7 @@ function mapOf(className: string) {
 		})),
 	}));
 	const links = files.flatMap((_, f) =>
-		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].map((step) => ({ from: `t-${String(f)}-${String(t)}`, to: `t-${String(f)}-${String((t + step) % 6)}`, page: t + 1 }))).flat(),
+		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].flatMap((step) => [6 * f + t, 6 * f + ((t + step) % 6), t + 1])).flat(),
 	);
 	return { shown: "map", className, files, links };
 }
@@ -378,8 +378,13 @@ const tutor = {
 	},
 	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
 	leftImport: () => ready(null),
+	heldWords: () => ready({}),
 	noteWaiting: (waiting: WaitingFiles[]) => {
 		log("noteWaiting", waiting);
+		return ready(undefined);
+	},
+	noteRefused: (refused: RefusedFiles[]) => {
+		log("noteRefused", refused);
 		return ready(undefined);
 	},
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
@@ -392,15 +397,29 @@ const tutor = {
 		);
 		return later(5, { shown: "questions", questions });
 	},
+	findPages: (query: string, className: string | undefined, without: string[]) => {
+		log("findPages", query, className ?? null, without);
+		const word = query.trim().toLowerCase();
+		const pages = [...classes.filter((each) => each.name === className), ...classes.filter((each) => each.name !== className)].flatMap((each) =>
+			each.files.flatMap((file) => {
+				const line = sentence(1);
+				const at = word === "" ? -1 : line.toLowerCase().indexOf(word);
+				return at < 0 || without.includes(file.id) ? [] : [{ fileId: file.id, page: 2, title: [`${file.filename.replace(/\.\w+$/, "")} notes`], snippet: [line.slice(0, at), line.slice(at, at + word.length), line.slice(at + word.length)] }];
+			}),
+		);
+		return later(5, { shown: "pages", pages: pages.slice(0, 6) });
+	},
 	showConversation: (className: string, conversation: number) => {
 		log("showConversation", className, conversation);
 		return later(5, { shown: "conversation", className, conversation, replies: Array.from({ length: replyCount }, (_, i) => reply(className, i)) });
 	},
-	openSource: (className: string, passageId: string) => {
+	openSource: (className: string, passageId: string, wordsOnly?: boolean) => {
 		log("openSource", className, passageId);
+		const pictured = withPictures && wordsOnly !== true;
+		const asWords = wordsOnly === true ? { wordsOnly } : {};
 		const cited = deckSources[passageId];
 		if (cited !== undefined) {
-			return later(5, { shown: "source", className, passageId, file: deckFile, unit: "slide", pageCount: 5, ...cited, picture: withPictures ? { src: slideSrc(cited.pageOrSlide), width: 1000, height: 750, marks: [] } : null });
+			return later(5, { shown: "source", className, passageId, file: deckFile, unit: "slide", pageCount: 5, ...cited, ...asWords, picture: pictured ? { src: slideSrc(cited.pageOrSlide), width: 1000, height: 750, marks: [] } : null });
 		}
 		const [, file = "", page = "1"] = /^p-(.*)-(\d+)$/.exec(passageId) ?? [];
 		const text = pageText(file, Number(page)).split("\n");
@@ -416,7 +435,8 @@ const tutor = {
 			before: text.slice(0, 60).join("\n") + "\n",
 			marked: text[60] ?? "",
 			after: "\n" + text.slice(61).join("\n"),
-			picture: withPictures ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
+			...asWords,
+			picture: pictured ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
 		});
 	},
 	pagePicture: (className: string, passageId: string, page: number) => {

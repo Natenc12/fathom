@@ -2,8 +2,9 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, questionReturned, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue } from "./workspace.ts";
+import { questionReturned, boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
+import { bigFilesLast } from "./words.ts";
 
 interface PageEvent {
 	readonly target?: unknown;
@@ -123,9 +124,11 @@ type Dispatch = (message: Message) => void;
 
 export interface Clock {
 	later?: (ms: number, run: () => void) => void;
+	now?: () => number;
 }
 
 const copiedFor = 1600;
+const typingPause = 700;
 
 function later(clock: Clock, ms: number, run: () => void): void {
 	if (clock.later === undefined) {
@@ -738,7 +741,8 @@ function patch(made: PageElement, next: Node, at: Patching, form: Around): void 
 	wire(made, next, at.dispatch);
 	if (next.tag === "textarea" || next.tag === "input") {
 		const name = next.attrs["name"];
-		if (name !== undefined && name === at.cleared) {
+		const untouched = next.tag === "input" && before["value"] !== next.attrs["value"] && made.value === before["value"];
+		if ((name !== undefined && name === at.cleared) || untouched) {
 			made.value = fieldValue(next) ?? "";
 			if (next.tag === "textarea") {
 				at.grown.push(made);
@@ -852,7 +856,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "stopRefused":
 			return () => [...root.querySelectorAll(".stop-writing")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(before.review.session?.phase === "starting" ? ".rv-text .big-button" : ".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => (before.review.session?.phase === "starting" ? [`[data-review="${before.review.session.topic?.scope.documentId ?? ""}"]`, ".rv-text .big-button", ".rv-head h2"] : [".rv-head h2"]).flatMap((place) => [...root.querySelectorAll(place)]) : undefined;
 		default:
 			return undefined;
 	}
@@ -1104,8 +1108,23 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector('.mode-menu [aria-checked="true"]')?.focus({ preventScroll: true });
 			return;
 		case "adding":
-			root.querySelector(".plus .menu-item:not([disabled])")?.focus({ preventScroll: true });
+			(fileFilter(root) ?? root.querySelector(".plus .menu-item:not([disabled])"))?.focus({ preventScroll: true });
 			return;
+		case "aim": {
+			const field = message.fromFilter === true ? fileFilter(root) : null;
+			field?.setSelectionRange?.(0, field.value?.length ?? 0, "none");
+			backToFiles(root, now);
+			return;
+		}
+		case "filter": {
+			const field = fileFilter(root);
+			if (field !== null && field.value !== message.words) {
+				field.value = message.words;
+			}
+			backToFiles(root, now);
+			root.querySelector(".file-rows .menu-item")?.scrollIntoView({ block: "nearest" });
+			return;
+		}
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
@@ -1469,13 +1488,17 @@ function rekeyed<Held>(places: Map<string, Held>, after: (place: string) => stri
 	);
 }
 
+function sizeOf(file: unknown): number {
+	return typeof file === "object" && file !== null && "size" in file && typeof file.size === "number" ? file.size : 0;
+}
+
 const showsItsOwnPlace = new Set(["sits", "drop", "chose"]);
 const ofAPage = 0.875;
 const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message: Message | undefined) => () => void {
 	let left = new Map<string, { message: number; past: number }>();
-	let unseen = new Map<string, NonNullable<Workspace["asking"]>>();
+	let unseen = new Map<string, { className: string; guide?: number | undefined }>();
 	let turn = 0;
 	const questionsShown = new WeakSet();
 	const messageTops = (): number[] => [...root.querySelectorAll(".replies > li")].map((each) => each.offsetTop ?? 0);
@@ -1504,6 +1527,12 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			const tops = messageTops();
 			const reading = tops.findLastIndex((top) => top <= leaving);
 			left.set(from, { message: reading, past: leaving - (tops[reading] ?? 0) });
+		}
+		for (const card of now.failedAsks.filter(({ id }) => before.failedAsks.every((each) => each.id !== id))) {
+			const place = askPlace(card.className, card.conversation ?? -(card.newChat ?? 0));
+			if (place !== to) {
+				unseen.set(place, { className: card.className });
+			}
 		}
 		const answeredIn = answered && answeredPlace(before, message, now, answered);
 		if (answered !== undefined && answeredIn !== undefined && answeredIn !== to) {
@@ -1578,6 +1607,8 @@ function keepAnswerFields(root: PageRoot): (before: Workspace, now: Workspace, m
 const longestDoubleClick = 2000;
 const unsteadyDoubleClick = { ms: 700, px: 5 };
 export const gatherFor = 250;
+const longestGather = 2000;
+const restsPerRedraw = 10;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
@@ -1622,6 +1653,46 @@ function pressOnce(root: PageRoot): void {
 		if (ignored && (event.detail ?? 0) > 0) {
 			event.preventDefault();
 			event.stopPropagation?.();
+		}
+	}, true);
+}
+
+function fileFilter(root: PageRoot): PageElement | null {
+	return root.querySelector('[name="filter"]');
+}
+
+function backToFiles(root: PageRoot, now: Workspace): void {
+	if (now.adding === "files" && root.ownerDocument.activeElement === root.ownerDocument.body) {
+		(fileFilter(root) ?? root.querySelector(".file-rows .menu-item"))?.focus({ preventScroll: true });
+	}
+}
+
+function typeToFindFile(root: PageRoot, dispatch: Dispatch): void {
+	root.addEventListener("keydown", (event) => {
+		const at = event.target as PageElement | null;
+		if (event.key === undefined || event.isComposing === true || event.metaKey === true || event.ctrlKey === true || event.altKey === true || !inside(at, ".menu.files")) {
+			return;
+		}
+		const rows = [...root.querySelectorAll(".file-rows .menu-item")];
+		const inField = at === fileFilter(root);
+		if (inField && event.key === "Enter") {
+			event.preventDefault();
+		} else if (inField && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+			event.preventDefault();
+			const to = rows.at(event.key === "ArrowDown" ? 0 : -1);
+			to?.focus({ preventScroll: true });
+			to?.scrollIntoView({ block: "nearest" });
+		} else if (!inField && event.key === "ArrowUp" && at === rows[0] && fileFilter(root) !== null) {
+			event.preventDefault();
+			event.stopPropagation?.();
+			fileFilter(root)?.focus({ preventScroll: true });
+		} else if (!inField && (event.key === "Backspace" ? fileFilter(root) !== null : event.key.length === 1 && event.key !== " ")) {
+			if (fileFilter(root) === null) {
+				dispatch({ kind: "filter", words: "" });
+			}
+			const field = fileFilter(root);
+			field?.focus({ preventScroll: true });
+			field?.setSelectionRange?.(event.key === "Backspace" ? (field.value?.length ?? 0) : 0, field.value?.length ?? 0, "none");
 		}
 	}, true);
 }
@@ -1686,6 +1757,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let inSight: string | undefined;
 	let renamed: string | undefined;
 	let pressedByKey = false;
+	let filterTyped = 0;
 	const leavePlace = keepPlaces(root);
 	const leaveAnswer = keepAnswerFields(root);
 	const leaveResult = keepResult(root);
@@ -1905,9 +1977,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		};
 		paint();
 	};
-	let kept = JSON.stringify(unanswered(now));
+	let kept = JSON.stringify(questionsToKeep(now));
 	const keepUnanswered = (dispatch: Dispatch): void => {
-		const question = unanswered(now);
+		const question = questionsToKeep(now);
 		const words = JSON.stringify(question);
 		if (words !== kept) {
 			kept = words;
@@ -1924,15 +1996,19 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	};
 	let waitsToBeDrawn = false;
+	const timeNow = clock.now ?? (() => performance.now());
+	let gathers = gatherFor;
 	const drawTogether = (arrived: Message): void => {
 		if (waitsToBeDrawn) {
 			return;
 		}
 		waitsToBeDrawn = true;
-		later(clock, gatherFor, () => {
+		later(clock, gathers, () => {
 			waitsToBeDrawn = false;
 			if (now !== drawn) {
+				const began = timeNow();
 				redraw(dispatch, arrived);
+				gathers = Math.min(longestGather, Math.max(gatherFor, Math.round((timeNow() - began) * restsPerRedraw)));
 			}
 		});
 	};
@@ -2023,7 +2099,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			root.querySelector(`[data-edge="${message.edge}"]`)?.setAttribute("aria-valuenow", String(now.frame[message.edge]));
 			return;
 		}
-		const step = update(now, message);
+		const filterWas = now.filter;
+		const moved = update(now, message);
+		const step = moved.workspace.announcement === now.announcement ? moved : { ...moved, workspace: { ...moved.workspace, announcedAt: Date.now() } };
 		if (lastWordsDue(now) && listeningNow(step.workspace) && !lastWordsDue(step.workspace)) {
 			spokenOver = questionReturned(now) ? "" : spacedForSpeech(questionField()?.value ?? "");
 		}
@@ -2083,6 +2161,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				nameBox.setSelectionRange?.(end, end, "none");
 			}
 		}
+		if (message.kind === "filter" && step.workspace.filter !== filterWas) {
+			const typed = (filterTyped += 1);
+			later(clock, typingPause, () => {
+				if (typed === filterTyped) {
+					dispatch({ kind: "filtered" });
+				}
+			});
+		}
 		if (message.kind === "copied" && message.ok) {
 			later(clock, copiedFor, () => {
 				dispatch({ kind: "uncopy" });
@@ -2138,7 +2224,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	root.addEventListener("drop", (event) => {
 		if (carriesFiles(event)) {
 			event.preventDefault();
-			dispatch({ kind: "drop", paths: drops?.pathsOf(Array.from(event.dataTransfer?.files ?? [])) ?? [] });
+			dispatch({ kind: "drop", paths: drops?.pathsOf(bigFilesLast(Array.from(event.dataTransfer?.files ?? []), sizeOf)) ?? [] });
 		}
 	});
 	root.addEventListener("beforeinput", (event) => {
@@ -2246,6 +2332,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			field.value = field.getAttribute("value") ?? "";
 		}
 	});
+	typeToFindFile(root, dispatch);
 	moveByKey(root, dispatch);
 	let pointed = false;
 	const attend = (): void => {

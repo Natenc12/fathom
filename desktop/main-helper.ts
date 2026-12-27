@@ -1,11 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { lstatSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
 import { endGroup } from "./main-process-group.ts";
 import { isDocumentId } from "./preload-bridge.ts";
+import { bigFilesLast } from "./renderer/words.ts";
 import type {
 	AddClassView,
 	AnswerState,
@@ -18,6 +20,8 @@ import type {
 	AskedQuestion,
 	ConversationsView,
 	QuestionsView,
+	FoundPage,
+	PagesView,
 	ConversationSummary,
 	ConversationView,
 	ExampleBody,
@@ -32,7 +36,6 @@ import type {
 	ImportStep,
 	ImportView,
 	MapFile,
-	MapLink,
 	MapPage,
 	MapTopic,
 	MapView,
@@ -46,6 +49,7 @@ import type {
 	ReviewResultView,
 	ReviewScope,
 	ReviewStartView,
+	ReviewNext,
 	ReviewTopic,
 	ReviewWork,
 	MovedView,
@@ -224,6 +228,16 @@ function askedQuestion(found: unknown): AskedQuestion | undefined {
 	return isText(className) && isWholeNumber(conversation) && isWholeNumber(reply) && isText(question) ? { className, conversation, reply, question } : undefined;
 }
 
+function foundPage(found: unknown): FoundPage | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { file: fileId, page_or_slide: page } = found;
+	const title = texts(found["title"]);
+	const snippet = texts(found["snippet"]);
+	return isText(fileId) && isWholeNumber(page) && title !== undefined && snippet !== undefined ? { fileId, page, title, snippet } : undefined;
+}
+
 function citation(found: unknown): Citation | undefined {
 	if (!isRecord(found)) {
 		return undefined;
@@ -374,8 +388,8 @@ function claudeView(found: unknown): ClaudeView {
 	}
 	const state = isRecord(found) ? found["state"] : undefined;
 	if (state === "ready" && isRecord(found)) {
-		const { email, plan } = found;
-		return { state: "ready", email: isText(email) ? email : null, plan: isText(plan) ? plan : null };
+		const { email, plan, address } = found;
+		return { state: "ready", email: isText(email) ? email : null, plan: isText(plan) ? plan : null, ...(isText(address) ? { address } : {}) };
 	}
 	return state === "signed-out" ? { state: "signed-out" } : { state: "unknown" };
 }
@@ -441,6 +455,11 @@ function conversationsView(outcome: Outcome): ConversationsView {
 function questionsView(outcome: Outcome): QuestionsView {
 	const questions = shownList(answered(outcome)?.["questions"], askedQuestion);
 	return questions === undefined ? failed(outcome) : { shown: "questions", questions };
+}
+
+function pagesView(outcome: Outcome): PagesView {
+	const pages = shownList(answered(outcome)?.["pages"], foundPage);
+	return pages === undefined ? failed(outcome) : { shown: "pages", pages };
 }
 
 function understoodIn(found: Record<string, unknown>): { understoodAs?: string } | undefined {
@@ -592,7 +611,7 @@ function sourceView(outcome: Outcome): SourceView {
 		isText(before) &&
 		isText(marked) &&
 		isText(after)
-		? { shown: "source", className, passageId, ...(documentId === undefined ? {} : { documentId }), file, unit, pageOrSlide, pageCount, ...partOf(part), before, marked, after, picture: sourcePicture(picture) }
+		? { shown: "source", className, passageId, ...(documentId === undefined ? {} : { documentId }), file, unit, pageOrSlide, pageCount, ...partOf(part), before, marked, after, picture: sourcePicture(picture), ...(result["words_only"] === true ? { wordsOnly: true } : {}) }
 		: failed(outcome);
 }
 
@@ -631,19 +650,16 @@ function mapFile(found: unknown): MapFile | undefined {
 		: undefined;
 }
 
-function mapLink(found: unknown): MapLink | undefined {
-	if (!isRecord(found)) {
-		return undefined;
-	}
-	const { from, to, page } = found;
-	return isText(from) && isText(to) && isWholeNumber(page) ? { from, to, page } : undefined;
+function mapLinks(found: unknown, topics: number): number[] | undefined {
+	const numbers = shownList(found, (each) => (typeof each === "number" && Number.isSafeInteger(each) && each >= 0 ? each : undefined));
+	return numbers?.length !== undefined && numbers.length % 3 === 0 && numbers.every((each, at) => (at % 3 === 2 ? each > 0 : each < topics)) ? numbers : undefined;
 }
 
 function mapView(outcome: Outcome): MapView {
 	const result = answered(outcome);
 	const className = result?.["class"];
 	const files = shownList(result?.["files"], mapFile);
-	const links = shownList(result?.["links"], mapLink);
+	const links = mapLinks(result?.["links"], files?.reduce((sum, file) => sum + file.topics.length, 0) ?? 0);
 	return isText(className) && files !== undefined && links !== undefined ? { shown: "map", className, files, links } : failed(outcome);
 }
 
@@ -674,19 +690,23 @@ function reviewTopic(found: unknown): ReviewTopic | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { file, questions, strength } = found;
-	return isText(file) && isWholeNumber(questions) && isWholeNumber(strength) ? { file, questions, strength } : undefined;
+	const { document_id: documentId, file, pages, questions, strength, due, left } = found;
+	const week = shownList(found["week"], (count) => (isWholeNumber(count) ? count : undefined));
+	const next = reviewNext(found["next"]);
+	return isDocumentId(documentId) && isText(file) && isWholeNumber(pages) && isWholeNumber(questions) && isWholeNumber(strength) && isWholeNumber(due) && isWholeNumber(left) && week !== undefined && next !== undefined
+		? { documentId, file, pages, questions, strength, due, left, week, next }
+		: undefined;
 }
 
-function reviewNext(found: unknown): ReviewClass["next"] | undefined {
+function reviewNext(found: unknown): ReviewNext | null | undefined {
 	if (found === null) {
 		return null;
 	}
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { label, count } = found;
-	return isText(label) && isWholeNumber(count) ? { label, count } : undefined;
+	const { date, label, count } = found;
+	return isText(date) && isText(label) && isWholeNumber(count) ? { date, label, count } : undefined;
 }
 
 function reviewClass(found: unknown): ReviewClass | undefined {
@@ -697,8 +717,9 @@ function reviewClass(found: unknown): ReviewClass | undefined {
 	const week = shownList(found["week"], reviewDay);
 	const topics = shownList(found["topics"], reviewTopic);
 	const next = reviewNext(found["next"]);
-	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(total) && isWholeNumber(totalMinutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined
-		? { name, due, minutes, total, totalMinutes, daily, week, next, topics }
+	const minutesFor = shownList(found["minutes_for"], (count) => (isWholeNumber(count) ? count : undefined));
+	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(total) && isWholeNumber(totalMinutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined && minutesFor !== undefined
+		? { name, due, minutes, total, totalMinutes, daily, week, next, minutesFor, topics }
 		: undefined;
 }
 
@@ -825,7 +846,11 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 		properties: ["openFile", "multiSelections"],
 		filters: [{ name: "PDF and PowerPoint", extensions: ["pdf", "pptx"] }],
 	});
-	return chosen.canceled ? [] : chosen.filePaths;
+	const files = chosen.canceled ? [] : chosen.filePaths;
+	const sizes = new Map<string, number>();
+	const looked = Promise.allSettled(files.map(async (file) => sizes.set(file, (await stat(file)).size)));
+	await Promise.race([looked, pauseFor(longestLookAtSizes)]);
+	return bigFilesLast(files, (file) => sizes.get(file) ?? 0);
 }
 
 interface Quitting {
@@ -857,6 +882,8 @@ const pauseFor = (milliseconds: number): Promise<void> =>
 const pauseForOthers = (): Promise<void> => pauseFor(50);
 
 const waitBeforePacking = 5000;
+const longestLookAtSizes = 1000;
+const mostLettersToFind = 300;
 const answeredBesideTheRest = "status";
 
 const reviewing = (work: ReviewWork, className: string): string => `review-${work}\u0000${className}`;
@@ -1031,6 +1058,10 @@ export class LibraryCalls {
 		return questionsView(await this.#helper.request({ op: "questions" }));
 	}
 
+	async findPages(query: string, className: string | undefined, without: string[]): Promise<PagesView> {
+		return pagesView(await this.#helper.request({ op: "find-pages", query: query.slice(0, mostLettersToFind), ...(className === undefined ? {} : { class: className }), without }));
+	}
+
 	async #asked(fields: Record<string, unknown>, onStage: (stage: AskStage) => void): Promise<Outcome> {
 		let sent: number | undefined;
 		const outcome = await this.#helper.request(
@@ -1171,8 +1202,13 @@ export class LibraryCalls {
 		}
 	}
 
-	async openSource(className: string, passageId: string): Promise<SourceView> {
-		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId }));
+	async doQuietWork(): Promise<void> {
+		await this.fillPictures();
+		await this.#giveSpaceBack();
+	}
+
+	async openSource(className: string, passageId: string, wordsOnly?: boolean): Promise<SourceView> {
+		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId, ...(wordsOnly === true ? { words_only: true } : {}) }));
 	}
 
 	async pagePicture(className: string, passageId: string, page: number): Promise<PictureView> {

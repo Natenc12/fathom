@@ -1423,6 +1423,32 @@ const enterTwice = async (page: WindowPage): Promise<void> => {
 	await press(page, "Enter", "Enter", "\r");
 	await press(page, "Enter", "Enter", "\r");
 };
+test("a file's row in Review starts that file's review from the keyboard with its question in sight, and Stop writing puts the cursor back on the row", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`(() => {
+			const topics = Array.from({ length: 40 }, (_, at) => ({ documentId: "d-" + at, file: "week-" + at + ".pdf", pages: 9, questions: 0, strength: 0, due: 0, left: 6, week: [], next: null }));
+			const info = { name: "Hydrology", due: 0, minutes: 0, total: 6, totalMinutes: 5, daily: 6, week: [], next: null, topics };
+			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
+			tutor.startReview = (className, scope) => new Promise((done) => { window.__start = () => done({ shown: "started", className, cards: [{ id: 1, question: "What is on " + scope.documentId + "?", file: scope.file, documentId: scope.documentId, unit: "page", pageOrSlide: 1, passageId: "p-1" }], total: 1, trouble: null }); });
+		})()`);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Review]"));
+		const row = q('[data-review="d-30"]');
+		await page.waitFor(row);
+		await pressByKey(page, row);
+		await page.waitFor(q(".stop-writing"));
+		await page.click(q(".stop-writing"));
+		await page.waitFor(cursorOn(row));
+		assert.equal(await page.evaluate(`(() => { const [at, list] = [${row}, ${q(pageScroll)}].map((each) => each.getBoundingClientRect()); return at.top >= list.top && at.bottom <= list.bottom; })()`), true, "the row is in sight again");
+		await page.click(row);
+		await page.waitFor(q(".stop-writing"));
+		await page.evaluate("__start()");
+		await page.waitFor(cursorOn(answerBox));
+		assert.equal(await page.evaluate(`${q("#review-question")}.textContent`), "What is on d-30?");
+		assert.equal(await page.evaluate(`(() => { const [at, list] = [${q(".r-top")}, ${q(pageScroll)}].map((each) => each.getBoundingClientRect()); return at.top >= list.top; })()`), true, "the question is shown from its start");
+	}),
+);
+
 const searchCommand = "__harness.listeners.command.forEach((listener) => { listener('search'); })";
 const answerBox = q("textarea[name=answer]");
 
@@ -2815,10 +2841,67 @@ test("the mode menu and the + menu close with Esc and with a press outside them,
 		await page.click(byText(".plus .menu-item", "cell-biology-week-01.pdf"));
 		assert.equal(await page.evaluate(`${q(".plus .menu-item[aria-checked=true]")} !== null && ${q(".aim")} !== null`), true, "a picked file is ticked in the list, which stays open");
 		await pressEsc(page);
-		assert.equal(await page.evaluate(`${plusMenu} === null`), true, "Esc closed the file list");
+		assert.equal(await page.evaluate(`${q(".plus .menu")} === null`), true, "Esc closed the file list");
 		assert.equal(await page.evaluate(cursorOn(q(".plus-button"))), true);
 	}),
 );
+
+test("the list of files to pick (issue 967): letters and spaces typed on a file search for one and tick nothing, Space ticks the file the arrows are on, Escape clears and then closes, and the field stays put", { skip }, async (t: TestContext) => {
+	const field = q(".find input");
+	const rows = "[...document.querySelectorAll('.file-rows .name')].map((each) => each.textContent)";
+	const ticked = "[...document.querySelectorAll('.file-rows [aria-checked=true] .name')].map((each) => each.textContent)";
+	const openFiles = async (page: WindowPage): Promise<void> => {
+		await page.click(q(".plus-button"));
+		await page.click(byText(".plus .menu-item", "Ask about specific files"));
+		await page.waitFor(q(".file-rows .menu-item"));
+	};
+	await withWindow(t, "set=small&replies=3", async (page) => {
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await openFiles(page);
+		assert.deepEqual(await page.evaluate(`[${field}, ${cursorOn(q(".file-rows .menu-item"))}]`), [null, true], "few files have no field");
+		for (const key of ["w", "e", "e", "k"]) await press(page, key, `Key${key.toUpperCase()}`, key);
+		await press(page, " ", "Space", " ");
+		await press(page, "1", "Digit1", "1");
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${cursorOn(field)}, ${ticked}]`), ["week 1", true, []]);
+	});
+	await withWindow(t, "set=big&replies=2", async (page) => {
+		await openHydrology(page);
+		await openChat(page, 2);
+		await openFiles(page);
+		assert.equal(await page.evaluate(cursorOn(field)), true);
+		const top = `${field}.getBoundingClientRect().top`;
+		const stood = await page.evaluate<number>(top);
+		const last = await page.evaluate<string>(`${rows}.at(-1)`);
+		await page.type(last);
+		await page.waitFor(`${rows}[0] === ${JSON.stringify(last)}`);
+		assert.equal(await page.evaluate<number>(top), stood, "a shorter list leaves the field where it is");
+		await page.key("ArrowDown", "ArrowDown", 40);
+		assert.equal(await page.evaluate(cursorOn(q(".file-rows .menu-item"))), true);
+		await press(page, " ", "Space", " ");
+		await page.waitFor(`${ticked}.length === 1`);
+		await page.key("ArrowUp", "ArrowUp", 38);
+		assert.equal(await page.evaluate(cursorOn(field)), true);
+		await page.evaluate(`${field}.select()`);
+		await page.type("zzz");
+		await page.waitFor(q(".file-rows .none"));
+		assert.deepEqual(await page.evaluate(`[${rows}, ${ticked}]`), [[last], [last]], "what is picked stays in sight");
+		await page.evaluate(`${q(".also .menu-item")}.focus()`);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${cursorOn(field)}, ${rows}.length > 6]`), ["", true, true], "Escape on a picked file clears the words and leaves the cursor in the field");
+		await page.type("zzz");
+		await page.waitFor(q(".file-rows .none"));
+		const composing = `${field}.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true, isComposing: true }))`;
+		assert.deepEqual(await page.evaluate(`[${composing}, ${cursorOn(field)}]`), [true, true], "an input method keeps its arrows");
+		await page.evaluate(`${q(".also .menu-item")}.focus()`);
+		await press(page, " ", "Space", " ");
+		await page.waitFor(`${rows}.length === 0`);
+		assert.equal(await page.evaluate(cursorOn(field)), true, "the row that went leaves the cursor in the field");
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${rows}.length > 6]`), ["", true]);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${q(".plus .menu")} === null, ${cursorOn(q(".plus-button"))}, ${questionBox}.value]`), [true, true, ""]);
+	});
+});
 
 test("the mode menu, the + menu and a More menu work from the keyboard: opening one puts the cursor in it, the arrows, Home and End move it past what is off, and Tab closes the menu", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3", async (page) => {
@@ -3184,6 +3267,31 @@ test("Cmd-Z takes back what came last: words typed after a delete before the del
 		assert.equal(await undosShown(page), 0, "Search has none left");
 		assert.equal(await page.evaluate(`${q("input[name=query]")} !== null && ${cursorOn(q("input[name=query]"))}`), true, "Search stays open with the cursor in it");
 		assert.equal(await page.evaluate(box), "What is runoff?", "the message box is left alone");
+	}),
+);
+
+test("on the card of a file being made ready, the words with the percent are not cut off, also at 100% and in the smallest window", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`(() => {
+			__harness.chosen = ["/a/one.pdf"];
+			tutor.importFiles = (className, [file], batch) => {
+				window.isReady = (percent) => { for (const listener of __harness.listeners.progress) listener({ step: "ready", file, percent, batch }); };
+				return new Promise(() => {});
+			};
+		})()`);
+		await openFiles(page);
+		await page.click(q(".files-head .quiet-button"));
+		await page.waitFor("window.isReady !== undefined");
+		const words = q(".file-card.loading small");
+		for (const { width, height } of [{ width: 1440, height: 900 }, smallest]) {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+			for (const percent of [40, 100]) {
+				await page.evaluate(`window.isReady(${String(percent)})`);
+				await page.waitFor(`innerWidth === ${String(width)} && ${words}?.textContent.endsWith("${String(percent)}%") === true`);
+				const [needs, has] = await page.evaluate<[number, number]>(`(() => { const words = document.createRange(); words.selectNodeContents(${words}); return [words.getBoundingClientRect().width, ${words}.clientWidth]; })()`);
+				assert.ok(needs <= has, `${String(percent)}% in a ${String(width)}px window needs ${String(needs)}px and has ${String(has)}px`);
+			}
+		}
 	}),
 );
 
@@ -4754,23 +4862,68 @@ test("an answer that takes Stop away from under the cursor leaves the cursor in 
 	}),
 );
 
+async function scrollsDown(t: TestContext, page: WindowPage, area: string, spare: { presses: number }, pressTheKey: () => Promise<void>): Promise<void> {
+	await page.evaluate(`(async () => {
+		${area}.scrollTo(0, 0);
+		for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
+		window.__stopWatching?.abort();
+		window.__stopWatching = new AbortController();
+		window.__keys = [];
+		window.__moves = [];
+		window.__movedAt = 0;
+		addEventListener("keydown", (event) => { __keys.push(event); }, { capture: true, signal: __stopWatching.signal });
+		addEventListener("scroll", ({ target }) => {
+			if (target !== ${area}) return;
+			__moves.push(target.scrollTop);
+			__movedAt = performance.now();
+		}, { capture: true, signal: __stopWatching.signal });
+	})()`);
+	const seen = `JSON.stringify({ keys: __keys.map(({ key, target, defaultPrevented }) => ({ key, on: target.className, defaultPrevented })), moves: __moves, at: ${area}.scrollTop })`;
+	for (;;) {
+		assert.equal(await page.evaluate(cursorOn(area)), true, "the cursor left the page");
+		await pressTheKey();
+		const moved = await page.waitUntil("__moves.some((top) => top > 0)", 5_000);
+		assert.equal(await page.evaluate("__keys.some(({ defaultPrevented }) => defaultPrevented)"), false, `the window held the key back: ${await page.evaluate<string>(seen)}`);
+		if (moved) {
+			await page.waitFor("performance.now() - __movedAt >= 200");
+			assert.equal(await page.evaluate(`${area}.scrollTop > 0`), true, `the page went back up: ${await page.evaluate<string>(seen)}`);
+			return;
+		}
+		assert.ok(spare.presses > 0, `a key moved nothing, and not for the first time: ${await page.evaluate<string>(seen)}`);
+		spare.presses -= 1;
+		t.diagnostic(`A key moved nothing, so it is pressed again: ${await page.evaluate<string>(seen)}`);
+	}
+}
+
+test("a source's number pressed again after turning pages puts its page back in the page box, whose number was typed over before", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		const box = q(".source-panel [name=page]");
+		const cite = q(".replies > li .cite");
+		await openChat(page, 3);
+		await page.click(cite);
+		await page.waitFor(`${q(".page-picture")} !== null && ${sidebarsRest}`);
+		const cited = Number(await page.evaluate<string>(`${box}.value`));
+		await page.click(box);
+		await page.type("7");
+		for (const by of [1, 2]) {
+			await page.click(q(".source-panel [aria-label='Next page']"));
+			await page.waitFor(`${box}.value === ${JSON.stringify(String(cited + by))}`);
+		}
+		await page.click(cite);
+		await page.waitFor(`${q("#beside-page")}.textContent.includes(${JSON.stringify(` ${String(cited)} of`)})`);
+		assert.equal(await page.evaluate(`${box}.value`), String(cited));
+	}),
+);
+
 test("page keys and scrolling work together in the file and source readers: after a click on the page, and after a page arrow goes off under the cursor, where Enter does not turn back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		const area = q(".source-panel .source-scroll");
 		const box = q(".source-panel [name=page]");
 		const next = q(".source-panel [aria-label='Next page']");
 		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
-		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
-			await page.evaluate(`(async () => {
-				const area = ${area};
-				area.scrollTo(0, 0);
-				for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
-				window.__rested = false;
-				area.addEventListener("scrollend", () => { window.__rested = true; }, { once: true });
-			})()`);
-			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
-			await page.waitFor(`window.__rested && ${area}.scrollTop > 0`);
-		};
+		const spare = { presses: 1 };
+		const scrolls = (key: string, code: number, text?: string): Promise<void> =>
+			scrollsDown(t, page, area, spare, () => (text === undefined ? page.key(key, key, code) : press(page, text, key, text)));
 		const readers: [string, () => Promise<void>, string][] = [
 			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],
 			["source", async () => { await openChat(page, 3); await page.click(q(".replies > li .cite")); await page.waitFor(`${q(".page-picture")} !== null`); }, ".reader-label"],
@@ -4959,8 +5112,7 @@ test("while an answer is written in a narrow window or at 200% zoom, the line ab
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(answer);
-		await page.waitFor(`${q(".waiting")}?.textContent.includes(${JSON.stringify(name)})`);
-		assert.equal(await page.evaluate(`(() => { const name = ${q(".waiting bdi")}; const before = document.createRange(); before.selectNodeContents(name.previousSibling); return name.getBoundingClientRect().left - before.getBoundingClientRect().right < 1; })()`), true, "the class name stands apart from the sentence it is in");
+		await page.waitFor(`${q(".waiting")}?.textContent.includes("Waiting for something else to finish")`);
 		const seen = (element: string): string => `(() => { const box = ${element}.getBoundingClientRect(); const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]; return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && ${element}.contains(document.elementFromPoint(x, y)); })()`;
 		for (const [width, height] of [[380, 620], [550, 310]] as const) {
 			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
@@ -5494,6 +5646,28 @@ test("on the real page, a question Fathom was closed on that was then edited in 
 	});
 });
 
+test("on the real page, a question Fathom was closed on is on a card in sight in its long chat, above other words; with files picked for those they are on a new chat, and Open on the notice leads to the card", { skip }, async (t: TestContext) => {
+	const box = q("textarea[name=question]");
+	for (const mode of ["answer", "practice"]) {
+		const kept = { className: "Hydrology", conversation: 3, question: "And downstream?", mode, files: [] };
+		const start = (words: unknown): string => `set=small&replies=12&kept=${encodeURIComponent(JSON.stringify(kept))}&drafts=${encodeURIComponent(JSON.stringify({ Hydrology: words }))}`;
+		const cardInSight = async (page: WindowPage): Promise<void> => {
+			await page.waitFor("document.querySelectorAll('.replies > li').length === 13");
+			await page.wait(300);
+			assert.deepEqual(await page.evaluate(`(() => { const card = [...document.querySelectorAll(".replies > li")].at(-1); const again = card.querySelector(".again-button").getBoundingClientRect(); return [card.querySelector(".question").textContent, again.top >= ${q("#scroll")}.getBoundingClientRect().top, again.bottom <= ${q(".composer .box")}.getBoundingClientRect().top, ${box}.value, ${q(".toast-text")}?.textContent ?? null]; })()`), ["And downstream?", true, true, "And why four?", null]);
+		};
+		await withWindow(t, start("And why four?"), cardInSight);
+		await withWindow(t, start({ words: "And why four?", files: ["d-hyd-0"] }), async (page) => {
+			await page.waitFor(`${q(".toast-open")} !== null`);
+			await page.wait(5_500);
+			assert.deepEqual(await page.evaluate(`[${box}.value, document.querySelectorAll(".replies > li").length, ${q(".aim")}?.textContent]`), ["And why four?", 0, "hydrology-week-01.pdf"]);
+			await page.click(q(".toast-open"));
+			await cardInSight(page);
+			assert.equal(await page.evaluate(`${q(".aim")} === null`), true);
+		});
+	}
+});
+
 test("on the real page, the files picked for an unsent question are back beside its words after a quit, and Enter asks about those files only", { skip }, async (t: TestContext) => {
 	const box = q("textarea[name=question]");
 	const kept = await withWindow(t, "set=small", async (page) => {
@@ -5892,6 +6066,23 @@ test("screen reader: in Chrome's accessibility tree the mode button, Where this 
 	}),
 );
 
+test("a citation opened with Return keeps the cursor on Close source when its page comes, so the next Return closes it and turns no page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&pictures=1", async (page) => {
+		await page.evaluate("(() => { const { openSource, peekSource } = tutor; const held = new Promise((come) => { window.pageComes = come; }); tutor.openSource = async (...given) => { await held; return openSource(...given); }; tutor.peekSource = async (...given) => { await held; return peekSource(...given); }; })()");
+		await openChat(page, 1);
+		await page.evaluate(`${q(".replies > li .cite")}.focus()`);
+		await press(page, "Enter", "Enter", "\r");
+		const close = q(".source-panel [aria-label='Close source']");
+		await page.waitFor(`${close} !== null && ${cursorOn(close)}`);
+		assert.equal(await page.evaluate(`${q(".source-panel [aria-label^='Previous']")} === null`), true, "the page has not come yet");
+		await page.evaluate("window.pageComes()");
+		await page.waitFor("document.querySelector('.page-picture img') !== null");
+		assert.equal(await page.evaluate(cursorOn(close)), true, `the cursor is on ${await cursorWords(page)}`);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor("document.querySelector('.source-panel') === null");
+	}),
+);
+
 test("screen reader: in Chrome's accessibility tree the cursor lands in a box that carries the question, and the result, the end, a step and a notice are each said once", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await page.evaluate(recordLiveRegions);
@@ -6090,6 +6281,35 @@ test("in Search a file picked with the arrows, or held under the mouse, is never
 	});
 });
 
+test("in Search the pages of the files come in below the rows that are there, and Return opens one from Home with the cursor in it", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const rows = "[...document.querySelectorAll('#palette-results > li')]";
+		const pageRow = `${rows}.find((row) => row.querySelector(".found-place"))`;
+		const drawn = `JSON.stringify(${rows}.filter((row) => row.getAttribute("role") === "option" && !row.querySelector(".found-place")).map((row) => [row.id, row.textContent, Math.round(row.getBoundingClientRect().top)]))`;
+		await page.evaluate("void (tutor.findPages = ((find) => async (query, ...rest) => { const view = await find(query, ...rest); if (query !== '') await new Promise((go) => { window.__found = go; }); return view; })(tutor.findPages))");
+		await openSearch(page);
+		await page.type("discharge");
+		await page.waitFor("window.__found !== undefined");
+		const before = await page.evaluate<string>(drawn);
+		assert.equal(await page.evaluate(`${pageRow} === undefined`), true);
+		await page.evaluate("window.__found()");
+		await page.waitFor(pageRow);
+		assert.equal(await page.evaluate(drawn), before, "no row that was there moved");
+		assert.deepEqual(await page.evaluate(`[...${pageRow}.querySelectorAll("mark")].map((each) => each.textContent)`), ["discharge"]);
+		const name = await page.evaluate<string>(`${pageRow}.getAttribute("aria-label")`);
+		assert.match(name, /^\S+ notes, \S+\.(pdf|pptx), (page|slide) 2, /);
+		await page.key("ArrowUp", "ArrowUp", 38);
+		await page.waitFor(`${q("#palette-results [aria-selected=true]")}?.querySelector(".found-place") && ${q(".palette input")}.getAttribute("aria-activedescendant") === ${q("#palette-results [aria-selected=true]")}.id`);
+		const file = await page.evaluate<string>(`${q("#palette-results [aria-selected=true] .found-file")}.textContent`);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${q("#beside-name")}?.textContent === ${JSON.stringify(file)}`);
+		assert.equal(await page.evaluate(`${q(".source-head .page-box input")}.value`), "2");
+		assert.equal(await page.evaluate("document.querySelector('.palette') === null && document.activeElement !== document.body"), true);
+		await page.key("Escape", "Escape", 27);
+		await page.waitFor(`${q("#beside-name")} === null`);
+		assert.equal(await page.evaluate(`document.activeElement.textContent.includes(${JSON.stringify(file)})`), true, "closing it puts the cursor on its file");
+	}));
+
 test("in Search the picked row stays in sight when questions come in above it, and the list does not scroll while the mouse is held", { skip }, async (t: TestContext) => {
 	const list = q("#palette-results");
 	const picked = q("#palette-results [aria-selected=true]");
@@ -6159,6 +6379,84 @@ test("next question: a question typed while an answer is being written waits and
 		await releaseReply(page);
 		await page.waitFor(`${answers} === 15`);
 		assert.deepEqual(await page.evaluate(`[${scrollTopNow}, ${toAnswerShown}]`), [300, "Answer ready"]);
+	}),
+);
+
+test("next question: a change typed, pasted over or put in with an input method while another chat is on show opens its own chat, with the cursor where it was and the composition whole", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const shownChat = `(${q(".chat-row[aria-current]")}?.textContent ?? "New chat")`;
+		const box = `[${questionBox}.value, ${questionBox}.selectionStart, ${questionBox}.selectionEnd, ${cursorOn(questionBox)}]`;
+		await page.evaluate("(() => { tutor.ask = () => new Promise(() => {}); })()");
+		await openChat(page, 12);
+		await sendQuestion(page);
+		const visit = async (chat: string): Promise<void> => {
+			await page.click(chat === "New chat" ? `document.querySelector('.class [aria-label^="New chat"]')` : byText(".chat-row", chat));
+			await page.waitFor(`${shownChat}.includes(${JSON.stringify(chat)}) && document.querySelector("textarea[name=question]:not([disabled])") !== null`);
+			await page.wait(100);
+		};
+		const other = await page.evaluate<string>(`[...document.querySelectorAll(".chat-row:not([aria-current])")].map((each) => each.textContent.trim()).filter((each) => each.includes("(Hydrology"))[0]`);
+		for (const [own, onShow] of [["New chat", other], [other, "New chat"]] as const) {
+			const waitThere = async (): Promise<void> => {
+				await visit(own);
+				await page.evaluate(`(() => { ${questionBox}.focus(); ${questionBox}.select(); })()`);
+				await page.type("And downstream?");
+				await page.key("Enter", "Enter", 13);
+				await page.waitFor(`${waitingLine} !== null`);
+				await visit(onShow);
+				assert.match(await page.evaluate(waitingLine), /^Sends in its own chat/);
+				await page.evaluate(`(() => { window.__box = ${questionBox}; window.__ended = 0; __box.__counted ??= [__box.addEventListener("compositionend", () => { window.__ended += 1; })]; __box.focus(); __box.setSelectionRange(4, 4); })()`);
+			};
+			const isOpen = async (words: string, caret: number): Promise<void> => {
+				await page.waitFor(`${waitingLine} !== null && !${waitingLine}.startsWith("Sends")`);
+				assert.deepEqual(await page.evaluate(`[${shownChat}.includes(${JSON.stringify(own)}), window.__box === ${questionBox}, ${box}]`), [true, true, [words, caret, caret, true]]);
+			};
+			await waitThere();
+			await page.type("x");
+			await isOpen("And xdownstream?", 5);
+			await page.type("y");
+			await isOpen("And xydownstream?", 6);
+
+			await waitThere();
+			await page.evaluate(`${questionBox}.select()`);
+			await page.type("Where is the delta?");
+			await isOpen("Where is the delta?", 19);
+
+			await waitThere();
+			await page.compose("に");
+			await isOpen("And にdownstream?", 5);
+			await page.compose("にほん");
+			await isOpen("And にほんdownstream?", 7);
+			assert.equal(await page.evaluate("window.__ended"), 0, "the composition goes on");
+			await page.type("日本");
+			await isOpen("And 日本downstream?", 6);
+			assert.equal(await page.evaluate("window.__ended"), 1);
+		}
+	}),
+);
+
+test("next question: when the answer before it fails while a third chat is open, its own chat opens with the card and Ask again in sight, also from a place far above", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const own = byText(".chat-row", "Why does infiltration slow down");
+		const opened = `${own}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length >= 12`;
+		await page.evaluate("tutor.ask = () => new Promise((settle) => { window.__fail = () => { settle({ shown: 'problem', message: 'Claude is busy.' }); }; })");
+		await openChat(page, 12);
+		await sendQuestion(page);
+		await page.click(own);
+		await page.waitFor(opened);
+		await page.click(questionBox);
+		await page.type("And downstream?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${waitingLine} !== null`);
+		await page.wait(100);
+		assert.equal(await scrollChatTo(page, 300), 300);
+		await page.click(`document.querySelector('.class [aria-label^="New chat"]')`);
+		await page.waitFor("document.querySelectorAll('.replies > li').length === 0");
+		await page.evaluate("window.__fail()");
+		await page.waitFor(`${waitingLine} === null`);
+		await page.click(own);
+		await page.waitFor(opened);
+		await page.wait(300);
+		assert.deepEqual(await page.evaluate(`(() => { const card = [...document.querySelectorAll(".replies > li")].at(-1); const again = card.querySelector(".again-button").getBoundingClientRect(); return [card.querySelector(".question").textContent, again.top >= ${q("#scroll")}.getBoundingClientRect().top, again.bottom <= ${q(".composer .box")}.getBoundingClientRect().top]; })()`), ["And downstream?", true, true]);
 	}),
 );
 

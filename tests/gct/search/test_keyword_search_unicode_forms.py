@@ -6,6 +6,7 @@ text search matches against is put into one form (NFKC).
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 import unicodedata
@@ -98,6 +99,30 @@ def test_a_plain_question_finds_raised_and_lowered_characters(
     _save(library, class_id, page)
 
     assert _texts(library, class_id, question) == [page]
+
+
+LETTER_FORMS = json.loads(Path(__file__).with_name("letter_forms.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("spellings", LETTER_FORMS["same"], ids=lambda row: row[0])
+def test_a_question_finds_a_word_however_its_letters_are_typed_and_the_passage_stays_as_it_is(
+    library: Library, class_id: str, spellings: list[str]
+):
+    pages = {f"{each} (page {at})" for at, each in enumerate(spellings)}
+    for page in pages:
+        _save(library, class_id, page)
+
+    for typed in spellings:
+        assert set(_texts(library, class_id, f"ما {typed}؟")) == pages
+
+
+@pytest.mark.parametrize(("written", "typed"), LETTER_FORMS["different"])
+def test_a_question_does_not_find_a_word_with_other_letters(
+    library: Library, class_id: str, written: str, typed: str
+):
+    _save(library, class_id, written)
+
+    assert _texts(library, class_id, typed) == []
 
 
 def test_a_passage_is_shown_and_cited_exactly_as_extracted(library: Library, class_id: str):
