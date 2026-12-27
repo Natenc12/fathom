@@ -218,6 +218,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.renameClass(className, name).then((view) => {
 						if (view.shown === "renamed") {
 							questions.classGone(className, view.name);
+							imports.classGone(className, view.name);
 						}
 						return view;
 					})
@@ -227,6 +228,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.deleteClass(className).then((view) => {
 						if (view.shown === "done") {
 							questions.classGone(className);
+							imports.classGone(className);
 						}
 						return view;
 					})
