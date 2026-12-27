@@ -514,6 +514,15 @@ def test_a_file_with_an_unread_page_keeps_its_first_text():
         reading.stop()
 
 
+def test_strokes_that_stretch_a_line_are_not_letters_that_get_lost(monkeypatch):
+    words = said(ARABIC[0]).split()
+    stretched = ParsedUnit(" ".join(f"{word[:1]}{'ـ' * 9}{word[1:]}" for word in words), "", 1)
+    again = right_to_left.Reading([(c, 0) for c in " ".join(reversed(words))], [])
+    monkeypatch.setattr(parse, "in_reading_order", lambda *_: again)
+    [found] = with_right_to_left(FileSnapshot("page.pdf", pdf(ARABIC)), [stretched])
+    assert found.text == again.text
+
+
 def test_a_page_keeps_its_text_when_letters_would_be_lost(monkeypatch):
     words = said(HEBREW[0]).split()
     snapshot = FileSnapshot("page.pdf", pdf(HEBREW))
