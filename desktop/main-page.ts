@@ -242,6 +242,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className)
 				? library.listConversations(className)
 				: refused("Listing chats needs a class name."),
+		[channels.askedQuestions]: () => library.askedQuestions(),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&
@@ -335,10 +336,16 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.checkReview(className, question, answer)
 				: refused("Checking an answer needs a class name, a question number and the answer or null."),
 		[channels.stopCheck]: (_event, className) => (isText(className) ? library.stopCheck(className) : refused("Stopping a check needs a class name.")),
+		[channels.stopCheckAnswer]: (_event, className, conversation, reply) =>
+			isText(className) && isConversation(conversation) && isConversation(reply)
+				? library.stopCheckAnswer(className, conversation, reply)
+				: refused("Stopping a check needs a class name, a chat number and a reply number."),
 		[channels.addReview]: (_event, className, passageId) =>
 			isText(className) && isText(passageId)
 				? library.addReview(className, passageId)
 				: refused("Adding a question needs a class name and a passage ID."),
+		[channels.stopAddReview]: (_event, className, passageId) =>
+			isText(className) && isText(passageId) ? library.stopAddReview(className, passageId) : refused("Stopping an added question needs a class name and a passage ID."),
 		[channels.status]: () => library.status(),
 		[channels.signIn]: () => signIn.start(),
 		[channels.signInAgain]: () => signIn.again(),

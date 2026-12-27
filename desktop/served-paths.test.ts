@@ -86,6 +86,6 @@ test("every module the page loads at run time is served, and the contract is imp
 
 	const written = (file: string): string => readFileSync(path.join(import.meta.dirname, "renderer", file), "utf8");
 	assert.ok(imports(written("page.ts")).includes("./contract.ts"));
-	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./frame.ts", "./palette.ts", "./review.ts", "./suggest.ts"]);
+	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./frame.ts", "./palette.ts", "./review.ts", "./prose.ts", "./suggest.ts"]);
 	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./review.ts", "./workspace.ts", "./pacing.ts", "./prose.ts", "./frame.ts"]);
 });
