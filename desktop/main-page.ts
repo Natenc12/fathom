@@ -199,9 +199,23 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			return library.stopImport();
 		},
 		[channels.renameClass]: (_event, className, name) =>
-			isText(className) && isText(name) ? library.renameClass(className, name) : refused("Renaming a class needs its name and the new name."),
+			isText(className) && isText(name)
+				? library.renameClass(className, name).then((view) => {
+						if (view.shown === "renamed") {
+							questions.classGone(className, view.name);
+						}
+						return view;
+					})
+				: refused("Renaming a class needs its name and the new name."),
 		[channels.deleteClass]: (_event, className) =>
-			isText(className) ? library.deleteClass(className) : refused("Deleting a class needs its name."),
+			isText(className)
+				? library.deleteClass(className).then((view) => {
+						if (view.shown === "done") {
+							questions.classGone(className);
+						}
+						return view;
+					})
+				: refused("Deleting a class needs its name."),
 		[channels.deleteFile]: (_event, className, fileId) =>
 			isText(className) && isText(fileId) ? library.deleteFile(className, fileId) : refused("Deleting a file needs a class name and the file's ID."),
 		[channels.renameFile]: (_event, className, fileId, name) =>
@@ -228,6 +242,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className)
 				? library.listConversations(className)
 				: refused("Listing chats needs a class name."),
+		[channels.askedQuestions]: () => library.askedQuestions(),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&
@@ -247,6 +262,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						files,
 					)
 				: refused("A question needs a class name, the question, a chat number or null, and optionally the mode example or practice and a list of file IDs."),
+		[channels.stopAsk]: () => library.stopAsk(),
 		[channels.keepQuestion]: (_event, question) => {
 			if (question !== null && !isKeptQuestion(question)) {
 				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
@@ -319,6 +335,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(question) && (answer === null || isText(answer))
 				? library.checkReview(className, question, answer)
 				: refused("Checking an answer needs a class name, a question number and the answer or null."),
+		[channels.stopCheck]: (_event, className) => (isText(className) ? library.stopCheck(className) : refused("Stopping a check needs a class name.")),
 		[channels.addReview]: (_event, className, passageId) =>
 			isText(className) && isText(passageId)
 				? library.addReview(className, passageId)

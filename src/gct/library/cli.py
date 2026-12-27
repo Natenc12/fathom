@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import itertools
-import logging
 import os
 import re
 import shlex
@@ -29,7 +28,13 @@ from gct.grounder.answer import (
 from gct.ingest.parse import Read
 from gct.library import usual
 from gct.library.ask import ask, exchange
-from gct.library.importer import Imported, RefusalReason, Refused, import_file
+from gct.library.importer import (
+    Imported,
+    RefusalReason,
+    Refused,
+    import_file,
+    unless_stopped,
+)
 from gct.library.store import (
     Exchange,
     Library,
@@ -43,7 +48,7 @@ from gct.library.store import (
     no_permission,
 )
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, Stoppable
 from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
@@ -252,8 +257,7 @@ def main(
         print(f"Library: {arguments.library.path}", file=out, flush=True)
         if (second := arguments.library.second_library) is not None:
             print(second, file=out, flush=True)
-        with _pdf_reader_quiet():
-            return arguments.command(arguments, generator, out)
+        return arguments.command(arguments, generator, out)
     except (_Stop, LibraryError) as exc:
         print(exc, file=err)
         return 1
@@ -400,17 +404,6 @@ def _number(text: str) -> int:
     if not text.isascii() or not text.isdigit() or int(text) < 1:
         raise argparse.ArgumentTypeError(f"{text!r} is not a conversation number")
     return int(text)
-
-
-@contextmanager
-def _pdf_reader_quiet() -> Iterator[None]:
-    reader_log = logging.getLogger("pypdf")
-    level = reader_log.level
-    reader_log.setLevel(logging.CRITICAL + 1)
-    try:
-        yield
-    finally:
-        reader_log.setLevel(level)
 
 
 def _refuse_the_place_it_left(place: _Place) -> None:
@@ -577,16 +570,17 @@ def _import_one(
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
+    ready: Callable[[float], None] | None = None,
 ) -> tuple[bool, str, str | None]:
-    if file.is_dir():
+    if unless_stopped(file.is_dir, stop):
         return (
             False,
             f"{file} is a folder, not a file. Add the PDF or PowerPoint files inside it instead.",
             None,
         )
-    if not file.exists():
+    if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop)
+    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
@@ -596,7 +590,8 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
-    if outcome.unsearchable and partly_read is not None:
+    partly = outcome.unsearchable or outcome.unreadable or outcome.cut_short
+    if partly and partly_read is not None:
         partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 
@@ -606,7 +601,12 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         asked, model = _asked(
-            library, arguments.library, target, question, arguments.conversation, generator
+            library,
+            arguments.library,
+            target,
+            question,
+            arguments.conversation,
+            lambda: _Watched(generator()),
         )
         result = asked.result
         match result:
@@ -659,12 +659,12 @@ def _asked(
     target: LibraryClass,
     question: str,
     conversation: int | None,
-    generator: Callable[[], Generation],
+    watched: Callable[[], _Watched],
     on_stage: ReportStage | None = None,
     document_ids: Collection[str] | None = None,
 ) -> tuple[AskResult, _Watched]:
     earlier = _earlier(library, place, target, question, conversation)
-    model = _Watched(generator())
+    model = watched()
     return (
         ask(
             library,
@@ -926,10 +926,20 @@ def _check(arguments: argparse.Namespace, _: Callable[[], Generation], out: Text
     return 1
 
 
+class _Stopped(Exception):
+    pass
+
+
 class _Watched:
     def __init__(self, inner: Generation) -> None:
         self._inner = inner
+        self._stopped = False
         self.failure: Exception | None = None
+
+    def stop(self) -> None:
+        self._stopped = True
+        if isinstance(self._inner, Stoppable):
+            self._inner.stop()
 
     @property
     def model_id(self) -> str:
@@ -946,6 +956,8 @@ class _Watched:
     def generate(self, messages: Sequence[Message]) -> str:
         self.failure = None
         try:
+            if self._stopped:
+                raise _Stopped
             return self._inner.generate(messages)
         except Exception as exc:
             self.failure = exc
