@@ -996,8 +996,27 @@ function awaitingAVisit(now: Workspace): (FailedAsk | Guided)[] {
 	return [...now.failedAsks, ...now.guides].filter((each) => each.unseen === true);
 }
 
-function goBackWords(all: (FailedAsk | Guided)[]): string[] {
+function goBackWords(all: { className: string }[]): string[] {
 	return all.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), closedBefore(className), stoppedByStudent(className)]);
+}
+
+function goBackNamed(message: Message, now: Workspace): Workspace {
+	const [from, to] =
+		message.kind === "renamed-class" && message.view.shown === "renamed"
+			? [message.name, message.view.name]
+			: message.kind === "moved" && message.view.shown === "moved"
+				? [message.from, message.view.className]
+				: [];
+	if (from === undefined || to === undefined || awaitingAVisit(now).some((each) => each.className === from)) {
+		return now;
+	}
+	const named = goBackWords([{ className: to }]);
+	const renamed = (toast: Toast): Toast[] =>
+		goBackWords([{ className: from }]).reduce<Toast[]>((left, words, at) => {
+			const next = named[at] ?? words;
+			return left.flatMap((each) => (next !== words && each.text.includes(next) ? unsaid(each, words) : [{ ...each, text: each.text.replace(words, () => next) }]));
+		}, [toast]);
+	return withNotices(now, noticesOf(now).flatMap(renamed));
 }
 
 function visited(before: Workspace, now: Workspace): string[] {
@@ -1190,7 +1209,8 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
-	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, kept.stopped === true ? stoppedByStudent(className) : closedBefore(className));
+	const back = { ...now, ticket: id, failedAsks: [...now.failedAsks, card] };
+	return now.chosen === className && now.tab === "ask" && failedHere(back, className).includes(card) ? { workspace: back } : toasted(back, kept.stopped === true ? stoppedByStudent(className) : closedBefore(className));
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
@@ -1319,6 +1339,10 @@ export function wantsWords(now: Workspace, heard: Heard): boolean {
 export function cannotAsk(now: Workspace, className: string): boolean {
 	const talk = talkOf(now, className);
 	return now.asking !== undefined || changing(now, className) || talk.opening !== undefined || talk.failed !== undefined || noFiles(now, className);
+}
+
+export function failedWords(now: Workspace, { className, leftByQuit, message }: FailedAsk): string {
+	return leftByQuit !== undefined && noFiles(now, className) ? leftByQuit.withoutFiles : message;
 }
 
 export function noFiles(now: Workspace, className: string): boolean {
@@ -2987,6 +3011,10 @@ function dropMessageGone(now: Workspace): Workspace {
 		now,
 		noticesOf(now).flatMap(({ fromDrop, ...toast }) => (fromDrop === undefined ? [toast] : unsaid(toast, fromDrop))),
 	);
+}
+
+function dropWordsGone(before: Workspace, message: Message, now: Workspace): string[] {
+	return message.kind === "drop" || message.kind === "chose" ? noticesOf(before).flatMap((each) => (each.fromDrop === undefined || noticesOf(now).includes(each) ? [] : [each.fromDrop])) : [];
 }
 
 function dropSays(now: Workspace, message: string): Step {
@@ -4705,6 +4733,10 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 			return filesAreIn(before, now);
 		case "stop":
 			return stopWords(before, now);
+		case "kept": {
+			const card = chosen === undefined || now.chosen !== chosen || now.tab !== "ask" ? undefined : failedHere(now, chosen).find((each) => !before.failedAsks.includes(each) && each.leftByQuit !== undefined);
+			return card === undefined ? undefined : { className: chosen, words: failedWords(now, card) };
+		}
 		case "status":
 			return (before.claude?.state === "unknown" || before.claude?.state === "signed-out") && now.claude?.state === "ready" && noticesOf(now).every((each) => noticesOf(before).includes(each)) ? { className: now.chosen, words: readyWords } : undefined;
 		case "review": {
@@ -4742,7 +4774,7 @@ function newlyTold(was: Toast | undefined, is: Toast): boolean {
 function announced(before: Workspace, message: Message, now: Workspace): Workspace {
 	const outcome = outcomeOf(before, message, now) ?? keptAtStart(before, now);
 	const files = filesTold(before, now);
-	const old = takenBack(before, message, now);
+	const old = [...takenBack(before, message, now), ...dropWordsGone(before, message, now)];
 	const changed = noticesOf(now).flatMap((is) => {
 		const words = noticeWords(noticesOf(before).find((each) => each.id === is.id), is, endsSomething(message), old);
 		return words === undefined || (message.kind === "imported" && words === now.saidWithTheList) ? [] : [{ id: is.id, words, told: words === is.told }];
@@ -4769,7 +4801,7 @@ export function update(now: Workspace, message: Message): Step {
 	const settled = { ...applied, workspace: withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review }) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
 	const moved = notingWaiting(now, nextImport(signed));
-	const step = { ...moved, workspace: announced(now, message, moved.workspace) };
+	const step = { ...moved, workspace: goBackNamed(message, announced(now, message, moved.workspace)) };
 	const left =
 		hearing(step.workspace) &&
 		(!sameBox(now, step.workspace) ||
