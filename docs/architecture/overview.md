@@ -162,8 +162,10 @@ flowchart TD
   deleted. They are nowhere else and leave the Mac only when the person sends them.
 - **A chat whose delete has not been answered yet** is noted by its class and number in `leaving.json` in the same
   folder, readable only by the person's account, until the library has said whether the chat is gone.
-- **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
-  stand-in model is free, local and sends nothing.
+- **What leaves the Mac:** what a request to Claude carries, under the person's own login, and the
+  usage reports the Claude program sends to its maker by itself, in which no question or course text
+  was found. The stand-in model is free, local and sends nothing. The Help menu tells the person the
+  same, and how to remove everything (`desktop/privacy.ts`); keep it true when this list changes.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
     passages chosen for it, each with its file name and page or slide number.
   - A follow-up also sends the earlier questions and answers, with the steps of any worked example or

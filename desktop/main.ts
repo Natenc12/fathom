@@ -12,7 +12,8 @@ import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-
 import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
-import { menuTemplate, contextTemplate } from "./menu.ts";
+import { menuTemplate, contextTemplate, type MenuSetup } from "./menu.ts";
+import { howToRemove, showButton, whatIsSent } from "./privacy.ts";
 import { channels } from "./preload-bridge.ts";
 import { limitLookups, openLimited } from "./window-limits.ts";
 import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
@@ -52,7 +53,9 @@ const appearance: Appearance = {
 	},
 };
 
-function openWindow(preload: string, setup: Setup, showLibrary: () => void): BrowserWindow {
+type Told = Pick<MenuSetup, "showLibrary" | "tellWhatIsSent" | "tellHowToRemove">;
+
+function openWindow(preload: string, setup: Setup, told: Told): BrowserWindow {
 	const folder = app.getPath("userData");
 	const remembered = readState(
 		folder,
@@ -130,7 +133,7 @@ function openWindow(preload: string, setup: Setup, showLibrary: () => void): Bro
 						Menu.sendActionToFirstResponder("undo:");
 					}
 				},
-				showLibrary,
+				...told,
 			}),
 		),
 	);
@@ -164,16 +167,31 @@ function start(setup: Setup): void {
 	protocol.handle(scheme, (request) => servePage(request));
 
 	nativeTheme.themeSource = readLook(app.getPath("userData")) ?? "system";
-	const window = openWindow(writePreload(), setup, () => {
-		void libraryCalls.showLibrary(
-			(file) => {
-				shell.showItemInFolder(file);
-			},
-			(message) => {
-				void dialog.showMessageBox(window, { message });
-			},
-		);
+	const window = openWindow(writePreload(), setup, {
+		showLibrary: () => {
+			void libraryCalls.showLibrary(
+				(file) => {
+					shell.showItemInFolder(file);
+				},
+				(message) => {
+					void dialog.showMessageBox(window, { message });
+				},
+			);
+		},
+		tellWhatIsSent: () => {
+			void dialog.showMessageBox(window, whatIsSent());
+		},
+		tellHowToRemove: () => {
+			void tellHowToRemove();
+		},
 	});
+	const tellHowToRemove = async (): Promise<void> => {
+		const folder = app.getPath("userData");
+		const { response } = await dialog.showMessageBox(window, howToRemove(folder, await libraryCalls.libraryFile()));
+		if (response === showButton) {
+			shell.showItemInFolder(folder);
+		}
+	};
 
 	const helper = new Helper(setup.helper, (message) => {
 		if (!window.isDestroyed()) {

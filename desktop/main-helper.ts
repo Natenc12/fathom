@@ -953,6 +953,12 @@ export class LibraryCalls {
 		}
 	}
 
+	async libraryFile(): Promise<string | undefined> {
+		const result = answered(await this.#helper.request({ op: "library-file" }));
+		const file = result?.["file"];
+		return isText(file) && result?.["exists"] === true ? file : undefined;
+	}
+
 	async listClasses(): Promise<ClassesView> {
 		return this.#classes(await this.#helper.request({ op: "list" }));
 	}
