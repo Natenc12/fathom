@@ -1,12 +1,12 @@
 import { test as runTest, type TestContext } from "node:test";
 import { alwaysOnAMac, whatOnlyAMacShows } from "../parts.ts";
 
-export function inShare(share: string, nth: number): boolean {
+export function inShare(share: string, nth: number, fromTheLast = false): boolean {
 	const [, mine = "", of = ""] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(share) ?? [];
 	if (mine === "" || Number(mine) > Number(of)) {
 		throw new Error(`"${share}" is not a share of the tests, such as 1/2 or 2/2.`);
 	}
-	return nth % Number(of) === Number(mine) - 1;
+	return nth % Number(of) === (fromTheLast ? Number(of) - Number(mine) : Number(mine) - 1);
 }
 
 const aMacDoesItsOwnWay = [
@@ -24,11 +24,18 @@ export function needsAMac(file: string, name: string, run: string): boolean {
 
 const share = process.env["FATHOM_WINDOW_SHARE"] ?? "1/1";
 
-let named = 0;
+const onAMac = share.startsWith(whatOnlyAMacShows);
+
+const mine = onAMac ? share.slice(whatOnlyAMacShows.length) : share;
+
+let counted = 0;
 
 export function test(name: string, options: { skip: string | false }, run: (t: TestContext) => Promise<void> | void): void {
-	if (share === whatOnlyAMacShows ? needsAMac(process.argv[1] ?? "", name, String(run)) : inShare(share, named)) {
+	if (onAMac && !needsAMac(process.argv[1] ?? "", name, String(run))) {
+		return;
+	}
+	if (inShare(mine, counted, alwaysOnAMac(process.argv[1] ?? ""))) {
 		void runTest(name, options, run);
 	}
-	named += 1;
+	counted += 1;
 }
