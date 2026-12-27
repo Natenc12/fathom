@@ -21,7 +21,7 @@ interface Sent {
 }
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
-const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, wordsGone: () => undefined, fileGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined };
+const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, wordsGone: () => undefined, fileGone: () => undefined, heldWords: () => Promise.resolve({}), classRenaming: () => () => undefined, chatLeaving: () => () => undefined, chatMade: () => undefined };
 const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, stopping: () => () => undefined, closing: () => undefined, waitsFor: () => false, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
@@ -1653,6 +1653,7 @@ for (const action of ["save", "clear", "restore"] as const) {
 			libraryStarted: () => undefined,
 			wordsGone: () => undefined,
 			heldWords: () => Promise.resolve({}),
+			classRenaming: () => () => undefined,
 			chatLeaving: () => () => undefined,
 			chatMade: () => undefined,
 			fileGone: () => undefined,
@@ -1834,6 +1835,35 @@ test("a chat delete whose answer never came: at the next start its question and 
 	}
 });
 
+test("a class rename whose answer never came: at the next start its words, picked files, question and guide are under the name the class has, and a rename the library refused is not looked up", async (t) => {
+	const asked = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer" as const, files: [], stopped: true as const };
+	const words = { Hydrology: { words: "What is ba", files: ["d1"] }, "Hydrology\u00001\u00000": "groundwater", Biology: "What is a cell" };
+	const refused: Outcome = { reply: { ok: false, result: null, error: "That name is taken." } };
+	for (const [name, answer] of [["Rivers", { stopped: stoppedWorking }], ["Hydrology", { stopped: stoppedWorking }], ["Hydrology", refused]] as const) {
+		const folder = path.join(scratchFolder(t, "rename-unanswered-"), "app");
+		const start = (helper: StandInHelper): { page: ReturnType<typeof pageCalls>; questions: Keeping } => {
+			const questions = keepingIn(folder, "");
+			return { questions, page: pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports) };
+		};
+		const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
+		const helper = new StandInHelper();
+		const { page, questions } = start(helper);
+		questions.keep(asked);
+		void questions.keepDrafts(words);
+		const renamed = page[channels.renameClass]?.(event, "Hydrology", " Rivers ");
+		questions.saveDrafts();
+		helper.sent[0]?.answer(answer);
+		await renamed;
+		assert.equal(existsSync(path.join(folder, "leaving.json")), answer !== refused);
+		const { page: next } = start(new StandInHelper({ reply: { ok: true, result: { classes: [name, "Biology"].map((each) => ({ name: each, pair: 0, files: [], pages_cited: 0 })) }, error: null } }));
+		const first = (await next[channels.keptDrafts]?.(event)) as Record<string, unknown>;
+		assert.deepEqual(first, answer === refused ? words : { Biology: "What is a cell" });
+		const held = (await next[channels.heldWords]?.(event)) as Record<string, unknown>;
+		assert.deepEqual({ ...first, ...held }, { [name]: words.Hydrology, [`${name}\u00001\u00000`]: "groundwater", Biology: "What is a cell" });
+		assert.partialDeepStrictEqual(JSON.parse(readFileSync(path.join(folder, "question.json"), "utf8")), { "": { className: name } });
+	}
+});
+
 test("a class just made is told to the kept files under its name, so nothing kept for one deleted before is taken for its own", async (t) => {
 	const folder = path.join(scratchFolder(t, "made-again-"), "app");
 	const before = keepingIn(folder, "");
@@ -1959,6 +1989,7 @@ test("every page call is refused from any other page or with malformed arguments
 			libraryStarted: () => undefined,
 			wordsGone: () => undefined,
 			heldWords: () => Promise.resolve({}),
+			classRenaming: () => () => undefined,
 			chatLeaving: () => () => undefined,
 			chatMade: () => undefined,
 			fileGone: () => undefined,

@@ -150,7 +150,7 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "importTol
 	leftImport: { arguments: [], reaches: "left" },
 	noteWaiting: { arguments: [lots], reaches: "waiting" },
 	noteRefused: { arguments: [refusedFiles], reaches: "refused" },
-	renameClass: { arguments: [className, text("Rivers")] },
+	renameClass: { arguments: [className, text("Rivers")], before: ([name, to]) => ["classRenaming", name, to] },
 	deleteClass: { arguments: [className] },
 	deleteFile: { arguments: [className, text("d-1")] },
 	renameFile: { arguments: [className, text("d-1"), text("week-1.pdf")] },
