@@ -1251,7 +1251,7 @@ kbd {
 	margin-bottom: var(--end-gap);
 }
 
-/* A hidden source preview keeps its box, so one near the conversation's right edge would let a sideways swipe shift the whole conversation. placePreview keeps a shown preview inside the conversation's visible width, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
+/* A source preview opens in the middle under its chip, so near the conversation's right edge it could shift the whole conversation until placePreview has moved it inside the visible width. A placed preview is never wider than that, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
 .chat > .scroll {
 	overflow-x: hidden;
 }
@@ -1579,7 +1579,7 @@ kbd {
 	z-index: 20;
 	left: 50%;
 	top: calc(100% + 8px);
-	display: block;
+	display: none;
 	width: 250px;
 	padding: 10px;
 	border: 1px solid var(--ln);
@@ -1596,7 +1596,7 @@ kbd {
 	opacity: 0;
 	visibility: hidden;
 	transform: translate(calc(-50% + var(--nudge, 0px)), var(--pop));
-	transition: opacity var(--fast) var(--eo), transform var(--fast) var(--eo), visibility 0s var(--fast);
+	transition: opacity var(--fast) var(--eo), transform var(--fast) var(--eo), visibility 0s var(--fast), display var(--fast) allow-discrete;
 }
 
 .preview[data-side="above"] {
@@ -1607,10 +1607,24 @@ kbd {
 
 .cite-wrap:hover .preview,
 .cite-wrap:has(.cite:focus-visible) .preview {
+	display: block;
 	opacity: 1;
 	visibility: visible;
 	transform: translate(calc(-50% + var(--nudge, 0px)), 0);
 	transition-delay: 0s;
+}
+
+@starting-style {
+	.cite-wrap:hover .preview,
+	.cite-wrap:has(.cite:focus-visible) .preview {
+		opacity: 0;
+		transform: translate(calc(-50% + var(--nudge, 0px)), var(--pop));
+	}
+
+	.cite-wrap:hover .preview[data-side="above"],
+	.cite-wrap:has(.cite:focus-visible) .preview[data-side="above"] {
+		transform: translate(calc(-50% + var(--nudge, 0px)), calc(0px - var(--pop)));
+	}
 }
 
 /* A source button inside code sits in a box that scrolls sideways, which would cut its preview off. The preview is placed against the whole code block instead, at its button. */
@@ -2186,7 +2200,7 @@ kbd {
 	font-style: italic;
 }
 
-.box:has(.ghost) textarea::placeholder {
+.box textarea[data-suggests]::placeholder {
 	color: transparent;
 }
 
@@ -4230,6 +4244,11 @@ mark {
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
+}
+
+/* A change to one row, or to the topic beside it, leaves the rest of a long list alone. */
+.map-screen .scroll {
+	contain: strict;
 }
 
 .outline {
