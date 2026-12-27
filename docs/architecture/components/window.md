@@ -567,7 +567,7 @@ it needs and draws what comes back.
   clear signs turn it: it opens in Hebrew or Arabic and a small word such as و or في joins its English terms
   ("ما هو ATP و NADH في glycolysis و Krebs cycle"), it ends in "؟", or it opens with "اشرح" or a word like it. A
   text that opens in English needs two such small words. An English sentence, title or word list that names a Hebrew
-  or Arabic word stays left to right, also when the Hebrew or Arabic is long but stands in quotation marks or
+  or Arabic word stays left to right while most of its words are English, and also when the Hebrew or Arabic is long but stands in quotation marks or
   brackets, or follows an English question or "Translate". In a field, and in
   each line of a question once it is sent, the first letter decides, so sending never moves it to the other
   side. A list keeps its bullets on one side. A name keeps its place in the layout, which stays as it is,
