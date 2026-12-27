@@ -135,6 +135,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "ask":
 			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
+		case "saveAnswer":
+			void orUnfinished(tutor.saveAnswer(request.className, request.conversation, request.answer)).then((view) => {
+				reply({ kind: "answerSaved", answer: request.answer, view });
+			});
+			return;
 		case "stopAsk":
 			void tutor.stopAsk().catch(() => {
 				reply({ kind: "stopRefused", request });

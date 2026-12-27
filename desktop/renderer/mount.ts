@@ -1846,6 +1846,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (cursor() === null && inside(held, ".stop-answer, .stop-writing, .not-yet, .send-next")) {
 				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
+			if (message?.kind === "answerSaved" && ["saved", "gone"].includes(message.view.shown) && cursor() === null && openOver(now).length === 0 && [held, owed].some((each) => each?.matches?.(".save-answer") === true)) {
+				owed = undefined;
+				questionField()?.focus({ preventScroll: true });
+			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
 			}

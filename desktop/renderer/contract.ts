@@ -166,8 +166,14 @@ export type AskView =
 			notice: string | null;
 			reply: SavedReply;
 			message: string;
+			kept?: string;
 	  }
 	| Cancelled
+	| Trouble;
+
+export type SaveAnswerView =
+	| { shown: "saved"; className: string; conversation: number }
+	| { shown: "gone"; what: "answer" | "chat"; message: string }
 	| Trouble;
 
 export type CheckView =
@@ -473,6 +479,7 @@ export interface TutorBridge {
 	askedQuestions: () => Promise<QuestionsView>;
 	findPages: (query: string, className: string | undefined, without: string[]) => Promise<PagesView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
+	saveAnswer: (className: string, conversation: number | null, answer: string) => Promise<SaveAnswerView>;
 	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestions | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;

@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager, ExitStack, suppress
@@ -45,6 +46,7 @@ from gct.library.store import (
     SavedCitation,
     SavedFile,
     UnknownClassError,
+    UnknownConversationError,
     UnknownDocumentError,
     UnknownPassageError,
 )
@@ -69,7 +71,11 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 NOT_FOUND_YET = "not-found-yet"
+ANSWER_GONE = "answer-gone"
+CHAT_GONE = "chat-gone"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
+MOST_UNSAVED_ANSWERS = 20
+NOT_KEPT = "Fathom no longer has this answer, so it cannot be saved. Ask again to get a new one."
 ASKS = (
     "ask",
     "guide",
@@ -163,6 +169,12 @@ class _Asked:
     stopped: bool = False
     model: cli._Watched | None = None
     answered: Future[None] | None = None
+
+
+@dataclass(frozen=True)
+class _Unsaved:
+    class_id: str
+    exchange: Exchange
 
 
 @dataclass(frozen=True)
@@ -451,6 +463,7 @@ class Helper:
         self._imports: dict[str | int, str] = {}
         self._sent_during: dict[str | int, frozenset[str | int]] = {}
         self._deleted: dict[str, dict[str, tuple[Document, frozenset[str | int]]]] = {}
+        self._unsaved: dict[str, _Unsaved] = {}
         self._ending = False
         self._answering: list[Future[None]] = []
         self._outline: (
@@ -909,6 +922,7 @@ class Helper:
             "list": self._list,
             "import": self._import,
             "ask": self._ask,
+            "save-answer": self._save_answer,
             "guide": self._guide,
             "conversations": self._conversations,
             "questions": self._questions,
@@ -1304,11 +1318,7 @@ class Helper:
                 "notice": searched.notice(asked.notice),
                 **_exchange(saved),
             }
-            try:
-                number = library.save_exchange(target.id, saved, conversation=conversation)
-            except LibraryError as exc:
-                return _Reply(ok=False, result=answered, error=str(exc))
-        return _Reply(result={"conversation": number, **answered})
+            return self._saved(library, target.id, saved, conversation, answered)
 
     def _ask_example(
         self,
@@ -1353,11 +1363,60 @@ class Helper:
                 "notice": searched.notice(asked.notice),
                 **_exchange(saved),
             }
-            try:
-                number = library.save_exchange(target.id, saved, conversation=conversation)
-            except LibraryError as exc:
-                return _Reply(ok=False, result=answered, error=str(exc))
+            return self._saved(library, target.id, saved, conversation, answered)
+
+    def _saved(
+        self,
+        library: Library,
+        class_id: str,
+        saved: Exchange,
+        conversation: int | None,
+        answered: Message,
+    ) -> _Reply:
+        try:
+            number = library.save_exchange(class_id, saved, conversation=conversation)
+        except (UnknownClassError, UnknownConversationError) as exc:
+            return _Reply(ok=False, result=answered, error=str(exc))
+        except LibraryError as exc:
+            kept = self._kept(_Unsaved(class_id, saved))
+            return _Reply(ok=False, result={**answered, "unsaved": kept}, error=str(exc))
         return _Reply(result={"conversation": number, **answered})
+
+    def _kept(self, unsaved: _Unsaved) -> str:
+        name = uuid.uuid4().hex
+        with self._stopping:
+            self._unsaved[name] = unsaved
+            while len(self._unsaved) > MOST_UNSAVED_ANSWERS:
+                del self._unsaved[next(iter(self._unsaved))]
+        return name
+
+    def _no_longer_kept(self, name: str) -> None:
+        with self._stopping:
+            self._unsaved.pop(name, None)
+
+    def _save_answer(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        conversation = request.number_or_none("conversation")
+        name = request.text("answer")
+        with self._stopping:
+            unsaved = self._unsaved.get(name)
+        if unsaved is None:
+            return _Reply(ok=False, error=NOT_KEPT, error_kind=ANSWER_GONE)
+        with self._existing(notices) as library:
+            names = {each.id: each.name for each in library.list_classes()}
+            moved_to = [each for each, named in names.items() if named == class_name]
+            class_id = (
+                unsaved.class_id if conversation is None else (*moved_to, unsaved.class_id)[0]
+            )
+            try:
+                number = library.save_exchange(
+                    class_id, unsaved.exchange, conversation=conversation
+                )
+            except (UnknownClassError, UnknownConversationError) as exc:
+                self._no_longer_kept(name)
+                return _Reply(ok=False, error=str(exc), error_kind=CHAT_GONE)
+            self._no_longer_kept(name)
+        return _Reply(result={"class": names[class_id], "conversation": number})
 
     def _stages(self, request: _Request) -> Callable[[str, int | None], None]:
         def report(stage: str, citations: int | None) -> None:
