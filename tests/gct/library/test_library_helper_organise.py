@@ -319,11 +319,36 @@ def test_a_rename_differing_only_in_capitals_from_another_class_is_refused_but_n
 
     assert clash["ok"] is False
     assert clash["error"] == (
-        "There is already a class called 'Hydrology'. Names that differ only in "
-        "capital letters are too easy to mix up; choose another name."
+        "There is already a class called 'Hydrology', which reads the same as this name. "
+        "Choose another name."
     )
     assert own == {"class": "HYDROLOGY"}
     assert [each["name"] for each in _ok(request_("list"))["classes"]] == ["Geology", "HYDROLOGY"]
+
+
+def test_two_classes_that_already_read_the_same_both_stay_usable(
+    request_: Callable[..., Reply], seeded: dict[str, str], path: Path
+):
+    composed, apart = "G\u00e9ologie", "Ge\u0301ologie"
+    with Library(path) as library:
+        kept = library.create_class(composed)
+        library.create_class(apart)
+        library.save_exchange(kept.id, _exchange("What is strata?", 1), conversation=None)
+
+    assert _ok(request_("delete-class", **{"class": apart})) == {"class": apart}
+    for op, more in (
+        ("delete-class", {}),
+        ("rename-class", {"name": "Rocks"}),
+        ("delete-conversation", {"number": 1}),
+        ("rename-conversation", {"number": 1, "name": "Rocks"}),
+    ):
+        assert "no longer exists" in str(request_(op, **{"class": apart, **more})["error"]), op
+    listed = _ok(request_("conversations", **{"class": composed}))["conversations"]
+    assert [(each["number"], each["title"]) for each in listed] == [(1, None)]
+    with Library(path) as library:
+        library.create_class(apart)
+    assert _ok(request_("rename-class", **{"class": apart, "name": "Rocks"})) == {"class": "Rocks"}
+    assert _ok(request_("rename-class", **{"class": composed, "name": "Maps"})) == {"class": "Maps"}
 
 
 def test_deleting_a_class_removes_it_and_an_unknown_one_is_refused(
