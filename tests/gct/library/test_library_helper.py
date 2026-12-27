@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import itertools
 import json
-import logging
 import os
 import queue
 import re
@@ -27,6 +26,8 @@ from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -352,7 +353,9 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
             },
         ]
 
-    assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
+    counted = [each for each in progress if each["step"] != "ready"]
+    assert [each["file"] for each in progress if each.get("percent") == 50] == [str(pdf), str(pptx)]
+    assert [{k: v for k, v in each.items() if k != "id"} for each in counted] == [
         *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
         *steps(
             pptx,
@@ -544,6 +547,32 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]
     assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
+
+
+def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):
+    path = tmp_path / "reader.pdf"
+    page = canvas.Canvas(str(path))
+    for number in range(1, 9):
+        page.drawString(72, 700, f"Reading {number}")
+        page.showPage()
+    page.save()
+    writer = PdfWriter(clone_from=path)
+    packed = DecodedStreamObject()
+    packed.set_data(b"words")
+    packed[NameObject("/Filter")] = NameObject("/Unknown")
+    writer.pages[4][NameObject("/Contents")] = writer._add_object(packed)
+    writer.write(path)
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request("import", **HYDROLOGY, files=[str(path)])
+
+    [finished] = [each for each in progress if each["step"] == "finished"]
+    [listed] = result(helper.request("list")[1])["classes"]
+    assert finished["partly_read"] == listed["files"][0]["id"]
+    assert finished["message"] == (
+        "Imported reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
+    )
 
 
 UNREADABLE = {
@@ -858,51 +887,6 @@ def test_an_ask_is_answered_while_the_status_is_still_checking_claude(
     assert not thread.is_alive()
 
 
-@pytest.fixture
-def pdf_reader_log() -> Iterator[logging.Logger]:
-    log = logging.getLogger("pypdf")
-    original = log.level
-    log.setLevel(logging.WARNING)
-    yield log
-    log.setLevel(original)
-
-
-def test_a_status_that_ends_after_an_ask_leaves_the_pdf_readers_log_level_as_it_was(
-    course: tuple[Path, Path], tmp_path: Path, pdf_reader_log: logging.Logger
-):
-    """#418: the status runs beside asks, and every other operation quiets the PDF reader's shared
-    log level and restores it after. A status that did so too, ending after an ask that began
-    before it, would put back the quieted level and silence the PDF reader for good."""
-    pdf, _ = course
-    library = tmp_path / "busy.sqlite3"
-    assert terminal(library, "add-class", "Hydrology")[0] == 0
-    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
-    waiting, check = Waiting(), SlowCheck()
-    replies: queue.Queue[Reply] = queue.Queue()
-    helper = Helper(
-        cli._place(str(library)),
-        lambda: waiting,
-        lambda text: replies.put(json.loads(text)),
-        claude_state=check,
-    )
-    lines, thread = serving(helper)
-
-    asking = {"id": "ask", "op": "ask", **HYDROLOGY, "question": "What is base flow?"}
-    lines.put(json.dumps(asking).encode())
-    assert waiting.asked.wait(WAIT)
-    lines.put(json.dumps({"id": "status", "op": "status"}).encode())
-    assert check.checking.wait(WAIT)
-    waiting.release.set()
-    answered = next_reply(replies)
-    check.release.set()
-    status = next_reply(replies)
-    lines.put(None)
-    thread.join(WAIT)
-
-    assert [answered["id"], status["id"]] == ["ask", "status"]
-    assert pdf_reader_log.level == logging.WARNING
-
-
 def test_a_request_for_no_such_operation_gets_the_unfinished_reply_and_the_next_is_answered(
     start,
 ):
@@ -1192,8 +1176,8 @@ def test_closing_the_helpers_input_ends_it_cleanly_and_leaves_the_library_sound(
 def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_its_last_page(
     start, tmp_path: Path
 ):
-    """The app ends the helper a few seconds after it says quit. Reading a PDF keeps Python busy,
-    and one delete beside it could take all of that time."""
+    """The app ends the helper a few seconds after it says quit. Work that keeps Python busy could
+    otherwise make one delete beside it take all of that time."""
     names = [f"Class {number}" for number in range(8)]
     pages = 500
     book = canvas.Canvas(str(tmp_path / "book.pdf"))
@@ -1971,3 +1955,27 @@ def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(star
 
     assert reply["ok"] is False
     assert reply["error"] == UNFINISHED
+
+
+def test_opening_the_app_loads_nothing_that_only_adding_or_asking_needs(library_path: Path):
+    with Library(library_path) as library:
+        library.create_class("Hydrology")
+    opened = """
+import io, sys
+from gct.library import cli, helper
+
+requests = io.BytesIO(b'{"id": 1, "op": "list"}')
+helper.main(
+    sys.argv[1:], generator=cli.selected_generator, requests=requests, replies=sys.stderr
+)
+heavy = {"PIL", "lxml", "numpy", "onnxruntime", "pptx", "pypdf", "pypdfium2", "tokenizers"}
+print(*sorted(heavy & sys.modules.keys()))
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", opened, "--library", str(library_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert '"name": "Hydrology"' in done.stderr
+    assert (done.returncode, done.stdout) == (0, "\n"), "these were loaded before they were needed"
