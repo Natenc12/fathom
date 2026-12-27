@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, waitsForAnswer, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, waitsForAnswer, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
@@ -1187,6 +1187,7 @@ function conversation(now: Workspace, className: string): Node {
 	const back = cameBack(now, className);
 	const fresh = nothingSaid(now, className);
 	const begins = fresh && !back;
+	const lastAnswer = lastAnswerIs(now, className);
 	return h(
 		"section",
 		{ class: begins ? "chat begin" : "chat", id: "conversation", "aria-label": "Conversation" },
@@ -1228,6 +1229,7 @@ function conversation(now: Workspace, className: string): Node {
 				now.note?.className === className && h("p", { class: "note" }, now.note.text),
 			),
 		),
+		keyedIf("to-answer", lastAnswer !== undefined && press(lastAnswer, { kind: "to-answer" }, { class: "to-answer", "aria-label": `${lastAnswer}, go to it` }, lastAnswer, icon("arrow", 14))),
 		!(fresh && noFiles(now, className)) && composer(now, className),
 	);
 }
@@ -2264,11 +2266,11 @@ function menuView(now: Workspace): Node | false {
 
 function toastsView(now: Workspace): Node | false {
 	const shown = noticesOf(now).filter((toast) => toast.undo === undefined || canUndo(now, toast)).reverse();
-	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast) => toastView(toast, toast.id === offeredLast(now)?.id)));
+	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast, at) => toastView(toast, toast.id === offeredLast(now)?.id, at === 0 ? shown.length - 1 : 0)));
 }
 
-function toastView({ id, text, name = text, undo }: Toast, answersKey: boolean): Node {
-	return keyed(`toast-${String(id)}`, h("div", { class: "toast", "data-enter": `toast-${String(id)}` }, h("span", { class: "toast-text" }, text), undo !== undefined && press("Undo", { kind: "undo", id }, { class: "toast-undo", "aria-label": `Undo: ${name}`, ...(answersKey ? { "aria-keyshortcuts": "Meta+Z", "data-tip": "Undo  ⌘Z", "data-tip-above": "" } : {}) }, icon("undo", 14), h("span", {}, "Undo"))));
+function toastView({ id, text, name = text, undo }: Toast, answersKey: boolean, under: number): Node {
+	return keyed(`toast-${String(id)}`, h("div", { class: "toast", "data-enter": `toast-${String(id)}` }, h("span", { class: "toast-text" }, text), under > 0 && h("span", { class: "toast-more", "aria-hidden": "true" }, `${String(under)} more`), undo !== undefined && press("Undo", { kind: "undo", id }, { class: "toast-undo", "aria-label": `Undo: ${name}`, ...(answersKey ? { "aria-keyshortcuts": "Meta+Z", "data-tip": "Undo  ⌘Z", "data-tip-above": "" } : {}) }, icon("undo", 14), h("span", {}, "Undo"))));
 }
 
 function dropOverlay(now: Workspace): Node | false {

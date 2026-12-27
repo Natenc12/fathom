@@ -102,9 +102,9 @@ const files = asked.flatMap((file) => {
 	});
 });
 
-const more = files.length - asked.length;
+const sharedOut = asked.filter((file) => !files.includes(file)).length;
 
-const atOnce = more === 0 ? [] : [`--test-concurrency=${String(availableParallelism() - 1 + more)}`];
+const atOnce = sharedOut === 0 ? [] : [`--test-concurrency=${String(part === undefined ? availableParallelism() - 1 + sharedOut : availableParallelism())}`];
 
 const limitSeconds = Number(process.env["FATHOM_TEST_LIMIT_SECONDS"] ?? 0);
 
