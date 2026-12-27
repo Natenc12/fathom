@@ -61,6 +61,12 @@ pictures of pages and slides for the window.
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **Arabic and Hebrew on a slide are drawn from right to left.** Pillow cannot be counted on to do it on
+  a Mac, so Fathom joins the Arabic letters and puts each line in drawing order itself. A paragraph runs
+  from the right when it, its shape, the slide master's title or body style or, for a text box, the
+  deck's default style says so (`rtl="1"`): its full stop then stands on the left and its bullet on the
+  right. As in LibreOffice, it still stands at the left of its box unless its alignment says otherwise,
+  and a justified one stands at the right. A joined letter that the font lacks is drawn plain.
 - **A raised or lowered character stays raised or lowered in the text.** Otherwise 10²³ reads as 1023.
   Where every character has a raised or lowered form in Unicode it is written with those (`10²³`,
   `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `1st` and marks such as ® stay plain. On a slide
@@ -182,12 +188,14 @@ pictures of pages and slides for the window.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
+- `src/gct/ingest/drawing_order.py`: the order and the joined forms in which the picture of a slide shows
+  Arabic and Hebrew letters.
 - `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks
   to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pdf_text.py`,
-  `tests/gct/ingest/test_equations.py`,
+  `tests/gct/ingest/test_equations.py`, `tests/gct/ingest/test_drawing_order.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.
