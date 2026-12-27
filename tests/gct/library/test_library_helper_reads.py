@@ -2025,6 +2025,27 @@ def test_not_found_is_never_saved_while_more_files_wait_to_be_sent(
     assert MISSED not in str(whole["result"])
 
 
+def test_the_map_leaves_out_a_file_that_is_still_being_added(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    def files(reply: Reply) -> list[object]:
+        result: Any = reply["result"]
+        return [each["filename"] for each in result["files"]]
+
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "A karst spring drains limestone.")
+    served.send("map", **HYDROLOGY)
+    during = served.next()
+    importing.release.set()
+    assert served.next()["id"] == "import"
+    served.send("map", **HYDROLOGY)
+    after = served.next()
+    served.rest()
+
+    assert files(during) == ["notes.pdf"]
+    assert sorted(map(str, files(after))) == ["notes.pdf", "springs.pdf"]
+
+
 def test_a_class_whose_files_all_wait_to_be_sent_says_they_are_being_added(serve: Serve):
     served = serve()
     served.send("add-class", name="Geology")
@@ -2515,6 +2536,23 @@ def test_a_change_refused_as_the_app_quits_waits_for_the_import_and_the_answer(
 
     replies = [(each["id"], each["ok"]) for each in served.rest()]
     assert replies == [("ask", True), ("rename-class", True)]
+
+
+def test_a_review_begins_while_files_are_added(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    """The window says a review is being written then, and not that it waits for the files."""
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "Base flow feeds springs.")
+
+    served.send("review-start", **HYDROLOGY)
+    begun = served.next()
+
+    assert not importing.release.is_set()
+    importing.release.set()
+    assert (begun["id"], begun["ok"]) == ("review-start", True)
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    assert len(due_now(course)) == 1
 
 
 def test_an_answer_check_begins_and_can_be_stopped_while_files_are_added(

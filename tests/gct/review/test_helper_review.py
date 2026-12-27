@@ -4,7 +4,8 @@ import contextlib
 import itertools
 import json
 import sqlite3
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from gct.review import session
 
 Reply = dict[str, object]
 Request = Callable[..., Reply]
-START = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+START = datetime(2026, 12, 18, 12, 0).astimezone()
 HYDROLOGY = {"class": "Hydrology"}
 GEOLOGY = {"class": "Geology"}
 
@@ -68,6 +69,15 @@ class Clock:
 @pytest.fixture
 def clock() -> Clock:
     return Clock()
+
+
+@pytest.fixture
+def chicago(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    with monkeypatch.context() as patched:
+        patched.setenv("TZ", "America/Chicago")
+        time.tzset()
+        yield
+    time.tzset()
 
 
 @pytest.fixture
@@ -337,6 +347,26 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert overview(request, "Hydrology")["due"] == 6
 
 
+@pytest.mark.usefixtures("chicago")
+def test_a_question_missed_in_the_evening_is_due_the_next_morning_though_utc_is_a_day_ahead(
+    start_helper, clock
+):
+    friday_at_eight = datetime(2026, 12, 19, 2, 0, tzinfo=UTC)
+    clock.now = friday_at_eight
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+
+    missed = result(request("review-check", **HYDROLOGY, question=card["id"], answer=None))
+
+    assert missed["days"] == 1
+    evening = overview(request, "Hydrology")
+    today, coming = evening["week"][0], evening["next"]  # type: ignore[index]
+    assert (evening["due"], coming["label"], coming["count"]) == (0, "tomorrow", 1)
+    assert today["label"] == "Fri"
+    clock.now = friday_at_eight + timedelta(hours=12)
+    assert overview(request, "Hydrology")["due"] == 1
+
+
 def test_an_answer_that_gets_the_point_is_remembered_and_returns_in_three_days(
     start_helper, hydrology_path
 ):
@@ -449,7 +479,10 @@ def test_a_moved_chat_cannot_add_a_page_of_its_old_class_to_the_new_ones_review(
 
     refused = start_helper(SignedOut)("review-add", **{"class": "Geology"}, passage=passage)
 
-    assert (refused["ok"], refused["error"]) == (False, "That page belongs to another class.")
+    assert (refused["ok"], refused["error"]) == (
+        False,
+        "This page is in another class, so it cannot be added to this class's Review.",
+    )
     with Library(hydrology_path) as library:
         [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
         assert library.passage(geology, passage).id == passage

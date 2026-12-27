@@ -8,7 +8,7 @@ import { scratchFolder } from "../../checks/scratch.ts";
 import { appFolder, appNames, bundledModels, editionOf, isInside, packagedSetup, type Setup, worktreeOf } from "../install.ts";
 import { Helper, LibraryCalls, type HelperCommand } from "../main-helper.ts";
 import { listenerFile, speechFolder } from "../main-listen.ts";
-import { checkSignature, developerSwitchesOn, electronFramework, trialStart } from "./harden.ts";
+import { checkSignature, developerSwitchesOn, electronFramework, trialStart, wrongModes } from "./harden.ts";
 import { bundleProblems } from "./inspect.ts";
 import { usageKeys } from "./speech-build.ts";
 import { appConfig, builtApp, bundleIds, repositoryRoot, trackedFiles, windowCode } from "./layout.ts";
@@ -172,6 +172,10 @@ test("the app holds no database, key, log, outside link or name of the folders i
 	);
 
 	assert.deepEqual(bundleProblems(app, forbidden), []);
+});
+
+test("every account on this Mac can open the app and only its owner can change it", () => {
+	assert.deepEqual(wrongModes(app), []);
 });
 
 test("with only the Dock's settings, the app's own Python runs the search model the app carries", slow, (t) => {
