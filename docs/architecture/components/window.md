@@ -259,6 +259,10 @@ it needs and draws what comes back.
   another page or class is moved, and the name being typed for a new class stays. A class whose files
   were all deleted still opens its old chats, where the box shows but stays off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
+- **A textbook does not keep the lectures waiting.** Files chosen or dropped together are sent in the
+  order they were given, except that files over 8 MB come last, the smallest first. A class with no
+  files opens for questions with its first one. A file whose size is not known within a second counts as a small one.
+  (`desktop/renderer/words.ts`, `desktop/main-helper.ts`, `desktop/renderer/mount.ts`)
 - **Files added while others are read wait their turn.** The window holds them, each with the class
   they were added to, and sends the next lot when the one before has ended, so a drop or Add files is
   never refused because of an import. Their class's Files screen shows them as waiting, and so does

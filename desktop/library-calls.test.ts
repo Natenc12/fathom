@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync, truncateSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
@@ -617,7 +617,7 @@ test("on quit the helper stops only after the window has closed, so a delete the
 	assert.deepEqual(steps, ["helper stopped", "quit"]);
 });
 
-test("the file picker asks for one or more PDF and PowerPoint files, and a cancel chooses none", async () => {
+test("the file picker asks for one or more PDF and PowerPoint files, and a cancel chooses none", async (t) => {
 	const asked: unknown[] = [];
 	const picked = await chosenFiles((options) => {
 		asked.push(options);
@@ -627,6 +627,15 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 
 	assert.deepEqual(picked, ["/a.pdf", "/b.pptx"]);
 	assert.deepEqual(cancelled, []);
+	const folder = scratchFolder(t, "fathom-chosen-");
+	const sized = Object.entries({ "atlas.pdf": 30_000_000, "rocks.pdf": 40, "book.pdf": 9_000_000, "sand.pdf": 20 }).map(([name, size]) => {
+		const file = path.join(folder, name);
+		writeFileSync(file, "");
+		truncateSync(file, size);
+		return file;
+	});
+	const inOrder = await chosenFiles(() => Promise.resolve({ canceled: false, filePaths: [...sized, path.join(folder, "gone.pdf")] }));
+	assert.deepEqual(inOrder.map((file) => path.basename(file)), ["rocks.pdf", "sand.pdf", "gone.pdf", "book.pdf", "atlas.pdf"]);
 	assert.deepEqual(asked, [
 		{
 			properties: ["openFile", "multiSelections"],

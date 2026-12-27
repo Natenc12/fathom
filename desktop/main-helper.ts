@@ -1,11 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { lstatSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
 import { endGroup } from "./main-process-group.ts";
 import { isDocumentId } from "./preload-bridge.ts";
+import { bigFilesLast } from "./renderer/words.ts";
 import type {
 	AddClassView,
 	AnswerState,
@@ -825,7 +827,11 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 		properties: ["openFile", "multiSelections"],
 		filters: [{ name: "PDF and PowerPoint", extensions: ["pdf", "pptx"] }],
 	});
-	return chosen.canceled ? [] : chosen.filePaths;
+	const files = chosen.canceled ? [] : chosen.filePaths;
+	const sizes = new Map<string, number>();
+	const looked = Promise.allSettled(files.map(async (file) => sizes.set(file, (await stat(file)).size)));
+	await Promise.race([looked, pauseFor(longestLookAtSizes)]);
+	return bigFilesLast(files, (file) => sizes.get(file) ?? 0);
 }
 
 interface Quitting {
@@ -857,6 +863,7 @@ const pauseFor = (milliseconds: number): Promise<void> =>
 const pauseForOthers = (): Promise<void> => pauseFor(50);
 
 const waitBeforePacking = 5000;
+const longestLookAtSizes = 1000;
 const answeredBesideTheRest = "status";
 const deletes: readonly unknown[] = ["delete-class", "delete-file", "delete-conversation"];
 
