@@ -22,6 +22,7 @@ from gct.library import (
     LibraryError,
     UnknownClassError,
     UnknownConversationError,
+    UnknownDocumentError,
     schema,
 )
 from gct.library.store import (
