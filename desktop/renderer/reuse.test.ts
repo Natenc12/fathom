@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import type { CheckView, ClassesView, ClaudeView, GuideHint, GuideView, ReviewAddView, ReviewCard, ReviewStartView, SavedReply, ShownFile, SignInEnd } from "./contract.ts";
+import type { CheckView, ClassesView, ClaudeView, GuideHint, GuideView, ImportView, ReviewAddView, ReviewCard, ReviewStartView, SavedReply, ShownFile, SignInEnd } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import type { Node } from "./view.ts";
 import { opening, update, type Message, type Request, type Target, type Workspace } from "./workspace.ts";
 
-const sessions = 28;
+const sessions = 29;
 const steps = 45;
 
 const { view } = await import("./view.ts");
@@ -69,7 +69,7 @@ const sources = [given.page3, given.slide7Source, given.slide7NotesSource, given
 function repliesTo(request: Request, one: <Item>(from: readonly Item[]) => Item): Message[] {
 	switch (request.call) {
 		case "ask":
-			return [{ kind: "stage", stage: { stage: "writing" } }, { kind: "late" }, one<Message>([{ kind: "asked", view: { ...given.answered(one(savedReplies), request.conversation ?? 4) } }, { kind: "asked", view: given.notSaved }, { kind: "asked", view: given.askProblem }, { kind: "asked", view: { ...trouble, signedOut: true } }])];
+			return [{ kind: "stage", stage: { stage: "writing" } }, { kind: "late" }, one<Message>([{ kind: "asked", view: { shown: "answered", className: request.className, conversation: request.conversation ?? 4, notice: null, reply: one(savedReplies) } }, { kind: "asked", view: { shown: "unsaved", className: request.className, notice: null, reply: one(savedReplies), message: "The answer could not be saved." } }, { kind: "asked", view: given.askProblem }, { kind: "asked", view: { ...trouble, signedOut: true } }])];
 		case "stopAsk":
 			return [one<Message>([{ kind: "asked", view: { shown: "cancelled" } }, { kind: "guided", view: { shown: "cancelled" } }, { kind: "stopRefused", request }])];
 		case "stopCheckAnswer":
@@ -81,7 +81,7 @@ function repliesTo(request: Request, one: <Item>(from: readonly Item[]) => Item)
 		case "stopImport":
 			return one<Message[]>([[{ kind: "imported", view: { shown: "done", className: given.hydrology, files: [], stopped: true } }], [{ kind: "stopRefused", request }]]);
 		case "guide":
-			return [{ kind: "guided", view: { ...one<GuideView>([guideStep, guideStep, { shown: "refusal", className: request.className, notice: null, gaps: ["volcanoes"] }, { shown: "unchecked", className: request.className, notice: null, reasons: ["x"] }, trouble]), className: request.className } as GuideView }];
+			return [{ kind: "guided", view: one<GuideView>([{ ...guideStep, className: request.className }, { ...guideStep, className: request.className }, { shown: "refusal", className: request.className, notice: null, gaps: ["volcanoes"] }, { shown: "unchecked", className: request.className, notice: null, reasons: ["x"] }, trouble]) }];
 		case "addReview":
 			return [{ kind: "review", message: { kind: "added", passageId: request.passageId, view: one<ReviewAddView>([{ shown: "added", className: request.className, added: true }, { shown: "added", className: request.className, added: false }, trouble]) } }];
 		case "startReview":
@@ -107,7 +107,7 @@ function repliesTo(request: Request, one: <Item>(from: readonly Item[]) => Item)
 		case "copy":
 			return [{ kind: "copied", reply: request.reply, ok: one([true, false]) }, { kind: "uncopy" }];
 		case "checkAnswer":
-			return [{ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply, view: one([{ shown: "checked", verdict: "correct", feedback: "Yes." }, { shown: "checked", verdict: "not yet", feedback: "Look at the units." }, { shown: "problem", message: "It could not be checked." }]) }];
+			return [{ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view: one([{ shown: "checked", verdict: "correct", feedback: "Yes." }, { shown: "checked", verdict: "not yet", feedback: "Look at the units." }, { shown: "problem", message: "It could not be checked." }]) }];
 		case "courseMap":
 			return [{ kind: "mapped", className: request.className, ticket: request.ticket, view: given.hydrologyMap }];
 		case "chooseFiles":
@@ -119,7 +119,7 @@ function repliesTo(request: Request, one: <Item>(from: readonly Item[]) => Item)
 					{ kind: "progress", progress: { step: "read", file, unit: "page", number: 2, of: 5, batch: request.batch } },
 					{ kind: "progress", progress: { step: "finished", file, imported: true, message: "Added", length: "5 pages", batch: request.batch } },
 				]),
-				{ kind: "imported", view: given.mixedImportDone },
+				{ kind: "imported", view: one<ImportView>([given.mixedImportDone, { shown: "done", className: request.className, stopped: false, files: request.paths.map((file, index) => ({ file, imported: index > 0 || one([true, false]), message: "" })) }]) },
 			];
 		case "renameFile":
 			return [{ kind: "renamed-file", className: request.className, id: request.fileId, view: { shown: "renamed", name: `Renamed ${request.name}` } }];
@@ -226,6 +226,12 @@ const scripted: Next[][] = [
 	[{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } }, { kind: "review", message: { kind: "stopAdd", passageId: given.notesPage3.passageId, reply: 0 } }],
 	[{ kind: "send", question: "And in winter?" }, { kind: "chat", className: given.hydrology, conversation: 2 }, { kind: "draft", question: "And in spring?" }, { kind: "send", question: "And in spring?" }],
 	[{ kind: "send", question: "And in winter?" }, { kind: "stopAsk" }],
+	[
+		{ kind: "send", question: "And in winter?" },
+		{ kind: "pick", className: given.cellBiology },
+		{ kind: "asked", view: given.answered(given.grounded, 1) },
+		({ ready }) => ({ kind: "openReady", id: ready[0]?.id ?? 0 }),
+	],
 	[{ kind: "status", view: { shown: "ready", claude: { state: "signed-out" } } }, { kind: "signIn" }],
 	[{ kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }],
 	[{ kind: "rename-start", target: rivers }, { kind: "rename", name: hebrewClass }],
