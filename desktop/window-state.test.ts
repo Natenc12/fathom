@@ -117,6 +117,17 @@ test("a window whose place cannot be saved stays open without an error", (t) => 
 	assert.equal(readState(folder, [laptop, external]), undefined);
 });
 
+test("a window's place, look and sidebars that cannot be saved are let go quietly, so moving or closing the window still works", (t) => {
+	const folder = scratchFolder(t, "window-unsaved-");
+	mkdirSync(stateFile(folder));
+	writeState(folder, saved);
+	writeLook(folder, "dark");
+	writeFrame(folder, { sidebar: 300, panel: 420 });
+	assert.deepEqual(readdirSync(folder), [path.basename(stateFile(folder))]);
+	assert.equal(readLook(folder), undefined);
+	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
+});
+
 test("the window's file is private, and a save that is cut off leaves the one before it whole", (t) => {
 	const folder = scratchFolder(t, "window-state-");
 	writeFileSync(stateFile(folder), "{}", { mode: 0o644 });
