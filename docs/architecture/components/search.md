@@ -7,7 +7,10 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 Given a question and a class, finds the passages most likely to answer it. It ranks the class's
 passages two ways, by the words in the question and by meaning, then combines the two rankings and
 keeps the best few, at most one per page, where a slide's speaker notes count as a place of their
-own. The page that fits best by meaning is always one of them. It always searches one class only.
+own. The page that fits best by meaning is always one of them. This search sees one class only.
+
+It also finds pages for the window's Search while the words are typed, in every class. That is a list
+of pages to open, never an answer, and it is a way of its own through the same words and vectors.
 
 ## How it connects
 
@@ -26,6 +29,13 @@ own. The page that fits best by meaning is always one of them. It always searche
   say the same thing in other words. Each contributes by rank, not by raw score, so neither dominates
   because of its scale. Both compare text in one Unicode form (NFKC), because PDFs often join letters
   such as fi into one character; the passage itself keeps the text as extracted.
+- **Arabic, Persian and Hebrew words match however they are typed.** Most people leave out the hamza, the
+  vowel marks and the stretched lines, and type ى for ي, ة for ه, or the Persian ک and ی for the Arabic ones.
+  Keyword search and finding pages read both the words typed and the text searched in one spelling
+  (`one_spelling` in `src/gct/text_forms.py`), and Search in the window does the same with names and
+  questions (`plain` in `desktop/renderer/palette.ts`). One table of examples, `tests/gct/search/letter_forms.json`, holds both to
+  the same rules. This is for matching only: the text stored, shown, quoted, checked and given to Claude keeps
+  its own spelling. Text with no Hebrew or Arabic letter is left as it is.
 - **One passage per page, and a slide's notes are a place of their own.** Only the best passage
   from each page is kept, so one dense page cannot fill every slot. A slide's own text and its
   speaker notes count as two places, so both can reach the Grounder, as they could when they shared
@@ -58,7 +68,39 @@ own. The page that fits best by meaning is always one of them. It always searche
   leaves out "what's", "don't" and "we're" whole. Split at the apostrophe, "what's" would leave an
   "s" that matches every "river's" in the class, and "don't" a "don" and a "t". A possessive ("the
   river's") and a name in capitals ("the WHO's") are still searched.
-- **Retrieval is always scoped to one class.** A search never sees another class's passages.
+- **Retrieval is always scoped to one class.** A search for an answer never sees another class's
+  passages. Finding pages for Search looks in every class, and nothing it finds goes to Claude.
+- **Search lists a page only when it holds the words or is really close in meaning.** A page has to hold
+  every word, small words aside; the last one may be unfinished, so "kreb" finds Krebs. Words match as
+  in keyword search: by their stem, in one Unicode form, without accents ("resume" finds "Résumé" and
+  the other way round). In writing without spaces between words, as in Chinese, Japanese, Thai, Lao, Khmer and
+  Burmese, a word is found inside the run of letters it stands in, unless a line of the page breaks it in two.
+  In every other script a word has to start as the typed one does. An Arabic word is also found behind its
+  article (ال, with و, ف, ب, ك or ل before it), and, below those, behind one of these letters alone, where "كرة" also
+  finds "فكرة"; that is no title with the word. A word with a letter that only Persian or Urdu has is not looked for behind
+  others. Typed with the article, it does not find the word without it. Hebrew letters joined to a word are not
+  looked behind, and questions look for the word as it is typed. A word in another language finds only pages that hold it. Six pages
+  at most come back, one row for each page, where a slide's speaker notes count as the slide: finished words before longer words that start
+  the same, then pages with the words in their title, then the open class, then the shortest title,
+  then how often the words are there. One file has three of the six places at most while other files have
+  pages too. A search starts from the second character, or from the first in writing without spaces between words, where one
+  character can be a word. Only the first 300 characters and 12 words typed count, so a long paste does not hold the
+  library. When two pages or fewer hold the words, the places left go to pages at least 0.36 alike in meaning, and
+  no more than 0.1 below the closest one; they come below the ones that hold the words. The model reads English, so words with a letter that is not
+  Latin are never looked for by meaning: whatever they say, it finds the same unrelated pages. On the practice courses and a biology course, 73 words
+  and phrases that had nothing to do with them stayed below 0.36, and 13 of 20 questions in other words than their page's still
+  found it, with one wrong page for every two questions.
+- **Finding pages writes nothing and keeps the words of the pages in memory.** Each file's words are read
+  once and dropped when the file is gone; files added since are read at the next search. They are read a few files at
+  a time and made ready in between, while the library is free to save, and what is shown is looked up at the end, so a
+  file deleted meanwhile is not shown. A plain look
+  through them is quicker than building an index for each letter typed. Opening Search asks with no words, which
+  reads the files, so the first letters do not wait. The model takes about 250 MB, so it is loaded only when
+  a search finds two pages or fewer by its words, and that search waits for it. Without the
+  model the words alone are used, and nothing says so; the next such search tries to load it again. Passages that are not prepared yet are left
+  out, not prepared.
+- **What a found page shows is the page's own words.** Its title, when its first line is one, and one
+  line of about 90 characters around the match, cut between words. For a page found by meaning, the line is where the closest passage starts.
 - **A question can be limited to picked files.** When the person picks files in the message box, only
   those files' passages are ranked, so the best few come from them alone; a file from another class is
   refused. Answer now, Worked example (with its Practice problem) and Guide me all take the same list. A saved answer remembers the files it was limited to, so a reopened
@@ -80,6 +122,8 @@ own. The page that fits best by meaning is always one of them. It always searche
   sleeping threads. Preparing many passages, as an import does, runs one text per core at once,
   up to the eight it prepares in each step, which made 40 long pages several times quicker to
   prepare on a busy Mac. The timings behind this are in the pull request that made the change.
+- **The library that runs the model reports to nobody.** onnxruntime sends its maker, Microsoft,
+  reports of its own unless `ORT_DISABLE_TELEMETRY` is set before it starts, so Fathom sets it.
 - **The score stays at the boundary.** A score is converted into "higher is better" where it is
   made, so every later step can rely on that. (Decisions 0017 and 0024.)
 
@@ -91,9 +135,10 @@ own. The page that fits best by meaning is always one of them. It always searche
 - `src/gct/search/meaning.py`: meaning ranking, preparing a class's passages, and reading passages
   again that were cut short.
 - `src/gct/search/model.py`: the pinned model, its folder, its checks and its download command.
+- `src/gct/search/pages.py`: finds pages for Search in every class, and the line each one shows.
 - `src/gct/search/passages.py`: reads a class's passages from the library.
 - Tests: `tests/gct/search/test_keyword_search.py`, `tests/gct/search/test_keyword_search_unicode_forms.py`,
   `tests/gct/search/test_model_root.py`, `tests/gct/search/test_one_page_one_place.py`,
-  `tests/gct/search/test_closest_page.py`,
+  `tests/gct/search/test_closest_page.py`, `tests/gct/search/test_find_pages.py`,
   `tests/gct/search/test_search_by_meaning.py`, `tests/gct/search/test_search_model.py`,
   `tests/gct/library/test_library_slides.py`, fixture `tests/gct/search/minilm_fixed_sentence.json`.

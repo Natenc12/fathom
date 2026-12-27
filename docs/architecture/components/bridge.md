@@ -75,13 +75,16 @@ closed on.
   the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
-  window's position in the app's own data folder. Each library has its own entry. Fathom writes
+  window's position in the app's own data folder. Each library has its own entry: the latest question,
+  and under `others` the earlier ones that were stopped or failed and are still on a card. A damaged one
+  costs only itself. Each follows its class and its chat, and goes with them. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
   rename. A failed write leaves the previous questions intact. When no question remains, Fathom
   removes the file. A failure to save, clear or read a question shows a notice in the window.
   The helper can still save an answer in the three seconds after the window closes. At startup
   Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
-  If the question changed during this check, Fathom leaves the new entry alone.
+  It checks each question by itself. One asked during this check is kept beside the others, and a class
+  renamed meanwhile is looked up under its new name.
   (`desktop/kept-question.ts`)
 - **When the window's page crashes, Fathom quits and opens again.** What quitting already takes care
   of then holds here too: a question without its answer is back in its box. Loading only the page
@@ -100,6 +103,12 @@ closed on.
   so a file that went in after all is known without comparing times. The next start deletes the entry,
   leaves out such a file, and says the rest once, also when other files were dropped before that.
   (`desktop/kept-import.ts`)
+- **Files that were refused are kept until they are added or taken off the list.** The window tells the
+  bridge which files each class's Files screen lists as not added, each time that changes, and the bridge
+  writes their names and reasons in the same entry of `import.json`, without their folders. So a crash
+  keeps them like a quit. Files a quit left out join them once the next start has named them. The bridge holds
+  them until the window has asked for them, and leaves out those of a class the library no longer
+  lists. A damaged one costs only itself. (`desktop/kept-import.ts`, `desktop/renderer/workspace.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
   with the words for each of its classes and the files picked for them. The page hands them over as they change; Fathom writes them
   once typing pauses for half a second, and at once when it closes. A save that failed is tried again
@@ -115,14 +124,16 @@ closed on.
   that another version saved in another form, or whose step has a number without its source, is left out, and the rest still opens. (`desktop/kept-question.ts`, `desktop/renderer/words.ts`)
 - **A new library starts with nothing kept.** When the first class of a library is made, the bridge drops
   what was kept for the library before it at that place: the question, the typed words and guides, and the
-  files still to be added. The window drops them too. What was typed or asked since Fathom opened stays. A
+  files still to be added or refused. The window drops them too. What was typed or asked since Fathom opened stays. A
   library that is only missing, on a disk that is not connected, or cannot be opened keeps everything.
   (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
 - **A write that was cut off leaves nothing behind.** At the start the bridge removes the half-written files
-  of these three from its folder once they are a minute old. A younger one may still be on its way to being
+  of its kept files from its folder once they are a minute old. A younger one may still be on its way to being
   saved by another copy of Fathom. (`desktop/left-over.ts`)
+- **A class just made has nothing from before it.** Its name was free, so the bridge and the window drop
+  anything still kept under that name, on disk too. (`desktop/main-page.ts`, `desktop/kept-import.ts`)
 - **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
-  renames that class's question, typed words, guides and waiting files itself, whatever the page remembers, so a
+  renames that class's question, typed words, guides, waiting files and refused files itself, whatever the page remembers, so a
   new class with an old name does not normally get them. The question, typed answers and guides also follow a moved chat and go with a deleted
   chat, and typed answers with a deleted file and a graded review question, also when the reply comes after the window has closed.
   (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
@@ -131,9 +142,20 @@ closed on.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is
   deleted as soon as it is. Five seconds later, to let the window's own lookups pass, the bridge
   asks the helper to pack the library file, and asks again five seconds after each time it is put
-  off. The window is not told how it went. (`desktop/main-helper.ts`)
+  off. It asks once more after each start, when the pages still to be drawn are drawn, for a quit
+  that came before the first ask. The window is not told how it went. (`desktop/main-helper.ts`)
 - **The window closes before the helper stops.** As it closes, the window sends a delete that is
   still waiting for its Undo, so on quit the helper is stopped only once the window has closed.
+  What was kept for a class, chat or file goes only when the helper says the delete is done, also when
+  that answer comes after the window has closed. If the library refuses the delete, the class or chat
+  comes back with its words.
+- **A chat whose delete was not answered is looked up first.** Before the bridge sends the delete of a chat
+  it notes the chat in `leaving.json`, private like the others, and takes the note away when the answer is
+  in. A note still there at the next start holds back that chat's question and words. The window asks
+  for them once the classes are listed. They come back if the library still lists the chat and are
+  dropped if it does not. If the library cannot be read they wait for the next start. A new chat with that number starts empty.
+  (`desktop/kept-question.ts`, `desktop/main-page.ts`)
+- **A delete, rename or move still waiting at the end is saved.**
   The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move
   behind an import or an answer is saved in the helper's three seconds, not lost.
   (`desktop/main-helper.ts`)
@@ -175,7 +197,7 @@ closed on.
 - `desktop/library-before.ts`: tells whether there was a usual library before.
 - `desktop/left-over.ts`: removes half-written files at the start.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
-- `desktop/kept-import.ts`: keeps the names of the files still to be added.
+- `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
   `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,

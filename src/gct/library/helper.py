@@ -11,11 +11,12 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable, Collection, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager, ExitStack, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
@@ -27,7 +28,7 @@ from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.drawn import PagePicture
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.library import cli, course_map, pictures, previews, usual
+from gct.library import adding, cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
@@ -39,9 +40,11 @@ from gct.library.store import (
     LibraryError,
     Passage,
     ReviewQuestion,
+    ReviewsComing,
     ReviewScope,
     SavedCitation,
     SavedFile,
+    UnknownClassError,
     UnknownDocumentError,
     UnknownPassageError,
 )
@@ -60,7 +63,7 @@ from gct.providers.claude import (
 from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
-from gct.search import meaning, model
+from gct.search import meaning, model, pages
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -84,6 +87,7 @@ READS = (
     "list",
     "conversations",
     "questions",
+    "find-pages",
     "show",
     "source",
     "map",
@@ -105,13 +109,29 @@ READS_GO_AHEAD_OF = (
     "review-add",
     "review",
 )
+ON_THE_ASKER = (
+    "ask",
+    "guide",
+    "check-answer",
+    "review-start",
+    "review-more",
+    "review-check",
+    "review-add",
+    "review",
+)
+SECONDS_FOR_AN_IMPORT_TO_SAVE = 60.0
 IN_THE_BACKGROUND = ("pictures", "pack")
+LONG_WORK = ("import", *IN_THE_BACKGROUND)
+WAITS_FOR_IMPORTS_TO_ITS_CLASS = ("rename-class", "delete-class")
+SECONDS_BETWEEN_LOOKS = 0.05
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
 COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
+CHAT_NOT_MOVED = "Not deleted: a chat could not be moved out of this class first."
 STOPPED_READING = "Not added: stopped while reading this file."
 THREAD_SWITCH_SECONDS_AT_QUIT = 0.0001
+SLOW_WORK_SECONDS_AT_QUIT = 0.25
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 _BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
@@ -141,6 +161,7 @@ class _Asked:
     begun: bool = False
     stopped: bool = False
     model: cli._Watched | None = None
+    answered: Future[None] | None = None
 
 
 @dataclass(frozen=True)
@@ -264,7 +285,21 @@ class _Request:
         given = [self.fields.get("class"), self.fields.get("to")]
         if self.fields.get("op") in ("add-class", "rename-class"):
             given.append(self.fields.get("name"))
-        return {name.strip().casefold() for name in given if isinstance(name, str)}
+        return {_class_name(name) for name in given if isinstance(name, str)}
+
+
+def _class_name(given: object) -> str:
+    return given.strip().casefold() if isinstance(given, str) else ""
+
+
+def _next(coming: ReviewsComing, today: date) -> Message | None:
+    if coming.next_on is None:
+        return None
+    return {
+        "date": coming.next_on.isoformat(),
+        "label": _next_label(coming.next_on, today),
+        "count": coming.next_count,
+    }
 
 
 def _next_label(day: date, today: date) -> str:
@@ -276,6 +311,81 @@ def _next_label(day: date, today: date) -> str:
     if ahead <= 6:
         return day.strftime("%A")
     return f"in {ahead} days"
+
+
+def _alike(name: object) -> str:
+    return name.strip().casefold() if isinstance(name, str) else ""
+
+
+@dataclass
+class _Change:
+    line: bytes
+    waits_for: Sequence[Future[None]]
+    begun: bool = False
+    done: threading.Event = field(default_factory=threading.Event)
+
+
+@dataclass(frozen=True)
+class _Searched:
+    class_name: str
+    files: list[str] | None
+    some_still_being_added: bool
+
+    def refuse_unfinished(self, result: object) -> None:
+        if self.some_still_being_added and isinstance(result, Refusal):
+            raise cli._Stop(
+                f"Not found in the files that are already in {self.class_name}. "
+                "Some files are still being added, so ask again once they are in."
+            )
+
+    def with_true_gaps(self, saved: Exchange) -> Exchange:
+        if not self.some_still_being_added:
+            return saved
+        gaps = tuple(f"{gap} (some files were still being added)" for gap in saved.gaps)
+        return replace(saved, gaps=gaps)
+
+    def notice(self, given: str | None) -> str | None:
+        if not self.some_still_being_added:
+            return given
+        added = (
+            f"Some files were still being added to {self.class_name}, "
+            "so this may not use all of them."
+        )
+        return added if given is None else f"{given} {added}"
+
+
+def _its_turn() -> None:
+    return None
+
+
+def _answers_before(
+    change: _Request, answers: Sequence[tuple[Future[None], _Request]]
+) -> list[Future[None]]:
+    named = change.classes_named()
+    return [
+        answered
+        for answered, request in answers
+        if request.classes_named() and (not named or named & request.classes_named())
+    ]
+
+
+def _wait_even_if_cancelled(answers: Sequence[Future[None]]) -> None:
+    for each in answers:
+        with suppress(CancelledError):
+            each.result()
+
+
+def _imports_before(
+    change: _Request, imports: Sequence[tuple[Future[None], _Request]]
+) -> list[Future[None]]:
+    if change.fields.get("op") not in (*WAITS_FOR_IMPORTS_TO_ITS_CLASS, "check"):
+        return []
+    named = change.classes_named()
+    return [
+        adding_files
+        for adding_files, request in imports
+        if not named or named & request.classes_named()
+    ]
 
 
 def _claude_answers() -> bool:
@@ -321,16 +431,23 @@ class Helper:
         self._clock = clock
         self._claude_state = claude_state
         self._search_problem = functools.cache(model.problem)
+        self._pages = pages.PageFinder()
         self._declined: set[str] = set()
         self._unusable: list[str] = []
         self._quitting = False
         self._started_quiet_work = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
+        self._tidying = threading.Lock()
+        self._drawing = threading.Lock()
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
+        self._imports: dict[str | int, str] = {}
+        self._sent_during: dict[str | int, frozenset[str | int]] = {}
+        self._deleted: dict[str, dict[str, tuple[Document, frozenset[str | int]]]] = {}
         self._ending = False
+        self._answering: list[Future[None]] = []
         self._outline: (
             tuple[
                 tuple[list[tuple[str, str]], dict[str, dict[int, str]]],
@@ -341,7 +458,9 @@ class Helper:
 
     def serve(self, lines: BinaryIO) -> None:
         with (
+            ThreadPoolExecutor(max_workers=1) as adder,
             ThreadPoolExecutor(max_workers=1) as worker,
+            ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as asker,
             ThreadPoolExecutor(max_workers=1) as checker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
@@ -351,7 +470,9 @@ class Helper:
                 target=self._load_claude_when_quiet, args=(asked,), daemon=True
             ).start()
             reads_wait_for: Future[None] | None = None
-            changes: list[tuple[Future[None], bytes]] = []
+            changes: list[_Change] = []
+            imports: list[tuple[Future[None], _Request]] = []
+            answers: list[tuple[Future[None], _Request]] = []
             for line in lines:
                 if not line.strip():
                     continue
@@ -362,7 +483,7 @@ class Helper:
                 if parsed is None or parsed.fields.get("op") not in IN_THE_BACKGROUND:
                     asked.put(True)
                 if parsed is not None and parsed.fields.get("op") == "quit":
-                    self._save_waiting_changes(worker, reader, changes)
+                    self._save_waiting_changes(adder, worker, asker, reader, changes)
                     break
                 if parsed is not None and parsed.fields.get("op") == "stop-import":
                     self._stop_import(parsed)
@@ -382,21 +503,46 @@ class Helper:
                         self._pending.add(parsed.id)
                         if op in ASKS:
                             self._asks[parsed.id] = _Asked()
+                        if op == "import":
+                            self._imports[parsed.id] = _alike(parsed.fields.get("class"))
+                        if op == "delete-file":
+                            self._sent_during[parsed.id] = frozenset(self._imports)
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
+                imports = [each for each in imports if not each[0].done()]
+                answers = [each for each in answers if not each[0].done()]
+                self._answering = [answered for answered, _ in answers]
+                under_way = [adding_files for adding_files, _ in imports]
                 is_change = parsed is not None and op not in READS + READS_GO_AHEAD_OF
-                if is_change and reads_wait_for is not None:
-                    reads_wait_for = worker.submit(self.handle, line)
-                    changes.append((reads_wait_for, line))
+                if parsed is not None and is_change:
+                    change = _Change(
+                        line,
+                        [*_imports_before(parsed, imports), *_answers_before(parsed, answers)],
+                    )
+                    changes.append(change)
+                    sent = worker.submit(self._change, change)
+                elif parsed is not None and op in LONG_WORK:
+                    sent = self._after_what_was_sent(worker, adder, line)
+                    if op == "import":
+                        imports.append((sent, parsed))
+                    if reads_wait_for is None:
+                        worker.submit(sent.result)
+                elif parsed is not None and op in ON_THE_ASKER and reads_wait_for is not None:
+                    answered = asker.submit(self._answer_after, reads_wait_for, line)
+                    answers.append((answered, parsed))
+                    with self._stopping:
+                        if parsed.id in self._asks:
+                            self._asks[parsed.id].answered = answered
+                    self._answering = [*self._answering, answered]
                     continue
-                if parsed is not None and op in READS and may_read_now:
-                    worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
+                elif parsed is not None and op in READS and reads_wait_for is not None:
+                    read = reader.submit(self._read, parsed) if may_read_now else None
+                    worker.submit(self._finish_read, read, line, under_way, adder)
                     continue
-                sent = worker.submit(self.handle, line)
-                if is_change:
-                    changes.append((sent, line))
+                else:
+                    sent = worker.submit(self.handle, line)
                 if reads_wait_for is None and self._place.chosen is None:
-                    worker.submit(self._clean_up, worker)
-                if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
+                    self._clean_up_after_what_was_sent(worker, adder)
+                if is_change or reads_wait_for is None:
                     reads_wait_for = sent
             asked.put(False)
             with self._stopping:
@@ -440,6 +586,8 @@ class Helper:
             if waiting:
                 self._pending.discard(target)
             model = None if asked is None else asked.model
+            if waiting and asked is not None and asked.answered and asked.answered.cancel():
+                del self._asks[target]
         if model is not None:
             model.stop()
         if waiting:
@@ -492,11 +640,65 @@ class Helper:
             raise exc
         return self._failed_asking(request, model, _said(model.failure))
 
-    def _clean_up(self, worker: ThreadPoolExecutor) -> None:
-        if not usual.clean_up(self._clock(), self._someone_waits):
+    def _answer_after(self, change: Future[None], line: bytes) -> None:
+        try:
+            change.result()
+        except CancelledError:
+            return
+        with self._tidying:
+            pass
+        if not self._quitting:
+            self.handle(line)
+
+    def _after_what_was_sent(
+        self, worker: ThreadPoolExecutor, adder: ThreadPoolExecutor, line: bytes
+    ) -> Future[None]:
+        return adder.submit(self._long_work, worker.submit(_its_turn), self._answering, line)
+
+    def _long_work(self, turn: Future[None], answers: Sequence[Future[None]], line: bytes) -> None:
+        turn.result()
+        _wait_even_if_cancelled(answers)
+        if self._quitting:
+            return
+        with self._drawing:
+            self.handle(line)
+
+    def _change(self, change: _Change) -> None:
+        while not all(each.done() for each in change.waits_for):
+            if self._quitting:
+                return
+            wait(change.waits_for, timeout=SECONDS_BETWEEN_LOOKS)
+        with self._tidying:
+            pass
+        with self._stopping:
+            if self._quitting:
+                return
+            change.begun = True
+        try:
+            self.handle(change.line)
+        finally:
+            change.done.set()
+
+    def _clean_up_after_what_was_sent(
+        self, worker: ThreadPoolExecutor, adder: ThreadPoolExecutor
+    ) -> None:
+        adder.submit(self._clean_up, worker.submit(_its_turn), self._answering, worker, adder)
+
+    def _clean_up(
+        self,
+        turn: Future[None],
+        answers: Sequence[Future[None]],
+        worker: ThreadPoolExecutor,
+        adder: ThreadPoolExecutor,
+    ) -> None:
+        turn.result()
+        _wait_even_if_cancelled(answers)
+        with self._tidying:
+            finished = usual.clean_up(self._clock(), self._someone_waits)
+        if not finished:
             with self._stopping:
                 if not self._ending:
-                    worker.submit(self._clean_up, worker)
+                    self._clean_up_after_what_was_sent(worker, adder)
 
     def _answer_aside(
         self, run: Callable[[_Request, io.StringIO], _Reply], request: _Request
@@ -510,22 +712,32 @@ class Helper:
 
     def _save_waiting_changes(
         self,
+        adder: ThreadPoolExecutor,
         worker: ThreadPoolExecutor,
+        asker: ThreadPoolExecutor,
         reader: ThreadPoolExecutor,
-        changes: Sequence[tuple[Future[None], bytes]],
+        changes: Sequence[_Change],
     ) -> None:
-        self._quitting = True
+        with self._stopping:
+            self._quitting = True
         sys.setswitchinterval(THREAD_SWITCH_SECONDS_AT_QUIT)
+        adder.shutdown(wait=False, cancel_futures=True)
         worker.shutdown(wait=False, cancel_futures=True)
-        waiting = [line for sent, line in changes if sent.cancelled()]
+        asker.shutdown(wait=False, cancel_futures=True)
+        waiting = [each.line for each in changes if not each.begun]
         held: list[bytes] = []
         held_classes: set[str] = set()
-        for sent, line in changes:
-            if not sent.done():
-                held_classes |= _parsed(line).classes_named()
+        under_way = [each for each in changes if each.begun and not each.done.is_set()]
+        for each in under_way:
+            held_classes |= _parsed(each.line).classes_named()
         for line in waiting:
             reader.submit(self._save_or_hold, line, held, held_classes)
-        reader.submit(worker.shutdown)
+        for each in under_way:
+            reader.submit(each.done.wait)
+            reader.submit(self._save_or_hold_again, held)
+        until = time.monotonic() + SLOW_WORK_SECONDS_AT_QUIT
+        for slow in (worker, asker, adder):
+            reader.submit(self._wait_for_slow_work, slow, held, until)
         reader.submit(self._save_held, held)
 
     def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
@@ -535,10 +747,36 @@ class Helper:
             held.append(line)
             held_classes |= classes
 
+    def _save_or_hold_again(self, held: list[bytes]) -> None:
+        again = list(held)
+        held.clear()
+        held_classes: set[str] = set()
+        for line in again:
+            self._save_or_hold(line, held, held_classes)
+
     def _save_held(self, held: Sequence[bytes]) -> None:
+        still_with_a_chat: set[str] = set()
         for line in held:
-            with suppress(OSError):
-                self.handle(line)
+            request = _parsed(line)
+            op = request.fields.get("op")
+            named = request.classes_named()
+            if op == "delete-class" and named & still_with_a_chat:
+                self._finished(request.id)
+                kept = _Reply(ok=False, error=CHAT_NOT_MOVED)
+                self._tell(request.id, kept, io.StringIO())
+                continue
+            done = self._done(line)
+            if op == "move-conversation" and not done:
+                still_with_a_chat |= named - {_class_name(request.fields.get("to"))}
+            elif op == "rename-class" and named & still_with_a_chat:
+                still_with_a_chat |= named
+
+    def _wait_for_slow_work(
+        self, working: ThreadPoolExecutor, held: Sequence[bytes], until: float
+    ) -> None:
+        ending = threading.Thread(target=working.shutdown)
+        ending.start()
+        ending.join(max(0.0, until - time.monotonic()) if held else None)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
@@ -548,11 +786,32 @@ class Helper:
             reply = _Reply(ok=False)
         if reply.ok:
             self._finished(request.id)
-            self._reply_to(request.id, reply, notices)
+            self._tell(request.id, reply, notices)
         return reply.ok
 
-    def _finish_read(self, answered: Future[bool], line: bytes) -> None:
-        if not answered.result():
+    def _finish_read(
+        self,
+        answered: Future[bool] | None,
+        line: bytes,
+        imports: Sequence[Future[None]],
+        adder: ThreadPoolExecutor,
+    ) -> None:
+        if answered is not None and answered.result():
+            return
+        with self._tidying:
+            pass
+        if all(each.done() for each in imports):
+            with self._drawing:
+                self.handle(line)
+            return
+        try:
+            with pictures.no_drawing():
+                self.handle(line)
+        except pictures.NotDrawnYet:
+            adder.submit(self._draw_and_read, line)
+
+    def _draw_and_read(self, line: bytes) -> None:
+        with self._drawing:
             self.handle(line)
 
     def _finished(self, request: str | int) -> None:
@@ -560,6 +819,10 @@ class Helper:
             self._pending.discard(request)
             self._stops.discard(request)
             self._asks.pop(request, None)
+            self._sent_during.pop(request, None)
+            self._imports.pop(request, None)
+            if not self._imports:
+                self._deleted = {}
 
     def _someone_waits(self) -> bool:
         with self._stopping:
@@ -570,24 +833,35 @@ class Helper:
             return request in self._stops
 
     def handle(self, line: bytes) -> None:
+        self._done(line)
+
+    def _done(self, line: bytes) -> bool:
         notices = io.StringIO()
         request: str | int | None = None
         try:
             parsed = _parsed(line)
             request = parsed.id
             if not self._begins(request):
-                return
+                return False
             reply = self._reply(parsed, notices)
         except _StoppedSearching:
             if self._quitting:
-                return
+                return False
             reply = _stopped_asking()
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
         if request is not None:
             self._finished(request)
-        self._reply_to(request, reply, notices)
+        self._tell(request, reply, notices)
+        return reply.ok
+
+    def _tell(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
+        try:
+            self._reply_to(request, reply, notices)
+        except OSError:
+            if not self._quitting:
+                raise
 
     def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
         message: Message = {
@@ -631,6 +905,7 @@ class Helper:
             "guide": self._guide,
             "conversations": self._conversations,
             "questions": self._questions,
+            "find-pages": self._find_pages,
             "show": self._show,
             "source": self._source,
             "check": self._check,
@@ -665,11 +940,13 @@ class Helper:
 
     def _review(self, request: _Request, notices: io.StringIO) -> _Reply:
         today = self._today()
-        with self._existing(notices) as library:
-            overviews = [
-                (each, session.size(library, each.class_id, each.due, self._declined))
-                for each in library.review_overviews(today)
-            ]
+        with self._beside_an_import(notices) as library:
+            overviews = []
+            for each in library.review_overviews(today):
+                with suppress(UnknownClassError):
+                    total = session.size(library, each.class_id, each.due, self._declined)
+                    left = session.files_left(library, each, self._declined)
+                    overviews.append((each, total, left))
         return _Reply(
             result={
                 "classes": [
@@ -684,22 +961,26 @@ class Helper:
                             {"date": day.isoformat(), "label": day.strftime("%a"), "count": count}
                             for day, count in each.week
                         ],
-                        "next": None
-                        if each.next_on is None
-                        else {
-                            "label": _next_label(each.next_on, today),
-                            "count": each.next_count,
-                        },
+                        "next": _next(each.coming, today),
+                        "minutes_for": [
+                            estimated_minutes(count) for count in range(DAILY_QUESTIONS + 1)
+                        ],
                         "topics": [
                             {
+                                "document_id": topic.document_id,
                                 "file": topic.file,
+                                "pages": topic.pages,
                                 "questions": topic.questions,
                                 "strength": topic.strength,
+                                "due": topic.coming.due,
+                                "left": left[topic.document_id],
+                                "week": [count for _, count in topic.coming.week],
+                                "next": _next(topic.coming, today),
                             }
                             for topic in each.topics
                         ],
                     }
-                    for each, total in overviews
+                    for each, total, left in overviews
                 ]
             }
         )
@@ -711,7 +992,7 @@ class Helper:
         class_name = request.text("class")
         scope = request.review_scope()
         model = self._model_for(request)
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 started = session.start(
@@ -740,7 +1021,7 @@ class Helper:
         class_name = request.text("class")
         scope = request.review_scope()
         model = self._model_for(request)
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 found = session.more(
@@ -772,7 +1053,7 @@ class Helper:
             raise _BadRequest("This request needs 'answer' as text, or nothing.")
         model = self._model_for(request)
         now = self._clock()
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
@@ -801,7 +1082,7 @@ class Helper:
         class_name = request.text("class")
         passage_id = request.text("passage")
         model = self._model_for(request)
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 added = session.add(
@@ -826,12 +1107,39 @@ class Helper:
         return _Reply(result={"class": target.name, "added": added.created})
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
-        return cli._existing(self._place, notices)
+        return cli._existing(self._place, notices, timeout=self._patience())
+
+    def _patience(self) -> float:
+        with self._stopping:
+            return SECONDS_FOR_AN_IMPORT_TO_SAVE if self._imports else 5.0
+
+    def _beside_an_import(self, notices: io.StringIO) -> AbstractContextManager[Library]:
+        return cli._existing(self._place, notices, timeout=SECONDS_FOR_AN_IMPORT_TO_SAVE)
+
+    def _searched(self, library: Library, target: LibraryClass, request: _Request) -> _Searched:
+        with self._stopping:
+            adding_here = _alike(target.name) in self._imports.values()
+        held = {each.id for each in library.list_documents(target.id)}
+        unfinished = adding.unfinished()
+        picked = request.optional_texts("files")
+        if picked is None:
+            files, waiting = None, adding_here
+            nothing_yet = held <= unfinished
+        else:
+            files = [each for each in picked if each not in unfinished]
+            waiting = len(files) < len(picked)
+            nothing_yet = held.isdisjoint(files)
+        if waiting and nothing_yet:
+            raise cli._Stop(
+                f"The files to answer from are still being added to {target.name}. "
+                "Ask again once one of them is in."
+            )
+        return _Searched(target.name, files, waiting)
 
     def _add_class(self, request: _Request, notices: io.StringIO) -> _Reply:
         name = request.text("name")
         new = not self._place.path.exists()
-        with cli._opened(self._place, notices, new=new) as library:
+        with cli._opened(self._place, notices, new=new, timeout=self._patience()) as library:
             new = new or not library.list_classes()
             made = cli._new_class(library, name)
         return _Reply(result={"class": made.name, "pair": made.pair, "new_library": new})
@@ -839,6 +1147,7 @@ class Helper:
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             covers = library.document_covers()
+            unfinished = adding.unfinished()
             classes = library.list_classes()
             cited = library.cited_page_counts(covers)
         return _Reply(
@@ -861,6 +1170,7 @@ class Helper:
                                 "length": cli._units(document.filename, document.page_count),
                             }
                             for document in covers.get(found.id, [])
+                            if document.id not in unfinished
                         ],
                     }
                     for found in classes
@@ -934,6 +1244,7 @@ class Helper:
                 ready=ready,
                 incomplete=_cannot_open,
                 partly_read=lambda document_id: partly.update(partly_read=document_id),
+                deleted=lambda sha256: self._deleted_meanwhile(request, target, sha256),
             )
         except _StoppedReading:
             imported, message = False, STOPPED_READING
@@ -947,8 +1258,9 @@ class Helper:
         mode = request.mode()
         if mode != "answer":
             return self._ask_example(request, notices, class_name, question, conversation, mode)
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            searched = self._searched(library, target, request)
 
             asked, model = cli._asked(
                 library,
@@ -958,7 +1270,7 @@ class Helper:
                 conversation,
                 lambda: self._model_for(request),
                 self._stages(request),
-                request.optional_texts("files"),
+                searched.files,
                 self._while_wanted(request),
             )
             result = asked.result
@@ -971,14 +1283,20 @@ class Helper:
                     pass
                 case _:
                     assert_never(result)
+            searched.refuse_unfinished(result)
             saved = exchange(
                 asked,
                 question,
                 model.answered_by,
                 cli.now(),
-                _picked(library, target.id, request.optional_texts("files")),
+                _picked(library, target.id, searched.files),
             )
-            answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
+            saved = searched.with_true_gaps(saved)
+            answered = {
+                "class": target.name,
+                "notice": searched.notice(asked.notice),
+                **_exchange(saved),
+            }
             try:
                 number = library.save_exchange(target.id, saved, conversation=conversation)
             except LibraryError as exc:
@@ -994,8 +1312,9 @@ class Helper:
         conversation: int | None,
         mode: str,
     ) -> _Reply:
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            searched = self._searched(library, target, request)
             earlier = cli._earlier(library, self._place, target, question, conversation)
             model = self._model_for(request)
             asked = ask_example(
@@ -1005,7 +1324,7 @@ class Helper:
                 generator=model,
                 practice=mode == "practice",
                 earlier=earlier,
-                document_ids=request.optional_texts("files"),
+                document_ids=searched.files,
                 on_stage=self._stages(request),
                 stop=self._while_wanted(request),
             )
@@ -1013,14 +1332,20 @@ class Helper:
                 printed = io.StringIO()
                 cli._print_failure(asked, asked.result, model, printed, said=_said, notice=str)
                 return self._failed_asking(request, model, printed.getvalue().strip())
+            searched.refuse_unfinished(asked.result)
             saved = example_exchange(
                 asked,
                 question,
                 model.answered_by,
                 cli.now(),
-                _picked(library, target.id, request.optional_texts("files")),
+                _picked(library, target.id, searched.files),
             )
-            answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
+            saved = searched.with_true_gaps(saved)
+            answered = {
+                "class": target.name,
+                "notice": searched.notice(asked.notice),
+                **_exchange(saved),
+            }
             try:
                 number = library.save_exchange(target.id, saved, conversation=conversation)
             except LibraryError as exc:
@@ -1048,7 +1373,7 @@ class Helper:
         given = request.text("answer").strip()
         if not given:
             raise cli._Stop("Type your answer before checking it.")
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             cli._refuse_unknown_conversation(library, self._place, target, number)
             exchanges = library.conversation(target.id, number)
@@ -1076,8 +1401,9 @@ class Helper:
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
         conversation = request.number_or_none("conversation")
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            searched = self._searched(library, target, request)
             if not question or not library.list_documents(target.id):
                 return _Reply(
                     ok=False,
@@ -1099,7 +1425,7 @@ class Helper:
                 move=move,
                 turns=turns,
                 earlier=earlier,
-                document_ids=request.optional_texts("files"),
+                document_ids=searched.files,
                 on_stage=self._stages(request),
                 stop=self._while_wanted(request),
             )
@@ -1109,9 +1435,10 @@ class Helper:
                 return self._failed_asking(
                     request, model, result.error.message if failure is None else _said(failure)
                 )
+            searched.refuse_unfinished(result)
             shown: Message = {
                 "class": target.name,
-                "notice": step.notice,
+                "notice": searched.notice(step.notice),
                 "understood_as": step.understood_as,
                 "answered_by": model.answered_by,
                 "gaps": [],
@@ -1182,6 +1509,26 @@ class Helper:
             }
         )
 
+    def _find_pages(self, request: _Request, notices: io.StringIO) -> _Reply:
+        query = request.text("query")
+        here = request.text("class") if "class" in request.fields else None
+        without = request.optional_texts("without") or []
+        with self._existing(notices) as library:
+            found = self._pages.find(library, query, here, without)
+        return _Reply(
+            result={
+                "pages": [
+                    {
+                        "file": each.document_id,
+                        "page_or_slide": each.page,
+                        "title": each.title,
+                        "snippet": each.snippet,
+                    }
+                    for each in found
+                ]
+            }
+        )
+
     def _stop_import_here(self, request: _Request, notices: io.StringIO) -> _Reply:
         raise _BadRequest("Stopping an import is handled as the request arrives.")
 
@@ -1208,10 +1555,32 @@ class Helper:
     def _delete_file(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         file = request.text("file")
+        while file in adding.unfinished() and not self._quitting:
+            time.sleep(SECONDS_BETWEEN_LOOKS)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
+            self._stays_deleted(request, target, library.list_documents(target.id))
             library.delete_document(target.id, file)
         return _Reply(result={"class": target.name, "file": file})
+
+    def _stays_deleted(
+        self, request: _Request, target: LibraryClass, documents: Sequence[Document]
+    ) -> None:
+        file = request.text("file")
+        with self._stopping:
+            sent_before = self._sent_during.get(request.id, frozenset()) & self._imports.keys()
+            if sent_before:
+                gone = self._deleted.setdefault(target.id, {})
+                gone.update(
+                    {each.sha256: (each, sent_before) for each in documents if each.id == file}
+                )
+
+    def _deleted_meanwhile(
+        self, importing: str | int, target: LibraryClass, sha256: str
+    ) -> Document | None:
+        with self._stopping:
+            document, sent_before = self._deleted.get(target.id, {}).get(sha256, (None, ()))
+            return document if importing in sent_before else None
 
     def _delete_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -1354,6 +1723,9 @@ class Helper:
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)
+        places: dict[str, int] = {}
+        for place, topic in enumerate(topic for _, topics in built.files for topic in topics):
+            places.setdefault(topic.id, place)
         return _Reply(
             result={
                 "class": target.name,
@@ -1382,8 +1754,9 @@ class Helper:
                     for document, (_, topics) in zip(documents, built.files, strict=True)
                 ],
                 "links": [
-                    {"from": link.source, "to": link.target, "page": link.page}
+                    number
                     for link in built.links
+                    for number in (places[link.source], places[link.target], link.page)
                 ],
             }
         )
@@ -1491,7 +1864,7 @@ class Helper:
         return _Reply(result={"class": target.name, "file": file, "page_or_slide": page})
 
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             remaining = pictures.fill_some(library)
             if not remaining and not self._started_quiet_work:
                 remaining = 1
@@ -1506,7 +1879,7 @@ class Helper:
         return _Reply(result={"remaining": remaining})
 
     def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:
-        with self._existing(notices) as library:
+        with self._tidying, self._existing(notices) as library:
             packed = library.pack(self._someone_waits)
         return _Reply(result={"remaining": 0 if packed else 1})
 
@@ -1558,7 +1931,8 @@ def _claude(found: SignInState | None) -> Message | None:
     if found is None:
         return None
     if found.state == "ready":
-        return {"state": "ready", "email": found.email, "plan": found.plan}
+        named = {} if found.address is None else {"address": found.address}
+        return {"state": "ready", "email": found.email, "plan": found.plan, **named}
     return {"state": found.state}
 
 

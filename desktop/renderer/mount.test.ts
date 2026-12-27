@@ -187,6 +187,28 @@ test("search: choosing a file puts the cursor on the opened file's Close button,
 	assert.equal(focused(root)?.getAttribute("aria-label"), "Open watershed-notes.pdf", "closing it leaves the cursor on its card");
 });
 
+test("search: how many pages came waits until words are four seconds old, counted from when they were said", (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 100_000 });
+	const { dispatch, sent, root } = started();
+	const file = given.library.shown === "classes" ? given.library.classes.find((each) => each.name === given.hydrology)?.files[0] : undefined;
+	assert.ok(file);
+	const said = (): string | undefined => root.querySelectorAll(".sr-only").at(-1)?.textContent;
+	dispatch({ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
+	const deleted = said();
+	assert.match(deleted ?? "", /^Deleted/);
+	t.mock.timers.tick(1500);
+	dispatch({ kind: "search", open: true });
+	dispatch({ kind: "typed", query: "krebs" });
+	dispatch({ kind: "pagesFound", query: "krebs", look: 0, view: { shown: "pages", pages: [{ fileId: file.id, page: 1, title: [], snippet: ["Krebs"] }] } });
+	t.mock.timers.tick(1000);
+	dispatch({ kind: "typingRested", typed: 1, at: Date.now() });
+	assert.equal(said(), deleted);
+	assert.deepEqual(sent.at(-1), { call: "restAfterTyping", typed: 1, wait: 1500 });
+	t.mock.timers.tick(1500);
+	dispatch({ kind: "typingRested", typed: 1, at: Date.now() });
+	assert.equal(said(), "1 page in your files");
+});
+
 test("menu commands (review): Search puts the cursor in the search field, not the question box behind it, so typing searches instead of asking", () => {
 	const { dispatch, root } = started();
 	assert.equal(focused(root)?.getAttribute("name"), "question");
@@ -225,7 +247,7 @@ test("search: Tab and Shift+Tab move the selected row and leave the cursor in th
 
 test("motion (brief): a page opened by a click animates from its start, and one opened by a keyboard command is already settled", () => {
 	const delay = (root: FakeElement): number => Number(root.querySelector('[data-enter="review-start-Hydrology"]')?.style.animationDelay.replace("ms", ""));
-	const known: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 6, daily: 6, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null }] } } };
+	const known: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 6, daily: 6, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null, minutesFor: [] }] } } };
 	const clicked = started();
 	clicked.dispatch(known);
 	clicked.dispatch({ kind: "tab", tab: "review" });
@@ -620,6 +642,32 @@ test("page box: Enter leaves the page opened in the box with its number selected
 	open.root.fire("focusout", { target: { closest: () => box() } });
 	assert.equal(box().value, "12");
 	assert.equal(asked().at(-1), 12);
+});
+
+test("page box: pressing a source's number again puts its page back in the box, and a page that arrives takes the place of an untouched number, never of a half-typed one", () => {
+	const open = readingSource();
+	const box = (): FakeElement => open.root.querySelector('[name="page"]') ?? assert.fail("there is no page box");
+	open.dispatch({ kind: "source", view: given.page3Pictured });
+	open.dispatch({ kind: "stepPage", by: 1 });
+	open.dispatch({ kind: "stepPage", by: 1 });
+	assert.equal(box().value, "5");
+	open.dispatch({ kind: "open", reply: 0, citation: given.notesPage3 });
+	assert.equal(box().value, "3");
+	open.dispatch({ kind: "stepPage", by: 1 });
+	box().value = "1";
+	open.dispatch({ kind: "open", reply: 0, citation: given.notesPage3 });
+	assert.equal(box().value, "1");
+
+	const reader = readingFile();
+	reader.press("ArrowRight");
+	reader.answer();
+	assert.equal(reader.box().value, "2");
+	reader.press("ArrowRight");
+	reader.box().value = "7";
+	reader.answer();
+	assert.equal(reader.box().value, "7");
+	reader.open.root.fire("focusout", { target: { closest: () => reader.box() } });
+	assert.equal(reader.box().value, "3");
 });
 
 test("citation preview (approved preview): the preview opens centred under its chip, slides inside the conversation at its edge, and opens above a chip near its bottom", () => {
@@ -1304,6 +1352,19 @@ test("quit while Claude answered: a question on its own card stays saved while o
 	}
 });
 
+test("several kept questions are saved together, and removing one saves the rest", () => {
+	const open = started();
+	const lost = { className: given.hydrology, conversation: null, mode: "answer" as const, files: [], newChat: 1 };
+	open.dispatch({ kind: "home" });
+	open.dispatch({ kind: "kept", question: { ...lost, question: "What is base flow?", others: [{ ...lost, question: "What is recharge?" }] } });
+	const saved = (): string[][] => open.sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question === null ? [] : [each.question, ...(each.question.others ?? [])].map((one) => one.question)] : []));
+	assert.deepEqual(saved(), [["What is base flow?", "What is recharge?"]]);
+	const remove = open.root.querySelectorAll("button").find((each) => each.textContent === "Remove");
+	assert.ok(remove);
+	remove.fire("click");
+	assert.deepEqual(saved(), [["What is base flow?", "What is recharge?"], ["What is base flow?"]]);
+});
+
 test("quit while Claude answered: a question that came back is saved once more when it is first edited, typed or dictated, not at each letter", () => {
 	const kept = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer" as const, files: [] };
 	const typed = started();
@@ -1725,7 +1786,8 @@ test("question box: the first class of a library", () => {
 	const there = mountedAt(start);
 	there.dispatch({ kind: "classes", view: { shown: "problem", message: "Busy." } });
 	there.dispatch(made(false));
-	assert.equal(questionField(there.root)?.value, "What is ba");
+	assert.equal(questionField(there.root)?.value, "");
+	assert.deepEqual(drafts(there.sent).at(-1), { [given.cellBiology]: "What is a cell" }, "a class just made has no words from before it");
 
 	const open = mountedAt(start);
 	open.dispatch({ kind: "classes", view: given.library });
@@ -1817,8 +1879,8 @@ test("question box: words heard so far are saved while the dictation still runs,
 	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "Explain In rivers" });
 });
 
-test("question box: closing Fathom drops the words of a class whose delete is still held or being sent", () => {
-	for (const expired of [false, true]) {
+test("question box: closing Fathom drops the words of a class whose delete is still held or being sent once the library has deleted it, and keeps them if it could not", () => {
+	for (const [expired, refused] of [[false, false], [true, false], [false, true], [true, true]]) {
 		const { dispatch, root, sent } = started(false, { ...opening, drafts: { [given.cellBiology]: "What is a cell wall?" } });
 		typeQuestion(root, "What is base fl");
 		dispatch({ kind: "remove", target: { kind: "class", name: given.hydrology } });
@@ -1828,8 +1890,13 @@ test("question box: closing Fathom drops the words of a class whose delete is st
 			dispatch({ kind: "expired", id: held.id });
 			assert.equal(sent.at(-1)?.call, "deleteClass");
 		}
+		const both = { [given.cellBiology]: "What is a cell wall?", [given.hydrology]: "What is base fl" };
 		dispatch({ kind: "closing" });
-		assert.deepEqual(drafts(sent).at(-1), { [given.cellBiology]: "What is a cell wall?" });
+		assert.deepEqual(drafts(sent).at(-1), both);
+		const last = sent.findLast((each) => each.call === "deleteClass");
+		assert.ok(last);
+		dispatch({ kind: "removed", id: last.id, view: refused ? { shown: "problem", message: "The disk is full." } : { shown: "done" } });
+		assert.deepEqual(drafts(sent).at(-1), refused ? both : { [given.cellBiology]: "What is a cell wall?" });
 	}
 });
 
@@ -2220,6 +2287,10 @@ test("files dropped on the window (issue 590) reach the bridge as a plain list, 
 	root.fire("drop", { dataTransfer: { types: ["Files"], files: fileList } });
 
 	assert.deepEqual(handed, [["notes.pdf", "slides.pptx"]]);
+
+	const [book, lecture, atlas, notes] = [9_000_000, 40, 30_000_000, 20].map((size) => ({ size }));
+	root.fire("drop", { dataTransfer: { types: ["Files"], files: [atlas, lecture, book, notes] } });
+	assert.deepEqual(handed[1], [lecture, notes, book, atlas], "a textbook does not keep the lectures waiting");
 });
 
 test("held presses (review): a progress message arriving between the press and the release of Undo does not replace the button, so the click lands", () => {

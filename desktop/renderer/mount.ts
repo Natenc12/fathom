@@ -2,8 +2,9 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue } from "./workspace.ts";
+import { boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
+import { bigFilesLast } from "./words.ts";
 
 interface PageEvent {
 	readonly target?: unknown;
@@ -732,7 +733,8 @@ function patch(made: PageElement, next: Node, at: Patching, form: Around): void 
 	wire(made, next, at.dispatch);
 	if (next.tag === "textarea" || next.tag === "input") {
 		const name = next.attrs["name"];
-		if (name !== undefined && name === at.cleared) {
+		const untouched = next.tag === "input" && before["value"] !== next.attrs["value"] && made.value === before["value"];
+		if ((name !== undefined && name === at.cleared) || untouched) {
 			made.value = fieldValue(next) ?? "";
 			if (next.tag === "textarea") {
 				at.grown.push(made);
@@ -846,7 +848,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "stopRefused":
 			return () => [...root.querySelectorAll(".stop-writing")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(before.review.session?.phase === "starting" ? ".rv-text .big-button" : ".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => (before.review.session?.phase === "starting" ? [`[data-review="${before.review.session.topic?.scope.documentId ?? ""}"]`, ".rv-text .big-button", ".rv-head h2"] : [".rv-head h2"]).flatMap((place) => [...root.querySelectorAll(place)]) : undefined;
 		default:
 			return undefined;
 	}
@@ -1462,6 +1464,10 @@ function rekeyed<Held>(places: Map<string, Held>, after: (place: string) => stri
 	);
 }
 
+function sizeOf(file: unknown): number {
+	return typeof file === "object" && file !== null && "size" in file && typeof file.size === "number" ? file.size : 0;
+}
+
 const showsItsOwnPlace = new Set(["sits", "drop", "chose"]);
 const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
@@ -1918,9 +1924,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		};
 		paint();
 	};
-	let kept = JSON.stringify(unanswered(now));
+	let kept = JSON.stringify(questionsToKeep(now));
 	const keepUnanswered = (dispatch: Dispatch): void => {
-		const question = unanswered(now);
+		const question = questionsToKeep(now);
 		const words = JSON.stringify(question);
 		if (words !== kept) {
 			kept = words;
@@ -2037,7 +2043,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			return;
 		}
 		const filterWas = now.filter;
-		const step = update(now, message);
+		const moved = update(now, message);
+		const step = moved.workspace.announcement === now.announcement ? moved : { ...moved, workspace: { ...moved.workspace, announcedAt: Date.now() } };
 		if (lastWordsDue(now) && listeningNow(step.workspace) && !lastWordsDue(step.workspace)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
 		}
@@ -2151,7 +2158,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	root.addEventListener("drop", (event) => {
 		if (carriesFiles(event)) {
 			event.preventDefault();
-			dispatch({ kind: "drop", paths: drops?.pathsOf(Array.from(event.dataTransfer?.files ?? [])) ?? [] });
+			dispatch({ kind: "drop", paths: drops?.pathsOf(bigFilesLast(Array.from(event.dataTransfer?.files ?? []), sizeOf)) ?? [] });
 		}
 	});
 	root.addEventListener("beforeinput", (event) => {

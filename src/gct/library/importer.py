@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
+from gct.ingest.equations import UNREAD
 from gct.ingest.parse import (
     FileSnapshot,
     FormUnit,
@@ -27,7 +28,7 @@ from gct.ingest.parse import (
     Read,
     is_slide_deck,
 )
-from gct.library import pictures
+from gct.library import adding, pictures
 from gct.library.store import (
     Document,
     DocumentContentError,
@@ -81,6 +82,7 @@ class Imported:
     already_in_class: bool
     unreadable: tuple[int, ...] = ()
     cut_short: tuple[int, ...] = ()
+    unread_equations: tuple[int, ...] = ()
     unsearchable: int = 0
     reads_differently_now: bool = False
 
@@ -102,6 +104,8 @@ class Imported:
             added = f"{added} {_could_not_be_read(self.unreadable, kind.unit)}"
         if self.cut_short:
             added = f"{added} {_read_only_in_part(self.cut_short, kind.unit)}"
+        if self.unread_equations:
+            added = f"{added} {_hold_unread_equations(self.unread_equations, kind.unit)}"
         if not self.unsearchable:
             return added
         cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
@@ -132,6 +136,17 @@ def _read_only_in_part(pages: tuple[int, ...], unit: str) -> str:
     return (
         f"{_named(pages, unit)} could be read only in part, so some of {whose} words are not "
         "searchable."
+    )
+
+
+def _hold_unread_equations(pages: tuple[int, ...], unit: str) -> str:
+    one = len(pages) == 1
+    has, them, their = (
+        ("has an equation", "it", "its") if one else ("have equations", "them", "their")
+    )
+    return (
+        f"{_named(pages, unit)} {has} Fathom cannot read, so answers cannot use {them}. "
+        f"You see {UNREAD} in {their} place."
     )
 
 
@@ -191,9 +206,27 @@ def import_file(
     read: Read | None = None,
     stop: Callable[[], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
+) -> Imported | Refused:
+    with adding.new_document() as document_id:
+        return _import_as(
+            document_id, library, class_id, Path(path), load_model, read, stop, ready, deleted
+        )
+
+
+def _import_as(
+    document_id: str,
+    library: Library,
+    class_id: str,
+    path: Path,
+    load_model: ModelLoader | None,
+    read: Read | None,
+    stop: Callable[[], None] | None,
+    ready: Callable[[float], None] | None,
+    deleted: Callable[[str], Document | None] | None,
 ) -> Imported | Refused:
     try:
-        imported = _import(library, class_id, Path(path), read, stop, ready)
+        imported = _import(document_id, library, class_id, path, read, stop, ready, deleted)
     except _Refusal as refusal:
         return refusal.refused
 
@@ -236,12 +269,14 @@ def _prepare_for_search_by_meaning(
 
 
 def _import(
+    document_id: str,
     library: Library,
     class_id: str,
     path: Path,
     read: Read | None,
     stop: Callable[[], None] | None,
     ready: Callable[[float], None] | None,
+    deleted: Callable[[str], Document | None] | None,
 ) -> Imported:
     name = path.name
     kind = _KINDS.get(path.suffix.lower())
@@ -260,7 +295,8 @@ def _import(
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
     original = _read(path, stop)
-    already = in_class.get(hashlib.sha256(original).hexdigest())
+    sha256 = hashlib.sha256(original).hexdigest()
+    already = in_class.get(sha256) or (None if deleted is None else deleted(sha256))
     if already is not None:
         differs = _reads_differently_now(library, already, FileSnapshot(name, original), read, stop)
         return Imported(already, already_in_class=True, reads_differently_now=differs)
@@ -272,7 +308,13 @@ def _import(
     broken = [unit.page_or_slide for unit in units if unit.unreadable]
     try:
         saved = library.save_document(
-            class_id, name, original, count, texts, number_a_taken_name=True
+            class_id,
+            name,
+            original,
+            count,
+            texts,
+            document_id=document_id,
+            number_a_taken_name=True,
         )
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
@@ -289,6 +331,9 @@ def _import(
         saved.already_in_class,
         unreadable=tuple(page for page in broken if page not in with_text),
         cut_short=tuple(page for page in broken if page in with_text),
+        unread_equations=tuple(
+            unit.page_or_slide for unit in texts if is_slide_deck(name) and UNREAD in unit.text
+        ),
     )
     if not saved.already_in_class:
         try:
