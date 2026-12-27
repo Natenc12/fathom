@@ -65,8 +65,8 @@ class ReadsHere:
     def read(self, snapshot: FileSnapshot, read, stop=None):
         return self._parse(snapshot, read=read)
 
-    def count_with_pictures(self, snapshot: FileSnapshot, pages, stop=None):
-        return self._count(snapshot.data, Path(snapshot.name).suffix, pages)
+    def count_with_pictures(self, snapshot: FileSnapshot, pages, stop=None, *, covering=False):
+        return self._count(snapshot.data, Path(snapshot.name).suffix, pages, covering)
 
 
 @pytest.fixture

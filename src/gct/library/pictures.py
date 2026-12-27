@@ -2,13 +2,18 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
 
 from gct.ingest.apart import Attempt, Drawer, NotStartedError
-from gct.ingest.pictures import PagePicture
-from gct.library.store import Library, LibraryError, LibraryUnavailableError
+from gct.ingest.drawn import PagePicture
+from gct.library.store import (
+    Library,
+    LibraryError,
+    LibraryUnavailableError,
+    UnknownDocumentError,
+)
 
 PAGES_PER_STEP = 12
 MOST_STOPS = 3
@@ -24,6 +29,15 @@ class NotDrawnYet(BaseException):
 
 def never_draw_here() -> None:
     _may_draw.set(False)
+
+
+@contextmanager
+def no_drawing() -> Iterator[None]:
+    before = _may_draw.set(False)
+    try:
+        yield
+    finally:
+        _may_draw.reset(before)
 
 
 @contextmanager
@@ -99,10 +113,11 @@ def fill_some(library: Library) -> int:
     if first is not None:
         document_id, filename, _ = first
         left = library.pages_without_pictures(document_id)
-        if left:
-            _step(library, document_id, filename, left[:PAGES_PER_STEP], left)
-        else:
-            library.save_pictures(document_id, [], {}, state="drawn")
+        with suppress(UnknownDocumentError):
+            if left:
+                _step(library, document_id, filename, left[:PAGES_PER_STEP], left)
+            else:
+                library.save_pictures(document_id, [], {}, state="drawn")
     return library.documents_to_draw()
 
 

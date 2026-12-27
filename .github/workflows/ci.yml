@@ -38,15 +38,14 @@ jobs:
     # a standing offer to any dependency that runs in it.
     permissions:
       contents: read
-    # Pin the interpreter for every uv command below. Without this, `uv python
-    # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
-    # resolve a different Python, so the suite might not run on the 3.14 that
-    # `.python-version` pins locally.
-    # A hung job should fail in minutes, not burn the 360-minute default. On a hosted Mac the
-    # job took about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a
-    # 10-minute limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
+    # A hung job, such as a test stuck on a lock or a wait, should fail in minutes, not burn the
+    # 360-minute default.
     timeout-minutes: 20
     env:
+      # Pin the interpreter for every uv command below. Without this, `uv python
+      # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
+      # resolve a different Python, so the suite might not run on the 3.14 that
+      # `.python-version` pins locally.
       UV_PYTHON: "3.14"
       # Applies --locked to EVERY uv command below, `uv run` included. Two things this buys:
       # `uv run` re-locks and re-syncs by default, so without it a dep added to pyproject.toml
@@ -167,7 +166,7 @@ jobs:
       # -n auto runs one worker process for each processor, four on this runner; worksteal gives an
       # idle worker the tests another has not reached. Each test makes its own library and home
       # folder, so they do not meet.
-      - name: Tests (everything except paid-API `live`)
+      - name: Tests (everything except `live`, which calls Claude)
         run: uv run pytest -m "not live" -n auto --dist worksteal
 
   # The desktop code's checks run in the three jobs below, side by side: the TypeScript compiler and
@@ -232,25 +231,33 @@ jobs:
 
       - run: npm ci
 
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
       - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
         env:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
 
   # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
   # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
-  # checks/window-browser/share.ts), shared by two Macs; and `rest`, which is every other node test
-  # in checks/ and desktop/ and the Python tests that only run on a Mac. Most of the node tests in
-  # `rest` would pass on Linux too; they stay with the few that need a Mac, such as the speech
-  # helper's build, because they add about two minutes, and the window checks beside them take
-  # longer.
+  # checks/window-browser/share.ts), shared by three Macs; `programs`, the three test files that
+  # start whole programs, among them the speech helper's compiler, and have a Mac to themselves
+  # because they kept a window check beside them from answering in time; and `rest`, which is every
+  # other node test in checks/ and desktop/, a share of the second kind of window checks and the
+  # Python tests that only run on a Mac. Most of the node tests would pass on Linux too; they stay
+  # with the few that need a Mac. GitHub gives five Macs at a time. A window check goes to the share
+  # with the least to do, by the times in checks/window-browser/slow-checks.ts. A time that is wrong
+  # there only makes a part longer: every check still runs exactly once.
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:
       # A failure in one part leaves the others running, so one push shows every failure.
       fail-fast: false
       matrix:
-        part: [windows-1, windows-2, rest]
+        part: [windows-1, windows-2, windows-3, rest, programs]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
@@ -258,12 +265,13 @@ jobs:
     # after 15 minutes was cancelled ("not acquired by Runner of type hosted"), as this job and
     # `check` were. Every Apple silicon label, macos-15 included, waits for the same machines; the
     # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests
-    # below need one; nothing it runs depends on the processor. GitHub still updates the image's
-    # tools and point releases on its own schedule.
+    # below need one; of what it runs, only the Node download depends on the processor. GitHub
+    # still updates the image's tools and point releases on its own schedule.
     # This is the last Intel label: macOS 26 is Apple's last release for Intel Macs, and GitHub has
     # said it stops offering Intel Macs after its macOS 15 image retires in fall 2027. When GitHub
-    # retires this label, the job goes back to an Apple silicon label and drops the two
-    # --no-install-package flags and the --no-sync below, which exist only for the Intel Mac.
+    # retires this label, the job goes back to an Apple silicon label, takes Node's arm64 download
+    # with its fingerprint, and drops the two --no-install-package flags and the --no-sync below,
+    # which exist only for the Intel Mac.
     runs-on: macos-26-intel
     permissions:
       contents: read
@@ -285,10 +293,23 @@ jobs:
           # As in `check`: nothing later needs the token, so it is not left in .git/config.
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
+      # Not actions/setup-node, which took 12 to 52 seconds on these Macs, most of it writing Node's
+      # thousands of files to the disk twice. This writes only node and npm, once, from Node's own
+      # download, and only when it is the very file named here. To change the version, take the new
+      # fingerprint from https://nodejs.org/dist/v<version>/SHASUMS256.txt.
+      - name: Install Node 26
+        timeout-minutes: 3
+        env:
+          NODE: node-v26.15.1-darwin-x64
+          NODE_SHA256: e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32
+        run: |
+          version="${NODE#node-}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 --retry-all-errors -o node.tar.gz "https://nodejs.org/dist/${version%%-*}/$NODE.tar.gz"
+          echo "$NODE_SHA256  node.tar.gz" | shasum -a 256 -c -
+          mkdir node
+          tar -xzf node.tar.gz -C node --strip-components 1 "$NODE/bin" "$NODE/lib/node_modules/npm"
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
 
       - run: npm ci
 
@@ -335,10 +356,15 @@ jobs:
           tests/gct/library/test_library_usual_place.py
           tests/gct/search/test_model_root.py
 
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
       - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
         env:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
 
   # The check the branch rule requires. It passes only when every part passed. GitHub counts a
   # required job that was skipped as passed, and skips a job whose needs failed, so this one always
