@@ -1342,6 +1342,20 @@ kbd {
 	cursor: text;
 }
 
+.question:has(+ .limited) {
+	margin-bottom: 6px;
+}
+
+.limited {
+	max-width: 75%;
+	margin: 0 0 40px auto;
+	color: var(--t2);
+	font-size: 12.5px;
+	line-height: 18px;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
 .question .line {
 	display: block;
 }
@@ -2202,9 +2216,13 @@ kbd {
 	box-shadow: var(--box-lift-on);
 }
 
-.box:hover,
-.box:focus-within {
+.box:hover {
 	border-color: var(--box-ln-on);
+}
+
+.box:has([name="question"]:focus) {
+	border-color: var(--ac-text);
+	box-shadow: 0 0 0 1px var(--ac-text), var(--box-lift);
 }
 
 .box textarea {
@@ -2226,7 +2244,7 @@ kbd {
 	font-style: italic;
 }
 
-.box:has(.ghost) textarea::placeholder {
+.box textarea[data-suggests]::placeholder {
 	color: transparent;
 }
 
@@ -2463,12 +2481,80 @@ kbd {
 }
 
 .menu.files {
+	display: flex;
+	flex-direction: column;
 	max-height: min(320px, 60vh);
-	overflow-y: auto;
 }
 
 .begin .menu.files {
 	max-height: min(320px, max(100% - 14px, 200px));
+}
+
+/* A long list keeps its height while words are typed, so the field to type in does not move. */
+.menu.files.many {
+	height: 320px;
+}
+
+.find {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 4px;
+	padding: 0 10px;
+	border-bottom: 1px solid var(--ln);
+	color: var(--t3);
+}
+
+.find input {
+	flex: 1;
+	min-width: 0;
+	padding: 7px 0 9px;
+	border: 0;
+	outline: 0;
+	background: none;
+	color: var(--t1);
+	font-size: 13px;
+}
+
+.file-rows {
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.file-rows .none {
+	margin: 0;
+	padding: 8px;
+	color: var(--t2);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.also {
+	margin-top: 4px;
+	padding-top: 4px;
+	border-top: 1px solid var(--ln);
+}
+
+.also p {
+	margin: 0;
+	padding: 4px 8px;
+	color: var(--t3);
+	font-size: 12px;
+}
+
+/* The row that Return picks is marked while the cursor is in the field. */
+.file-rows kbd {
+	display: none;
+}
+
+.files:has(.find input:focus) .menu-item.first {
+	background: var(--ac-tint);
+}
+
+.files:has(.find input:focus) .menu-item.first kbd {
+	display: block;
 }
 
 /* The list says which files are picked, so their names come into the box once it closes: a box that grew
@@ -2707,6 +2793,83 @@ kbd {
 
 .files-screen .file-list {
 	margin: 0 0 16px;
+}
+
+.earlier {
+	margin: 0 0 16px;
+	padding: 12px 14px;
+	border: 1px solid var(--ln);
+	border-radius: 12px;
+	background: var(--sf);
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+@media (min-height: 500px) {
+	.files-screen .earlier {
+		position: sticky;
+		top: var(--fade);
+		z-index: 1;
+	}
+
+	.files-screen .scroll:has(.earlier) {
+		scroll-padding-top: calc(var(--offer-height, 184px) + var(--fade) + 8px);
+	}
+}
+
+.replies .earlier {
+	margin: 12px 0 0;
+}
+
+.earlier p {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.earlier .muted {
+	margin-top: 2px;
+	font-size: 12px;
+}
+
+.earlier ul {
+	max-height: max(64px, 15vh);
+	margin: 8px 0 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.earlier li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 2px 4px 2px 0;
+}
+
+.earlier .name {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-weight: 500;
+}
+
+.earlier li .quiet-button {
+	flex: none;
+}
+
+.earlier-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.earlier .quiet-button {
+	overflow-wrap: anywhere;
+	text-align: start;
+	padding: 3px 10px;
+	font-size: 13px;
+	line-height: 20px;
 }
 
 .files-head h2 {
@@ -4376,6 +4539,12 @@ mark {
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
+}
+
+/* A change to one row, or to the topic beside it, leaves the rest of a long list alone. */
+.map-screen .scroll {
+	contain: strict;
+	overflow-anchor: none;
 }
 
 .outline {
