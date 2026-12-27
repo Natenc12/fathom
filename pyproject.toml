@@ -21,6 +21,7 @@ claude = ["claude-agent-sdk>=0.2.187"]
 dev = [
     "fathom[claude]",
     "pytest>=8.0",
+    "pytest-xdist>=3.8",
     # Bounded, unlike the floors above: CI gates `ruff format --check`, and ruff's formatter
     # style is allowed to change across minor releases — the ceiling keeps a routine
     # `uv lock --upgrade` from reddening that gate with no repo change.
@@ -73,7 +74,7 @@ enable_error_code = ["ignore-without-code"]
 #   count written here: the number a filter collects is something you run, not something a comment
 #   remembers. Know which half you're covered on.
 # --strict-config: an unknown or misspelled key in this very section is a hard ERROR instead of a
-#   warning nobody reads (`markers` typo'd as `marker` would silently un-register both marks).
+#   warning nobody reads (`markers` typo'd as `marker` would silently un-register the mark).
 #   One blind spot it cannot cover, by construction: a typo in `addopts` ITSELF, since that's the
 #   key carrying the flag — misspell it and both strict flags vanish with it.
 addopts = ["--strict-markers", "--strict-config"]

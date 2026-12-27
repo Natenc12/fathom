@@ -404,7 +404,11 @@ def test_a_library_on_a_disk_that_is_not_connected_is_never_replaced_by_a_new_on
 
     code, _, err = terminal("add-class", "Hydrology")
 
-    assert (code, err) == (1, f"Could not open {old}; check the folder exists.\n")
+    assert code == 1
+    assert err == (
+        f"Could not open {old}, because its folder is missing. If it is on another disk, "
+        "connect the disk, then try again.\n"
+    )
     assert not os.path.lexists(new)
 
 
@@ -443,6 +447,23 @@ def test_a_library_another_fathom_has_open_but_idle_is_left_for_next_time(old: P
     assert usual.current() == new
 
 
+def test_who_has_the_library_open_is_answered_within_the_apps_own_wait(
+    old: Path, monkeypatch: pytest.MonkeyPatch
+):
+    make(old, "Hydrology")
+    monkeypatch.setattr(usual, "LONGEST_LOOK", THE_APPS_LONGEST_LOOK)
+
+    def answered() -> bool:
+        try:
+            return usual._open_only_here(old)
+        except subprocess.TimeoutExpired:
+            return False
+
+    with old.open("rb"):
+        in_time = any(answered() for _ in range(5))
+    assert in_time, "no answer, or a wrong one, in five tries within the wait the app allows"
+
+
 def test_a_write_cut_off_by_a_crash_is_undone_before_the_library_moves(old: Path, new: Path):
     make(old, "Hydrology")
     subprocess.run([sys.executable, "-c", STOPS_HALFWAY, str(old)], check=False)
@@ -462,10 +483,10 @@ def test_an_open_that_began_in_the_old_place_follows_the_library(
     make(old, "Hydrology")
     new.parent.mkdir(parents=True)
 
-    def opened(path: Path, *, create: bool) -> Library:
+    def opened(path: Path, *, create: bool, timeout: float) -> Library:
         if path == old and fails:
             old.rename(new)
-        library = Library(path, create=create)
+        library = Library(path, create=create, timeout=timeout)
         if path == old:
             old.rename(new)
         return library
@@ -516,7 +537,7 @@ def test_code_in_a_git_worktree_moves_and_deletes_nothing_in_the_owners_home(
     assert usual.clean_up(NOW, lambda: False) is True
 
     assert code == 1
-    assert "was not opened: this tutor runs from the git worktree" in err
+    assert "was not opened: this copy of Fathom runs from the git worktree" in err
     assert "was not opened" in str(refused["error"])
     assert {each: each.stat().st_mtime for each in owner_home.rglob("*")} == before
 
@@ -989,9 +1010,18 @@ def test_a_clean_up_gets_its_turn_after_lookups_that_had_their_own_thread(
 def test_the_helper_says_which_file_is_really_in_use(
     old: Path, new: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    assert helped({"op": "library-file"})[0]["result"] == {"file": str(new), "exists": False}
+    assert helped({"op": "library-file"})[0]["result"] == {
+        "file": str(new),
+        "exists": False,
+        "missing": f"There is no library at {new}. Make a class to start a new one.",
+    }
     make(old, "Hydrology")
     assert helped({"op": "library-file"})[0]["result"] == {"file": str(new), "exists": True}
     monkeypatch.setenv(cli.LIBRARY_ENV, "~/term.sqlite3")
-    named = {"file": str(old.with_name("term.sqlite3")), "exists": False}
+    term = old.with_name("term.sqlite3")
+    named = {
+        "file": str(term),
+        "exists": False,
+        "missing": f"There is no library at {term}. Make a class to start a new one.",
+    }
     assert helped({"op": "library-file"})[0]["result"] == named
