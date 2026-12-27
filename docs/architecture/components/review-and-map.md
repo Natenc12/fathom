@@ -44,6 +44,11 @@ Two study aids built from one class's files.
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
+- **One answer is counted once.** A check that was running when Fathom was force-quit still finishes.
+  The library saves a grade only if no other grade was saved for that question since the check began,
+  so the first one counts and the other check reports it. An answer sent again before its question is
+  due is not checked again when it was remembered, or when it is the same words that were missed: the
+  saved grade is shown. Different words after a miss, and any answer once the question is due, count.
 - **The start line gives the review's real length.** A review asks at most six of the questions that
   are due, and fills up to six with new ones while the class has pages left to ask about. The start
   line, shown when a question is due, and the review take their number from one function. While the
