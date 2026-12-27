@@ -27,8 +27,11 @@ Two front doors to the same library code.
 - What asks Claude (a question, an example, Guide me, an answer check, a review question) has a worker
   of its own, so it starts while files are being added. The review overview runs there too, after the
   review question whose result it counts. A question waits there for the last change sent before it, and
-  for packing or a clean-up that is under way, but never for an import. It also keeps its place in the
-  order of changes: a change, an import or a pack sent after it waits for the answer.
+  for packing or a clean-up that is under way, but never for an import. A
+  change sent after it that names its class, or names no class, waits for the answer, and so does an
+  import or a pack. Any other change goes ahead, so tidying up one class while Claude answers in another
+  holds nothing up. Changes keep the order they were sent in, so one that waits also holds up those
+  sent after it. A review overview that is still waiting its turn there holds no change up.
 - A file that is still being added is left out of answers, new review questions and what Review counts until it is
   completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.
@@ -57,13 +60,17 @@ Two front doors to the same library code.
   helper then drops the questions, imports and lookups still waiting for their turn, and does
   the waiting changes on the lookups' worker, in order, after any lookups already there, while the
   others finish what they are doing. An import finishes the file it is adding, if it can in the three
-  seconds there are, and starts none after it. A change refused there, as when the library
-  is locked, is tried once more when the import and the question under way are done. A later change that names a class of a
-  refused change waits with it, and one that names a class of the change still running waits until
-  that one is done, so a class is not deleted while a chat is on its way out. Changes to other classes do not wait. From `quit` on,
-  Python's threads also take turns far more often than usual, so work that keeps Python busy
-  elsewhere does not hold up these changes. Input that closes without that line is not
-  a quit: everything sent is still done, in order.
+  seconds there are, and starts none after it. A later change that names a class of a refused change
+  waits with it, and one that names a class of a change still running waits until that one is done,
+  so a class is not deleted while a chat is on its way out. If the library refuses that chat's move
+  again, the class stays. Changes to other classes do not wait. A change refused there, as when the
+  library is locked, is tried once more. It waits at most a quarter of a second for an answer or an
+  import, and is then tried beside it, so quitting does not take as long as they do. The answer goes
+  on, and is saved if it ends before the bridge ends the helper. From `quit` on, Python's threads
+  also take turns far more often than usual, so work that keeps Python busy elsewhere does not hold
+  up these changes. Input that closes without that line is not a quit: what was sent is still done,
+  in order, except that adding files ends at the next thing it has to say about them, because nobody
+  is left to hear it.
 - Packing the library file after a large delete takes its turn in the line for long work, so it never
   runs while Claude answers or files are being added. It is put off if anything the person asked for
   is waiting when its turn comes, or arrives while SQLite gathers what is kept. Writing that back

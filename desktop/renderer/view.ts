@@ -3,7 +3,8 @@ import { addedLine, addingLine, alreadyLine, busy, cardOf, gradeLine, needsSignI
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths, canWait, nextWaits, changesWait, newlyAdded } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
-import { apart, blocksOf, direction, hasRightToLeft, inPieces, quoteParts, sourceRows } from "./prose.ts";
+import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows, quoteParts } from "./prose.ts";
+import { linksIn } from "./workspace.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
@@ -1490,21 +1491,14 @@ function linkedTopics(now: Workspace, className: string, id: string): { out: { p
 	if (links.length === 0) {
 		return { out: [], into: [] };
 	}
-	const byId = new Map<string, Placed>();
-	for (const placed of topicsOf(now, className)) {
-		if (!byId.has(placed.topic.id)) {
-			byId.set(placed.topic.id, placed);
-		}
-	}
-	const collect = (own: "from" | "to"): { placed: Placed; page: number }[] =>
-		links.flatMap((link) => {
-			if (link[own] !== id) {
-				return [];
-			}
-			const other = byId.get(own === "from" ? link.to : link.from);
-			return other === undefined ? [] : [{ placed: other, page: link.page }];
-		});
-	return { out: collect("from"), into: collect("to") };
+	const topics = topicsOf(now, className);
+	const own = topics.findIndex(({ topic }) => topic.id === id);
+	const other = (place: number, page: number): { placed: Placed; page: number }[] => {
+		const placed = topics[place];
+		return placed === undefined ? [] : [{ placed, page }];
+	};
+	const all = linksIn(links);
+	return { out: all.flatMap(({ from, to, page }) => (from === own ? other(to, page) : [])), into: all.flatMap(({ from, to, page }) => (to === own ? other(from, page) : [])) };
 }
 
 function topicRow(file: MapFile, topic: MapTopic, selected: "data-return" | "aria-current" | undefined, linkMark: boolean): Node {
@@ -1716,7 +1710,7 @@ function mapScreen(now: Workspace, className: string): Node {
 	const topics = topicsOf(now, className);
 	const chosen = chosenTopic(now, className)?.topic.id;
 	const selected = now.topicShut[className] === true ? "data-return" : "aria-current";
-	const linked = new Set(map?.links.flatMap(({ from, to }) => [from, to]));
+	const linked = new Set([...new Set(linksIn(map?.links ?? []).flatMap(({ from, to }) => [from, to]))].map((place) => topics[place]?.topic.id));
 	return h(
 		"section",
 		{ class: "map-screen", id: "map", "aria-label": "Map" },
@@ -1752,6 +1746,10 @@ function mapScreen(now: Workspace, className: string): Node {
 function reviewStart(now: Workspace, className: string): Node {
 	const info = overviewOf(now, className);
 	const files = filesOf(now, className).length;
+	const addFiles = "Add files to this class to start reviewing.";
+	if (info === undefined && now.review.overviewProblem === undefined && noFiles(now, className) && !addingFirst(now, className)) {
+		return h("div", { class: "column wide" }, h("div", { class: "rv-text" }, h("h2", {}, "Review"), h("p", { class: "muted" }, addFiles), beginButton(className, "Start review", true)));
+	}
 	if (info === undefined) {
 		return h("div", { class: "column wide" }, now.review.overviewProblem === undefined ? status("working", "Opening Review…") : status("trouble", now.review.overviewProblem));
 	}
@@ -1761,7 +1759,7 @@ function reviewStart(now: Workspace, className: string): Node {
 	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : nothingLeft ? "Nothing to review yet" : covered === undefined ? "Review" : "Nothing due today";
 	const line =
 		files === 0
-			? "Add files to this class to start reviewing."
+			? addFiles
 			: info.due > 0
 				? [sessionLength(now, info), ...(covered === undefined ? [] : [covered])].join(". ")
 				: covered !== undefined || caughtUp

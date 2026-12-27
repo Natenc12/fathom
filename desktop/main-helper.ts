@@ -36,7 +36,6 @@ import type {
 	ImportStep,
 	ImportView,
 	MapFile,
-	MapLink,
 	MapPage,
 	MapTopic,
 	MapView,
@@ -653,19 +652,16 @@ function mapFile(found: unknown): MapFile | undefined {
 		: undefined;
 }
 
-function mapLink(found: unknown): MapLink | undefined {
-	if (!isRecord(found)) {
-		return undefined;
-	}
-	const { from, to, page } = found;
-	return isText(from) && isText(to) && isWholeNumber(page) ? { from, to, page } : undefined;
+function mapLinks(found: unknown, topics: number): number[] | undefined {
+	const numbers = shownList(found, (each) => (typeof each === "number" && Number.isSafeInteger(each) && each >= 0 ? each : undefined));
+	return numbers?.length !== undefined && numbers.length % 3 === 0 && numbers.every((each, at) => (at % 3 === 2 ? each > 0 : each < topics)) ? numbers : undefined;
 }
 
 function mapView(outcome: Outcome): MapView {
 	const result = answered(outcome);
 	const className = result?.["class"];
 	const files = shownList(result?.["files"], mapFile);
-	const links = shownList(result?.["links"], mapLink);
+	const links = mapLinks(result?.["links"], files?.reduce((sum, file) => sum + file.topics.length, 0) ?? 0);
 	return isText(className) && files !== undefined && links !== undefined ? { shown: "map", className, files, links } : failed(outcome);
 }
 

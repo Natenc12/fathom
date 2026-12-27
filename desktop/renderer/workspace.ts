@@ -36,7 +36,6 @@ import type {
 	LookChoice,
 	LookView,
 	MapFile,
-	MapLink,
 	MapTopic,
 	MapView,
 	MovedView,
@@ -113,7 +112,7 @@ export interface Ready extends ReadyChat {
 	tail: string;
 }
 
-export type Change = { renamed: string } | { moved: number; from: string; to: string; undone?: number; words?: string | undefined };
+export type Change = { renamed: string; to?: string } | { moved: number; from: string; to: string; undone?: number; words?: string | undefined };
 
 export interface Pending {
 	id: number;
@@ -567,6 +566,7 @@ export interface Workspace {
 	nameOpen: boolean;
 	nameTyped: string | undefined;
 	namesSent: string[];
+	renamesSent: readonly string[];
 	trouble: string | undefined;
 	claude: ClaudeView | undefined;
 	checking: boolean;
@@ -668,6 +668,7 @@ export const opening: Workspace = {
 	nameOpen: false,
 	nameTyped: undefined,
 	namesSent: [],
+	renamesSent: [],
 	trouble: undefined,
 	claude: undefined,
 	checking: false,
@@ -2392,9 +2393,27 @@ export function aimedFiles(now: Workspace, className: string): ShownFile[] {
 	return filesOf(now, className).filter((file) => wanted.includes(file.id));
 }
 
+interface TopicLink {
+	from: number;
+	to: number;
+	page: number;
+}
+
+const linksRead = new WeakMap<number[], TopicLink[]>();
+
+export function linksIn(links: number[]): TopicLink[] {
+	const known = linksRead.get(links);
+	if (known !== undefined) {
+		return known;
+	}
+	const found = Array.from({ length: Math.floor(links.length / 3) }, (_, at) => ({ from: links[3 * at] ?? 0, to: links[3 * at + 1] ?? 0, page: links[3 * at + 2] ?? 0 }));
+	linksRead.set(links, found);
+	return found;
+}
+
 interface CourseMap {
 	files: MapFile[];
-	links: MapLink[];
+	links: number[];
 }
 
 const lastTrimmed = new WeakMap<MapFile[], { gone: string; map: CourseMap }>();
@@ -2409,8 +2428,15 @@ function mapWithout({ files, links }: CourseMap, gone: readonly string[]): Cours
 	if (last?.gone === key) {
 		return last.map;
 	}
-	const topics = new Set(left.flatMap((file) => file.topics.map((topic) => topic.id)));
-	const map = { files: left, links: links.filter((link) => topics.has(link.from) && topics.has(link.to)) };
+	let kept = 0;
+	const places = files.flatMap((file) => file.topics.map(() => (left.includes(file) ? kept++ : undefined)));
+	const map = {
+		files: left,
+		links: linksIn(links).flatMap(({ from, to, page }) => {
+			const [source, target] = [places[from], places[to]];
+			return source === undefined || target === undefined ? [] : [source, target, page];
+		}),
+	};
 	lastTrimmed.set(files, { gone: key, map });
 	return map;
 }
@@ -3314,8 +3340,7 @@ function targetLabel(now: Workspace, target: Target): string {
 }
 
 function busyWith(now: Workspace, className: string, itself = false): boolean {
-	const checking = Object.entries(now.worked).some(([key, each]) => key.startsWith(`${className}\u0000`) && each.attempt !== undefined && each.attempt.view === undefined);
-	return askingIn(now, className) || checking || changing(now, className) || (itself && ((unfinished(now) && now.importing?.className === className) || now.choosing?.className === className));
+	return askingIn(now, className) || checkingIn(now).includes(className) || changing(now, className) || (itself && ((unfinished(now) && now.importing?.className === className) || now.choosing?.className === className));
 }
 
 function commitRequest(held: Pending): Request {
@@ -3328,6 +3353,10 @@ function commitRequest(held: Pending): Request {
 		case "file":
 			return { call: "deleteFile", className: target.className, fileId: target.id, id };
 	}
+}
+
+function folded(className: string): string {
+	return className.split("ı").map((each) => each.toLowerCase().toUpperCase()).join("ı");
 }
 
 function asRead(filename: string): string {
@@ -3647,20 +3676,37 @@ function changing(now: Workspace, className: string): boolean {
 	return now.changing.some((each) => ("renamed" in each ? each.renamed === className : each.from === className || each.to === className));
 }
 
-export function changesWait(now: Workspace): boolean {
-	return now.asking !== undefined || reviewing(now) || checkingAnswer(now);
+function checkingIn(now: Workspace): string[] {
+	return Object.entries(now.worked).flatMap(([key, each]) => (each.attempt !== undefined && each.attempt.view === undefined ? [key.slice(0, key.indexOf("\u0000"))] : []));
+}
+
+function answeringIn(now: Workspace): string[] {
+	const { session, aside, stopped, adding } = now.review;
+	const reviewing = [session, ...aside, ...stopped].filter((each) => each !== undefined && (busy(each) || each.fetching));
+	return [...[now.asking, ...reviewing, ...Object.values(adding)].flatMap((each) => each?.className ?? []), ...checkingIn(now)];
+}
+
+function namedBySent(now: Workspace): string[] {
+	const changes = now.changing.flatMap((each) => ("renamed" in each ? [each.renamed, each.to ?? each.renamed] : [each.from, each.to]));
+	const deletes = now.pending.flatMap(({ committing, target }) => (committing ? [owner(target)] : []));
+	return [...changes, ...deletes, ...now.namesSent, ...now.renamesSent];
+}
+
+export function changesWait(now: Workspace, naming: readonly string[] = []): boolean {
+	const answering = answeringIn(now).map(folded);
+	return [...naming, ...namedBySent(now)].some((each) => answering.includes(folded(each)));
 }
 
 function changeSent(now: Workspace, change: Change, words: string): Step {
 	const sent = { ...now, changing: [...now.changing, change] };
-	if (!changesWait(now)) {
+	if (!changesWait(sent)) {
 		return { workspace: sent };
 	}
 	return toasted(sent, words);
 }
 
 function deletedWith(name: string): (held: Pending) => boolean {
-	return ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase();
+	return ({ target }) => target.kind === "class" && folded(target.name) === folded(name);
 }
 
 function deleteWaits(now: Workspace, name: string): boolean {
@@ -3668,7 +3714,7 @@ function deleteWaits(now: Workspace, name: string): boolean {
 }
 
 function newClassWaits(now: Workspace): Step {
-	const waits = changesWait(now) || now.namesWaiting.some((name) => deleteWaits(now, name));
+	const waits = changesWait(now, now.namesWaiting) || now.namesWaiting.some((name) => deleteWaits(now, name));
 	return waits ? toasted(now, newClassWaiting) : { workspace: now };
 }
 
@@ -3697,7 +3743,7 @@ function newClassSent(before: Workspace, step: Step, message: Message, name: str
 function newClassesSent(before: Workspace, step: Step, message: Message): Step {
 	const { workspace } = step;
 	const now = workspace.making || (!workspace.nameOpen && workspace.nameTyped === undefined) ? workspace : { ...workspace, nameOpen: false, nameTyped: undefined };
-	const held = changesWait(now) && message.kind !== "closing" && nextLot(now) === undefined;
+	const held = changesWait(now, now.namesWaiting) && message.kind !== "closing" && nextLot(now) === undefined;
 	return (held ? [] : now.namesWaiting).reduce((sofar, name) => newClassSent(before, sofar, message, name), { ...step, workspace: now });
 }
 
@@ -3716,6 +3762,11 @@ function classRefused(now: Workspace, message: string): Step {
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
 	return { ...now, changing: now.changing.filter((each) => !answered(each)) };
+}
+
+function renameAnswered(now: Workspace, className: string): Workspace {
+	const at = now.renamesSent.indexOf(className);
+	return { ...now, renamesSent: now.renamesSent.filter((_, index) => index !== at) };
 }
 
 function waitForClass(now: Workspace, className: string): Step {
@@ -4462,7 +4513,8 @@ function withClaudeSignedOut(now: Workspace, message: Message): Workspace {
 	return { ...now, claude: { state: "signed-out" }, review };
 }
 
-function apply(now: Workspace, message: Message): Step {
+function apply(before: Workspace, message: Message): Step {
+	const now = message.kind === "renamed-chat" || message.kind === "renamed-file" ? renameAnswered(before, message.className) : before;
 	const name = message.kind === "make" ? message.name.trim() : "";
 	if (now.namesSent.includes(name)) {
 		return newClassWaits(withNameWaiting(now, name));
@@ -5365,18 +5417,18 @@ function stepFor(now: Workspace, message: Message): Step {
 				return waitForClass(now, owner(target));
 			}
 			if (target.kind === "class") {
-				const taken = (held: Pending): boolean => held.target.kind === "class" && held.target.name.toLowerCase() === next.toLowerCase();
-				const flushed = commitPending(now, (held) => taken(held) || (changesWait(now) && owner(held.target) === target.name));
-				const sent = changeSent({ ...flushed.workspace, renaming: { target, refused: undefined } }, { renamed: target.name }, "The new name is saved as soon as Fathom finishes what it is doing.");
+				const taken = (held: Pending): boolean => held.target.kind === "class" && folded(held.target.name) === folded(next);
+				const flushed = commitPending(now, (held) => taken(held) || (changesWait(now, [target.name, next]) && owner(held.target) === target.name));
+				const sent = changeSent({ ...flushed.workspace, renaming: { target, refused: undefined } }, { renamed: target.name, to: next }, "The new name is saved as soon as Fathom finishes what it is doing.");
 				return joined(sent, { workspace: sent.workspace, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] });
 			}
 			if (target.kind === "file") {
 				const wanted = withoutEnding(next) === next ? next + target.filename.slice(withoutEnding(target.filename).length) : next;
 				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && asRead(held.filename) === asRead(wanted));
-				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
+				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined }, renamesSent: [...now.renamesSent, target.className] }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {
-				workspace: { ...sentTitle(now, target.className, target.conversation, next), renaming: undefined },
+				workspace: { ...sentTitle(now, target.className, target.conversation, next), renaming: undefined, renamesSent: [...now.renamesSent, target.className] },
 				requests: [{ call: "renameConversation", className: target.className, conversation: target.conversation, name: next }],
 			};
 		}

@@ -2178,7 +2178,7 @@ test("the course map turns the helper's topics and links into what the window sh
 	const map = {
 		class: "Hydrology",
 		files: [{ filename: "hydrology-notes.pdf", unit: "page", page_count: 4, topics: [topic] }],
-		links: [{ from: "0-0", to: "1-0", page: 2 }],
+		links: [0, 0, 2],
 	};
 
 	const good = calls.courseMap("Hydrology");
@@ -2200,9 +2200,14 @@ test("the course map turns the helper's topics and links into what the window sh
 				topics: [{ id: "0-0", title: "Watershed basics", firstPage: 1, lastPage: 2, pages: [{ page: 1, passage: "p-a1" }, { page: 2, passage: null }], pagesCited: 1, questions: 2 }],
 			},
 		],
-		links: [{ from: "0-0", to: "1-0", page: 2 }],
+		links: [0, 0, 2],
 	});
 	assert.deepEqual(await noPages, { shown: "problem", message: unfinished });
+	for (const links of [[0, 0], [0, 1, 2], [1, 0, 2], [-1, 0, 2], [0, 0, 0], [0, 0, 1.5], [0, 0, "2"], [{ from: "0-0", to: "0-0", page: 2 }], undefined]) {
+		const wrong = calls.courseMap("Hydrology");
+		helper.answer(helper.sent.length - 1, true, { ...map, links });
+		assert.deepEqual(await wrong, { shown: "problem", message: unfinished }, JSON.stringify(links));
+	}
 	assert.deepEqual(await gone, { shown: "problem", message: "The class Rivers no longer exists. It may have been renamed or deleted." });
 });
 

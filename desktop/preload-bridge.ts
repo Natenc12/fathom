@@ -107,7 +107,6 @@ export type {
 	LookChoice,
 	LookView,
 	MapFile,
-	MapLink,
 	MapPage,
 	MapTopic,
 	MapView,
