@@ -101,16 +101,16 @@ class Imported:
                 "longer open their source."
             )
         kind = _KINDS[Path(name).suffix.lower()]
-        imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        added = f"Added {name} ({_units(self.document.page_count, kind.unit)})."
         if self.unreadable:
-            imported = f"{imported} {_could_not_be_read(self.unreadable, kind.unit)}"
+            added = f"{added} {_could_not_be_read(self.unreadable, kind.unit)}"
         if self.cut_short:
-            imported = f"{imported} {_read_only_in_part(self.cut_short, kind.unit)}"
+            added = f"{added} {_read_only_in_part(self.cut_short, kind.unit)}"
         if not self.unsearchable:
-            return imported
+            return added
         cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
         return (
-            f"{imported} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
+            f"{added} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
             f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
             "recognition (OCR) on the file, or find a version with text you can select, and "
             "add that one."
@@ -570,8 +570,8 @@ def _installed(name: str) -> Iterator[None]:
         RefusalReason.INSTALL_INCOMPLETE,
         f"Fathom cannot open {name} because part of its own installation is missing; "
         "this is not a problem with the file. Put a fresh copy of "
-        "Fathom on this Mac (from the code, run uv sync in its folder), then add the file "
-        "again.",
+        "Fathom on this Mac (from the code, run uv sync --inexact in its folder), then add the "
+        "file again.",
     )
     try:
         from pypdf.errors import DependencyError
@@ -618,7 +618,8 @@ def _parse(
             f"Fathom could not start reading {name}. "
             "Try again; if it keeps happening, restart the Mac.",
         ) from exc
-    return count, units
+    count = min(max([count, *(unit.page_or_slide for unit in units)]), kind.max_units)
+    return count, [unit for unit in units if unit.page_or_slide <= count]
 
 
 def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:

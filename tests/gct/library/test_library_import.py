@@ -224,7 +224,7 @@ def test_a_pdf_keeps_its_real_page_numbers_across_blank_pages(
 
     assert isinstance(result, Imported)
     assert not result.already_in_class
-    assert result.message == "Imported Cells.pdf (5 pages)."
+    assert result.message == "Added Cells.pdf (5 pages)."
     document = result.document
     assert (document.filename, document.page_count) == ("Cells.pdf", 5)
     assert library.list_documents(biology) == [document]
@@ -253,7 +253,7 @@ def test_a_pptx_keeps_its_real_slide_numbers_across_blank_slides(library, biolog
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert result.message == "Imported Week 3.pptx (6 slides)."
+    assert result.message == "Added Week 3.pptx (6 slides)."
     assert result.document.page_count == 6
     for word, slide in (("osmosis", 1), ("turgor", 3), ("solutes", 4)):
         (hit,) = search(library, biology, word)
@@ -296,7 +296,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Reader.pdf",
             ["Course reader"] + [SCAN] * 40,
-            "Imported Reader.pdf (41 pages). Answers cannot use 40 of its pages: scans and "
+            "Added Reader.pdf (41 pages). Answers cannot use 40 of its pages: scans and "
             "pictures have no text Fathom can search. To use every page, run text recognition "
             "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="one page of text before forty scans",
@@ -304,7 +304,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Photos.pptx",
             ["Field trip", SCAN, SCAN],
-            "Imported Photos.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
+            "Added Photos.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
             "pictures have no text Fathom can search. To use every slide, run text recognition "
             "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="slides of pictures only",
@@ -312,7 +312,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Ink.pptx",
             ["Field trip", INK, INK],
-            "Imported Ink.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
+            "Added Ink.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
             "pictures have no text Fathom can search. To use every slide, run text recognition "
             "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="slides of handwriting only",
@@ -320,7 +320,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Reader.pdf",
             ["Course reader", SCAN_IN_FORMS, None, "Index"],
-            "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
+            "Added Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
             "pictures have no text Fathom can search. To use every page, run text recognition "
             "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="a quarter scanned, its picture nested in forms, the blank page not counted",
@@ -328,7 +328,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Reader.pdf",
             [SCAN, "Chapter 1", "Chapter 2", "Chapter 3"],
-            "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
+            "Added Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
             "pictures have no text Fathom can search. To use every page, run text recognition "
             "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="exactly a quarter without text, all of it scanned",
@@ -336,19 +336,19 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Textbook.pdf",
             [SCAN, None, "Chapter 1", "Chapter 2", "Chapter 3"],
-            "Imported Textbook.pdf (5 pages).",
+            "Added Textbook.pdf (5 pages).",
             id="a picture on the cover only",
         ),
         pytest.param(
             "Week 3.pptx",
             [None, LINE, "Osmosis"],
-            "Imported Week 3.pptx (3 slides).",
+            "Added Week 3.pptx (3 slides).",
             id="a blank slide, and one with only a drawn line",
         ),
         pytest.param(
             "Week 5.pptx",
             [PICTURE_WITH_WORDS] * 3,
-            "Imported Week 5.pptx (3 slides).",
+            "Added Week 5.pptx (3 slides).",
             id="slides that each hold a picture and words",
         ),
     ],
@@ -643,7 +643,7 @@ def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert result.message == f"Imported Reader.pdf ({pages} pages). {said}"
+    assert result.message == f"Added Reader.pdf ({pages} pages). {said}"
     stored = library.document_pages(biology, result.document.id)
     assert [page.text.strip() for page in stored] == [
         "" if number in broken else text for number, text in enumerate(texts, start=1)
@@ -665,7 +665,7 @@ def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, bi
 
     assert isinstance(result, Imported)
     assert result.message == (
-        "Imported Reader.pdf (4 pages). Page 3 could not be read, so its words are not "
+        "Added Reader.pdf (4 pages). Page 3 could not be read, so its words are not "
         "searchable. Page 2 could be read only in part, so some of its words are not searchable."
     )
     stored = library.document_pages(biology, result.document.id)
@@ -680,7 +680,7 @@ def test_a_broken_page_is_told_apart_from_scans(library, biology, files):
 
     assert isinstance(result, Imported)
     assert result.message == (
-        "Imported Reader.pdf (5 pages). Page 2 could not be read, so its words are not "
+        "Added Reader.pdf (5 pages). Page 2 could not be read, so its words are not "
         "searchable. Answers also cannot use 2 of its pages: scans and pictures have no text "
         "Fathom can search. To use every page, run text recognition (OCR) on the file, or find a "
         "version with text you can select, and add that one."
@@ -715,7 +715,35 @@ def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_fo
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert "(4 pages). Answers cannot use 2 of its pages" in result.message
+    assert (
+        "(4 pages). Page 3 could not be read, so its words are not searchable. "
+        "Answers also cannot use 2 of its pages"
+    ) in result.message
+
+
+@pytest.mark.parametrize("lost", [1, 2, 3])
+def test_a_page_that_cannot_be_found_is_counted_named_and_opens_empty(
+    library, biology, files, lost
+):
+    texts = ["First", "Second", "Third"]
+    path = write_pdf(files / "Reader.pdf", list(texts))
+    writer = PdfWriter(clone_from=path)
+    writer.root_object["/Pages"]["/Kids"][lost - 1] = NullObject()
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        f"Added Reader.pdf (3 pages). Page {lost} could not be read, so its words are not "
+        "searchable."
+    )
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == [
+        "" if number == lost else text for number, text in enumerate(texts, start=1)
+    ]
+    pictures = [library.page_picture(result.document.id, number) for number in (1, 2, 3)]
+    assert [number for number in (1, 2, 3) if pictures[number - 1] is None] == [lost]
 
 
 def test_pages_that_cannot_be_found_after_the_last_one_do_not_count_towards_the_page_limit(
@@ -750,7 +778,7 @@ def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert result.message == "Imported Reader.pdf (2 pages)."
+    assert result.message == "Added Reader.pdf (2 pages)."
 
 
 def test_control_c_while_the_scanned_pages_are_counted_leaves_no_file(
@@ -821,7 +849,7 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
         RefusalReason.INSTALL_INCOMPLETE,
         "Fathom cannot open Reading.pdf because part of its own installation is missing; "
         "this is not a problem with the file. Put a fresh copy of Fathom on this Mac (from "
-        "the code, run uv sync in its folder), then add the file again.",
+        "the code, run uv sync --inexact in its folder), then add the file again.",
     )
     assert library.list_documents(biology) == library_with_a_document
     assert library.check() == []
@@ -1222,10 +1250,10 @@ def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     results = [import_file(library, biology, path) for path in paths]
 
     assert [result.message for result in results] == [
-        "Imported Lecture 5.pdf (1 page).",
-        "Imported Lecture 5 (2).pdf (2 pages).",
-        "Imported LECTURE 5 (3).PDF (1 page).",
-        "Imported Cells.pdf (1 page).",
+        "Added Lecture 5.pdf (1 page).",
+        "Added Lecture 5 (2).pdf (2 pages).",
+        "Added LECTURE 5 (3).PDF (1 page).",
+        "Added Cells.pdf (1 page).",
         "Lecture 5 (2).pdf is already in this class, so nothing was added.",
     ]
     assert len(library.list_documents(biology)) == 4

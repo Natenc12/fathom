@@ -51,7 +51,9 @@ const addClass: Channels["addClass"] = "tutor:add-class";
 const chooseFiles: Channels["chooseFiles"] = "tutor:choose-files";
 const importFiles: Channels["importFiles"] = "tutor:import-files";
 const leftImport: Channels["leftImport"] = "tutor:left-import";
+const noteWaiting: Channels["noteWaiting"] = "tutor:note-waiting";
 const importProgress: Channels["importProgress"] = "tutor:import-progress";
+const importTold: Channels["importTold"] = "tutor:import-told";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
 const stopImport: Channels["stopImport"] = "tutor:stop-import";
 const renameClass: Channels["renameClass"] = "tutor:rename-class";
@@ -82,7 +84,7 @@ const reviewOverview: Channels["reviewOverview"] = "tutor:review-overview";
 const startReview: Channels["startReview"] = "tutor:start-review";
 const moreReview: Channels["moreReview"] = "tutor:more-review";
 const checkReview: Channels["checkReview"] = "tutor:check-review";
-const stopCheck: Channels["stopCheck"] = "tutor:stop-check";
+const stopReview: Channels["stopReview"] = "tutor:stop-review";
 const stopCheckAnswer: Channels["stopCheckAnswer"] = "tutor:stop-check-answer";
 const stopAddReview: Channels["stopAddReview"] = "tutor:stop-add-review";
 const addReview: Channels["addReview"] = "tutor:add-review";
@@ -100,6 +102,12 @@ const startListening: Channels["startListening"] = "tutor:start-listening";
 const stopListening: Channels["stopListening"] = "tutor:stop-listening";
 const heard: Channels["heard"] = "tutor:heard";
 const bridgeName: typeof sharedBridgeName = "tutor";
+
+const everyStepTold = new Map<number, () => void>();
+ipcRenderer.on(importTold, (_event, batch: number) => {
+	everyStepTold.get(batch)?.();
+	everyStepTold.delete(batch);
+});
 
 const bridge: TutorBridge = {
 	status: () => ipcRenderer.invoke(status) as Promise<StatusView>,
@@ -120,8 +128,14 @@ const bridge: TutorBridge = {
 	listClasses: () => ipcRenderer.invoke(listClasses) as Promise<ClassesView>,
 	addClass: (name) => ipcRenderer.invoke(addClass, name) as Promise<AddClassView>,
 	chooseFiles: () => ipcRenderer.invoke(chooseFiles) as Promise<string[]>,
-	importFiles: (className, paths, batch) =>
-		ipcRenderer.invoke(importFiles, className, paths, batch) as Promise<ImportView>,
+	importFiles: async (className, paths, batch) => {
+		const told = new Promise<void>((resolve) => {
+			everyStepTold.set(batch, resolve);
+		});
+		const view = (await ipcRenderer.invoke(importFiles, className, paths, batch)) as ImportView;
+		await told;
+		return view;
+	},
 	onImportProgress: (listener) => {
 		ipcRenderer.on(importProgress, (_event, progress: ImportProgress) => {
 			listener(progress);
@@ -156,6 +170,7 @@ const bridge: TutorBridge = {
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
 	keepQuestion: (question) => ipcRenderer.invoke(keepQuestion, question) as Promise<void>,
 	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,
+	noteWaiting: (waiting) => ipcRenderer.invoke(noteWaiting, waiting) as Promise<void>,
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
 	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
@@ -177,7 +192,7 @@ const bridge: TutorBridge = {
 	moreReview: (className, scope) => ipcRenderer.invoke(moreReview, className, scope) as Promise<ReviewMoreView>,
 	checkReview: (className, question, answer) =>
 		ipcRenderer.invoke(checkReview, className, question, answer) as Promise<ReviewResultView>,
-	stopCheck: (className) => ipcRenderer.invoke(stopCheck, className) as Promise<void>,
+	stopReview: (className, work) => ipcRenderer.invoke(stopReview, className, work) as Promise<void>,
 	stopCheckAnswer: (className, conversation, reply) => ipcRenderer.invoke(stopCheckAnswer, className, conversation, reply) as Promise<void>,
 	stopAddReview: (className, passageId) => ipcRenderer.invoke(stopAddReview, className, passageId) as Promise<void>,
 	addReview: (className, passageId) => ipcRenderer.invoke(addReview, className, passageId) as Promise<ReviewAddView>,

@@ -3,8 +3,10 @@ import fs, { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { draftsFile, keepingIn, questionFile, type Keeping } from "./kept-question.ts";
-import type { ConversationsView, ConversationView, KeptQuestion } from "./preload-bridge.ts";
+import { draftsFile, isDrafts, keepingIn, questionFile, type Keeping } from "./kept-question.ts";
+import type { ConversationsView, ConversationView, GuideHint, KeptDrafts, KeptQuestion } from "./preload-bridge.ts";
+import { guideKey } from "./renderer/words.ts";
+import { fromKept } from "./renderer/workspace.ts";
 
 const askedAt = "2026-12-22T09:15:30.750Z";
 const inNewChat: KeptQuestion = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: ["watershed-notes.pdf"] };
@@ -176,6 +178,98 @@ test("a class that is deleted takes its question and typed words with it, and on
 	here.classGone("Cells");
 	other.classGone("Biology");
 	assert.deepEqual(fs.readdirSync(folder), []);
+});
+
+test("answers typed in other boxes follow a renamed class or a moved chat and go with their class, chat or question, and nothing else does", (t) => {
+	const folder = appFolder(t);
+	const kept = keeping(folder);
+	const [chat, longer, question] = ["Hydrology\u00001\u00000", "Hydrology\u000011\u00000", "Hydrology\u0000?7\u0000d-1"];
+	void kept.keepDrafts({ "Hydrology 2": "other", [chat]: "a", [longer]: "b", [question]: "c" });
+	kept.wordsGone("Hydrology\u00001", "Biology\u00004");
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "other", "Biology\u00004\u00000": "a", [longer]: "b", [question]: "c" });
+	kept.classGone("Hydrology", "Rivers");
+	assert.deepEqual(kept.drafts(), { "Hydrology 2": "other", "Biology\u00004\u00000": "a", "Rivers\u000011\u00000": "b", "Rivers\u0000?7\u0000d-1": "c" });
+	kept.wordsGone("Rivers\u0000?7");
+	kept.wordsGone("Biology\u00004");
+	assert.deepEqual(kept.drafts(), { "Hydrology 2": "other", "Rivers\u000011\u00000": "b" });
+	kept.classGone("Rivers");
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "other" });
+});
+
+test("typed answers about a deleted file go with it, and a chat moved onto a number with old words brings only its own", (t) => {
+	const kept = keeping(appFolder(t));
+	const others = { Hydrology: "d-1", "Hydrology\u00001\u00000": "a", "Hydrology\u0000?7\u0000d-11": "b", "Biology\u0000?7\u0000d-1": "c" };
+	void kept.keepDrafts({ ...others, "Hydrology\u0000?7\u0000d-1": "gone", "Biology\u00004\u00002": "old", "Biology\u000044\u00002": "d" });
+	kept.fileGone("Hydrology", "d-1");
+	kept.wordsGone("Hydrology\u00001", "Biology\u00004");
+	assert.deepEqual(kept.drafts(), { Hydrology: "d-1", "Biology\u00004\u00000": "a", "Hydrology\u0000?7\u0000d-11": "b", "Biology\u0000?7\u0000d-1": "c", "Biology\u000044\u00002": "d" });
+});
+
+const step = { shown: "hint", className: "Hydrology", notice: null, hint: "Reread page 3 [1].", citations: [{ number: 1, passageId: "p-3", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 }], question: "Where does it come from?", choices: ["Groundwater", "Rain"] } as const;
+const guide = { words: "What is base flow?", guide: { shown: [{ hint: "Look at rivers.", question: "What feeds them?", said: "Rain" }], step: { ...step, citations: [...step.citations], choices: [...step.choices] }, files: ["d-1"], fromAnswer: false, followUp: true, how: "write", typed: "", box: "It seeps" } } satisfies KeptDrafts[string];
+
+test("a guide under way is saved privately in its library only, follows a moved chat and a renamed class, and goes with its chat or class", (t) => {
+	const folder = appFolder(t);
+	const [kept, other] = [keeping(folder), keeping(folder, "/scratch/other.sqlite3")];
+	for (const each of [kept, other]) {
+		void each.keepDrafts({ [guideKey("Hydrology", 1)]: guide, [guideKey("Hydrology", null, 5)]: guide, [guideKey("Rocks", 1)]: guide });
+		each.saveDrafts();
+	}
+	assert.equal(statSync(draftsFile(folder)).mode & 0o777, 0o600);
+	kept.wordsGone("Hydrology\u00001", "Biology\u00004");
+	kept.classGone("Hydrology", "Rivers");
+	kept.wordsGone("Rocks\u00001");
+	assert.deepEqual(keeping(folder).drafts(), { [guideKey("Biology", 4)]: guide, [guideKey("Rivers", null, 5)]: guide });
+	kept.classGone("Rivers");
+	kept.wordsGone("Biology\u00004");
+	assert.deepEqual(kept.drafts(), {});
+	assert.equal(Object.keys(other.drafts()).length, 3);
+});
+
+test("a guide saved by another version or damaged on the way is left out at the next start, and the words beside it stay", (t) => {
+	const folder = appFolder(t);
+	mkdirSync(folder, { recursive: true });
+	const { hint, ...withoutHint } = step;
+	const damaged: unknown[] = [hint, null, {}, { ...guide.guide, shown: [{ hint, question: "" }] }, { ...guide.guide, step: withoutHint }, { ...guide.guide, step: { ...step, citations: [{ number: 1 }] } }, { ...guide.guide, step: { ...step, choices: "Rain" } }, { ...guide.guide, step: { ...step, citations: [{ ...step.citations[0], passageId: 3 }] } }, { ...guide.guide, step: { ...step, notice: 7 } }, { ...guide.guide, step: { ...step, plainBrackets: ["0"] } }, { ...guide.guide, fromAnswer: "no" }, { ...guide.guide, files: [7] }, { ...guide.guide, how: "sing" }, { ...guide.guide, box: undefined }];
+	for (const each of damaged) {
+		writeFileSync(draftsFile(folder), JSON.stringify({ "": { Hydrology: "What is ba", [guideKey("Hydrology", 1)]: { ...guide, guide: each }, [guideKey("Hydrology", 2)]: guide } }));
+		const { drafts, guides } = fromKept(keeping(folder).drafts());
+		assert.deepEqual([drafts, guides.map(({ conversation, box }) => [conversation, box])], [{ Hydrology: "What is ba" }, [[2, "It seeps"]]], JSON.stringify(each));
+		assert.equal(isDrafts({ [guideKey("Hydrology", 1)]: { ...guide, guide: each } }), false);
+	}
+	assert.ok(isDrafts({ [guideKey("Hydrology", 1)]: guide }));
+});
+
+test("a kept guide whose step cites nothing, or has a number without its source, is left out at the next start, and does not keep the words beside it from being saved", (t) => {
+	const kept = keeping(appFolder(t));
+	const back = (changed: Partial<GuideHint>): number => {
+		const drafts = { Hydrology: "What is ba", [guideKey("Hydrology", 1)]: { ...guide, guide: { ...guide.guide, step: { ...guide.guide.step, ...changed } } } };
+		assert.ok(isDrafts(drafts));
+		void kept.keepDrafts(drafts);
+		const next = fromKept(kept.drafts());
+		assert.deepEqual(next.drafts, { Hydrology: "What is ba" });
+		return next.guides.length;
+	};
+	assert.equal(back({}), 1);
+	assert.equal(back({ citations: [], hint: "Reread the notes." }), 0);
+	assert.equal(back({ hint: "Reread page 3 [1] and page 9 [7]." }), 0);
+	assert.equal(back({ hint: "Reread item [7] on page 3 [1].", plainBrackets: [0] }), 1);
+	assert.equal(back({ hint: "Reread item [7] on page 3 [1].", plainBrackets: [1] }), 0);
+});
+
+test("typed words that cannot be dropped with their chat, file or class are logged and do not fail the delete", (t) => {
+	const kept = keeping(appFolder(t));
+	void kept.keepDrafts({ Hydrology: "What is base flow" });
+	kept.saveDrafts();
+	const failure = new Error("renameSync");
+	t.mock.method(fs, "renameSync", () => {
+		throw failure;
+	});
+	const logged = t.mock.method(console, "error", () => undefined);
+	kept.wordsGone("Hydrology\u00001");
+	kept.fileGone("Hydrology", "d-1");
+	kept.classGone("Biology");
+	assert.deepEqual(logged.mock.calls.map((call) => (call.arguments as unknown[])[1]), [failure, failure, failure]);
 });
 
 test("typed words that cannot be saved are refused, leave the file as it was and are saved on close, and a damaged file is read as empty", async (t) => {

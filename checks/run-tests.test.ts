@@ -454,6 +454,7 @@ test("a part whose machine has no Chrome fails when CI requires one, and only sk
 	};
 	const opensAWindow = [...partCalled(rest, repositoryRoot).files.filter((file) => !windowChecks.includes(file)), ...startsPrograms].filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
 	assert.deepEqual(opensAWindow, ["checks/window-browser.test.ts"]);
+	assert.ok(!startsPrograms.some((file) => opensAWindow.includes(file)), "no Chrome has to answer in time beside the speech helper's compiler");
 	for (const wanted of [...parts.filter((part) => part !== programs && part !== rest).map((part) => ["--part", part]), opensAWindow]) {
 		assert.deepEqual(await Promise.all([status("1", wanted), status("", wanted)]), [1, 0], wanted.join(" "));
 	}

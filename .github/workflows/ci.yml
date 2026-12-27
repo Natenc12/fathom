@@ -38,15 +38,14 @@ jobs:
     # a standing offer to any dependency that runs in it.
     permissions:
       contents: read
-    # Pin the interpreter for every uv command below. Without this, `uv python
-    # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
-    # resolve a different Python, so the suite might not run on the 3.14 that
-    # `.python-version` pins locally.
-    # A hung job should fail in minutes, not burn the 360-minute default. On a hosted Mac the
-    # job took about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a
-    # 10-minute limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
+    # A hung job, such as a test stuck on a lock or a wait, should fail in minutes, not burn the
+    # 360-minute default.
     timeout-minutes: 20
     env:
+      # Pin the interpreter for every uv command below. Without this, `uv python
+      # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
+      # resolve a different Python, so the suite might not run on the 3.14 that
+      # `.python-version` pins locally.
       UV_PYTHON: "3.14"
       # Applies --locked to EVERY uv command below, `uv run` included. Two things this buys:
       # `uv run` re-locks and re-syncs by default, so without it a dep added to pyproject.toml
@@ -167,7 +166,7 @@ jobs:
       # -n auto runs one worker process for each processor, four on this runner; worksteal gives an
       # idle worker the tests another has not reached. Each test makes its own library and home
       # folder, so they do not meet.
-      - name: Tests (everything except paid-API `live`)
+      - name: Tests (everything except `live`, which calls Claude)
         run: uv run pytest -m "not live" -n auto --dist worksteal
 
   # The desktop code's checks run in the three jobs below, side by side: the TypeScript compiler and
@@ -244,10 +243,10 @@ jobs:
 
   # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
   # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
-  # checks/window-browser/share.ts), shared by three Macs; `programs`, the three test files that
-  # start whole programs, among them the speech helper's compiler, and have a Mac to themselves
-  # because they kept a window check beside them from answering in time; and `rest`, which is every
-  # other node test in checks/ and desktop/, a share of the second kind of window checks and the
+  # checks/window-browser/share.ts), shared by three Macs; `programs`, the speech helper's compiler
+  # and the test runner's own tests, which have a Mac to themselves because they kept a Chrome
+  # beside them from answering in time; and `rest`, which is every other node test in checks/ and
+  # desktop/, those of the hidden Chrome among them, a share of the second kind of window checks and the
   # Python tests that only run on a Mac. Most of the node tests would pass on Linux too; they stay
   # with the few that need a Mac. GitHub gives five Macs at a time. A window check goes to the share
   # with the least to do, by the times in checks/window-browser/slow-checks.ts. A time that is wrong

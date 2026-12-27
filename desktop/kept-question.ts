@@ -3,7 +3,8 @@ import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
-import type { KeptDrafts, KeptQuestion } from "./preload-bridge.ts";
+import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion } from "./preload-bridge.ts";
+import { followed, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
@@ -17,6 +18,8 @@ export interface Keeping {
 	drafts: () => KeptDrafts;
 	saveDrafts: () => void;
 	classGone: (className: string, newName?: string) => void;
+	wordsGone: (from: string, to?: string) => void;
+	fileGone: (className: string, fileId: string) => void;
 }
 
 const fileName = "question.json";
@@ -48,16 +51,90 @@ function isSaved(value: unknown): value is Saved {
 	return isKeptQuestion(value) && "askedAt" in value && typeof value.askedAt === "string";
 }
 
-function isPicked(draft: { words: string; files?: unknown }): draft is { words: string; files: string[] } {
-	return Array.isArray(draft.files) && draft.files.every((file) => typeof file === "string");
+function isListOf<Each>(value: unknown, isEach: (each: unknown) => each is Each): value is Each[] {
+	return Array.isArray(value) && value.every(isEach);
 }
 
-function hasWords(value: unknown): value is Record<string, string | { words: string; files?: unknown }> {
+function isText(value: unknown): value is string {
+	return typeof value === "string";
+}
+
+function isNumber(value: unknown): value is number {
+	return typeof value === "number";
+}
+
+function isCitation(value: unknown): value is Citation {
+	return (
+		isRecord(value) &&
+		isNumber(value["number"]) &&
+		isText(value["passageId"]) &&
+		isText(value["file"]) &&
+		(value["unit"] === "page" || value["unit"] === "slide") &&
+		isNumber(value["pageOrSlide"]) &&
+		(value["part"] === undefined || value["part"] === "slide" || value["part"] === "notes")
+	);
+}
+
+function isGuideHint(value: unknown): value is GuideHint {
+	return (
+		isRecord(value) &&
+		value["shown"] === "hint" &&
+		isText(value["className"]) &&
+		(value["notice"] === null || isText(value["notice"])) &&
+		(value["understoodAs"] === undefined || isText(value["understoodAs"])) &&
+		isText(value["hint"]) &&
+		(value["plainBrackets"] === undefined || isListOf(value["plainBrackets"], isNumber)) &&
+		isListOf(value["citations"], isCitation) &&
+		isText(value["question"]) &&
+		isListOf(value["choices"], isText)
+	);
+}
+
+function isGuideTurn(value: unknown): value is GuideTurn {
+	return isRecord(value) && isText(value["hint"]) && isText(value["question"]) && (value["said"] === null || isText(value["said"]));
+}
+
+export function isGuideTurns(value: unknown): value is GuideTurn[] {
+	return isListOf(value, isGuideTurn);
+}
+
+function isKeptGuide(value: unknown): value is KeptGuide {
+	return (
+		isRecord(value) &&
+		isGuideTurns(value["shown"]) &&
+		isGuideHint(value["step"]) &&
+		(value["files"] === undefined || isListOf(value["files"], isText)) &&
+		typeof value["fromAnswer"] === "boolean" &&
+		typeof value["followUp"] === "boolean" &&
+		(value["how"] === "choose" || value["how"] === "write") &&
+		isText(value["typed"]) &&
+		isText(value["box"]) &&
+		(value["triedUnchecked"] === undefined || value["triedUnchecked"] === true)
+	);
+}
+
+type Draft = KeptDrafts[string];
+type FoundDraft = string | { words: string; files?: unknown; guide?: unknown };
+
+function isDraft(draft: FoundDraft): draft is Draft {
+	return typeof draft === "string" || (draft.guide === undefined ? isListOf(draft.files, isText) : isKeptGuide(draft.guide));
+}
+
+function isCited({ hint, plainBrackets = [], citations }: GuideHint): boolean {
+	const marks = [...hint.matchAll(/\[(\d+)\]/g)].map(([, number]) => Number(number));
+	return citations.length > 0 && marks.every((number, at) => plainBrackets.includes(at) || citations.some((each) => each.number === number));
+}
+
+function lacksSource(draft: Draft): boolean {
+	return typeof draft !== "string" && "guide" in draft && !isCited(draft.guide.step);
+}
+
+function hasWords(value: unknown): value is Record<string, FoundDraft> {
 	return isRecord(value) && Object.values(value).every((draft) => typeof draft === "string" || (isRecord(draft) && typeof draft["words"] === "string"));
 }
 
 export function isDrafts(value: unknown): value is KeptDrafts {
-	return hasWords(value) && Object.values(value).every((draft) => typeof draft === "string" || isPicked(draft));
+	return hasWords(value) && Object.values(value).every(isDraft);
 }
 
 function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Value): Record<string, Value> {
@@ -83,8 +160,8 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 }
 
 function draftsSaved(file: string): Record<string, KeptDrafts> {
-	const whole = (drafts: Record<string, string | { words: string; files?: unknown }>): KeptDrafts =>
-		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || isPicked(draft) ? draft : draft.words]));
+	const whole = (drafts: Record<string, FoundDraft>): KeptDrafts =>
+		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || (isDraft(draft) && !lacksSource(draft)) ? draft : draft.words]));
 	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
 }
 
@@ -121,7 +198,7 @@ export function draftsFile(folder: string): string {
 	return path.join(folder, draftsName);
 }
 
-function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { draftOf: (className: string, newName: string | undefined) => void } {
+function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { changeDrafts: (change: (drafts: KeptDrafts) => KeptDrafts) => void } {
 	const file = draftsFile(folder);
 	let waiting: { drafts: KeptDrafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
 	const write = (drafts: KeptDrafts): void => {
@@ -154,15 +231,11 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 			return draftsSaved(file)[library] ?? {};
 		},
 		saveDrafts,
-		draftOf: (className, newName) => {
-			const followed = (drafts: KeptDrafts): KeptDrafts => {
-				const { [className]: draft, ...others } = drafts;
-				return draft === undefined || newName === undefined ? others : { ...others, [newName]: draft };
-			};
+		changeDrafts: (change) => {
 			if (waiting === undefined) {
-				write(followed(draftsSaved(file)[library] ?? {}));
+				write(change(draftsSaved(file)[library] ?? {}));
 			} else {
-				waiting.drafts = followed(waiting.drafts);
+				waiting.drafts = change(waiting.drafts);
 				saveDrafts();
 			}
 		},
@@ -178,7 +251,10 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		const askedAt = question?.edited === true && before?.question === question.question ? before.askedAt : now().toISOString();
 		replace(file, question === null ? others : [...others, [library, { ...question, askedAt }]]);
 	};
-	const drafts = draftsIn(folder, library);
+	const { changeDrafts, ...drafts } = draftsIn(folder, library);
+	const wordsFollow = (from: string, to: string | undefined) => (): void => {
+		changeDrafts((words) => followed(words, from, to));
+	};
 	const questionOf = (className: string, newName: string | undefined): void => {
 		const all = savedIn(file, isSaved);
 		const saved = all[library];
@@ -187,17 +263,30 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			replace(file, newName === undefined ? others : [...others, [library, { ...saved, className: newName }]]);
 		}
 	};
+	const gone = (...forgets: (() => void)[]): void => {
+		for (const forget of forgets) {
+			try {
+				forget();
+			} catch (error) {
+				console.error("What was kept for a class, chat, file or question could not be changed with it.", error);
+			}
+		}
+	};
 	return {
 		...drafts,
 		keep,
 		classGone: (className, newName) => {
-			for (const forget of [questionOf, drafts.draftOf]) {
-				try {
-					forget(className, newName);
-				} catch (error) {
-					console.error("What was kept for a class could not be changed with it.", error);
-				}
-			}
+			gone(() => {
+				questionOf(className, newName);
+			}, wordsFollow(className, newName));
+		},
+		wordsGone: (from, to) => {
+			gone(wordsFollow(from, to));
+		},
+		fileGone: (className, fileId) => {
+			gone(() => {
+				changeDrafts((words) => withoutFile(words, className, fileId));
+			});
 		},
 		unanswered: async (chats) => {
 			const saved = savedIn(file, isSaved)[library];

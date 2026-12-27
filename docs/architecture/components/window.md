@@ -5,15 +5,15 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The window is the screen the person uses. It shows the classes, the imported files, the Ask box,
-the answers with their citations, the study guide, review questions, the course map and the voice
-button. It holds no course data and makes no decisions about answers: it asks the bridge for what
+the answers with their citations, Guide me, review questions, the course map and the voice button.
+It holds no course data and makes no decisions about answers: it asks the bridge for what
 it needs and draws what comes back.
 
 ## How it connects
 
-- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
-  The type of that object is written out in the renderer, so a call that the bridge does not
-  provide fails at build time.
+- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise,
+  except adding a listener and reading the paths of dropped files. The type of that object is
+  written out in the renderer, so a call that the bridge does not provide fails at build time.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
@@ -87,13 +87,19 @@ it needs and draws what comes back.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
-  A turned page starts at its top in both readers. In the source reader a page whose top is already
-  in view does not move, so the page arrow stays under the pointer. Pressing a source's number
-  again, or Show the page in Review, goes back to the cited words.
+  The page box and the arrows stand in the header of both readers, so they stay under the pointer
+  while pages turn, and the header names the page that is shown. A turned page starts at its top,
+  with its words under its picture. In the source reader the cited quote goes with the cited page.
+  Pressing a source's number again, or Show the page in Review, goes back to both.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
   the next time it is opened or turned to.
+- **A control says what it is by name alone.** The mode button is "Mode: Guide me", the message box
+  is "Your try" while a guide's step waits for one, a topic on the Map says whether it was asked
+  about, and Where this sits says that it goes to the Map. Opening a source or a file puts the
+  cursor on its close button, which a screen reader describes with the file's name and page. A page's
+  picture is called by its page and file. (`desktop/renderer/view.ts`)
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
@@ -121,7 +127,11 @@ it needs and draws what comes back.
   the card when the guide is asked again. The line that files were added stays with the guide that ended.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
-  until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
+  until Stop guiding or Explain it to me. After Fathom is quit or crashes it is put aside in its chat
+  with its row, at the last step that had come, and does not open by itself. A try sent for a step still being written
+  is back in its box. A guide whose first step had not come is not kept: its question is, like any
+  question Fathom was closed on. One that ended is not kept. How it is saved is on the
+  [bridge](bridge.md) page. Another chat, a new chat, another
   class or Home puts it aside, also while its next step is being written. That step goes to its own
   guide with anything said about it, and one that fails or cannot be checked is told in the usual
   notice. A guide that comes back on screen shows its last step. While the guide is under way, the chat's
@@ -206,7 +216,8 @@ it needs and draws what comes back.
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
   for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
   own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
-  holds them all. Three show in full where there is room, and the rest are scrolled to. In a
+  holds them all. As many show as fit whole, three of one line where there is room.
+  The highest says how many are above it, and the pointer or the cursor on one brings those up, whole too. In a
   small window (under 900px wide or 620px high) only the newest shows, with how many are under it, and
   the pointer or the cursor on it brings up the rest, over the message box of a new chat too. Every page and the chat keep room at their end for
   the notices, so all of them can be scrolled clear. That room stays after a notice goes for as long as
@@ -248,6 +259,41 @@ it needs and draws what comes back.
   another page or class is moved, and the name being typed for a new class stays. A class whose files
   were all deleted still opens its old chats, where the box shows but stays off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
+- **Files added while others are read wait their turn.** The window holds them, each with the class
+  they were added to, and sends the next lot when the one before has ended, so a drop or Add files is
+  never refused because of an import. Their class's Files screen shows them as waiting, and so does
+  its Ask page while it has no files. A file already on its way to the class is not added twice. They
+  follow a renamed class, wait while the class's delete, or that of one of its files, can still be
+  undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
+  stopping does, and what was not added then says why. What was not added stays listed in its class until
+  that file is added again, the × on its row takes it off the list or Fathom closes, whatever is added to this or
+  another class meanwhile. After the × the cursor goes to the next row's, and a file taken off is not counted any more. A
+  file of the same name from another folder takes it off once it is in the class, one for one among files added
+  together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
+  count of files added is that of the latest lots in the class. Closing Fathom drops the ones
+  waiting; the window tells the bridge which wait each time that changes, so the next start can name them with those
+  that were being added: one notice says how many, and each class's Files screen lists its own.
+  (`desktop/renderer/workspace.ts`)
+- **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
+  under the top bar while the list is hidden, names the class, how far it is and how many wait. The
+  class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
+  The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
+  wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
+  and for what, and Stop is there. A review that is starting says the same of an answer or files it waits for. Its one
+  button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
+  Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
+  goes once files are added again. When
+  that Stop does not get through, the lot being read goes on, the waiting files stay out and the notice
+  says so. In a narrow window the line stays above an open source. A
+  screen reader hears each lot begin and how many wait, that files wait, Stop and how each lot ended, once each and
+  in the hidden line, not each page. A lot that begins behind another is said with how that one ended. Under an
+  unanswered question the files are followed only in the chat they were added in. A class made meanwhile waits in the
+  window for the lot being read, or for an answer being written, so it stands in the list at once, marked as waiting. While
+  its form stays open, another name and Return replace its name. Classes named after the form was closed wait too, and all are
+  made in order, before the next lot. The window goes to a class it made only while the open form still holds that class's
+  name, or when the form is closed and no class is open. A form with other words keeps them and the cursor, and why an earlier name was refused is then a notice that names it. The names are not kept on disk, so a forced quit loses the classes still waiting. A new class
+  with the name of one just deleted ends that delete's Undo when it is made, and waits while a chat is still being moved out of the deleted one.
+  (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
   hold and the message box are together a little above the middle, and a class with no files is laid
   out the same way without the box. The box grows downward, so the lines above it stay put. Its
@@ -279,9 +325,9 @@ it needs and draws what comes back.
   chat is not open, they go there when that chat is opened. One exception: words typed ahead in a guide
   started from an answer, whose first step is stopped from another chat, go straight into the box open
   there. No words replace others, and sending one try leaves words typed in the other field. A try goes with
-  its chat when that is moved, and is deleted with it, unless Undo is pressed. A guide is gone after
-  Fathom is quit, but its unsent words, and a typed try whose step had not come, are saved and are in the class's
-  box at the next start. A dictation stops
+  its chat when that is moved, and is deleted with it, unless Undo is pressed. After a quit the tries are
+  back in their guide. Words typed ahead of a first step that had not come, and those of a guide that ended,
+  are in the class's box at the next start. A dictation stops
   when the box changes owner, and what was heard stays with the box it was spoken into.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
@@ -299,15 +345,17 @@ it needs and draws what comes back.
   a failed question is also kept over a quit, like the question described next, whatever else is asked
   meanwhile. Of several with a card, the latest is kept. Failed questions follow a moved chat and a renamed class,
   go with a deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that
-  failed has no card: its try stays in the guide, ready to send, until the guide is closed.
+  failed has no card: its try stays in the guide, ready to send, until the guide is closed, also after a quit.
+  The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
-  being made, Stop has Send's place. In another class, and in another chat while a Guide me step
-  is written, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
+  being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
   sends nor stops, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
-  another class is open in another mode, or a guide's chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
-  leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
+  another class is open in another mode, or its chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  leaves the guide where it was and gives back a typed try. A notice says what happened. That a
+  question is back in the box is said only while it is: the words go once it is changed, erased or sent, and
+  when they name no class, once another class or Home is opened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
@@ -344,14 +392,15 @@ it needs and draws what comes back.
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. One question
-  is kept at most, and the one being asked comes first. A Guide me question starts again from the first step. If other words were typed in
+  is kept at most, and the one being asked comes first. A Guide me question whose first step had not come starts again from it. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed. If the person has already opened a class when the question comes
-  back, they stay there, a notice names the question's class, and the question is on such a card. (A
+  back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
 - **A refused file is not passed over.** If an import ends while its list of files is not on screen,
-  a notice names what was not added and to which class. Cancelling the file picker keeps the list of
+  a notice names what was not added and to which class. A screen reader hears it with
+  how many were added, once the class lists them. Cancelling the file picker keeps the list of
   the last import. (`desktop/renderer/workspace.ts`)
 - **A library that is busy at the start can be tried again.** Home says why it could not be opened and
   offers Try again, and coming back to the window tries again too. So does New class, which
@@ -379,7 +428,8 @@ it needs and draws what comes back.
   on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
   page, which can be in another field. It stops only past 20 million characters kept for a field, about
   6,300 typed one by one. Words that Fathom put in a box or took out of it stay so, as when another class
-  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back, those typed in the class on show: in another class it does nothing. Back in the first class it still works if nothing was typed or put in the box
+  meanwhile. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.
   (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
@@ -451,7 +501,11 @@ it needs and draws what comes back.
   is quit.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A typed answer is not lost on the way.** What is typed under a worked example or practice problem
-  stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
+  stays with it, and each class keeps its own review with the answer being typed. After Fathom is quit
+  or crashes, the words are back in the box when that chat is opened or Review or a quiz asks that
+  question again, also if they were being checked, until they are graded or erased.
+  A review and a quiz that hold the same question share its words. Typed answers go where their chat or class goes, and with its delete, or that of the question's file, once Undo is over.
+  An answer typed in Guide me is kept with its guide.
   Coming back to a half-typed answer in Review, the cursor is in it, after its last word. The same goes
   for one under an example, or a try in a guide's card, when the cursor was last in it before the chat
   was left, it is in sight and the message box is empty. Otherwise, and always with ⌘L, the cursor is
@@ -461,8 +515,11 @@ it needs and draws what comes back.
   it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
   checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
   it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
-  the review, and stops a check that is still running. If the grade was already saved, a notice says
-  what it was and when the question comes back, and no other review in that class asks it again.
+  the review, and stops what Claude is still doing for it: checking an answer or writing the next
+  question. If the grade was already saved, a notice says what it was and when the question comes
+  back, and no other review in that class asks it again. While the first questions are being written,
+  Stop writing goes back to the start of Review. If that stop is refused, the writing is shown again
+  with its Stop writing, and a notice says so.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
   item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and
@@ -483,6 +540,20 @@ it needs and draws what comes back.
   While a Guide me step is written, or files are added with "Add files that cover it", it is in the
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
+  When a Stop button goes because its work ended, a Return pressed in the next moment without typing first is taken as
+  meant for it, so it neither checks an answer again, nor starts a review again, nor sends what is in the box. After Stop checking or
+  Stop writing was pressed it is the same; after an answer was stopped, Return sends the question that came back.
+  A menu command that needs a class says "Make a class first." and opens the name field when there is
+  none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
+  While an answer is checked the cursor is in its box, while Review questions are written on the line
+  that says so, and while files are added to a class without any on "Adding files…", or
+  on "Your files are waiting" while another class's files go first. It goes on from
+  there to what comes next, or back to Add files when none was chosen. Cancel in signing in leaves it on
+  Try again or Sign in to Claude. A Review result is scrolled into sight with Next question, which has the
+  cursor. When both do not fit, as at 200% zoom, the cursor is on the start of the result, so that Return
+  does not skip what was not read. The room a notice takes at the bottom does not count as in sight. That holds
+  too when the result came while a source, Search or Ask was open. Once a result has been seen, closing a source or
+  Search, or coming back from Ask, puts the cursor and the page back where they were.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
@@ -522,8 +593,9 @@ it needs and draws what comes back.
 - **One hidden line tells a screen reader how things ended.** A line that arrives with its words
   already in it is often not read out. So one status line, which nobody sees, is always in the page,
   and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
-  shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
-  why any of these failed. It names the class when that is not the one on screen, and is
+  shown, a try checked, files being added, waiting, stopped or in, a Review result with its quote and page, the end of a review, or
+  why any of these failed. That an answer is being checked, and that it can be stopped, is said when the
+  check starts. It names the class when that is not the one on screen, and is
   emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
   the line says only that it was not answered. A question that failed off screen, and anything that was
@@ -582,9 +654,21 @@ it needs and draws what comes back.
   Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
   that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
-- **What has to wait for an answer says so.** While an answer is on its way, its chat can be opened from
-  Home's Resume and from Search. The class's other chats and a new one have to wait: their buttons are
-  greyed, and Search and ⌘N say why. (`waitsForAnswer` in `desktop/renderer/workspace.ts`)
+- **What gets ready elsewhere is told once and marked.** An answer, a Guide me step or a set of files that
+  is in while the student is somewhere else is told in a notice that names the class, with Open, which goes
+  there. The class, and the chat, say New in the list, and in the row's name for a screen reader, until it
+  is opened. A question that failed or was stopped, and files that were refused or stopped, keep their own
+  words. The marks are not kept over a quit. A notice that a file was not added stays when more is told or
+  something is deleted: new words go into it, or beside a newer Undo, and its time starts again. It holds
+  three messages at most. Files that are ready make room first, since the list marks them, then the oldest.
+  (`ready`, `toldReady` and `withPart` in `desktop/renderer/workspace.ts`)
+- **Every chat opens while an answer is on its way.** The chat being answered is put aside as it is, and is
+  back with its question, its unsaved answers and its place when it is opened again. A question in a new
+  chat has a row with its words meanwhile. The answer, a failure and a stopped question go to the chat the
+  question was asked in, also over a quit. In another chat of the class the message box says that Fathom
+  is still answering there, and that the next question can be sent once that is in. An answer that could
+  not be saved is kept in the window until its chat is opened. (`asking.away` and `unsavedAway` in
+  `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
@@ -632,6 +716,7 @@ it needs and draws what comes back.
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
   plain page text into the numbered lines the file and source readers share, keeping citation marks.
+- `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
   which copy or when gives none.

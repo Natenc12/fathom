@@ -21,8 +21,8 @@ interface Sent {
 }
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
-const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined };
-const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), stopping: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, fileGone: () => undefined };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, classGone: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -159,7 +159,7 @@ test("the status call asks the helper once, says ready when nothing is wrong, an
 	assert.deepEqual(await check, { shown: "ready", claude: { state: "unused" } });
 	assert.deepEqual(ready.sent.map((each) => each.fields), [{ op: "status" }]);
 
-	const noSearch = "Fathom cannot search your files by meaning yet, because its search model is missing or damaged. Questions may miss pages until it is installed again.";
+	const noSearch = "Fathom cannot search your files by meaning yet, because its search model is missing or damaged. Questions may miss pages until it is back.";
 	const notReady: Outcome = { reply: { ok: true, result: { search_problem: noSearch, claude: null }, error: null } };
 	assert.deepEqual(await new LibraryCalls(new StandInHelper(notReady)).status(), { shown: "problem", message: noSearch, claude: { state: "unused" } });
 
@@ -255,7 +255,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 	sent.progress({ ...progress, step: "read", file: "/a.pdf", unit: "chapter", number: 2, of: 4 });
 	sent.progress({ ...progress, step: "ready", file: "/a.pdf", percent: 40 });
 	sent.progress({ ...progress, step: "ready", file: "/a.pdf", percent: "most" });
-	sent.progress({ ...progress, step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" });
+	sent.progress({ ...progress, step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (4 pages).", length: "4 pages" });
 	sent.progress({ ...progress, step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null });
 	helper.answer(
 		0,
@@ -263,7 +263,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 		{
 			class: "Hydrology",
 			files: [
-				{ file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages)." },
+				{ file: "/a.pdf", imported: true, message: "Added a.pdf (4 pages)." },
 				{ file: "/notes.txt", imported: false, message: refusal },
 			],
 		},
@@ -275,7 +275,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 		{ step: "started", file: "/a.pdf" },
 		{ step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 },
 		{ step: "ready", file: "/a.pdf", percent: 40 },
-		{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" },
+		{ step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (4 pages).", length: "4 pages" },
 		{ step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null },
 	]);
 });
@@ -283,7 +283,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 test("an import passes on which saved file was only partly read, and nothing else in that field", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
-	const message = "Imported reader (2).pdf (41 pages). Answers cannot use 40 of its pages.";
+	const message = "Added reader (2).pdf (41 pages). Answers cannot use 40 of its pages.";
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/reader.pdf"], (step) => {
 		steps.push(step);
 	});
@@ -318,18 +318,20 @@ test("Stop names the question that is running, an ask or a guide step, and sends
 	assert.deepEqual(await guided, { shown: "cancelled" });
 });
 
-test("Stop checking names the check of that class that is running, and sends nothing once it is graded", async () => {
+test("a stop in Review names the work of that class that is running, and sends nothing for work that is done", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
 	const checked = calls.checkReview("Hydrology", 3, "slow part");
-	void calls.checkReview("Geology", 4, "granite");
-	void calls.stopCheck("Hydrology");
-	void calls.stopCheck("Geology");
-	assert.deepEqual(helper.sent.slice(2).map((each) => each.fields), [100, 101].map((target) => ({ op: "stop-ask", target })));
+	void calls.startReview("Geology", null);
+	void calls.moreReview("Hydrology", null);
+	for (const [className, work] of [["Hydrology", "check"], ["Geology", "start"], ["Hydrology", "more"], ["Geology", "check"]] as const) {
+		void calls.stopReview(className, work);
+	}
+	assert.deepEqual(helper.sent.slice(3).map((each) => each.fields), [100, 101, 102].map((target) => ({ op: "stop-ask", target })));
 	helper.sent[0]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
 	assert.deepEqual(await checked, { shown: "cancelled" });
-	await calls.stopCheck("Hydrology");
-	assert.equal(helper.sent.length, 4);
+	await calls.stopReview("Hydrology", "check");
+	assert.equal(helper.sent.length, 6);
 });
 
 test("a check of an example's answer and a question being added to Review are each stopped by their own name, and nothing is sent once they have ended", async () => {
@@ -360,7 +362,7 @@ test("a stop the helper refuses fails, so the window can offer it again, and one
 	void calls.addReview("Hydrology", "p1");
 	void calls.importFiles("Hydrology", ["/a.pdf"], () => undefined);
 	await settled();
-	for (const stop of [() => calls.stopAsk(), () => calls.stopCheck("Hydrology"), () => calls.stopCheckAnswer("Hydrology", 1, 2), () => calls.stopAddReview("Hydrology", "p1"), () => calls.stopImport()]) {
+	for (const stop of [() => calls.stopAsk(), () => calls.stopReview("Hydrology", "check"), () => calls.stopCheckAnswer("Hydrology", 1, 2), () => calls.stopAddReview("Hydrology", "p1"), () => calls.stopImport()]) {
 		const refused = stop();
 		helper.sent.at(-1)?.answer({ reply: { ok: false, result: {}, error: "Something went wrong." } });
 		await assert.rejects(refused, /Something went wrong/);
@@ -405,8 +407,8 @@ test("an import with a refused file comes back done with each file's outcome, no
 		{
 			class: "Hydrology",
 			files: [
-				{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Imported hydrology-notes.pdf (4 pages)." },
-				{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Imported field-trip.pptx (2 slides)." },
+				{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Added hydrology-notes.pdf (4 pages)." },
+				{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Added field-trip.pptx (2 slides)." },
 				{ file: missing, imported: false, message: refusal },
 			],
 		},
@@ -418,8 +420,8 @@ test("an import with a refused file comes back done with each file's outcome, no
 		className: "Hydrology",
 		stopped: false,
 		files: [
-			{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Imported hydrology-notes.pdf (4 pages)." },
-			{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Imported field-trip.pptx (2 slides)." },
+			{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Added hydrology-notes.pdf (4 pages)." },
+			{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Added field-trip.pptx (2 slides)." },
 			{ file: missing, imported: false, message: refusal },
 		],
 	});
@@ -446,23 +448,23 @@ test("a second import, in any class, waits until the first ends, and nothing sli
 	assert.deepEqual(helper.ops(), ["import"]);
 
 	void calls.addClass("Botany");
-	helper.answer(0, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }] });
+	helper.answer(0, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }] });
 	assert.deepEqual(await first, {
 		shown: "done",
 		className: "Hydrology",
 		stopped: false,
-		files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
+		files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }],
 	});
 	await settled();
 
 	assert.deepEqual(helper.ops(), ["import", "add-class", "list", "import"]);
 	assert.equal(helper.sent[3]?.fields["class"], "Geology");
-	helper.answer(3, true, { class: "Geology", files: [{ file: "/b.pdf", imported: true, message: "Imported b.pdf (1 page)." }] });
+	helper.answer(3, true, { class: "Geology", files: [{ file: "/b.pdf", imported: true, message: "Added b.pdf (1 page)." }] });
 	assert.deepEqual(await second, {
 		shown: "done",
 		className: "Geology",
 		stopped: false,
-		files: [{ file: "/b.pdf", imported: true, message: "Imported b.pdf (1 page)." }],
+		files: [{ file: "/b.pdf", imported: true, message: "Added b.pdf (1 page)." }],
 	});
 });
 
@@ -473,8 +475,8 @@ test("the helper process's progress lines reach the request they belong to, befo
 			const { id } = JSON.parse(line);
 			const say = (message) => process.stdout.write(JSON.stringify({ id, ...message }) + "\\n");
 			say({ type: "progress", step: "started", file: "/a.pdf" });
-			say({ type: "progress", step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page).", length: "1 page" });
-			say({ type: "reply", ok: true, result: { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }] }, error: null });
+			say({ type: "progress", step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (1 page).", length: "1 page" });
+			say({ type: "reply", ok: true, result: { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }] }, error: null });
 		});
 	`;
 	const helper = new Helper(
@@ -490,11 +492,11 @@ test("the helper process's progress lines reach the request they belong to, befo
 			shown: "done",
 			className: "Hydrology",
 			stopped: false,
-			files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
+			files: [{ file: "/a.pdf", imported: true, message: "Added a.pdf (1 page)." }],
 		});
 		assert.deepEqual(steps, [
 			{ step: "started", file: "/a.pdf" },
-			{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page).", length: "1 page" },
+			{ step: "finished", file: "/a.pdf", imported: true, message: "Added a.pdf (1 page).", length: "1 page" },
 		]);
 	} finally {
 		await helper.stop();
@@ -684,6 +686,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		"look",
 		"moreReview",
 		"moveConversation",
+		"noteWaiting",
 		"onAskStage",
 		"onCommand",
 		"onHeard",
@@ -708,17 +711,19 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		"status",
 		"stopAddReview",
 		"stopAsk",
-		"stopCheck",
 		"stopCheckAnswer",
 		"stopImport",
 		"stopListening",
+		"stopReview",
 		"thumbnails",
 	]);
 	assert.deepEqual([...(bridge["pathsOfDropped"]?.(["a.pdf", "made in the page", "b.pptx"]) as string[])], ["/files/a.pdf", "/files/b.pptx"]);
 	assert.equal(await bridge["listClasses"]?.(), "answered");
 	await bridge["addClass"]?.("Hydrology");
 	await bridge["chooseFiles"]?.();
-	await bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
+	const imported = bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
+	listened[channels.importTold]?.({ sender: "main" }, 7);
+	assert.equal(await imported, "answered");
 	await bridge["listConversations"]?.("Hydrology");
 	await bridge["askedQuestions"]?.();
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
@@ -729,6 +734,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 	await bridge["keepDrafts"]?.({ Hydrology: "What is ba" });
 	await bridge["keptDrafts"]?.();
 	await bridge["leftImport"]?.();
+	await bridge["noteWaiting"]?.([{ className: "Geology", paths: ["/b.pdf"] }]);
 	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], undefined, 1);
@@ -760,7 +766,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 	await bridge["stopListening"]?.();
 	await bridge["stopImport"]?.();
 	await bridge["stopAsk"]?.();
-	await bridge["stopCheck"]?.("Hydrology");
+	await bridge["stopReview"]?.("Hydrology", "check");
 	await bridge["stopCheckAnswer"]?.("Hydrology", 1, 2);
 	await bridge["stopAddReview"]?.("Hydrology", baseFlowPassage);
 	await bridge["renameClass"]?.("Hydrology", "Rivers");
@@ -787,6 +793,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		["tutor:keep-drafts", { Hydrology: "What is ba" }],
 		["tutor:kept-drafts"],
 		["tutor:left-import"],
+		["tutor:note-waiting", [{ className: "Geology", paths: ["/b.pdf"] }]],
 		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], null, 1],
@@ -818,7 +825,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		["tutor:stop-listening"],
 		["tutor:stop-import"],
 		["tutor:stop-ask"],
-		["tutor:stop-check", "Hydrology"],
+		["tutor:stop-review", "Hydrology", "check"],
 		["tutor:stop-check-answer", "Hydrology", 1, 2],
 		["tutor:stop-add-review", "Hydrology", baseFlowPassage],
 		["tutor:rename-class", "Hydrology", "Rivers"],
@@ -1181,6 +1188,21 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 
+test("a review with no question says whether it is worth trying again", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const reason = "the question was empty or too long";
+	const started = calls.startReview("Hydrology", null);
+	helper.answer(0, true, { class: "Hydrology", questions: [], total: 0, trouble: reason, again: true });
+	assert.deepEqual(await started, { shown: "started", className: "Hydrology", cards: [], total: 0, trouble: reason, again: true });
+	const more = calls.moreReview("Hydrology", null);
+	helper.answer(1, true, { class: "Hydrology", question: null, trouble: reason, again: true });
+	assert.deepEqual(await more, { shown: "more", className: "Hydrology", card: null, trouble: reason, again: true });
+	const finished = calls.moreReview("Hydrology", null);
+	helper.answer(2, true, { class: "Hydrology", question: null, trouble: null, again: false });
+	assert.deepEqual(await finished, { shown: "more", className: "Hydrology", card: null, trouble: null });
+});
+
 test("Review keeps the speaker notes label on the question and its result", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
@@ -1366,27 +1388,52 @@ test("stepping the reader asks the helper for one page's picture, with no marks,
 });
 
 test("a library from before page pictures is filled one step at a time until none remain, and filling stops quietly when the helper cannot", async () => {
+	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+	const withClassesListed = async (ok: boolean): Promise<{ helper: StandInHelper; calls: LibraryCalls }> => {
+		const helper = new StandInHelper();
+		const calls = new LibraryCalls(helper);
+		const classes = calls.listClasses();
+		helper.answer(0, ok, { classes: [] }, ok ? undefined : "There is no library yet.");
+		await classes;
+		return { helper, calls };
+	};
+
+	const { helper, calls } = await withClassesListed(true);
+	const filled = calls.fillPictures(now);
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
+	helper.answer(1, true, { remaining: 2 });
+	await settled();
+	helper.answer(2, true, { remaining: 1 });
+	await settled();
+	helper.answer(3, true, { remaining: 0 });
+	await filled;
+	assert.deepEqual(helper.ops(), ["list", "pictures", "pictures", "pictures"]);
+
+	const { helper: failing, calls: failingCalls } = await withClassesListed(false);
+	const stopped = failingCalls.fillPictures(now);
+	await settled();
+	failing.answer(1, false, {}, "There is no library yet.");
+	await stopped;
+	assert.deepEqual(failing.ops(), ["list", "pictures"]);
+});
+
+test("no page picture is asked for until the window has its classes, because the helper answers nothing else until its first request is done and one page can take minutes to draw", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-	const filled = calls.fillPictures(now);
-	assert.deepEqual(helper.ops(), ["pictures"]);
-	helper.answer(0, true, { remaining: 2 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(1, true, { remaining: 1 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(2, true, { remaining: 0 });
-	await filled;
-	assert.deepEqual(helper.ops(), ["pictures", "pictures", "pictures"]);
-
-	const failing = new StandInHelper();
-	const stopped = new LibraryCalls(failing).fillPictures(now);
-	failing.answer(0, false, {}, "There is no library yet.");
-	await stopped;
-	assert.deepEqual(failing.ops(), ["pictures"]);
+	void calls.fillPictures();
+	await settled();
+	assert.deepEqual(helper.ops(), []);
+	const classes = calls.listClasses();
+	await settled();
+	assert.deepEqual(helper.ops(), ["list"]);
+	helper.answer(0, true, { classes: [] });
+	await classes;
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
 });
 
 test("a delete is answered at once, and only five seconds later is the library file asked to give the space back, again after each put-off until none is left", async (t) => {
@@ -1488,6 +1535,8 @@ for (const action of ["save", "clear", "restore"] as const) {
 			},
 			saveDrafts: () => undefined,
 			classGone: () => undefined,
+			wordsGone: () => undefined,
+			fileGone: () => undefined,
 		};
 		const calls = pageCalls(new LibraryCalls(new StandInHelper()), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
 		const call = calls[action === "restore" ? channels.keptQuestion : channels.keepQuestion];
@@ -1501,7 +1550,7 @@ for (const action of ["save", "clear", "restore"] as const) {
 	});
 }
 
-test("the page's import calls tell the kept names what is added, each step, how it ended and that Stop was pressed", async () => {
+test("the page's import calls tell the kept names what is added, what waits, each step, how it ended and that Stop was pressed", async () => {
 	const helper = new StandInHelper();
 	const told: unknown[] = [];
 	const imports: KeepingImports = {
@@ -1509,10 +1558,15 @@ test("the page's import calls tell the kept names what is added, each step, how 
 			told.push(["begin", className, files]);
 			return { step: (step) => told.push(step.step), ended: (view) => told.push(["ended", view.shown]) };
 		},
+		waiting: (lots) => {
+			told.push(["waiting", lots]);
+		},
 		stopping: () => {
 			told.push("stopping");
+			return () => told.push("goes on");
 		},
 		closing: () => undefined,
+		classGone: () => undefined,
 		left: () => Promise.resolve(null),
 	};
 	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
@@ -1520,17 +1574,32 @@ test("the page's import calls tell the kept names what is added, each step, how 
 	const adding = page[channels.importFiles]?.(event, "Hydrology", ["/a.pdf"], 1);
 	await new Promise((resolve) => setImmediate(resolve));
 	helper.sent[0]?.progress({ step: "started", file: "a.pdf" });
+	await page[channels.noteWaiting]?.(event, [{ className: "Geology", paths: ["/b.pdf"] }]);
 	void page[channels.stopImport]?.(event);
 	helper.answer(0, false, null, "No.");
 	await adding;
-	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "started", "stopping", ["ended", "problem"]]);
+	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "started", ["waiting", [{ className: "Geology", paths: ["/b.pdf"] }]], "stopping", ["ended", "problem"]]);
+	told.splice(0);
+	const going = page[channels.importFiles]?.(event, "Hydrology", ["/a.pdf"], 2);
+	await new Promise((resolve) => setImmediate(resolve));
+	const refused = page[channels.stopImport]?.(event);
+	await new Promise((resolve) => setImmediate(resolve));
+	const [again, stop] = [helper.sent.length - 2, helper.sent.length - 1];
+	assert.deepEqual(helper.ops().slice(again), ["import", "stop-import"]);
+	helper.answer(stop, false, null, "No.");
+	await assert.rejects(refused ?? Promise.resolve());
+	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "stopping", "goes on"]);
+	helper.answer(again, false, null, "No.");
+	await going;
 });
 
-test("the page's class calls tell the kept questions of a rename and a delete once the helper has done them, and not of one it refused", async () => {
+test("the page's class calls tell the kept questions and the kept files of a rename and a delete once the helper has done them, and not of one it refused", async () => {
 	const helper = new StandInHelper();
 	const gone: unknown[] = [];
+	const goneFiles: unknown[] = [];
 	const questions: Keeping = { ...noQuestions, classGone: (...names) => gone.push(names) };
-	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
+	const imports: KeepingImports = { ...noImports, classGone: (...names) => goneFiles.push(names) };
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, imports);
 	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
 	const calls = [page[channels.renameClass]?.(event, "Hydrology", " Rivers "), page[channels.deleteClass]?.(event, "Rivers"), page[channels.renameClass]?.(event, "Biology", "Rivers"), page[channels.deleteClass]?.(event, "Biology")];
 	assert.deepEqual(gone, []);
@@ -1540,6 +1609,28 @@ test("the page's class calls tell the kept questions of a rename and a delete on
 	helper.answer(3, false, null, "No.");
 	await Promise.all(calls.map((call) => Promise.resolve(call)));
 	assert.deepEqual(gone, [["Hydrology", "Rivers"], ["Rivers"]]);
+	assert.deepEqual(goneFiles, gone);
+});
+
+test("typed answers are told of a chat that was moved or deleted, a file that was deleted and a question that was graded once the helper has done it, and not of one it refused", async () => {
+	const helper = new StandInHelper();
+	const gone: unknown[] = [];
+	const questions: Keeping = { ...noQuestions, wordsGone: (...words) => gone.push(words), fileGone: (...file) => gone.push(file) };
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const each = (): (Promise<unknown> | undefined)[] => [page[channels.moveConversation]?.(event, "Hydrology", 1, "Biology"), page[channels.deleteConversation]?.(event, "Hydrology", 2), page[channels.checkReview]?.(event, "Hydrology", 3, "soil"), page[channels.deleteFile]?.(event, "Hydrology", "d1")];
+	const calls = [...each(), ...each()];
+	helper.answer(0, true, { class: "Biology", conversation: 4 });
+	helper.answer(1, true, {});
+	helper.answer(2, true, { class: "Hydrology", question: 3, outcome: "missed", quote: "Soil.", file: "a.pdf", unit: "page", page_or_slide: 1, passage_id: "p", days: 1 });
+	helper.answer(3, true, {});
+	for (const at of [4, 5, 6, 7]) {
+		helper.answer(at, false, null, "No.");
+	}
+	for (const call of calls) {
+		await call;
+	}
+	assert.deepEqual(gone, [["Hydrology\u00001", "Biology\u00004"], ["Hydrology\u00002"], ["Hydrology", "d1"], ["Hydrology\u0000?3"]]);
 });
 
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
@@ -1549,8 +1640,8 @@ test("every page call is refused from any other page or with malformed arguments
 		senderFrame: url === null ? null : { url },
 		sender: {
 			isDestroyed: () => false,
-			send: (channel: string, progress: ImportProgress | AskStage) => {
-				toPage.push([channel, progress]);
+			send: (channel: string, told: ImportProgress | AskStage | number) => {
+				toPage.push([channel, told]);
 			},
 		},
 	});
@@ -1617,6 +1708,8 @@ test("every page call is refused from any other page or with malformed arguments
 			},
 			saveDrafts: () => undefined,
 			classGone: () => undefined,
+			wordsGone: () => undefined,
+			fileGone: () => undefined,
 		},
 		noImports,
 	);
@@ -1633,6 +1726,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.keepDrafts]: [{ Hydrology: "What is ba" }],
 		[channels.keptDrafts]: [],
 		[channels.leftImport]: [],
+		[channels.noteWaiting]: [[{ className: "Geology", paths: ["/b.pdf"] }]],
 		[channels.checkAnswer]: ["Hydrology", 1, 2, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
@@ -1659,7 +1753,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.stopListening]: [],
 		[channels.stopImport]: [],
 		[channels.stopAsk]: [],
-		[channels.stopCheck]: ["Hydrology"],
+		[channels.stopReview]: ["Hydrology", "check"],
 		[channels.stopCheckAnswer]: ["Hydrology", 1, 2],
 		[channels.renameClass]: ["Hydrology", "Rivers"],
 		[channels.deleteClass]: ["Hydrology"],
@@ -1677,6 +1771,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "quiz"],
 		[channels.keepQuestion]: [{ ...waiting, files: [7] }],
 		[channels.keepDrafts]: [{ Hydrology: 7 }],
+		[channels.noteWaiting]: [[{ className: "Geology", paths: "/b.pdf" }]],
 		[channels.checkAnswer]: ["Hydrology", 1, 0.5, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
@@ -1691,7 +1786,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.moreReview]: [null, null],
 		[channels.checkReview]: ["Hydrology", "3", null],
 		[channels.addReview]: ["Hydrology", 7],
-		[channels.stopCheck]: [7],
+		[channels.stopReview]: ["Hydrology", "ask"],
 		[channels.stopCheckAnswer]: ["Hydrology", 1, 0.5],
 		[channels.stopAddReview]: ["Hydrology", 7],
 		[channels.renameClass]: ["Hydrology", 7],
@@ -1790,6 +1885,7 @@ test("every page call is refused from any other page or with malformed arguments
 	helper.sent[33]?.progress({ id: 34, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[13]?.progress({ id: 14, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
+		[channels.importTold, 7],
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
 		[channels.askStage, { stage: "writing" }],
 	]);

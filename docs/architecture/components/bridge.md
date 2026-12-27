@@ -34,6 +34,10 @@ closed on.
   itself and its content policy does not cover every kind of connection.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
+- **The end of an import comes after everything told about its files.** While the window is busy
+  drawing, Electron can hand it the reply to a call before events that were sent earlier. The bridge
+  sends one last event when an import ends, on the events' own way, and the preload holds the reply
+  until that event is there. The window can then count the files that could not be added.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
   it started has stopped. The helper gets three seconds to finish. If it is packing the library
   file, that is waited for first, up to a minute, so that a delete sent as the window closes is
@@ -79,10 +83,14 @@ closed on.
   never opens in a loop. (`desktop/main-crash.ts`)
 - **Files that were not added when Fathom closed are named at the next start.** `import.json` sits
   beside `question.json`, private in the same way, with an entry for each library. While files are
-  being added it holds the class and the names of those still to come, without their folders. Stop,
-  and an import that ends while Fathom is open, delete the entry; quitting, a crash or a helper that
-  died leaves it. The next start deletes it, leaves out a file that went in after all, and says the
-  rest once.
+  being added it holds the class and the names of those still to come, and of those the window has
+  waiting behind them for this or other classes, without their folders. When a waiting lot's turn
+  comes, one write moves it from waiting to being added. Stop,
+  and an import that ends while Fathom is open with none waiting, delete the entry; quitting, a crash or a helper that
+  died leaves it. A Stop that does not get through brings it back for the lot that goes on. It also
+  holds which files the class had when the lot began, asked of the helper just before the lot is sent,
+  so a file that went in after all is known without comparing times. The next start deletes the entry,
+  leaves out such a file, and says the rest once, also when other files were dropped before that.
   (`desktop/kept-import.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
   with the words for each of its classes and the files picked for them. The page hands them over as they change; Fathom writes them
@@ -90,10 +98,18 @@ closed on.
   when Fathom closes. The page asks for them before it
   first draws. Words of a class the library no longer lists are dropped. Files are kept by their id, so
   a renamed one stays picked and a deleted one is left out. Words kept by an earlier version, without
-  files, still open. (`desktop/kept-question.ts`)
-- **Both files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
-  renames that class's question and typed words itself, whatever the page remembers, so a new class
-  with an old name never gets them. (`desktop/main-page.ts`, `desktop/kept-question.ts`)
+  files, still open. An answer being typed under a
+  worked example, a practice problem or a review question is a line in the same entry, named by its
+  class with its chat and reply, or its question and file. The next start drops those whose chat or
+  file is gone. A Guide me with a step on screen is a line there too, named by its class and chat, or by its
+  class alone with a number when its chat was never saved. It holds the question, the earlier hints and tries, the
+  last step with its citations, the words not sent and the ids of the picked files. A guide that is damaged, or
+  that another version saved in another form, or whose step has a number without its source, is left out, and the rest still opens. (`desktop/kept-question.ts`, `desktop/renderer/words.ts`)
+- **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
+  renames that class's question, typed words, guides and waiting files itself, whatever the page remembers, so a
+  new class with an old name never gets them. Typed answers and guides also follow a moved chat and go with a deleted
+  chat, and typed answers with a deleted file and a graded review question, also when the reply comes after the window has closed.
+  (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is

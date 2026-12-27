@@ -85,6 +85,29 @@ pictures of pages and slides for the window.
   form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
   `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added
   earlier keep the text they were read with until they are deleted and added again.
+- **An Arabic or Hebrew PDF page is read by where its letters stand.** A PDF holds such a page as
+  letters placed from left to right, often without its spaces. pypdf reads every page first. When
+  more than half of a page's letters are Arabic or Hebrew, a second step in the same separate process
+  asks PDFium for the letters with their places, puts them in lines, and writes each line in the order
+  it is read: numbers, words and formulas in Latin letters keep their own order inside it, and brackets,
+  full stops and minus signs go where the reader meets them. Where the places alone do not settle which
+  way a run of numbers goes, the order that pypdf gave is kept.
+- **Some of those pages keep pypdf's text exactly as it was, faults included.** The new text is used for
+  the whole page or not at all. The old text stays when:
+  - four fifths of the pairs of neighbouring words were already right in it;
+  - a formula in it (a stretch without Arabic or Hebrew letters that holds a digit, at least two numbers or
+    names, and a sign such as `+`, `=`, `<` or `√`) is not in the new text, or the new text holds a number
+    of two or more digits that the old one does not. Pages with stacked fractions mostly fall here;
+  - the page has over 50,000 letters or 1,000 on one line, or PDFium cannot read it or gives less than
+    three quarters of it, or gives other words, as it can in a damaged file;
+  - some page of the file could not be read, or only in part;
+  - reading it again takes over 2 seconds of work or ends the process. After three such pages, or after a
+    minute and a quarter of a second for each page, ten minutes at most, the pages left keep their old
+    text too. The file is always added.
+- **A cited passage on such a page is found in three ways.** It is looked for in the reading order, then in
+  the order PDFium gives the letters, and last by its words in any order, at the place nearest to the
+  passage's own. So most passages are marked on the pages that kept their old text, and in files added
+  before this step. A file that names its own letters wrongly still reads wrongly.
 - **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
@@ -113,10 +136,29 @@ pictures of pages and slides for the window.
   numbers. The message names each broken page, or counts them when there are more than five, apart from
   any scans. pypdf often gives a damaged page back as an empty one, so the import checks for itself that
   the page's content is there, can be unpacked and does not break off inside a string or an instruction; a
-  blank page passes, and so does a page that is only written carelessly. When some words of a damaged page were read they are kept, and the message says that the page
-  could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
-  it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
-  passes a limit.
+  blank page passes, and so does a page that is only written carelessly. A page the file lists but no
+  longer holds, as after a download with a hole in it, is counted and named the same way, up to the 2,000
+  pages a file may have. Where such a hole makes pypdf read the next piece of the file in place of the
+  lost one, the import leaves it out, so a lost page does not get the next page's words. A hole that
+  starts inside one page and ends inside the next can still join the two. When some words of a damaged
+  page were read they are kept, and the message says that the page could be read only in part. Nothing
+  about it is stored: opened later, such a page says that no text was found and that it may be a scan, a
+  picture or damaged. A file with no page to read is refused, and so is one that passes a limit. pypdf
+  also reports some plain damage, such as a broken font table, as a passed limit; that costs only its
+  page, as does a page packed in a way this copy of pypdf cannot unpack.
+- **A page's picture is of the page its words came from.** pypdf reads the words and PDFium draws, and in a
+  damaged file the two can put the pages in another order. So when a PDF page with words is drawn, the
+  drawing process compares the words PDFium finds on it with the stored ones. When under 70% are shared it
+  asks the helper for the stored words of the whole file and compares every page. The order counts as wrong
+  only when at least two pages, and at least half of those whose words are not in their place, stand on
+  another page whose own words are not there either. Then each page is drawn from the one PDFium page whose
+  words match it best. A page whose words are on none, or on several equally, has no picture, and neither
+  has a page without words. In every other case each page is drawn as PDFium numbers it, so a font that the
+  two read differently costs no picture. A comparison that stops the drawing process or takes over 20
+  seconds of work is given up for that file, and blamed on no page. The file and its stored text are never
+  changed. Four gaps are left: a page without words that is drawn before a page out of place is met, a file
+  with a single page out of place, a file where PDFium finds fewer than half of the pages out of place, and
+  pictures drawn before this step, which stay until the file is deleted and added again.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
@@ -160,7 +202,12 @@ pictures of pages and slides for the window.
   the words of a file and counts its pages that hold only a picture. It ends itself when one page takes
   over 60 seconds of work or four minutes in all, or when it holds over 3 GB, and the file is refused
   with a reason. The helper asks several times a second whether to stop, so Stop works while one page is
-  being read. Reading and drawing have separate processes, so neither waits for the other.
+  being read. Reading and drawing have separate processes, so neither waits for the other. The limits are
+  for one page. There is none for reading or drawing a whole file, on purpose: a dense book of 2,000 pages
+  is read and drawn in a minute or two, but one full of heavy drawings may take much longer on a slow Mac
+  and is still worth adding. The page count and the percent show that it goes on, and Stop ends it at
+  once. Only two smaller steps have a limit for the whole file, marking raised numbers and counting the
+  pages that hold only a picture, and the file is still added when one of them passes it.
 - **The parser reads the bytes the library will save.** The importer reads the original once into
   memory. Parsing needs no second file under the student's filename. For PowerPoint, a temporary
   file without a name still holds the checked parts of the deck while they are read.
@@ -186,18 +233,20 @@ pictures of pages and slides for the window.
   slide's stored text at its notes heading.
 - `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
 - `src/gct/ingest/equations.py`: reads a PowerPoint equation as one line.
+- `src/gct/ingest/right_to_left.py`: puts the letters of an Arabic or Hebrew PDF page in reading order.
 - `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
+- `src/gct/ingest/own_page.py`: finds the PDFium page that holds the words read for a page.
 - `src/gct/ingest/drawing_order.py`: the order and the joined forms in which the picture of a slide shows
   Arabic and Hebrew letters.
 - `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks
   to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
-  `tests/gct/ingest/test_pdf_text.py`,
+  `tests/gct/ingest/test_pdf_text.py`, `tests/gct/ingest/test_right_to_left.py`,
   `tests/gct/ingest/test_equations.py`, `tests/gct/ingest/test_drawing_order.py`,
-  `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
+  `tests/gct/ingest/test_own_page.py`, `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.

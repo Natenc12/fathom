@@ -590,6 +590,25 @@ kbd {
 	font-variant-numeric: tabular-nums;
 }
 
+.class[data-chosen] .due {
+	right: 38px;
+}
+
+.unseen {
+	font-weight: 600;
+	color: var(--t1);
+}
+
+.chat-item .unseen {
+	flex: none;
+	margin-left: auto;
+	font-size: 12px;
+}
+
+.unseen + .guiding {
+	margin-left: 0;
+}
+
 .class-row .add,
 .class-row .more {
 	position: absolute;
@@ -757,6 +776,7 @@ kbd {
 .head-actions [data-tip]::after,
 .link-list [data-tip]::after,
 .r-top [data-tip]::after,
+.off-list[data-tip]::after,
 .back[data-tip]::after {
 	left: auto;
 	right: 0;
@@ -988,6 +1008,123 @@ kbd {
 	background: var(--ac-text);
 }
 
+.adding {
+	display: grid;
+	flex: none;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 6px 10px;
+	padding: 8px 10px;
+	color: var(--t2);
+	font-size: 12.5px;
+}
+
+.adding-words {
+	min-width: 0;
+}
+
+.adding-name,
+.adding small {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.adding-name b {
+	color: var(--t1);
+	font-weight: 500;
+}
+
+.adding small {
+	color: var(--t3);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.adding .bar {
+	grid-column: 1 / -1;
+}
+
+.adding:last-child {
+	margin-bottom: 10px;
+}
+
+.main > .adding {
+	padding: 4px 24px;
+}
+
+.main > .adding .adding-words {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 10px;
+}
+
+.main > .adding .adding-name {
+	max-width: 100%;
+}
+
+.main > .adding .bar {
+	display: none;
+}
+
+.coming {
+	flex: none;
+	padding: 0 10px 4px;
+	list-style: none;
+}
+
+.coming li {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 28px;
+	color: var(--t3);
+}
+
+.coming .label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.coming small {
+	font-size: 11.5px;
+}
+
+.coming-shape {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 1.5px dashed currentcolor;
+	border-radius: 50%;
+}
+
+.adding .act,
+.claude-foot .act {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ac-text);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.adding .act {
+	margin: 0 -6px;
+	padding: 5px 6px;
+	border-radius: 6px;
+}
+
+.adding .act:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
 .claude-foot {
 	display: flex;
 	flex: none;
@@ -1039,13 +1176,6 @@ kbd {
 
 .claude-foot .act {
 	margin-left: auto;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: var(--ac-text);
-	font: inherit;
-	font-weight: 600;
-	cursor: pointer;
 }
 
 .claude-foot .act:disabled {
@@ -1975,6 +2105,7 @@ kbd {
 }
 
 .waiting[data-enter],
+.q-actions[data-enter],
 .source-body[data-enter],
 .menu[data-enter] {
 	animation: fade var(--fast) ease-out both;
@@ -2594,6 +2725,10 @@ kbd {
 	line-height: 1.45;
 }
 
+.file.removable {
+	grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+
 .cover {
 	display: grid;
 	place-items: center;
@@ -2859,7 +2994,7 @@ kbd {
 	transition: transform var(--base) var(--eo), background-color var(--fast) ease;
 }
 
-.file-card:hover:not(.loading) {
+.file-card:hover:not(.loading, .queued) {
 	z-index: 1;
 	transform: translateY(var(--lift));
 }
@@ -2994,6 +3129,15 @@ kbd {
 
 .file-card .bar {
 	margin: 0 12px 12px;
+}
+
+.file-card.queued .file-open {
+	border-style: dashed;
+}
+
+.file-card.queued .cover-band,
+.file-card.queued .file-name {
+	opacity: 0.6;
 }
 
 .fill.moving {
@@ -3185,9 +3329,9 @@ kbd {
 	font-size: 11px;
 }
 
-/* The newest notice is the lowest. Three show in full and a fourth in part, and the rest are scrolled to. The list
-   stays between the top bar, or a message box in the middle, and what is below it. Its padding leaves room for the
-   shadows. */
+/* The newest notice is the lowest. As many show as fit whole (mount.ts), the highest of them says how many are above
+   it, and the pointer or the cursor on one brings the rest up. The list stays between the top bar, or a message box in
+   the middle, and what is below it. Its padding leaves room for the shadows. */
 .toasts {
 	position: fixed;
 	left: anchor(--page center);
@@ -3200,7 +3344,7 @@ kbd {
 	gap: 6px;
 	width: anchor-size(--page width);
 	container-type: inline-size;
-	max-height: 194px;
+	max-height: calc(var(--whole-notices, 162px) + 29px);
 	margin-top: auto;
 	padding: 8px 16px 24px;
 	overflow-y: auto;
@@ -3208,6 +3352,10 @@ kbd {
 	scrollbar-width: none;
 	pointer-events: none;
 	transform: translateX(-50%);
+}
+
+.toasts:is(:hover, :focus-within) {
+	max-height: none;
 }
 
 /* In a small window the newest notice stands alone and says how many are under it. The pointer or the cursor on it
@@ -3226,7 +3374,7 @@ kbd {
 	}
 
 	.toasts:is(:hover, :focus-within) {
-		top: auto;
+		top: 48px;
 	}
 
 	.toasts:not(:hover, :focus-within) .toast {
@@ -3237,14 +3385,14 @@ kbd {
 		box-shadow: none;
 	}
 
-	.toasts:not(:hover, :focus-within) .toast-more {
+	.toast:first-child .toast-more {
 		display: inline;
 	}
 }
 
 /* Search has the notices under it: they go to the foot of the window, and its list ends above them. */
 .app:has(> .scrim) > .toasts {
-	top: auto;
+	top: 48px;
 	bottom: -10px;
 }
 
@@ -3257,6 +3405,17 @@ kbd {
 	flex: none;
 	opacity: 0.75;
 	white-space: nowrap;
+}
+
+@media (width >= 900px) and (height >= 620px) {
+	.toast[data-highest] .toast-more {
+		display: inline;
+	}
+}
+
+/* It keeps its place, so the Undo beside it does not move away from the pointer. */
+.toasts:is(:hover, :focus-within) .toast-more {
+	visibility: hidden;
 }
 
 .toast {
@@ -3740,13 +3899,11 @@ mark {
 	color: var(--t3);
 }
 
-.pager {
+.page-acts {
 	position: relative;
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 2px;
-	margin: 8px 0 0 -6px;
+	justify-content: flex-end;
+	margin: 8px 0 0;
 }
 
 .page-box {
@@ -3771,23 +3928,11 @@ mark {
 	color: var(--t1);
 }
 
-.pager .spacer {
-	flex: 1;
-}
-
-.pager [data-tip]::after {
+.page-acts [data-tip]::after {
 	top: auto;
-	bottom: calc(100% + 6px);
-}
-
-.pager > [data-tip]:first-child::after {
-	left: 0;
-	transform: none;
-}
-
-.pager > [data-tip]:last-child::after {
-	left: auto;
 	right: 0;
+	bottom: calc(100% + 6px);
+	left: auto;
 	transform: none;
 }
 
@@ -3796,11 +3941,6 @@ mark {
 	font-size: 12px;
 	line-height: 16px;
 	color: var(--t3);
-}
-
-.pager button:disabled {
-	opacity: 0.35;
-	pointer-events: none;
 }
 
 .page-picture {
@@ -5344,6 +5484,10 @@ button.page-tile:hover {
 	border-bottom: 0;
 }
 
+.reader .source-name:has(.page-box) {
+	flex-basis: 128px;
+}
+
 .reader .source-scroll {
 	padding: 0 24px 24px;
 }
@@ -5356,14 +5500,9 @@ button.page-tile:hover {
 	margin: 0;
 }
 
-.reader .picture-note,
-.reader .note-room {
+.reader .picture-note {
 	margin: 6px 0 0;
 	font-size: 11.5px;
-}
-
-.reader .note-room {
-	visibility: hidden;
 }
 
 .picture-wait {
@@ -5409,10 +5548,11 @@ button.page-tile:hover {
 	}
 
 	/* Not before the window has seen the new width: what is being typed in must not lose the cursor. */
-	.app[data-tight="true"][data-panel="open"] > .main > :not(.head, .banner) {
+	.app[data-tight="true"][data-panel="open"] > .main > :not(.head, .banner, .adding) {
 		visibility: hidden;
 	}
 
+	.main > .adding,
 	.main > .banner {
 		anchor-name: --notice;
 	}

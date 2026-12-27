@@ -50,6 +50,12 @@ export type ImportView = { shown: "done"; className: string; files: ImportedFile
 export interface LeftImport {
 	className: string;
 	files: string[];
+	waiting?: { className: string; files: string[] }[];
+}
+
+export interface WaitingFiles {
+	className: string;
+	paths: string[];
 }
 
 export type RenamedView = { shown: "renamed"; name: string } | Trouble;
@@ -305,14 +311,16 @@ export interface ReviewScope {
 }
 
 export type ReviewStartView =
-	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null }
+	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null; again?: true }
 	| Trouble;
 
 export type ReviewMoreView =
-	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null }
+	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null; again?: true }
 	| Trouble;
 
 export type ReviewOutcome = "remembered" | "missed";
+
+export type ReviewWork = "start" | "more" | "check";
 
 export type ReviewResultView =
 	| {
@@ -382,7 +390,19 @@ export type Command =
 
 export type Drafts = Readonly<Record<string, string>>;
 
-export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] }>>;
+export interface KeptGuide {
+	shown: GuideTurn[];
+	step: GuideHint;
+	files?: string[];
+	fromAnswer: boolean;
+	followUp: boolean;
+	how: "choose" | "write";
+	typed: string;
+	box: string;
+	triedUnchecked?: true;
+}
+
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] } | { words: string; guide: KeptGuide }>>;
 
 export interface KeptQuestion {
 	className: string;
@@ -427,6 +447,7 @@ export interface TutorBridge {
 	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
+	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;
@@ -449,7 +470,7 @@ export interface TutorBridge {
 	startReview: (className: string, scope: ReviewScope | null) => Promise<ReviewStartView>;
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;
 	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
-	stopCheck: (className: string) => Promise<void>;
+	stopReview: (className: string, work: ReviewWork) => Promise<void>;
 	stopCheckAnswer: (className: string, conversation: number, reply: number) => Promise<void>;
 	stopAddReview: (className: string, passageId: string) => Promise<void>;
 	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;

@@ -31,6 +31,7 @@ flowchart LR
   I --> L[("Library file<br/>one SQLite file")]
   S --> L
   R --> L
+  R --> C
   G --> C["Claude link<br/>src/gct/providers"]
   T --> I
   T --> G
@@ -157,17 +158,19 @@ flowchart TD
   mid-answer does not lose the question.
 - **Words typed in the message box but not sent**, and which files were picked for them, are kept in `drafts.json` in the same folder, for each
   class of each library, readable only by the person's account, until they are sent or erased or their
-  class is deleted. They are nowhere else and leave the Mac only when the person sends them.
+  class is deleted. A Guide me under way is kept there too, with its hints and tries, until it ends, is stopped or its chat or class is
+  deleted. They are nowhere else and leave the Mac only when the person sends them.
 - **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
   stand-in model is free, local and sends nothing.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
     passages chosen for it, each with its file name and page or slide number.
-  - A follow-up also sends the earlier questions and answers, with the steps of any worked example or
-    practice problem among them. Guide me also sends the earlier hints and the person's replies.
+  - A follow-up also sends the chat's last five questions and answers, with the steps of any worked
+    example or practice problem among them. Guide me also sends the earlier hints and the person's
+    replies.
   - Writing a review question sends a passage, before the person has typed an answer. A review does
     this each time it needs a new question, and so does Add to Review.
-  - Starting Guide me with a typed question inside a chat also sends that chat's earlier questions
-    and answers, the same ones a follow-up sends.
+  - Starting Guide me with a typed question inside a chat also sends the same five questions and
+    answers a follow-up sends.
   - Checking a typed answer sends it with the question, the answer it expects and the passage behind
     it in a review, or with the problem and its answer under a worked example or practice problem.
 - **Never in the repository:** a real library, its course files, or any `.env` file. The repository

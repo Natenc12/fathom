@@ -44,6 +44,7 @@ def _draw(library: Library, document_id: str, filename: str, pages: list[int]) -
         pages,
         wanted,
         _stop.get(),
+        lambda: library.words_of_pages(document_id),
     )
 
 

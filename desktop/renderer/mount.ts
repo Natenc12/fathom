@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, unfinished } from "./workspace.ts";
+import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -77,6 +77,7 @@ interface PageElement {
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
+	computedStyleMap?: () => { get: (property: string) => { toString: () => string } | undefined };
 	setPointerCapture?: (pointerId: number) => void;
 	getAnimations?: (options?: { subtree: boolean }) => { readonly finished: Promise<unknown> }[];
 	append: (...children: (PageElement | PageText)[]) => void;
@@ -103,7 +104,7 @@ interface PageQuery {
 interface PageDocument {
 	readonly activeElement: PageElement | null;
 	readonly body?: PageElement | null;
-	readonly defaultView?: { matchMedia?: (query: string) => PageQuery; requestAnimationFrame?: (run: () => void) => unknown } | null;
+	readonly defaultView?: { matchMedia?: (query: string) => PageQuery; requestAnimationFrame?: (run: () => void) => unknown; innerHeight?: number; getComputedStyle?: (element: PageElement) => { top: string; bottom: string } } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
@@ -155,7 +156,7 @@ function escEnds({ review: { session } }: Workspace): boolean {
 }
 
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
+	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit && next.toast === now.toast && next.earlier === now.earlier) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
 }
 
 interface Around {
@@ -272,10 +273,28 @@ function followMessageBox(root: PageRoot): void {
 
 const roomKept = new WeakMap<object, { newest: number; all: number }>();
 
+function roomFor(root: PageRoot): number {
+	const list = root.querySelector(".toasts");
+	const style = list === null ? undefined : root.ownerDocument.defaultView?.getComputedStyle?.(list);
+	const [top, bottom] = [Number.parseFloat(style?.top ?? ""), Number.parseFloat(style?.bottom ?? "")];
+	const free = (root.ownerDocument.defaultView?.innerHeight ?? 0) - top - bottom - 29;
+	return Number.isNaN(free) ? Infinity : free;
+}
+
 function keepRoomForNotices(root: PageRoot): void {
-	const heights = [...root.querySelectorAll(".toast")].map((each) => each.getBoundingClientRect?.().height ?? 0);
+	const notices = [...root.querySelectorAll(".toast")];
+	const heights = notices.map((each) => each.getBoundingClientRect?.().height ?? 0);
 	const newest = heights[0] ?? 0;
-	const all = Math.max(0, Math.min(heights.reduce((sum, each) => sum + each + 6, -6), 162));
+	const ends = heights.map((_, at) => heights.slice(0, at + 1).reduce((sum, each) => sum + each + 6, -6));
+	const whole = Math.max(1, ends.filter((end) => end <= Math.min(162, roomFor(root))).length);
+	const all = ends[whole - 1] ?? 0;
+	for (const [at, each] of notices.entries()) {
+		if (at === whole - 1) {
+			each.setAttribute("data-highest", "true");
+		} else {
+			each.removeAttribute("data-highest");
+		}
+	}
 	const kept = roomKept.get(root) ?? { newest: 0, all: 0 };
 	const less = Math.max(kept.newest - newest, kept.all - all) + (newest === 0 ? 24 : 0);
 	const wouldMove = (page: PageElement): boolean => (page.scrollTop ?? 0) > 0 && (page.scrollHeight ?? 0) - (page.clientHeight ?? 0) - (page.scrollTop ?? 0) < less;
@@ -285,7 +304,7 @@ function keepRoomForNotices(root: PageRoot): void {
 		return;
 	}
 	roomKept.set(root, room);
-	root.setAttribute("style", `--newest-notice: ${String(newest)}px; --room-for-newest: ${String(room.newest)}px; --room-for-all: ${String(room.all)}px`);
+	root.setAttribute("style", `--newest-notice: ${String(newest)}px; --room-for-newest: ${String(room.newest)}px; --room-for-all: ${String(room.all)}px; --whole-notices: ${String(all)}px`);
 }
 
 function followNotices(root: PageRoot, now: Workspace): void {
@@ -297,7 +316,7 @@ function followNotices(root: PageRoot, now: Workspace): void {
 	if (heldByAttention(now) !== true) {
 		list.scrollTop = 0;
 	}
-	for (const each of list.querySelectorAll(".toast")) {
+	for (const each of [list, ...list.querySelectorAll(".toast")]) {
 		whenResized(each, () => {
 			keepRoomForNotices(root);
 		});
@@ -823,10 +842,25 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "topic":
 		case "sits":
 			return () => [...root.querySelectorAll(".topic-row[aria-current]")];
+		case "stopRefused":
+			return () => [...root.querySelectorAll(".stop-writing")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => [...root.querySelectorAll(before.review.session?.phase === "starting" ? ".rv-text .big-button" : ".rv-head h2")] : undefined;
 		default:
 			return undefined;
+	}
+}
+
+function standsMeanwhile(root: PageRoot, message: Message | undefined): PageElement | null {
+	switch (message?.kind) {
+		case "check":
+			return root.querySelector(`[name="answer-${String(message.reply)}"]`);
+		case "add":
+			return root.querySelector(".empty h2[tabindex]");
+		case "review":
+			return message.message.kind === "answer" ? root.querySelector('.q-card [name="answer"]') : root.querySelector(".review-session .waiting");
+		default:
+			return null;
 	}
 }
 
@@ -840,6 +874,11 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 	return at === -1 ? [] : [...places.slice(at + 1), ...places.slice(0, at).reverse()];
 }
 
+function placesAfterRow(root: PageRoot, held: PageElement | null): () => PageElement[] {
+	const others = neighbours([...root.querySelectorAll(".off-list")], held);
+	return () => [...others, ...root.querySelectorAll(".files-title h2")];
+}
+
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
 	if (!["button", "input", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
@@ -849,6 +888,79 @@ function rest(place: PageElement): void {
 	if (spot.matches?.(":focus-visible") === true) {
 		spot.scrollIntoView({ block: "nearest" });
 	}
+}
+
+function reviewArea(root: PageRoot): { page: PageElement | null; top: number; bottom: number } {
+	const page = root.querySelector(".review-screen .scroll");
+	const area = page?.getBoundingClientRect?.();
+	const padding = Number.parseFloat(page?.computedStyleMap?.().get("scroll-padding-bottom")?.toString() ?? "");
+	return { page, top: area?.top ?? 0, bottom: (area?.bottom ?? 0) - (Number.isNaN(padding) ? 0 : padding) };
+}
+
+function restInReview(root: PageRoot, place: PageElement): void {
+	const { top, bottom } = reviewArea(root);
+	const result = root.querySelector(".feedback");
+	const starts = result ?? root.querySelector(".q-card .trouble") ?? root.querySelector("#review-question");
+	place.focus({ preventScroll: true });
+	place.scrollIntoView({ block: "nearest" });
+	starts?.scrollIntoView({ block: "nearest" });
+	const [from, to] = [result?.getBoundingClientRect?.().top, place.getBoundingClientRect?.().bottom];
+	if (result !== null && from !== undefined && to !== undefined && (from < top - 1 || to > bottom + 1)) {
+		rest(result);
+		result.scrollIntoView({ block: "start" });
+	}
+}
+
+function resultShown(now: Workspace): string | undefined {
+	const { session } = now.review;
+	const covered = openOver(now).length > 0 || (now.tight && openBeside(now) !== undefined);
+	return now.tab === "review" && session?.className === now.chosen && session?.phase === "graded" && !covered ? `${String(session.ticket)}-${String(session.at)}` : undefined;
+}
+
+function keepResult(root: PageRoot): (before: Workspace) => (now: Workspace, held: PageElement | null) => void {
+	let seen: { result: string; cursor: number; top: number; height: number | undefined } | undefined;
+	const places = (): PageElement[] => [...root.querySelectorAll(".review-session :is(button, textarea, .feedback)")];
+	const see = (result: string, cursor: PageElement | null): void => {
+		const { page } = reviewArea(root);
+		const at = places().findIndex((each) => each === cursor);
+		seen = { result, cursor: at === -1 && seen?.result === result ? seen.cursor : at, top: page?.scrollTop ?? 0, height: page?.clientHeight };
+	};
+	return (before) => {
+		const was = resultShown(before);
+		if (was !== undefined && (seen?.result === was || inside(root.ownerDocument.activeElement, ".review-session"))) {
+			see(was, root.ownerDocument.activeElement);
+		}
+		return (now, held) => {
+			const lands = root.ownerDocument.activeElement;
+			const is = resultShown(now);
+			if (lands === null || lands === held || !inside(lands, ".review-session")) {
+				return;
+			}
+			if (is !== undefined && seen?.result === is) {
+				const { page } = reviewArea(root);
+				const { cursor, top: left, height } = seen;
+				const place = places()[cursor] ?? lands;
+				if (place.matches?.(".feedback") === true) {
+					place.setAttribute("tabindex", "-1");
+				}
+				place.focus({ preventScroll: true });
+				if (page !== null) {
+					page.scrollTop = left;
+				}
+				if (page?.clientHeight !== height) {
+					place.scrollIntoView({ block: "nearest" });
+				}
+				return;
+			}
+			const next = is === undefined ? lands : root.querySelector(".review-session [data-autofocus]");
+			if (next !== null && inside(next, "[data-autofocus], [data-sign-in]")) {
+				restInReview(root, next);
+			}
+			if (is !== undefined) {
+				see(is, root.ownerDocument.activeElement);
+			}
+		};
+	};
 }
 
 function restOnTopicTitle(root: PageRoot): void {
@@ -981,7 +1093,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			return;
 		}
 		case "command": {
-			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
+			const opens = message.command === "search" || message.command === "new-class" || message.command === "back" || (now.making && now.chosen === undefined);
 			if (opens) {
 				focusWhatOpened(message.command === "back");
 			} else if (message.command !== "add-files") {
@@ -1096,7 +1208,7 @@ function opensGuide(before: Workspace, now: Workspace): boolean {
 function questionHere(before: Workspace, now: Workspace): Workspace["asking"] {
 	const question = now.asking ?? before.asking;
 	const guideShown = question?.guide === undefined || [before, now].some((each) => guideHere(each, question.className)?.id === question.guide);
-	return question?.className === now.chosen && guideShown ? question : undefined;
+	return question?.className === now.chosen && question?.away === undefined && guideShown ? question : undefined;
 }
 
 function followQuestion(root: PageRoot, before: Workspace, now: Workspace, reading: boolean): void {
@@ -1234,6 +1346,14 @@ function guidePlace(now: Workspace, id: number): string | undefined {
 	return guide && askPlace(guide.className, guide.conversation ?? -(guide.newChat ?? 0));
 }
 
+function answeredPlace(before: Workspace, message: Message | undefined, now: Workspace, { className, guide, away }: NonNullable<Workspace["asking"]>): string | undefined {
+	if (guide !== undefined) {
+		return guidePlace(before, guide);
+	}
+	const saved = message?.kind === "asked" && message.view.shown === "answered" ? message.view.conversation : undefined;
+	return away === undefined ? chatPlace(now, className) : askPlace(className, saved ?? away.conversation ?? -(away.newChat ?? 0));
+}
+
 function askPlace(className: string, conversation: number | undefined): string {
 	return `ask\u0000${className}\u0000${String(conversation)}`;
 }
@@ -1252,16 +1372,9 @@ function placeOf(now: Workspace): string | undefined {
 }
 
 function startAtPageTop(root: PageRoot, { reading: was }: Workspace, { reading: is }: Workspace, message: Message | undefined): void {
-	if (message?.kind === "open" || message?.kind === "showPage") {
-		root.querySelector(".source-body")?.scrollIntoView({ block: "start" });
-		return;
-	}
-	const label = root.querySelector(".source-body .reader-label");
-	const area = root.querySelector(".source-scroll");
-	const topOf = (each: PageElement): number => each.getBoundingClientRect?.().top ?? 0;
 	const turned = was?.source !== undefined && was.source === is?.source && was.page !== is.page;
-	if (turned && label !== null && area !== null && topOf(label) < topOf(area)) {
-		label.scrollIntoView({ block: "start" });
+	if (turned || message?.kind === "open" || message?.kind === "showPage") {
+		root.querySelector(".source-body")?.scrollIntoView({ block: "start" });
 	}
 }
 
@@ -1348,7 +1461,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			const reading = tops.findLastIndex((top) => top <= leaving);
 			left.set(from, { message: reading, past: leaving - (tops[reading] ?? 0) });
 		}
-		const answeredIn = answered && (answered.guide === undefined ? chatPlace(now, answered.className) : guidePlace(before, answered.guide));
+		const answeredIn = answered && answeredPlace(before, message, now, answered);
 		if (answered !== undefined && answeredIn !== undefined && answeredIn !== to) {
 			unseen.set(answeredIn, answered);
 		}
@@ -1512,13 +1625,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
 	let owed: PageElement | undefined;
-	let waitsInBox: { box: PageElement; from: PageElement } | undefined;
+	let waitsInBox: { box: PageElement; from: PageElement; forFiles: boolean } | undefined;
 	let places: (() => PageElement[]) | undefined;
 	let landedOn: PageElement | null = null;
 	const typedSince = new WeakMap<object, Map<number, string[]>>();
+	let typedElsewhere: { from: Workspace; field: PageElement; typed: Map<number, string[]> } | undefined;
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
+	let stopJustGone: PageElement | undefined;
+	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
@@ -1526,6 +1642,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let pressedByKey = false;
 	const leavePlace = keepPlaces(root);
 	const leaveAnswer = keepAnswerFields(root);
+	const leaveResult = keepResult(root);
 	const reader = followReader(root);
 	let wasReading = false;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
@@ -1553,22 +1670,25 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			const held = page.activeElement;
 			const hadBox = questionField() !== null;
-			if (!onSignIn && (message?.kind === "signIn" || message?.kind === "status") && inside(held, signInButtons)) {
+			if (!onSignIn && (message?.kind === "signIn" || message?.kind === "status" || message?.kind === "signInEnded") && inside(held, signInButtons)) {
 				onSignIn = true;
 				signInCard = held?.closest?.(".reply") ?? null;
 			}
 			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
 				waitsInReview = inside(held, ".review-screen");
 			}
+			const stopHeld = [held, owed].find((each) => inside(each ?? null, ".stop-check, .stop-writing") || (message?.kind !== "stopAsk" && inside(each ?? null, ".stop-answer:not(:disabled)"))) ?? undefined;
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
+			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
+			const quoted = held !== null && inside(held, ".quote-actions") ? pageArea(held) : null;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			const returnToPlace = leavePlace(before, now, message);
 			const returnToAnswer = leaveAnswer(before, now, message);
+			const returnToResult = leaveResult(before);
 			wasReading = reader.reading();
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			forgetReplacedWords();
@@ -1627,17 +1747,21 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const phase = before.review.session?.phase;
 			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && before.review.session?.ticket === now.review.session?.ticket && phase !== now.review.session?.phase;
 			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
-				const current = cursor();
+				const current = cursor() === waitsOn ? null : cursor();
 				if (current === null ? waitsInReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
 					const session = root.querySelector(".review-session");
 					((current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]"))?.focus({ preventScroll: true });
 				}
 			}
 			land();
+			const stop = [held, owed].find((each) => each?.isConnected === false && nodeOf(each)?.click?.kind === "stop");
+			if (stop !== undefined && stop === owed) {
+				owed = undefined;
+			}
 			if (now.tight && cursor() === null && openOver(now).length === 0 && (inside(held, ".sidebar") || inside(cameFrom, ".sidebar"))) {
 				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
 			}
-			for (const place of leavesBox ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
+			for (const place of leavesBox || stop !== undefined ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
 				if (cursor() === null && place !== null) {
 					rest(place);
 				}
@@ -1660,7 +1784,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			} else if (held !== null && held === page.activeElement && held.getAttribute("disabled") !== null) {
 				owed = held;
 			}
-			if (waitsInBox !== undefined && (message?.kind === "guided" || waitsInBox.from.getAttribute("disabled") === null || !waitsInBox.from.isConnected)) {
+			if (waitsInBox !== undefined && (message?.kind === "guided" || (waitsInBox.from.getAttribute("disabled") === null && !(waitsInBox.forFiles && addedStillComing(now))) || !waitsInBox.from.isConnected)) {
 				const { box, from } = waitsInBox;
 				waitsInBox = undefined;
 				if (page.activeElement === box && box.selectionStart === box.selectionEnd && page.getSelection?.()?.isCollapsed !== false) {
@@ -1668,23 +1792,43 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			const stepAsked = now.asking?.guide !== undefined && before.asking === undefined;
-			const filesAsked = message?.kind === "addHere" && unfinished(now) && !unfinished(before);
+			const filesAsked = message?.kind === "addHere" && now.choosing !== undefined && before.choosing === undefined;
 			const box = questionField();
 			if ((stepAsked || filesAsked) && held !== null && box !== null && (cursor() === null || cursor()?.getAttribute("disabled") !== null)) {
 				owed = undefined;
 				box.focus({ preventScroll: true });
-				waitsInBox = { box, from: held };
+				waitsInBox = { box, from: held, forFiles: filesAsked };
 			}
-			if (cursor() === null && inside(held, ".stop-answer")) {
-				questionField()?.focus({ preventScroll: true });
+			if (cursor() === null && quoted?.isConnected === true) {
+				quoted.focus({ preventScroll: true });
+			}
+			const meanwhile = cursor() === null || cursor()?.getAttribute("disabled") !== null ? standsMeanwhile(root, message) : null;
+			if (meanwhile !== null && openOver(now).length === 0) {
+				owed = undefined;
+				rest(meanwhile);
+				waitsOn = meanwhile;
+				waitsInReview = inside(meanwhile, ".review-screen");
+			}
+			if ((message?.kind === "chose" || message?.kind === "chooserFailed") && cursor()?.matches?.(".empty h2") === true) {
+				root.querySelector(".add-files")?.focus({ preventScroll: true });
+			}
+			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
+				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
+			}
+			if (stopHeld !== undefined && (!stopHeld.isConnected || (stopHeld === held && page.activeElement !== held))) {
+				stopJustGone = stopHeld;
+				later(clock, unsteadyDoubleClick.ms, () => {
+					stopJustGone = stopJustGone === stopHeld ? undefined : stopJustGone;
+				});
 			}
 			returnToAnswer();
 			followQuestion(root, before, now, wasReading);
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
+			returnToResult(now, held);
 			keepPickedInSight(root, before, now);
 			startAtPageTop(root, before, now, message);
 		};
@@ -1816,7 +1960,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const draft = boxOf(now, now.chosen);
 			const wordsStay = previous.chosen === now.chosen && draft !== "" && field?.value === draft;
 			if (field !== null && !stays && !wordsStay) {
+				const typed = typedSince.get(field);
 				typedSince.delete(field);
+				typedElsewhere = field.value !== draft ? undefined : typed === undefined ? typedElsewhere : { from: previous, field, typed };
+				if (typedElsewhere?.field === field && sameBox(typedElsewhere.from, now)) {
+					typedSince.set(field, typedElsewhere.typed);
+				}
 			}
 			if (field !== null && field.value !== draft && (!stays || field.value === before)) {
 				field.value = draft;
@@ -1891,10 +2040,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		const { value } = field;
 		const since = typedSince.get(field);
+		if (event.inputType === "historyRedo" && since?.get(sinceFathomWrote)?.at(-1) !== value) {
+			event.preventDefault();
+			return;
+		}
 		typedSince.set(field, new Map([sinceFathomWrote, ...noticesOf(now).map(({ id }) => id)].map((id) => [id, since?.get(id) ?? [value]])));
 	});
 	root.addEventListener("input", (event) => {
 		waitsInBox = undefined;
+		stopJustGone = undefined;
+		typedElsewhere = undefined;
 		const field = event.target as PageElement | null;
 		const { value } = field ?? {};
 		if (field === null || value === undefined) {
@@ -1912,6 +2067,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	}, true);
 	root.addEventListener("keydown", (event) => {
+		if (event.key !== "Enter") {
+			stopJustGone = undefined;
+		} else if (stopJustGone !== undefined) {
+			event.preventDefault();
+			event.stopPropagation?.();
+			return;
+		}
 		if (event.repeat !== true && event.target === waitsInBox?.box) {
 			waitsInBox = undefined;
 		}

@@ -1133,15 +1133,13 @@ class Library:
         with self._reading("The files could not be listed"):
             rows = self._connection.execute(
                 "SELECT documents.class_id, documents.id, documents.filename, "
-                "documents.page_count, pages.text, document_added.added_at "
+                "documents.page_count, ifnull(pages.text, ''), document_added.added_at "
                 "FROM documents LEFT JOIN pages ON pages.document_id = documents.id "
                 "AND pages.page_or_slide = 1 "
                 "LEFT JOIN document_added ON document_added.document_id = documents.id "
                 f"ORDER BY documents.class_id, {_FILE_ORDER}"
             )
             for class_id, document_id, filename, count, text, added in rows:
-                if text is None:
-                    raise UnknownDocumentError(FILE_GONE)
                 covers.setdefault(class_id, []).append(
                     DocumentCover(
                         document_id,
@@ -1436,6 +1434,13 @@ class Library:
             ).fetchall()
         return [WantedPassage(*row) for row in rows]
 
+    def words_of_pages(self, document_id: str) -> dict[int, str]:
+        with self._reading("The words of the pages could not be read"):
+            rows = self._connection.execute(
+                "SELECT page_or_slide, text FROM pages WHERE document_id = ?", (document_id,)
+            ).fetchall()
+        return dict(rows)
+
     def save_pictures(
         self,
         document_id: str,
@@ -1537,6 +1542,20 @@ class Library:
                 "WHERE documents.class_id = ? AND passage_vectors.passage_id IS NULL "
                 f"AND {schema.CURRENT} ORDER BY passages.id",
                 (model, 4 * dimensions, class_id),
+            ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    def some_unprepared_passages(
+        self, model: str, dimensions: int, limit: int
+    ) -> list[tuple[int, str]]:
+        with self._reading("The passages could not be read"):
+            rows = self._connection.execute(
+                "SELECT passages.id, passages.text FROM passages "
+                "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
+                "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
+                "WHERE passage_vectors.passage_id IS NULL "
+                f"AND {schema.CURRENT} ORDER BY passages.id LIMIT ?",
+                (model, 4 * dimensions, limit),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
 
