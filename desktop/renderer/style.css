@@ -79,6 +79,10 @@
 	.working::before {
 		animation: none !important;
 	}
+	.sources-line .icon,
+	.partly-line .icon {
+		transition: none !important;
+	}
 }
 
 * {
@@ -2049,7 +2053,7 @@ kbd {
 	font-style: italic;
 }
 
-.box:has(.ghost) textarea::placeholder {
+.box textarea[data-suggests]::placeholder {
 	color: transparent;
 }
 
@@ -2173,6 +2177,30 @@ kbd {
 	background: var(--s2);
 	color: var(--t2);
 	font-size: 12.5px;
+}
+
+/* In a low window the picked files stand in one row that scrolls sideways, and the answer keeps the lines they took. A
+   name leaves room for the start of the next one, which shows that there are more. */
+@media (height < 620px) {
+	.aims {
+		flex-wrap: nowrap;
+		overflow: auto hidden;
+		overscroll-behavior: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--ln-strong) transparent;
+	}
+
+	.aim {
+		flex: none;
+	}
+
+	.aim:not(:only-child) {
+		max-width: calc(100% - 28px);
+	}
+
+	.begin .aims:has(> :nth-child(2)) + .field textarea {
+		max-height: 160px;
+	}
 }
 
 .aim:focus-visible {
@@ -2857,7 +2885,7 @@ kbd {
 }
 
 .file-card:hover .cover-page {
-	transform: translateY(-3px);
+	transform: translateY(var(--lift));
 }
 
 .cover-heading {
@@ -4017,6 +4045,11 @@ mark {
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
+}
+
+/* A change to one row, or to the topic beside it, leaves the rest of a long list alone. */
+.map-screen .scroll {
+	contain: strict;
 }
 
 .outline {

@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected } from "./workspace.ts";
+import { aimedFiles, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -1306,6 +1306,44 @@ test("not answered: the import status shows under the refusal whose button was p
 	const finished = run(importing, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress })), { kind: "imported", view: given.mixedImportDone }).workspace;
 	assert.match(texts(articles(finished)[0] ?? older), /1 of 2 files added\./);
 	assert.doesNotMatch(texts(articles(finished)[2] ?? newer), /files added/);
+});
+
+test("not answered: the import status shows only in the chat it was started in, not where the same question was refused in another chat", () => {
+	const paths = ["/Users/student/Course files/rivers-lab.pdf"];
+	const loadedChat = (now: Workspace, conversation: number): Workspace => {
+		const opened = run(now, { kind: "chat", className: given.hydrology, conversation });
+		return run(opened.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opened.requests), view: { shown: "conversation", className: given.hydrology, conversation, replies: [given.refusal] } }).workspace;
+	};
+	for (const [from, to] of [[4, 1], [1, 4]] as const) {
+		const picking = run(loadedChat(inHydrology, from), { kind: "addHere", reply: 0, question: given.refusal.question }).workspace;
+		const adding = run(picking, { kind: "chose", paths }).workspace;
+		const done = run(adding, { kind: "imported", view: given.mixedImportDone }).workspace;
+		for (const [now, line] of [[picking, /Choose PDF or PowerPoint files/], [adding, /Adding files/], [done, /files? added/]] as const) {
+			assert.match(texts(view(now)), line);
+			const elsewhere = loadedChat(now, to);
+			assert.match(texts(view(elsewhere)), /Not answered/);
+			assert.doesNotMatch(texts(only(withClass(view(elsewhere), "replies"))), line);
+			assert.match(texts(only(withClass(view(loadedChat(elsewhere, from)), "replies"))), line, "it is there again back in its own chat");
+		}
+	}
+});
+
+test("not answered: the import status stays under a refusal that could not be saved when the chat's next answer is saved", () => {
+	const unsaved = run(inHydrology, { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.refusal, message: "Not saved." } }).workspace;
+	const adding = run(unsaved, { kind: "addHere", reply: 0, question: given.refusal.question }, { kind: "chose", paths: ["/Users/student/Course files/rivers-lab.pdf"] }).workspace;
+	const answeredNext = run(adding, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.match(texts(only(withClass(view(answeredNext), "replies"))), /Adding files/);
+});
+
+test("not answered: with two new chats whose refusals of the same question were not saved, the import status shows only in the one it was started in", () => {
+	const refusedUnsaved: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.refusal, message: "Not saved." } };
+	const adding = run(inHydrology, refusedUnsaved, { kind: "addHere", reply: 0, question: given.refusal.question }, { kind: "chose", paths: ["/Users/student/Course files/rivers-lab.pdf"] }).workspace;
+	assert.match(texts(only(withClass(view(adding), "replies"))), /Adding files/);
+	const second = run(adding, { kind: "fresh" }, refusedUnsaved).workspace;
+	assert.match(texts(only(withClass(view(second), "replies"))), /Not answered/);
+	assert.doesNotMatch(texts(only(withClass(view(second), "replies"))), /Adding files/);
+	const saved = run(second, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.doesNotMatch(texts(only(withClass(view(saved), "replies"))), /Adding files/, "also once that chat is saved");
 });
 
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
@@ -4591,10 +4629,13 @@ test("voice input (brief): leaving the question box for another tab, Home or Sea
 
 test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
 	const box = (now: Workspace): Node => only(withClass(view(now), "box"));
+	const hidesItsPlaceholder = (now: Workspace): boolean => only(nodes(box(now), (each) => each.tag === "textarea")).attrs["data-suggests"] === "true";
 	assert.equal(withClass(box(inHydrology), "ghost").length, 1);
+	assert.equal(hidesItsPlaceholder(inHydrology), true, "or the placeholder shows through the suggestion");
 
 	const now = listening();
 	assert.deepEqual(withClass(box(now), "ghost"), []);
+	assert.equal(hidesItsPlaceholder(now), false);
 	assert.equal(only(withClass(box(now), "hear")).tag, "span");
 	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening");
 	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
@@ -8169,6 +8210,39 @@ test("quit while Claude answered: words typed while it was being answered stay i
 	assert.equal(inBox(same), "What is base flow?");
 });
 
+test("quit with an unsent question: its picked files come back with the words, but for one deleted since, and stay its own beside a question Fathom was closed on", () => {
+	const typed = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "aim", className: given.hydrology, id: slidesId }, { kind: "draft", question: "And quick flow?" }).workspace;
+	const next = { ...loaded, ...fromKept(draftsToKeep(typed)) };
+	const sentWith = (now: Workspace): Request[] => ask(now, inBox(now)).requests;
+	const asked = { call: "ask", className: given.hydrology, question: "And quick flow?", conversation: null };
+	assert.deepEqual(sentWith(pick(next, given.hydrology).workspace), [{ ...asked, files: [notesId, slidesId] }]);
+
+	assert.ok(loaded.classes?.shown === "classes");
+	const classes = loaded.classes.classes.map((each) => ({ ...each, files: each.files.filter((file) => file.id !== slidesId).map((file) => (file.id === notesId ? { ...file, filename: "stream-notes.pdf" } : file)) }));
+	const changed = pick(run(next, { kind: "classes", view: { shown: "classes", classes } }).workspace, given.hydrology).workspace;
+	assert.deepEqual(aimedFiles(changed, given.hydrology).map((file) => file.filename), ["stream-notes.pdf"]);
+	assert.deepEqual(sentWith(changed), [{ ...asked, files: [notesId] }]);
+
+	const beside = broughtBack({ ...leftByQuit, files: [] }, next).workspace;
+	assert.deepEqual(aimedFiles(beside, given.hydrology).map((file) => file.id), [notesId, slidesId], "the box holds other words than the question on the card");
+	const nonePicked = { ...loaded, ...fromKept({ [given.hydrology]: { words: leftByQuit.question, files: [] } }) };
+	assert.deepEqual(aimedFiles(broughtBack({ ...leftByQuit, files: ["watershed-notes.pdf"] }, nonePicked).workspace, given.hydrology), [], "a file taken off the question before the quit stays off");
+	const earlier = { ...loaded, ...fromKept({ [given.hydrology]: leftByQuit.question }) };
+	assert.deepEqual(aimedFiles(broughtBack({ ...leftByQuit, files: ["watershed-notes.pdf"] }, earlier).workspace, given.hydrology).map((file) => file.id), [notesId], "words an earlier Fathom kept have no picks of their own");
+});
+
+test("quit with a try half typed in a guide: the try, the class's own unsent words and the picked files all come back", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "guide" }).workspace;
+	const guided = run(ask(picked, "What is base flow?").workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	for (const typing of [{ kind: "draft", question: "It seeps" }, { kind: "guideTyped", text: "It seeps" }] satisfies Message[]) {
+		const kept = draftsToKeep(run({ ...guided, drafts: { [given.hydrology]: "And quick flow?" } }, typing).workspace);
+		assert.deepEqual(kept, { [given.hydrology]: { words: "And quick flow?\nIt seeps", files: [notesId] } });
+		const next = pick({ ...loaded, ...fromKept(kept) }, given.hydrology).workspace;
+		assert.equal(inBox(next), "And quick flow?\nIt seeps");
+		assert.deepEqual(aimedFiles(next, given.hydrology).map((file) => file.id), [notesId]);
+	}
+});
+
 test("quit while Claude answered: a question edited in the box comes back once at the next start, as edited, with its mode and picked files", () => {
 	const kept: KeptQuestion = { ...leftByQuit, conversation: 1, mode: "example", files: ["watershed-notes.pdf"] };
 	const restarted = (before: Workspace): { workspace: Workspace; requests: Request[] } => {
@@ -8315,6 +8389,39 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 	const twins = listed.map((each) => ({ ...each, files: each.files.map((file) => (file.id === "d-52b7" ? { ...file, filename: "watershed-notes.pdf" } : file)) }));
 	const elsewhere = run(back, { kind: "classes", view: { shown: "classes", classes: twins } }, { kind: "renamed-file", className: given.cellBiology, id: "d-52b7", view: { shown: "renamed", name: "cells.pdf" } }).workspace;
 	assert.deepEqual(unanswered(elsewhere)?.files, files, "a file with the same name was renamed in another class");
+});
+
+test("picking a topic on the Map draws again only the files whose marked topic changed, and a changed file or link is always drawn", () => {
+	const { hydrologyMap } = given;
+	assert.equal(hydrologyMap.shown, "map");
+	const [notes, groundwater] = hydrologyMap.files;
+	assert.ok(notes && groundwater);
+	const files: MapFile[] = [notes, groundwater, { ...notes, filename: "third.pdf", topics: notes.topics.map((topic) => ({ ...topic, id: `third-${topic.id}` })) }];
+	const mapped = (map: typeof hydrologyMap): Workspace => run(inHydrology, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 1, view: map }).workspace;
+	const drawn = (now: Workspace): Node[] => withClass(view(now), "outline-file");
+	const marked = (now: Workspace, mark = "aria-current"): string[] => withClass(view(now), "topic-row").filter((row) => row.attrs[mark] === "true").map((row) => row.attrs["aria-label"] ?? "");
+	const linked = (now: Workspace): number => withClass(view(now), "link-mark").length;
+
+	const first = mapped({ ...hydrologyMap, files });
+	const picked = run(first, { kind: "topic", id: "1-1" }).workspace;
+	assert.deepEqual(marked(first), ["Watershed basics, pages 1\u20134"]);
+	assert.deepEqual(marked(picked), ["Base flow, slides 7\u201312, linked to another file"]);
+	const [before, after] = [drawn(first), drawn(picked)];
+	assert.deepEqual(before.map((file, at) => file === after[at]), [false, false, true]);
+
+	const shut = run(picked, { kind: "topic-shut" }).workspace;
+	assert.deepEqual([marked(shut), marked(shut, "data-return").length], [[], 1], "a shut topic is marked to return to");
+	assert.equal(linked(first), 2);
+	assert.equal(linked(mapped({ ...hydrologyMap, files, links: [] })), 0, "the same files with no links");
+	assert.equal(linked(first), 2);
+	const asked = mapped({ ...hydrologyMap, files: files.map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, questions: 1 })) })) });
+	assert.ok(withClass(view(asked), "outline-file").every((file) => withClass(file, "topic-dot").every((dot) => dot.attrs["data-state"] === "asked")), "new counts are shown");
+});
+
+test("no rule styles a placeholder through :has, which makes Chrome style the whole window again at every change", () => {
+	const selectors = [...styles.replaceAll(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)].flatMap(([, list = ""]) => list.split(/,(?![^(]*\))/)).map((each) => each.trim());
+	assert.ok(selectors.some((each) => each.includes(":has(")), "the rules are read");
+	assert.deepEqual(selectors.filter((each) => /:has\(.*::placeholder/.test(each)), []);
 });
 
 test("a Hebrew or Arabic name inside one of Fathom's sentences is kept apart, so that it cannot reorder the words around it, and an English one is left as it is", () => {
