@@ -5668,6 +5668,35 @@ test("in Search a file picked with the arrows, or held under the mouse, is never
 	});
 });
 
+test("in Search the pages of the files come in below the rows that are there, and Return opens one from Home with the cursor in it", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const rows = "[...document.querySelectorAll('#palette-results > li')]";
+		const pageRow = `${rows}.find((row) => row.querySelector(".found-place"))`;
+		const drawn = `JSON.stringify(${rows}.filter((row) => row.getAttribute("role") === "option" && !row.querySelector(".found-place")).map((row) => [row.id, row.textContent, Math.round(row.getBoundingClientRect().top)]))`;
+		await page.evaluate("void (tutor.findPages = ((find) => async (query, ...rest) => { const view = await find(query, ...rest); if (query !== '') await new Promise((go) => { window.__found = go; }); return view; })(tutor.findPages))");
+		await openSearch(page);
+		await page.type("discharge");
+		await page.waitFor("window.__found !== undefined");
+		const before = await page.evaluate<string>(drawn);
+		assert.equal(await page.evaluate(`${pageRow} === undefined`), true);
+		await page.evaluate("window.__found()");
+		await page.waitFor(pageRow);
+		assert.equal(await page.evaluate(drawn), before, "no row that was there moved");
+		assert.deepEqual(await page.evaluate(`[...${pageRow}.querySelectorAll("mark")].map((each) => each.textContent)`), ["discharge"]);
+		const name = await page.evaluate<string>(`${pageRow}.getAttribute("aria-label")`);
+		assert.match(name, /^\S+ notes, \S+\.(pdf|pptx), (page|slide) 2, /);
+		await page.key("ArrowUp", "ArrowUp", 38);
+		await page.waitFor(`${q("#palette-results [aria-selected=true]")}?.querySelector(".found-place") && ${q(".palette input")}.getAttribute("aria-activedescendant") === ${q("#palette-results [aria-selected=true]")}.id`);
+		const file = await page.evaluate<string>(`${q("#palette-results [aria-selected=true] .found-file")}.textContent`);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${q("#beside-name")}?.textContent === ${JSON.stringify(file)}`);
+		assert.equal(await page.evaluate(`${q(".source-head .page-box input")}.value`), "2");
+		assert.equal(await page.evaluate("document.querySelector('.palette') === null && document.activeElement !== document.body"), true);
+		await page.key("Escape", "Escape", 27);
+		await page.waitFor(`${q("#beside-name")} === null`);
+		assert.equal(await page.evaluate(`document.activeElement.textContent.includes(${JSON.stringify(file)})`), true, "closing it puts the cursor on its file");
+	}));
+
 test("in Search the picked row stays in sight when questions come in above it, and the list does not scroll while the mouse is held", { skip }, async (t: TestContext) => {
 	const list = q("#palette-results");
 	const picked = q("#palette-results [aria-selected=true]");

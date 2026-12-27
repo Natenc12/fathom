@@ -1994,6 +1994,16 @@ def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(star
     assert reply["error"] == UNFINISHED
 
 
+def test_the_first_class_of_a_library(start):
+    helper = start()
+    assert helper.request("add-class", name=" ")[1]["ok"] is False
+
+    first = result(helper.request("add-class", name="Hydrology")[1])
+    second = result(helper.request("add-class", name="Geology")[1])
+
+    assert (first["new_library"], second["new_library"]) == (True, False)
+
+
 def test_opening_the_app_loads_nothing_that_only_adding_or_asking_needs(library_path: Path):
     with Library(library_path) as library:
         library.create_class("Hydrology")
@@ -2042,13 +2052,3 @@ def test_a_file_whose_first_page_is_lost_hides_no_class_and_is_listed_with_a_bla
         (each["name"], [(file["filename"], file["first_page"]) for file in each["files"]])
         for each in listed
     ] == [("Geology", [("whole.pdf", "Clay slows recharge.")]), ("Hydrology", [("lost.pdf", "")])]
-
-
-def test_the_first_class_of_a_library(start):
-    helper = start()
-    assert helper.request("add-class", name=" ")[1]["ok"] is False
-
-    first = result(helper.request("add-class", name="Hydrology")[1])
-    second = result(helper.request("add-class", name="Geology")[1])
-
-    assert (first["new_library"], second["new_library"]) == (True, False)
