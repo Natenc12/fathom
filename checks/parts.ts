@@ -5,13 +5,21 @@ const redraw = "checks/window-redraw.test.ts";
 
 export const windowChecks: readonly string[] = [layout, redraw];
 
-const shares = 2;
+export const startsPrograms: readonly string[] = ["checks/run-tests.test.ts", "checks/window-browser.test.ts", "desktop/packaging/speech-build.test.ts"];
 
-export const partsOnLinux: readonly string[] = Array.from({ length: shares }, (_, before) => `redraw-${String(before + 1)}`);
+const shared = (kind: string, among: number): readonly string[] => Array.from({ length: among }, (_, before) => `${kind}-${String(before + 1)}`);
 
-export const partsOnAMac: readonly string[] = ["windows", "rest"];
+export const partsOnLinux: readonly string[] = shared("redraw", 2);
 
-export const whatOnlyAMacShows = "mac";
+export const windowPartsOnAMac: readonly string[] = shared("windows", 3);
+
+export const programs = "programs";
+
+export const redrawPartsOnAMac: readonly string[] = [...windowPartsOnAMac, programs];
+
+export const partsOnAMac: readonly string[] = [...redrawPartsOnAMac, "rest"];
+
+export const whatOnlyAMacShows = "mac ";
 
 export const alwaysOnAMac = (file: string): boolean => file.endsWith(layout);
 
@@ -19,23 +27,49 @@ export const parts: readonly string[] = [...partsOnLinux, ...partsOnAMac];
 
 export interface Part {
 	files: readonly string[];
-	share?: string;
+	shareOf: (file: string) => string;
+}
+
+function testsWithoutAWindow(root: string): string[] {
+	return ["checks", "desktop"]
+		.flatMap((folder) => globSync(`${folder}/**/*.test.ts`, { cwd: root }))
+		.filter((file) => !windowChecks.includes(file))
+		.sort();
+}
+
+export const everyTestFile = (root: string): string[] => [...windowChecks, ...testsWithoutAWindow(root)];
+
+const sideBySide = 4;
+
+const processorsThatKeepsBusy = 2;
+
+export function sharesSideBySide(file: string, idleProcessors: number, share = "1/1"): string[] {
+	if (!windowChecks.includes(file) || idleProcessors <= processorsThatKeepsBusy) {
+		return [share];
+	}
+	return Array.from({ length: sideBySide }, (_, before) => `${share},${String(before + 1)}/${String(sideBySide)}`);
 }
 
 export function partCalled(name: string, root: string): Part {
 	if (!parts.includes(name)) {
 		throw new Error(`There is no part "${name}" of the tests. The parts are ${parts.join(", ")}.`);
 	}
-	if (partsOnLinux.includes(name)) {
-		return { files: [redraw], share: `${String(partsOnLinux.indexOf(name) + 1)}/${String(shares)}` };
-	}
-	if (name === "windows") {
-		return { files: windowChecks, share: whatOnlyAMacShows };
-	}
-	return {
-		files: ["checks", "desktop"]
-			.flatMap((folder) => globSync(`${folder}/**/*.test.ts`, { cwd: root }))
-			.filter((file) => !windowChecks.includes(file))
-			.sort(),
+	const share = (among: readonly string[]): string => `${String(among.indexOf(name) + 1)}/${String(among.length)}`;
+	const onLinux = partsOnLinux.includes(name);
+	const shareOf = (file: string): string => {
+		if (!windowChecks.includes(file)) {
+			return "1/1";
+		}
+		return onLinux ? share(partsOnLinux) : `${whatOnlyAMacShows}${share(file === layout ? windowPartsOnAMac : redrawPartsOnAMac)}`;
 	};
+	if (onLinux) {
+		return { files: [redraw], shareOf };
+	}
+	if (windowPartsOnAMac.includes(name)) {
+		return { files: windowChecks, shareOf };
+	}
+	if (name === programs) {
+		return { files: [...startsPrograms, redraw], shareOf };
+	}
+	return { files: testsWithoutAWindow(root).filter((file) => !startsPrograms.includes(file)), shareOf };
 }

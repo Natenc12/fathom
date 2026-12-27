@@ -10,13 +10,14 @@ import subprocess
 import tempfile
 import threading
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from gct.providers.base import Message, TransientGenerationError
+from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
@@ -96,7 +97,8 @@ MISSING_PROGRAM = (
     "folder run `uv sync --extra claude --reinstall-package claude-agent-sdk`, then try again."
 )
 PART_MISSING = (
-    "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try again."
+    "Part of Fathom is missing, so it could not ask Claude. Put a fresh copy of Fathom on this "
+    "Mac, then try again."
 )
 NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
@@ -113,8 +115,8 @@ NO_ANSWER = "Claude finished without writing an answer."
 STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
-    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so the tutor "
-    "did not read it. This SDK version does not work with the tutor."
+    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
+    "did not read it. This SDK version does not work with Fathom."
 )
 
 _SDK_START_TIMEOUT = "Control request timeout"
@@ -264,8 +266,26 @@ class ClaudeGeneration:
         return f"claude-agent-sdk:{self._model}"
 
     def generate(self, messages: Sequence[Message]) -> str:
-        with login_overrides_removed(), ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(lambda: asyncio.run(self._ask(messages))).result()
+        answered: Future[str] = Future()
+        with login_overrides_removed():
+            asking = threading.Thread(target=self._answer, args=(messages, answered))
+            asking.start()
+            try:
+                return answered.result()
+            except BaseException:
+                asking.join()
+                raise
+
+    def _answer(self, messages: Sequence[Message], answered: Future[str]) -> None:
+        try:
+            asyncio.run(self._ask(messages, answered))
+        except BaseException as err:
+            if answered.done():
+                _log.warning(
+                    "Claude's program did not close well after its answer: %s", type(err).__name__
+                )
+            else:
+                answered.set_exception(err)
 
     def stop(self) -> None:
         with self._stopping:
@@ -286,7 +306,7 @@ class ClaudeGeneration:
             with self._stopping:
                 self._end_request = None
 
-    async def _ask(self, messages: Sequence[Message]) -> str:
+    async def _ask(self, messages: Sequence[Message], answered: Future[str]) -> None:
         try:
             import anyio
             import claude_agent_sdk as sdk
@@ -341,6 +361,9 @@ class ClaudeGeneration:
                                 result = message
                                 if not message.is_error and message.result is not None:
                                     break
+                    if result is not None and not result.is_error and result.result is not None:
+                        answered.set_result(storable(result.result))
+                        return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
@@ -364,9 +387,7 @@ class ClaudeGeneration:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
             raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
-        if result.result is None:
-            raise ClaudeError(NO_ANSWER)
-        return result.result
+        raise ClaudeError(NO_ANSWER)
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:
