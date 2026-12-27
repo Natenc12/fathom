@@ -493,8 +493,11 @@ it needs and draws what comes back.
   it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
   checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
   it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
-  the review, and stops a check that is still running. If the grade was already saved, a notice says
-  what it was and when the question comes back, and no other review in that class asks it again.
+  the review, and stops what Claude is still doing for it: checking an answer or writing the next
+  question. If the grade was already saved, a notice says what it was and when the question comes
+  back, and no other review in that class asks it again. While the first questions are being written,
+  Stop writing goes back to the start of Review. If that stop is refused, the writing is shown again
+  with its Stop writing, and a notice says so.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
   item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and

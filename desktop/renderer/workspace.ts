@@ -55,7 +55,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { addingLine, busy, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
+import { addingLine, busy, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview, writingAgain } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
@@ -529,7 +529,7 @@ export interface Workspace {
 	announcedNotice: number | undefined;
 }
 
-export type StopRequest = Extract<Request, { call: "stopAsk" | "stopCheck" | "stopCheckAnswer" | "stopImport" | "stopAddReview" }>;
+export type StopRequest = Extract<Request, { call: "stopAsk" | "stopReview" | "stopCheckAnswer" | "stopImport" | "stopAddReview" }>;
 
 export interface Step {
 	workspace: Workspace;
@@ -2435,6 +2435,13 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 		const words = `Fathom could not stop adding to Review${awayFrom(now, request.className)}. Press Stop adding to Review to try again.`;
 		return toldIn({ ...now, review: { ...now.review, adding: { ...now.review.adding, [request.passageId]: { ...under, stopping: undefined, stopRefused: words } } } }, words);
 	}
+	if (request.call === "stopReview" && request.work === "start") {
+		const className = now.review.stopped.find((each) => each.stopping === request)?.className;
+		const place = className === undefined || (now.chosen === className && now.tab === "review") ? "" : ` in ${apart(className)}`;
+		const words = `Fathom could not stop writing questions${place}. Press Stop writing to try again.`;
+		const review = writingAgain(now.review, request, words);
+		return review === undefined ? { workspace: now } : toldIn({ ...now, review }, words);
+	}
 	const checking = [now.review.session, ...now.review.aside].find((each) => each?.phase === "checking" && each.stopping === request);
 	if (checking === undefined) {
 		return { workspace: now };
@@ -2446,7 +2453,7 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 }
 
 function refusedStops(now: Workspace): string[] {
-	const checks = [now.review.session, ...now.review.aside].filter((each) => each?.phase === "checking");
+	const checks = [now.review.session, ...now.review.aside].filter((each) => each?.phase === "checking" || each?.phase === "starting");
 	const tries = Object.values(now.worked).map((each) => each.attempt);
 	return [now.asking, unfinished(now) ? now : undefined, ...checks, ...tries, ...Object.values(now.review.adding)].flatMap((work) => (work?.stopping === undefined ? (work?.stopRefused ?? []) : []));
 }
@@ -2658,6 +2665,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 			overviews: named(review.overviews),
 			session: review.session?.className === className ? undefined : review.session,
 			aside: review.aside.filter((each) => each.className !== className),
+			stopped: review.stopped.filter((each) => each.className !== className),
 		},
 		importing: now.importing?.className === className ? undefined : now.importing,
 		queue: now.queue.filter((each) => each.className !== className),
