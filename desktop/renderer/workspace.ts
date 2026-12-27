@@ -3497,8 +3497,8 @@ function forgotten(now: Workspace, className: string): Workspace {
 function withoutPages(now: Workspace, className: string, filename: string, documentId: string): Workspace {
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]) => view.file !== filename || (view.documentId !== undefined && view.documentId !== documentId)));
 	const thumbs = Object.fromEntries(Object.entries(now.thumbs).filter(([key]) => !key.startsWith(`${className}\u0000${filename}\u0000`)));
-	const settled = Object.entries(now.review.adds).filter(([, line]) => line !== addingLine);
-	const adding = Object.entries(now.review.adds).filter(([, line]) => line === addingLine);
+	const settled = Object.entries(now.review.adds).filter(([, { line }]) => line !== addingLine);
+	const adding = Object.entries(now.review.adds).filter(([, { line }]) => line === addingLine);
 	const review = settled.length === 0 ? now.review : { ...now.review, adds: Object.fromEntries(adding) };
 	return { ...now, peeks, thumbs, review };
 }
@@ -3583,6 +3583,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 		review: {
 			...changeSessions(now.review, (session) => (session.className === from ? { ...session, className: to } : session)),
 			overviews: rekey(now.review.overviews),
+			adds: Object.fromEntries(Object.entries(now.review.adds).map(([passageId, added]) => [passageId, added.className === from ? { ...added, className: to } : added])),
 		},
 		choosing: place(now.choosing),
 		importing: place(now.importing),
@@ -3629,15 +3630,16 @@ function withReplies(talk: Talk, change: (reply: SavedReply) => SavedReply): Tal
 	return { ...talk, replies: talk.replies.map((said) => ({ ...said, reply: change(said.reply) })) };
 }
 
-function renamedCitations(now: Workspace, className: string, from: string, to: string): Workspace {
+function renamedCitations(now: Workspace, className: string, id: string, from: string, to: string, shared: boolean): Workspace {
 	const { reading } = now;
+	const isIt = (view: Workspace["peeks"][string] | undefined): boolean => view?.file === from && (view.documentId === undefined ? !shared : view.documentId === id);
 	const talk = namedIn(now.talks, className);
-	const peeks = Object.fromEntries(Object.entries(now.peeks).map(([key, view]) => [key, key.startsWith(`${className}\u0000`) && view.file === from ? { ...view, file: to } : view]));
-	const named = (citation: Citation): Citation => (now.peeks[peekKey(className, citation.passageId)]?.file === from ? { ...citation, file: to } : citation);
+	const peeks = Object.fromEntries(Object.entries(now.peeks).map(([key, view]) => [key, key.startsWith(`${className}\u0000`) && isIt(view) ? { ...view, file: to } : view]));
+	const named = (citation: Citation): Citation => (isIt(now.peeks[peekKey(className, citation.passageId)]) ? { ...citation, file: to } : citation);
 	const cited = <Held extends { citations: Citation[] }>(held: Held): Held => ({ ...held, citations: held.citations.map(named) });
 	const sourceNow = ({ citation, source }: NonNullable<Workspace["reading"]>): SourceView | undefined => {
 		const peek = peeks[peekKey(className, citation.passageId)];
-		return peek?.wordsOnly === true && source?.shown === "source" ? { ...source, file: source.file === from ? to : source.file } : (peek ?? source);
+		return peek?.wordsOnly === true && source?.shown === "source" ? { ...source, file: isIt(source) ? to : source.file } : (peek ?? source);
 	};
 	return {
 		...now,
@@ -3663,7 +3665,7 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	const waiting = now.waiting?.className === className ? { ...now.waiting, files: picksRenamed(now.waiting.files) } : now.waiting;
 	const failedAsks = now.failedAsks.map((each) => (each.className === className && each.files.includes(id) ? { ...each, picked: each.picked.map((name, at) => (at === each.picked.indexOf(from) ? to : name)) } : each));
 	const shared = duplicate || listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
-	const cited = shared ? now : renamedCitations(now, className, from, to);
+	const cited = renamedCitations(now, className, id, from, to, shared);
 	const talk = namedIn(cited.talks, className);
 	const picked = ({ pickedFiles, ...reply }: SavedReply): SavedReply => (pickedFiles === undefined ? reply : { ...reply, pickedFiles: picksRenamed(pickedFiles) });
 	const talks = talk === undefined || duplicate ? cited.talks : { ...cited.talks, [className]: withReplies(talk, picked) };

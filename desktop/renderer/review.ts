@@ -56,7 +56,7 @@ export interface ReviewState {
 	aside: readonly ReviewSession[];
 	stopped: ReviewSession[];
 	ticket: number;
-	adds: Readonly<Record<string, string>>;
+	adds: Readonly<Record<string, { className: string; line: string }>>;
 	adding: Readonly<Record<string, Adding>>;
 }
 
@@ -123,6 +123,11 @@ export const tryAgainLine = "No question could be written from the pages Fathom 
 export const tryMoreLine = "No other question could be written from the pages Fathom tried this time.";
 
 export const addingLine = "Adding to Review…";
+
+export function addLineIn({ adds }: ReviewState, className: string, passageId: string): string | undefined {
+	const added = adds[passageId];
+	return added?.className === className ? added.line : undefined;
+}
 export const addedLine = "Added to Review";
 export const alreadyLine = "Already in Review";
 
@@ -525,11 +530,11 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			return { review: { ...now, session: undefined }, requests: [...(work === undefined ? [] : [{ call: "stopReview", className: session.className, work } as const]), refreshed] };
 		}
 		case "add": {
-			if (message.passageId in now.adds && now.adds[message.passageId] === addingLine) {
+			if (now.adds[message.passageId]?.line === addingLine) {
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, adds: { ...now.adds, [message.passageId]: addingLine }, adding: { ...now.adding, [message.passageId]: { className: message.className, stopping: undefined } } },
+				review: { ...now, adds: { ...now.adds, [message.passageId]: { className: message.className, line: addingLine } }, adding: { ...now.adding, [message.passageId]: { className: message.className, stopping: undefined } } },
 				requests: [{ call: "addReview", className: message.className, passageId: message.passageId }],
 			};
 		}
@@ -549,8 +554,9 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 				return { review: { ...now, adds: without(now.adds, message.passageId), adding }, requests: [] };
 			}
 			const line = view.shown === "added" ? (view.added ? addedLine : alreadyLine) : view.message;
+			const className = now.adds[message.passageId]?.className ?? (view.shown === "added" ? view.className : undefined);
 			return {
-				review: { ...now, adds: { ...now.adds, [message.passageId]: line }, adding },
+				review: { ...now, adds: className === undefined ? now.adds : { ...now.adds, [message.passageId]: { className, line } }, adding },
 				requests: view.shown === "added" ? [refreshed] : [],
 			};
 		}

@@ -453,6 +453,6 @@ def check_answer(
     return Failed(
         GrounderError(
             ERROR_KIND_PROVIDER_TRANSIENT,
-            f"the answer could not be checked after {MAX_GENERATION_ATTEMPTS} attempts",
+            "Your answer could not be checked this time. Press Check to try again.",
         )
     )

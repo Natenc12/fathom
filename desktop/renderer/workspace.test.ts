@@ -8241,6 +8241,18 @@ function withoutNotes(start: Workspace): { workspace: Workspace; requests: Reque
 	return run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } });
 }
 
+test("a renamed file has its new name in the open chat too when another class has a file of the old name, and an answer that cites the other class's file keeps that name", () => {
+	const classes = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === medieval ? { ...each, files: [...each.files, { ...fieldNotes, id: "d-other", filename: given.notesPage3.file }] } : each)) : [];
+	const both = run(loaded, { kind: "classes", view: { shown: "classes", classes } }, { kind: "pick", className: given.hydrology }, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const cites = (documentId: string): (string | undefined)[] => {
+		assert.ok(given.page3.shown === "source");
+		const seen = run(both, { kind: "peeked", view: { ...given.page3, documentId } }).workspace;
+		const renamed = run(seen, { kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: "week 1.pdf" } }).workspace;
+		return [renamed.talks[given.hydrology]?.replies[0]?.reply.citations.find((each) => each.passageId === given.notesPage3.passageId)?.file];
+	};
+	assert.deepEqual([cites(notesId), cites("d-other")], [["week 1.pdf"], [given.notesPage3.file]]);
+});
+
 test("an answer that cited a deleted file keeps that file's name, in its open source too, when a new file of the same name is renamed", () => {
 	const answered = withSources();
 	const [first] = cites(view(answered));

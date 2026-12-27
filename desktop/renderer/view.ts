@@ -1,5 +1,5 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, ReviewTopic, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, gradeLine, needsSignIn, halfTyped, wholeFile } from "./review.ts";
+import { addedLine, addingLine, addLineIn, alreadyLine, busy, cardOf, gradeLine, needsSignIn, halfTyped, wholeFile } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths, canWait, nextWaits, changesWait, newlyAdded } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -553,20 +553,20 @@ function reviewButton(now: Workspace, className: string, index: number, reply: S
 	if (!copyable(reply) || cited === undefined) {
 		return false;
 	}
-	const line = now.review.adds[cited.passageId];
+	const line = addLineIn(now.review, className, cited.passageId);
 	const settled = line === addedLine || line === alreadyLine;
 	const failed = line !== undefined && !settled && line !== addingLine;
 	return actButton(line ?? "Add to Review", { kind: "review", message: { kind: "add", className, passageId: cited.passageId } }, settled ? "check" : failed ? "warning" : "review", { "data-adds": String(index), ...(failed ? { "data-state": "failed" } : {}) });
 }
 
-function addingTo(now: Workspace, reply: SavedReply): Adding | undefined {
+function addingTo(now: Workspace, className: string, reply: SavedReply): Adding | undefined {
 	const cited = reply.citations[0];
-	return cited === undefined ? undefined : now.review.adding[cited.passageId];
+	return cited === undefined || addLineIn(now.review, className, cited.passageId) === undefined ? undefined : now.review.adding[cited.passageId];
 }
 
-function stopAddButton(now: Workspace, index: number, reply: SavedReply): Child {
+function stopAddButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
 	const cited = reply.citations[0];
-	const adding = addingTo(now, reply);
+	const adding = addingTo(now, className, reply);
 	if (!copyable(reply) || cited === undefined || adding === undefined) {
 		return false;
 	}
@@ -628,10 +628,10 @@ export function askedWords(iso: string, now: Workspace): string {
 }
 
 function actsRow(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	const buttons = [copyButton(now, className, index, reply), reviewButton(now, className, index, reply), sitsButton(now, className, index, reply), guideButton(now, className, reply), stopAddButton(now, index, reply)];
+	const buttons = [copyButton(now, className, index, reply), reviewButton(now, className, index, reply), sitsButton(now, className, index, reply), guideButton(now, className, reply), stopAddButton(now, className, index, reply)];
 	const asked = askedWords(reply.askedAt, now);
 	const cited = reply.citations[0];
-	const announced = copiedNow(now, className, index) ? "Copied" : cited === undefined ? "" : addingTo(now, reply)?.stopping !== undefined ? "Stopping…" : (now.review.adds[cited.passageId] ?? "");
+	const announced = copiedNow(now, className, index) ? "Copied" : cited === undefined ? "" : addingTo(now, className, reply)?.stopping !== undefined ? "Stopping…" : (addLineIn(now.review, className, cited.passageId) ?? "");
 	return buttons.some((each) => each !== false) && h("div", { class: "answer-acts" }, ...buttons, asked !== "" && h("span", { class: "asked-at" }, asked), h("span", { class: "sr-only", role: "status", "aria-live": "polite" }, announced));
 }
 

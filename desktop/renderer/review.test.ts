@@ -433,6 +433,22 @@ test("an answer adds a question to Review: the button asks once, then says added
 	assert.equal(actionIcon(view(failed.workspace), "Review could not be reached.").attrs["data-state"], "failed");
 });
 
+test("what Add to Review said about a page is shown in the class it was asked in, also under that class's new name, and not in another class that cites the page", () => {
+	const passageId = given.notesPage3.passageId;
+	const line = "This page is in another class, so it cannot be added to this class's Review.";
+	const here = run(run(loaded, { kind: "pick", className: "Medieval Trade" }).workspace, { kind: "asked", view: { shown: "answered", className: "Medieval Trade", conversation: 9, notice: null, reply: given.grounded } }).workspace;
+	const both = run(run(here, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }, { kind: "pick", className: "Medieval Trade" }).workspace;
+	const adding = run(both, clicked(actionIcon(view(both), "Add to Review"))).workspace;
+	const stops = (now: Workspace): number => nodes(view(now), (each) => each.attrs["aria-label"] === "Stop adding to Review").length;
+	const old = (now: Workspace): Workspace => run(now, { kind: "pick", className: given.hydrology }).workspace;
+	assert.deepEqual([stops(adding), stops(old(adding))], [1, 0]);
+	const refused = run(adding, { kind: "review", message: { kind: "added", passageId, view: { shown: "problem", message: line } } }).workspace;
+	assert.equal(actionIcon(view(refused), line).attrs["data-state"], "failed");
+	assert.equal(actionIcon(view(old(refused)), "Add to Review").attrs["data-state"], undefined);
+	const renamed = run(refused, { kind: "renamed-class", name: "Medieval Trade", view: { shown: "renamed", name: "Trade" } }).workspace;
+	assert.equal(actionIcon(view(renamed), line).attrs["data-state"], "failed");
+});
+
 test("Stop adding to Review asks once and takes the button back to Add to Review with a word, a question already saved is shown as added, and a refused stop can be pressed again", () => {
 	const passageId = given.notesPage3.passageId;
 	const added = (reply: ReviewAddView): Message => ({ kind: "review", message: { kind: "added", passageId, view: reply } });
