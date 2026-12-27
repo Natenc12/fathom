@@ -11377,10 +11377,10 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 	const reviewAdd: Message = { kind: "review", message: { kind: "add", className: given.hydrology, passageId } };
 	const toReview = run(inHydrology, { kind: "asked", view: given.answered(given.grounded, 4) }, reviewAdd).workspace;
 	const tryStopped: Message = { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "cancelled" } };
-	const addStopped: Message = { kind: "review", message: { kind: "added", passageId, view: { shown: "cancelled" } } };
+	const addStopped: Message = { kind: "review", message: { kind: "added", className: given.hydrology, passageId, view: { shown: "cancelled" } } };
 	const works: [Workspace, Message, string, Message, string][] = [
 		[trying, { kind: "stopTry", reply: 0 }, "Fathom could not stop checking your answer. Press Stop checking to try again.", tryStopped, "Stopped. Your answer was not checked."],
-		[toReview, { kind: "review", message: { kind: "stopAdd", passageId, reply: 0 } }, "Fathom could not stop adding to Review. Press Stop adding to Review to try again.", addStopped, "Stopped. Nothing was added to Review."],
+		[toReview, { kind: "review", message: { kind: "stopAdd", className: given.hydrology, passageId, reply: 0 } }, "Fathom could not stop adding to Review. Press Stop adding to Review to try again.", addStopped, "Stopped. Nothing was added to Review."],
 		[asking, { kind: "stopAsk" }, "Fathom could not stop answering. Press Stop to try again.", answered, "Answer ready."],
 		[asking, { kind: "stopAsk" }, "Fathom could not stop answering. Press Stop to try again.", cancelled, "Stopped. Your question is back in the message box."],
 		[adding, { kind: "stop" }, "Fathom could not stop adding files. Press Stop adding to try again.", { kind: "imported", view: { shown: "problem", message: "The disk is full." } }, ""],
@@ -11416,10 +11416,10 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 	const deletesFile: Message = { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-1", filename: "notes.pdf" } };
 	const twoExamples = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "asked", view: given.answered(given.solvedExample, 4) }, deletesFile).workspace;
 	const endsCheck = (reply: number): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply, view: { shown: "cancelled" } });
-	const endsAdd = (each: string): Message => ({ kind: "review", message: { kind: "added", passageId: each, view: { shown: "cancelled" } } });
+	const endsAdd = (each: string): Message => ({ kind: "review", message: { kind: "added", className: given.hydrology, passageId: each, view: { shown: "cancelled" } } });
 	const pairs: [Message[], Message, Message, string][] = [
 		[[0, 1].flatMap((reply): Message[] => [{ kind: "workOut", reply }, { kind: "check", reply, answer: "0.2 million" }, { kind: "stopTry", reply }]), endsCheck(0), endsCheck(1), "Stopped. Your answer was not checked."],
-		[["p-1", "p-2"].flatMap((each, reply): Message[] => [{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: each } }, { kind: "review", message: { kind: "stopAdd", passageId: each, reply } }]), endsAdd("p-1"), endsAdd("p-2"), "Stopped. Nothing was added to Review."],
+		[["p-1", "p-2"].flatMap((each, reply): Message[] => [{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: each } }, { kind: "review", message: { kind: "stopAdd", className: given.hydrology, passageId: each, reply } }]), endsAdd("p-1"), endsAdd("p-2"), "Stopped. Nothing was added to Review."],
 	];
 	for (const [starts, first, second, words] of pairs) {
 		const started = run(twoExamples, ...starts);

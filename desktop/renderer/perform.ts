@@ -238,7 +238,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
-				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
+				reply({ kind: "review", message: { kind: "added", className: request.className, passageId: request.passageId, view } });
 			});
 			return;
 		case "listConversations":

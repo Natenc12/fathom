@@ -61,7 +61,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank, writtenWithoutSpaces } from "./palette.ts";
-import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, tryMoreLine, updateReview, writingAgain, wholeFile } from "./review.ts";
+import { addingLine, addUnderWay, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, tryMoreLine, updateReview, writingAgain, wholeFile } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
@@ -3234,12 +3234,13 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 		return toldIn({ ...now, worked: { ...now.worked, [key]: { ...here, attempt: { view: undefined, stopRefused: words } } } }, words);
 	}
 	if (request.call === "stopAddReview") {
-		const under = now.review.adding[request.passageId];
-		if (under?.stopping !== request) {
+		const key = addUnderWay(now.review, request.className, request.passageId);
+		const under = key === undefined ? undefined : now.review.adding[key];
+		if (key === undefined || under?.stopping !== request) {
 			return { workspace: now };
 		}
 		const words = `Fathom could not stop adding to Review${awayFrom(now, request.className)}. Press Stop adding to Review to try again.`;
-		return toldIn({ ...now, review: { ...now.review, adding: { ...now.review.adding, [request.passageId]: { ...under, stopping: undefined, stopRefused: words } } } }, words);
+		return toldIn({ ...now, review: { ...now.review, adding: { ...now.review.adding, [key]: { ...under, stopping: undefined, stopRefused: words } } } }, words);
 	}
 	if (request.call === "stopReview" && request.work === "start") {
 		const className = now.review.stopped.find((each) => each.stopping === request)?.className;
@@ -3497,8 +3498,8 @@ function forgotten(now: Workspace, className: string): Workspace {
 function withoutPages(now: Workspace, className: string, filename: string, documentId: string): Workspace {
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]) => view.file !== filename || (view.documentId !== undefined && view.documentId !== documentId)));
 	const thumbs = Object.fromEntries(Object.entries(now.thumbs).filter(([key]) => !key.startsWith(`${className}\u0000${filename}\u0000`)));
-	const settled = Object.entries(now.review.adds).filter(([, { line }]) => line !== addingLine);
-	const adding = Object.entries(now.review.adds).filter(([, { line }]) => line === addingLine);
+	const settled = Object.entries(now.review.adds).filter(([, line]) => line !== addingLine);
+	const adding = Object.entries(now.review.adds).filter(([, line]) => line === addingLine);
 	const review = settled.length === 0 ? now.review : { ...now.review, adds: Object.fromEntries(adding) };
 	return { ...now, peeks, thumbs, review };
 }
@@ -3557,9 +3558,8 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 	const now = readyMoved(withNotices(before, noticesOf(before).map((each) => ({ ...each, undo: reundo(each.undo, from, to) }))), (each) => (each.className === from ? { ...each, className: to } : each));
 	const rekey = <Value,>(record: Readonly<Record<string, Value>>): Record<string, Value> =>
 		Object.fromEntries(Object.entries(record).map(([key, value]) => [key === from ? to : key, value]));
-	const peeks = Object.fromEntries(
-		Object.entries(now.peeks).map(([key, value]) => [key.startsWith(`${from}\u0000`) ? `${to}${key.slice(from.length)}` : key, value]),
-	);
+	const withPages = <Held>(held: Readonly<Record<string, Held>>): Record<string, Held> =>
+		Object.fromEntries(Object.entries(held).map(([key, value]) => [key.startsWith(`${from}\u0000`) ? `${to}${key.slice(from.length)}` : key, value]));
 	const place = <Held extends { className: string }>(held: Held | undefined): Held | undefined => (held?.className === from ? { ...held, className: to } : held);
 	return {
 		...now,
@@ -3569,21 +3569,20 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 		expanded: rekey(now.expanded),
 		talks: rekey(now.talks),
 		lists: Object.fromEntries(Object.entries(now.lists).filter(([key]) => key !== from)),
-		peeks,
+		peeks: withPages(now.peeks),
 		maps: rekey(now.maps),
 		topics: rekey(now.topics),
 		topicShut: rekey(now.topicShut),
 		aimed: rekey(now.aimed),
 		drafts: followed(now.drafts, from, to),
-		thumbs: Object.fromEntries(
-			Object.entries(now.thumbs).map(([key, value]) => [key.startsWith(`${from}\u0000`) ? `${to}${key.slice(from.length)}` : key, value]),
-		),
+		thumbs: withPages(now.thumbs),
 		guides: now.guides.map((each) => (each.className === from ? { ...each, className: to } : each)),
 		worked: followed(now.worked, from, to),
 		review: {
 			...changeSessions(now.review, (session) => (session.className === from ? { ...session, className: to } : session)),
 			overviews: rekey(now.review.overviews),
-			adds: Object.fromEntries(Object.entries(now.review.adds).map(([passageId, added]) => [passageId, added.className === from ? { ...added, className: to } : added])),
+			adds: withPages(now.review.adds),
+			adding: withPages(now.review.adding),
 		},
 		choosing: place(now.choosing),
 		importing: place(now.importing),
@@ -4304,9 +4303,8 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 		return toldIn({ ...now, review: step.review }, `Stopped. Your answer${here ? "" : ` in ${apart(className)}`} was not checked.`);
 	}
 	const workspace = step.review === now.review ? now : { ...now, review: step.review };
-	const added = message.kind === "added" && message.view.shown === "cancelled" ? now.review.adding[message.passageId] : undefined;
-	if (added !== undefined) {
-		return toldIn(workspace, addStopped(awayFrom(now, added.className)));
+	if (message.kind === "added" && message.view.shown === "cancelled" && addUnderWay(now.review, message.className, message.passageId) !== undefined) {
+		return toldIn(workspace, addStopped(awayFrom(now, message.className)));
 	}
 	if (message.kind === "graded" && message.view.shown === "result" && sessionWith(now.review, message.ticket) === undefined && classNamed(now).includes(message.view.className)) {
 		const { className, outcome, days } = message.view;

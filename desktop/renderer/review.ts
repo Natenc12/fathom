@@ -56,7 +56,7 @@ export interface ReviewState {
 	aside: readonly ReviewSession[];
 	stopped: ReviewSession[];
 	ticket: number;
-	adds: Readonly<Record<string, { className: string; line: string }>>;
+	adds: Readonly<Record<string, string>>;
 	adding: Readonly<Record<string, Adding>>;
 }
 
@@ -83,8 +83,8 @@ export type ReviewMessage =
 	| { kind: "stopCheck" }
 	| { kind: "end" }
 	| { kind: "add"; className: string; passageId: string }
-	| { kind: "stopAdd"; passageId: string; reply: number }
-	| { kind: "added"; passageId: string; view: ReviewAddView };
+	| { kind: "stopAdd"; className: string; passageId: string; reply: number }
+	| { kind: "added"; className: string; passageId: string; view: ReviewAddView };
 
 export interface ReviewStop {
 	call: "stopReview";
@@ -124,12 +124,16 @@ export const tryMoreLine = "No other question could be written from the pages Fa
 
 export const addingLine = "Adding to Review…";
 
-export function addLineIn({ adds }: ReviewState, className: string, passageId: string): string | undefined {
-	const added = adds[passageId];
-	return added?.className === className ? added.line : undefined;
-}
 export const addedLine = "Added to Review";
 export const alreadyLine = "Already in Review";
+
+export function addKey(className: string, passageId: string): string {
+	return `${className}\u0000${passageId}`;
+}
+
+export function addUnderWay({ adding }: ReviewState, className: string, passageId: string): string | undefined {
+	return Object.keys(adding).find((key) => adding[key]?.className === className && key.endsWith(`\u0000${passageId}`));
+}
 
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
@@ -530,33 +534,35 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			return { review: { ...now, session: undefined }, requests: [...(work === undefined ? [] : [{ call: "stopReview", className: session.className, work } as const]), refreshed] };
 		}
 		case "add": {
-			if (now.adds[message.passageId]?.line === addingLine) {
+			const key = addKey(message.className, message.passageId);
+			if (now.adds[key] === addingLine) {
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, adds: { ...now.adds, [message.passageId]: { className: message.className, line: addingLine } }, adding: { ...now.adding, [message.passageId]: { className: message.className, stopping: undefined } } },
+				review: { ...now, adds: { ...now.adds, [key]: addingLine }, adding: { ...now.adding, [key]: { className: message.className, stopping: undefined } } },
 				requests: [{ call: "addReview", className: message.className, passageId: message.passageId }],
 			};
 		}
 		case "stopAdd": {
 			const { passageId } = message;
-			const under = now.adding[passageId];
+			const key = addKey(message.className, passageId);
+			const under = now.adding[key];
 			if (under === undefined || under.stopping !== undefined) {
 				return { review: now, requests: [] };
 			}
 			const stopping: AddStop = { call: "stopAddReview", className: under.className, passageId };
-			return { review: { ...now, adding: { ...now.adding, [passageId]: { ...under, stopping } } }, requests: [stopping] };
+			return { review: { ...now, adding: { ...now.adding, [key]: { ...under, stopping } } }, requests: [stopping] };
 		}
 		case "added": {
 			const { view } = message;
-			const adding = without(now.adding, message.passageId);
+			const key = addUnderWay(now, message.className, message.passageId) ?? addKey(message.className, message.passageId);
+			const adding = without(now.adding, key);
 			if (view.shown === "cancelled") {
-				return { review: { ...now, adds: without(now.adds, message.passageId), adding }, requests: [] };
+				return { review: { ...now, adds: without(now.adds, key), adding }, requests: [] };
 			}
 			const line = view.shown === "added" ? (view.added ? addedLine : alreadyLine) : view.message;
-			const className = now.adds[message.passageId]?.className ?? (view.shown === "added" ? view.className : undefined);
 			return {
-				review: { ...now, adds: className === undefined ? now.adds : { ...now.adds, [message.passageId]: { className, line } }, adding },
+				review: { ...now, adds: { ...now.adds, [key]: line }, adding },
 				requests: view.shown === "added" ? [refreshed] : [],
 			};
 		}
