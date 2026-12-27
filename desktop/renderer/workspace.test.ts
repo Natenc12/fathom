@@ -3087,6 +3087,28 @@ test("source reader (AS-14, whole-file Preview): Copy sends the cited words alon
 	assert.deepEqual(hintOf(slideOpened), ["Opened. Go to slide 7."]);
 });
 
+test("source reader: Copied is said only at the source whose words were copied, not at another one opened straight after, and an answer that was copied still says so", () => {
+	const reading = readingPictured().workspace;
+	const tip = (now: Workspace): string | undefined => labelled(only(withClass(view(now), "source-panel")), "Copy quote").attrs["data-tip"];
+	const other = "p-c20e44";
+	assert.ok(given.page3.shown === "source");
+	const openOther = [
+		{ kind: "open", reply: 0, citation: { ...given.notesPage3, number: 2, passageId: other } },
+		{ kind: "source", view: { ...given.page3, passageId: other } },
+	] satisfies Message[];
+
+	const quote = run(reading, { kind: "copied", reply: -1, ok: true }).workspace;
+	assert.equal(tip(quote), "Copied");
+	const next = run(quote, ...openOther).workspace;
+	assert.equal(next.reading?.citation.passageId, other);
+	assert.equal(tip(next), "Copy quote");
+	assert.equal(tip(run(next, { kind: "copied", reply: -1, ok: true }).workspace), "Copied");
+
+	const answer = run(reading, { kind: "copied", reply: 0, ok: true }, ...openOther).workspace;
+	assert.equal(tip(answer), "Copy quote");
+	assert.equal(answer.copied?.reply, 0);
+});
+
 test("source reader (AS-09, AS-10): the header carries the real source number as a grey tag, from an answer or a Guide me hint, and no tag when the page was opened from Review or the Map with no number", () => {
 	const tagOf = (now: Workspace): string[] => withClass(only(withClass(view(now), "source-panel")), "source-tag").map(texts);
 

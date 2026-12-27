@@ -3340,8 +3340,9 @@ function checkStopped(where: string): string {
 }
 
 function withoutTakenBack(before: Workspace, message: Message, now: Workspace): Workspace {
-	const old = takenBack(before, message, now);
-	return old.length === 0 ? now : withNotices(now, withoutWords(noticesOf(now), old));
+	const notices = noticesOf(now);
+	const left = withoutWords(notices, takenBack(before, message, now));
+	return left.length === notices.length && left.every((each, at) => each === notices[at]) ? now : withNotices(now, left);
 }
 
 function withoutWords(notices: Toast[], old: string[]): Toast[] {
@@ -4441,7 +4442,7 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const source = reply === -1 && kept?.picture === null && kept.wordsOnly !== true ? undefined : kept;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], texts: {}, opened: undefined };
 	return {
-		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
+		workspace: { ...now, reading, returnTo: undefined, making: false, tab, copied: now.copied?.reply === -1 ? undefined : now.copied },
 		requests: lookupFor(reading),
 	};
 }
