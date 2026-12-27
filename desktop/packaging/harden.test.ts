@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSyn
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
-import { developerSwitchesOn, openToEveryoneButChangedByNone, turnOffDeveloperSwitches } from "./harden.ts";
+import { developerSwitchesOn, openToEveryoneButChangedByNone, wrongModes, turnOffDeveloperSwitches } from "./harden.ts";
 
 const marker = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 
@@ -39,13 +39,21 @@ test("every account on the Mac can open the finished app and only its owner can 
 		chmodSync(path.join(folder, name), mode);
 	}
 	symlinkSync(outside, path.join(folder, "link"));
+	const outsideFolder = path.join(path.dirname(app), "other");
+	mkdirSync(outsideFolder);
+	const within = path.join(outsideFolder, "within");
+	writeFileSync(within, "");
+	chmodSync(within, 0o600);
+	symlinkSync(outsideFolder, path.join(folder, "linked"));
+	symlinkSync(folder, path.join(folder, "round"));
 
 	openToEveryoneButChangedByNone(app);
 
 	const mode = (file: string): number => statSync(file).mode & 0o777;
 	assert.equal(mode(folder), 0o755);
 	assert.deepEqual(Object.keys(modes).map((name) => mode(path.join(folder, name))), [0o644, 0o644, 0o755, 0o644]);
-	assert.equal(mode(outside), 0o600, "what a link leads to is left alone");
+	assert.deepEqual([mode(outside), mode(within)], [0o600, 0o600], "what a link leads to is left alone");
+	assert.deepEqual(wrongModes(app), []);
 });
 
 for (const [what, contents] of [

@@ -85,8 +85,8 @@ def settle() -> None:
                 if not os.path.lexists(new.with_name(copy.name)):
                     with suppress(OSError):
                         copy.rename(new.with_name(copy.name))
-        if current() == new and (not os.path.lexists(old) or left_beside() is not None):
-            keep_private(old)
+        if current() == new:
+            keep_private(old, only_copies=left_beside() is None)
 
 
 def clean_up(now: datetime, stop: Callable[[], bool]) -> bool:

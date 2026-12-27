@@ -300,5 +300,6 @@ if (edition === undefined) {
 	console.error("The app is built on a Mac, for that Mac.");
 	process.exitCode = 1;
 } else {
+	process.umask(0o022);
 	build(edition);
 }

@@ -507,14 +507,16 @@ def _only_for_me(path: str, flags: int) -> int:
 def _made_private(path: Path) -> None:
     if str(path) != ":memory:":
         with suppress(OSError):
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            os.close(os.open(os.path.realpath(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
 
 
-def keep_private(library: Path) -> None:
+def keep_private(library: Path, *, only_copies: bool = False) -> None:
+    ends = () if only_copies else ("", "-journal", "-wal")
+    beside = [Path(f"{library}{end}") for end in ends]
     copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}*"
-    for path in (library, *library.parent.glob(copies)):
+    for path in (*beside, *library.parent.glob(copies)):
         with suppress(OSError):
-            mode = (path.stat() if path == library else path.lstat()).st_mode
+            mode = (path.stat() if path in beside else path.lstat()).st_mode
             if stat.S_ISREG(mode) and mode & 0o077:
                 path.chmod(mode & 0o700)
 

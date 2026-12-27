@@ -37,18 +37,20 @@ export function developerSwitchesOn(program: Buffer): string[] {
 		.map(([name]) => name);
 }
 
+export function wrongModes(file: string): { file: string; fitting: number }[] {
+	const found = lstatSync(file);
+	if (found.isSymbolicLink()) {
+		return [];
+	}
+	const mode = found.mode & 0o777;
+	const fitting = found.isDirectory() || (mode & 0o100) !== 0 ? 0o755 : 0o644;
+	const inside = found.isDirectory() ? readdirSync(file).flatMap((name) => wrongModes(path.join(file, name))) : [];
+	return mode === fitting ? inside : [...inside, { file, fitting }];
+}
+
 export function openToEveryoneButChangedByNone(app: string): void {
-	for (const entry of ["", ...readdirSync(app, { recursive: true, encoding: "utf8" })]) {
-		const file = path.join(app, entry);
-		const found = lstatSync(file);
-		if (found.isSymbolicLink()) {
-			continue;
-		}
-		const mode = found.mode & 0o777;
-		const fitting = found.isDirectory() || (mode & 0o100) !== 0 ? 0o755 : 0o644;
-		if (mode !== fitting) {
-			chmodSync(file, fitting);
-		}
+	for (const { file, fitting } of wrongModes(app)) {
+		chmodSync(file, fitting);
 	}
 }
 
