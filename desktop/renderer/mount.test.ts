@@ -963,7 +963,66 @@ test("voice input (review): words from a stopped session never reach another cla
 	quick.dispatch({ kind: "unlisten" });
 	quick.dispatch({ kind: "listen" });
 	quick.dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionBox(quick.root), "what is");
+	assert.equal(questionBox(quick.root), "What is base flow?");
+});
+
+test("voice input: the last words of a dictation reach the box when the microphone is pressed again before they come, and the next dictation goes on after them", () => {
+	const { dispatch, root } = startedListening("Explain");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	dispatch({ kind: "listen" });
+	dispatch({ kind: "listen" });
+	dispatch(heardFinal("What is base flow?"));
+	assert.equal(questionBox(root), "Explain What is base flow?");
+	dispatch({ kind: "listeningEnded" });
+	dispatch({ kind: "heard", heard: { heard: "listening" } });
+	dispatch({ kind: "heard", heard: { heard: "text", text: "in summer", final: false } });
+	assert.equal(questionBox(root), "Explain What is base flow? in summer");
+	dispatch({ kind: "listen" });
+	dispatch(heardFinal("In summer."));
+	assert.equal(questionBox(root), "Explain What is base flow? In summer.");
+});
+
+for (const presses of [2, 3]) {
+	test(`voice input: after typing or opening another class, the last words of the dictation before stay out of the box when the microphone is pressed ${String(presses)} times quickly`, () => {
+		for (const leave of ["typing", "another class"]) {
+			const { dispatch, root } = startedListening("");
+			dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+			if (leave === "typing") {
+				typeQuestion(root, "mine");
+			} else {
+				dispatch({ kind: "pick", className: given.cellBiology });
+			}
+			const left = questionBox(root);
+			for (let press = 0; press < presses; press++) {
+				dispatch({ kind: "listen" });
+			}
+			assert.equal(questionField(root)?.getAttribute("class"), presses === 3 ? "hearing" : null, leave);
+			dispatch(heardFinal("What is base flow?"));
+			assert.equal(questionBox(root), left, leave);
+			assert.equal(left, leave === "typing" ? "mine" : "", leave);
+		}
+	});
+}
+
+test("voice input: the last words still come after a third quick press, and a dictation that gave none keeps the words shown when the next one is heard", () => {
+	const third = startedListening("");
+	third.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	for (let press = 0; press < 3; press++) {
+		third.dispatch({ kind: "listen" });
+	}
+	third.dispatch(heardFinal("What is base flow?"));
+	assert.equal(questionBox(third.root), "What is base flow?");
+
+	for (const next of [{ kind: "listeningEnded" }, { kind: "heard", heard: { heard: "listening" } }] as const) {
+		const none = startedListening("");
+		none.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+		none.dispatch({ kind: "listen" });
+		none.dispatch({ kind: "listen" });
+		none.dispatch(next);
+		none.dispatch({ kind: "heard", heard: { heard: "listening" } });
+		none.dispatch({ kind: "heard", heard: { heard: "text", text: "base flow", final: false } });
+		assert.equal(questionBox(none.root), "what is base flow", next.kind);
+	}
 });
 
 test("voice input (review): after Esc or a second press the session's last words are still typed once, and nothing after them", () => {
