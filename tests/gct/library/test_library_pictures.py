@@ -293,7 +293,7 @@ def test_what_was_typed_into_a_form_is_drawn_found_and_marked(
     [passage] = passages_of(library, hydrology.id, "lab.pdf")
     [hit] = keyword.search(library, hydrology.id, "seepage1word3")
     assert hit.chunk_id == passage
-    marks = library.passage_marks(hydrology.id, passage)
+    marks = library.marks_in_document(imported.document.id, passage)
     edges = sorted((round(box.y0 * PAGE_HEIGHT_POINTS), box) for box in marks)
     assert [y for y, _ in edges] == pytest.approx([43, 62, 103, 122], abs=2)
     picture = library.page_picture(imported.document.id, 1)
