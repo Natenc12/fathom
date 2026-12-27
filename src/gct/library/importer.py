@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
 from gct.ingest.parse import (
+    MOST_TEXT,
+    MOST_TEXT_ON_A_PAGE,
     FileSnapshot,
     FormUnit,
     ParsedUnit,
@@ -27,13 +29,14 @@ from gct.ingest.parse import (
     Read,
     is_slide_deck,
 )
-from gct.library import pictures
+from gct.library import adding, pictures
 from gct.library.store import (
     Document,
     DocumentContentError,
     Library,
     LibraryError,
     UnknownClassError,
+    UnknownDocumentError,
 )
 
 if TYPE_CHECKING:
@@ -68,6 +71,7 @@ class RefusalReason(Enum):
     UNPARSEABLE = "unparseable"
     EMPTY = "empty"
     TOO_LONG = "too_long"
+    TOO_MUCH_TEXT = "too_much_text"
     DISK_FULL = "disk_full"
     NO_WORKING_COPY = "no_working_copy"
     CLASS_MISSING = "class_missing"
@@ -191,27 +195,52 @@ def import_file(
     read: Read | None = None,
     stop: Callable[[], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
+) -> Imported | Refused:
+    with adding.new_document() as document_id:
+        return _import_as(
+            document_id, library, class_id, Path(path), load_model, read, stop, ready, deleted
+        )
+
+
+def _import_as(
+    document_id: str,
+    library: Library,
+    class_id: str,
+    path: Path,
+    load_model: ModelLoader | None,
+    read: Read | None,
+    stop: Callable[[], None] | None,
+    ready: Callable[[float], None] | None,
+    deleted: Callable[[str], Document | None] | None,
 ) -> Imported | Refused:
     try:
-        imported = _import(library, class_id, Path(path), read, stop, ready)
+        imported = _import(document_id, library, class_id, path, read, stop, ready, deleted)
     except _Refusal as refusal:
         return refusal.refused
 
+    left_in_class = False
+
     def check() -> None:
+        nonlocal left_in_class
         if stop is not None:
             try:
                 stop()
             except BaseException:
-                _drop(library, class_id, imported)
+                left_in_class = not _drop(library, class_id, imported)
                 raise
 
     try:
         check()
     except Exception:
-        if imported.already_in_class:
+        if imported.already_in_class or left_in_class:
             return imported
         raise
-    _prepare_for_search_by_meaning(library, class_id, load_model, check, ready)
+    try:
+        _prepare_for_search_by_meaning(library, class_id, load_model, check, ready)
+    except Exception:
+        if not left_in_class:
+            raise
     return imported
 
 
@@ -236,12 +265,14 @@ def _prepare_for_search_by_meaning(
 
 
 def _import(
+    document_id: str,
     library: Library,
     class_id: str,
     path: Path,
     read: Read | None,
     stop: Callable[[], None] | None,
     ready: Callable[[float], None] | None,
+    deleted: Callable[[str], Document | None] | None,
 ) -> Imported:
     name = path.name
     kind = _KINDS.get(path.suffix.lower())
@@ -260,7 +291,8 @@ def _import(
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
     original = _read(path, stop)
-    already = in_class.get(hashlib.sha256(original).hexdigest())
+    sha256 = hashlib.sha256(original).hexdigest()
+    already = in_class.get(sha256) or (None if deleted is None else deleted(sha256))
     if already is not None:
         differs = _reads_differently_now(library, already, FileSnapshot(name, original), read, stop)
         return Imported(already, already_in_class=True, reads_differently_now=differs)
@@ -272,7 +304,13 @@ def _import(
     broken = [unit.page_or_slide for unit in units if unit.unreadable]
     try:
         saved = library.save_document(
-            class_id, name, original, count, texts, number_a_taken_name=True
+            class_id,
+            name,
+            original,
+            count,
+            texts,
+            document_id=document_id,
+            number_a_taken_name=True,
         )
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
@@ -294,9 +332,11 @@ def _import(
         try:
             imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
             _draw_pictures(library, saved.document, stop, ready)
-        except BaseException:
-            _drop(library, class_id, imported)
-            raise
+        except BaseException as exc:
+            if _drop(library, class_id, imported) or not isinstance(exc, Exception):
+                raise
+            if isinstance(exc, _Refusal):
+                imported = replace(imported, unsearchable=count)
     return imported
 
 
@@ -353,12 +393,15 @@ def _unmarked(text: str) -> list[str]:
     return unicodedata.normalize("NFKC", text).replace("\u2212", "-").split()
 
 
-def _drop(library: Library, class_id: str, imported: Imported) -> None:
+def _drop(library: Library, class_id: str, imported: Imported) -> bool:
     if not imported.already_in_class:
         try:
             library.delete_document(class_id, imported.document.id)
+        except UnknownDocumentError:
+            return True
         except LibraryError:
-            pass
+            return False
+    return True
 
 
 def _draw_pictures(
@@ -554,8 +597,8 @@ def _installed(name: str) -> Iterator[None]:
         RefusalReason.INSTALL_INCOMPLETE,
         f"Fathom cannot open {name} because part of its own installation is missing; "
         "this is not a problem with the file. Put a fresh copy of "
-        "Fathom on this Mac (from the code, run uv sync in its folder), then add the file "
-        "again.",
+        "Fathom on this Mac (from the code, run uv sync --inexact in its folder), then add the "
+        "file again.",
     )
     try:
         from pypdf.errors import DependencyError
@@ -602,7 +645,8 @@ def _parse(
             f"Fathom could not start reading {name}. "
             "Try again; if it keeps happening, restart the Mac.",
         ) from exc
-    return count, units
+    count = min(max([count, *(unit.page_or_slide for unit in units)]), kind.max_units)
+    return count, [unit for unit in units if unit.page_or_slide <= count]
 
 
 def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:
@@ -619,6 +663,13 @@ def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:
         )
     if reason is RefusalReason.TOO_LONG:
         return kind.too_long.format(name=name)
+    if reason is RefusalReason.TOO_MUCH_TEXT:
+        return (
+            f"{name} has more text than Fathom can add: the limits are "
+            f"{MOST_TEXT_ON_A_PAGE // 1_000_000} million characters on any one {kind.unit} and "
+            f"{MOST_TEXT // 1_000_000} million in all. Split off the {kind.unit}s you need and "
+            "add those."
+        )
     return (
         f"{name} could not be read. It may be damaged, only partly downloaded, or not really "
         f"a {kind.noun}. Download it again, or open it and save a fresh copy, then add that copy."

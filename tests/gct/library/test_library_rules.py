@@ -1,8 +1,8 @@
 """The library file refuses contradictory data, whoever writes it (#226, closing #191).
 
-On `main`, Postgres let a file be `ready` while carrying a failure reason, and let a chunk name a
-different class from its file. Three fixes each closed one way in, and a direct call could still
-write the bad row. Here the shape of the schema makes those rows impossible to write:
+The old web app's Postgres let a file be `ready` while carrying a failure reason, and let a chunk
+name a different class from its file. Three fixes each closed one way in, and a direct call could
+still write the bad row. Here the shape of the schema makes those rows impossible to write:
 
 - a document has no status, because it exists only when it is complete;
 - a passage has no class of its own; it gets its class through its document;
