@@ -407,6 +407,115 @@ test("many quick deletes: the notices stay inside the window and off the message
 	}
 });
 
+const noticeStack = (page: WindowPage): Promise<{ whole: boolean[]; cut: number; more: string[]; count: number }> => page.evaluate(`(() => {
+	const list = ${q(".toasts")}.getBoundingClientRect();
+	const all = [...document.querySelectorAll(".toast")];
+	const seen = all.filter((each) => each.getBoundingClientRect().bottom > list.top + 1);
+	const whole = seen.map((each) => each.getBoundingClientRect().top >= list.top && [each, each.querySelector(".toast-undo")].every((part) => { const r = part.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => each.contains(document.elementFromPoint(r.left + r.width / 2, y))); }));
+	return { whole, cut: whole.filter((each) => !each).length, more: [...document.querySelectorAll(".toast-more")].filter((each) => each.checkVisibility({ visibilityProperty: true })).map((each) => each.textContent), count: all.length };
+})()`);
+
+test("four quick deletes: every notice in sight is whole with its Undo, one says how many are above it, and the pointer or the cursor brings the rest up whole (issue 915)", { skip }, async (t: TestContext) => {
+	for (const size of [{ width: 1280, height: 800 }, { width: 1100, height: 640 }, { width: 760, height: 520 }]) {
+		await withWindow(t, "set=big&replies=3", async (page) => {
+			const stack = (): ReturnType<typeof noticeStack> => noticeStack(page);
+			const small = size.width < 900;
+			await openHydrology(page);
+			await page.evaluate("(() => { const wait = setTimeout; window.setTimeout = (run, ms) => wait(run, ms === 7000 ? 60000 : ms); })()");
+			for (const where of ["in a new chat", "in a chat"]) {
+				const inWindow = `${where} at ${String(size.width)}x${String(size.height)}`;
+				if (where === "in a chat") {
+					await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
+					await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
+				}
+				for (let at = await page.evaluate<number>("document.querySelectorAll('.toast').length"); at < 4; at++) {
+					await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-item .more')].at(-1).click()");
+					await page.waitFor(q(".popup"));
+					await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+				}
+				await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+				await page.wait(400);
+				const resting = await stack();
+				assert.deepEqual([resting.count, resting.cut], [4, 0], `${inWindow}: ${JSON.stringify(resting)}`);
+				assert.ok(resting.whole.length >= (small ? 1 : 2), `${inWindow}: ${JSON.stringify(resting)}`);
+				assert.deepEqual(resting.more, [`${String(4 - resting.whole.length)} more`], inWindow);
+
+				const undo = await page.centreOf(q(".toast-undo"));
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: undo.x, y: undo.y });
+				await page.wait(100);
+				assert.deepEqual((await stack()).whole, [true, true, true, true], `under the pointer ${inWindow}`);
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+				await page.evaluate("[...document.querySelectorAll('.toast-undo')].at(-1).focus()");
+				await page.wait(100);
+				assert.deepEqual((await stack()).whole, [true, true, true, true], `with the cursor on the oldest ${inWindow}`);
+				await page.evaluate(`${questionBox}.focus()`);
+				await page.wait(100);
+				assert.deepEqual(await stack(), resting, `as before once the cursor left ${inWindow}`);
+			}
+		}, { width: 1280, height: 800 });
+	}
+});
+
+test("a file that was not added stays told with files of other classes that are ready or refused, and under deletes: four notices, some of several lines, are never cut, and Open goes to the ready files (issue 915)", { skip }, async (t: TestContext) => {
+	for (const size of [{ width: 1280, height: 800 }, { width: 760, height: 520 }]) {
+		await withWindow(t, "set=big&replies=3", async (page) => {
+			const at = `${String(size.width)}x${String(size.height)}`;
+			const first = q(".toasts > .toast:last-child");
+			const open = async (className: string): Promise<void> => {
+				await page.evaluate(`${byText(".class-toggle", className)}.click()`);
+				await page.waitFor(`${byText(".class-toggle", className)}.getAttribute("aria-current") === "true"`);
+			};
+			const add = async (className: string, name: string): Promise<void> => {
+				await open(className);
+				await page.evaluate(`(() => { const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(["words"], ${JSON.stringify(name)})); ${q(".app")}.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer })); })()`);
+			};
+			const ends = async (imported: boolean): Promise<void> => {
+				await page.waitFor("window.__ends !== undefined");
+				await page.evaluate(`(() => { const end = __ends; __ends = undefined; end(${String(imported)}); })()`);
+			};
+			await page.evaluate(`(() => {
+				const wait = setTimeout;
+				window.setTimeout = (run, ms) => wait(run, ms === 7000 ? 60000 : ms);
+				tutor.importFiles = (className, paths, batch) => new Promise((done) => {
+					window.__ends = (imported) => {
+						for (const file of paths) for (const listener of __harness.listeners.progress) listener({ step: "finished", file, imported, message: "", length: imported ? "4 pages" : null, batch });
+						done({ shown: "done", className, files: paths.map((file) => ({ file, imported, message: "" })), stopped: false });
+					};
+				});
+			})()`);
+			await add("Cell Biology", "Week 3 - Membranes, transport and signalling between cells.pdf");
+			await add("Medieval Trade", "towns.pdf");
+			await add("Cell Biology", "Week 4 - The cell cycle.pdf");
+			await open("Hydrology");
+			await ends(false);
+			await page.waitFor(`${first}?.textContent.includes("was not added to Cell Biology.") === true`);
+			await ends(true);
+			await page.waitFor(`${q(".toast-open")} !== null`);
+			assert.match(await page.evaluate<string>(`${q(".toast-text")}.textContent`), /Week 3.* was not added to Cell Biology\. See Files in that class\. Your new file in Medieval Trade is ready\.$/);
+			for (let deleted = 0; deleted < 3; deleted++) {
+				await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-item .more')].at(-1).click()");
+				await page.waitFor(q(".popup"));
+				await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+			}
+			await ends(false);
+			await page.waitFor(`${q(".toast-text")}.textContent.includes("Week 4")`);
+			await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+			await page.wait(400);
+			const resting = await noticeStack(page);
+			assert.deepEqual([resting.count, resting.cut], [4, 0], `${at}: ${JSON.stringify(resting)}`);
+			assert.deepEqual(resting.more, [`${String(4 - resting.whole.length)} more`], at);
+			await page.evaluate(`${q(".toast-open")}.focus()`);
+			await page.wait(100);
+			assert.deepEqual((await noticeStack(page)).whole, [true, true, true, true], `with the cursor on Open ${at}`);
+			await page.evaluate(`${q(".toast-open")}.click()`);
+			await page.waitFor(`${byText(".class-toggle", "Medieval Trade")}.getAttribute("aria-current") === "true"`);
+			assert.match(await page.evaluate<string>(`${first}.querySelector(".toast-text").textContent`), /was not added to Cell Biology\. See Files in that class\.$/, "only the words that are done with go");
+		}, { width: 1280, height: 800 });
+	}
+});
+
 test("in a small window the newest notice stands alone and says how many are under it, opens to the rest under the pointer or the cursor, leaves the whole of Search, a refusal, Review and Files reachable, and going does not move the page", { skip }, async (t: TestContext) => {
 	for (const size of [{ width: 400, height: 640 }, { width: 760, height: 520 }, { width: 640, height: 360 }]) {
 		await withWindow(t, "set=big&replies=3", async (page) => {

@@ -212,7 +212,8 @@ it needs and draws what comes back.
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
   for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
   own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
-  holds them all. Three show in full where there is room, and the rest are scrolled to. In a
+  holds them all. As many show as fit whole, three of one line where there is room.
+  The highest says how many are above it, and the pointer or the cursor on one brings those up, whole too. In a
   small window (under 900px wide or 620px high) only the newest shows, with how many are under it, and
   the pointer or the cursor on it brings up the rest, over the message box of a new chat too. Every page and the chat keep room at their end for
   the notices, so all of them can be scrolled clear. That room stays after a notice goes for as long as
@@ -272,6 +273,10 @@ it needs and draws what comes back.
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
+  The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
+  wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
+  and for what, and Stop is there. A review that is starting says the same of an answer or files it waits for. Its one
+  button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When
   that Stop does not get through, the lot being read goes on, the waiting files stay out and the notice
@@ -343,7 +348,9 @@ it needs and draws what comes back.
   sends nor stops, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
   another class is open in another mode, or its chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
-  leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
+  leaves the guide where it was and gives back a typed try. A notice says what happened. That a
+  question is back in the box is said only while it is: the words go once it is changed, erased or sent, and
+  when they name no class, once another class or Home is opened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
@@ -646,7 +653,10 @@ it needs and draws what comes back.
   is in while the student is somewhere else is told in a notice that names the class, with Open, which goes
   there. The class, and the chat, say New in the list, and in the row's name for a screen reader, until it
   is opened. A question that failed or was stopped, and files that were refused or stopped, keep their own
-  words. The marks are not kept over a quit. (`ready` and `toldReady` in `desktop/renderer/workspace.ts`)
+  words. The marks are not kept over a quit. A notice that a file was not added stays when more is told or
+  something is deleted: new words go into it, or beside a newer Undo, and its time starts again. It holds
+  three messages at most. Files that are ready make room first, since the list marks them, then the oldest.
+  (`ready`, `toldReady` and `withPart` in `desktop/renderer/workspace.ts`)
 - **Every chat opens while an answer is on its way.** The chat being answered is put aside as it is, and is
   back with its question, its unsaved answers and its place when it is opened again. A question in a new
   chat has a row with its words meanwhile. The answer, a failure and a stopped question go to the chat the

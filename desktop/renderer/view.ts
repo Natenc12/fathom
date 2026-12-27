@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
@@ -321,11 +321,12 @@ function importLine(now: Workspace): Node | false {
 		return false;
 	}
 	const done = importing?.steps.reduce((sum, step) => sum + (step.step === "finished" ? 1 : step.step === "read" ? step.number / (step.of + 1) : 0), 0) ?? 0;
-	const words = now.stopping ? "Stopping\u2026" : importing === undefined ? `${counted(waiting, "file")} waiting` : [progressWords(importing), waiting > 0 && `${String(waiting)} waiting`].filter((part) => part !== false).join(" \u00b7 ");
+	const holds = filesWaitFor(now);
+	const words = now.stopping ? "Stopping\u2026" : importing === undefined ? `${counted(waiting, "file")} waiting` : [holds === undefined ? progressWords(importing) : `${counted(importing.paths.length, "file")} waiting for ${holds}`, waiting > 0 && holds !== undefined ? `${String(waiting)} more` : waiting > 0 && `${String(waiting)} waiting`].filter((part) => part !== false).join(" \u00b7 ");
 	return h(
 		"div",
 		{ class: "adding" },
-		h("span", { class: "adding-words" }, h("span", { class: "adding-name", title: `Adding files to ${apart(className)}` }, "Adding to ", h("b", { dir: direction(className) }, className)), h("small", {}, words)),
+		h("span", { class: "adding-words" }, h("span", { class: "adding-name", title: `Adding files to ${apart(className)}` }, holds === undefined ? "Adding to " : "Files for ", h("b", { dir: direction(className) }, className)), h("small", {}, words)),
 		press("Stop", { kind: "stop" }, { class: "act", "aria-label": stopWords(now), title: stopWords(now), ...(stoppedAlready(now) ? { disabled: "" } : {}) }),
 		h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round((100 * done) / (importing?.paths.length ?? 1)))}%` })),
 	);
@@ -799,6 +800,10 @@ function importHere(now: Workspace, className: string, batch: number): Child[] {
 	if (importing.result !== undefined) {
 		return [importSummary([importing]) || troubleNote([importing]), partlyRead(now, className, [importing])];
 	}
+	const holds = filesWaitFor(now);
+	if (holds !== undefined) {
+		return [h("div", { class: "import-here" }, h("p", { class: "working" }, h("span", {}, `Waiting for ${holds} to finish\u2026`)), stopAdding(now, "Stop adding"))];
+	}
 	const total = String(importing.paths.length);
 	const finished = importing.steps.filter((step) => step.step === "finished").length;
 	const count = h("span", { class: "read-count", "data-widest": total }, h("span", {}, String(finished)));
@@ -1197,7 +1202,8 @@ function holding(files: ShownFile[]): string {
 function holdingWhileAdding(now: Workspace, className: string, files: ShownFile[]): string {
 	const importing = importsOf(now, className).find((each) => each.result === undefined);
 	const waiting = queuedPaths(now, className).length;
-	const adding = importing === undefined ? undefined : now.stopping ? "Stopping\u2026" : `Adding ${progressWords(importing)}`;
+	const holds = filesWaitFor(now);
+	const adding = importing === undefined ? undefined : now.stopping ? "Stopping\u2026" : holds === undefined ? `Adding ${progressWords(importing)}` : `${counted(importing.paths.length, "file")} waiting for ${holds} to finish`;
 	const queued = waiting === 0 ? undefined : importing === undefined ? `${counted(waiting, "file")} waiting to be added` : `${String(waiting)} more waiting`;
 	const parts = [adding, queued].filter((part) => part !== undefined);
 	return [...(files.length === 0 && parts.length > 0 ? [] : [holding(files)]), ...parts].join(" \u00b7 ");
@@ -1206,8 +1212,9 @@ function holdingWhileAdding(now: Workspace, className: string, files: ShownFile[
 function beginning(now: Workspace, className: string): Node {
 	const bare = noFiles(now, className);
 	const adding = addingFirst(now, className);
-	const queued = !addingNow(now, className);
-	const lead = queued ? "They are added after the files Fathom is adding now. Then you can ask about them here." : "Once this finishes, you can ask about what was added. The Files tab shows how far it is.";
+	const holds = addingNow(now, className) ? filesWaitFor(now) : undefined;
+	const queued = !addingNow(now, className) || holds !== undefined;
+	const lead = holds !== undefined ? `They are added once ${holds === "Review" ? "Review" : holds.replace(/^an? /, "the ")} is finished. Then you can ask about them here.` : queued ? "They are added after the files Fathom is adding now. Then you can ask about them here." : "Once this finishes, you can ask about what was added. The Files tab shows how far it is.";
 	return h(
 		"div",
 		{ class: "empty" },
@@ -1421,6 +1428,7 @@ function filesScreen(now: Workspace, className: string): Node {
 	const progress = importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? [];
 	const notBegun = importing === undefined || now.stopping ? [] : importing.paths.filter((path) => now.importing?.steps.some((step) => step.file === path) !== true);
 	const waiting = [...notBegun, ...queuedPaths(now, className)];
+	const holds = filesWaitFor(now);
 	const problems = notAdded(imports);
 	const picking = now.choosing?.className === className && h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026");
 	const said = picking || (importing === undefined && queuedPaths(now, className).length === 0 && importSummary(imports));
@@ -1446,7 +1454,7 @@ function filesScreen(now: Workspace, className: string): Node {
 				keyedIf("adding-trouble", troubleNote(imports)),
 				keyedIf("not-added", problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems)),
 				partlyRead(now, className, imports),
-				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), ...waiting.map((path) => comingCard("queued", path, "Waiting")), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
+				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), ...waiting.map((path) => comingCard("queued", path, holds === undefined ? "Waiting" : `Waiting for ${holds}`)), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
 				files.length === 0 && progress.length === 0 && waiting.length === 0 && imports.length === 0 && picking === false && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
 			),
 		),
@@ -1832,7 +1840,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 			))
 		: false;
 	const actions = phase === "writing"
-		? h("div", { class: "q-actions" }, h("p", { class: "waiting", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, "Writing the next question…"))
+		? h("div", { class: "q-actions" }, h("p", { class: "waiting", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, reviewLine(now, "Writing the next question…")))
 		: graded_
 		? h(
 				"div",
@@ -1890,7 +1898,14 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 
 function sessionView(now: Workspace, session: ReviewSession): Node {
 	if (session.phase === "starting") {
-		return h("div", { class: "review-session" }, h("p", { class: "waiting", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, "Writing questions from your pages…"), keyed("stop-writing", h("div", { class: "q-actions", "data-enter": `stop-writing-${String(session.ticket)}`, "data-enter-delay": "200" }, press("Stop writing", { kind: "review", message: { kind: "end" } }, { class: "quiet-button stop-writing" }, icon("stop", 14), "Stop writing"))));
+		const waits = reviewWaitsFor(now);
+		const [label, ...mark]: [string, ...Child[]] = waits === undefined ? ["Stop writing", icon("stop", 14)] : ["Cancel"];
+		return h(
+			"div",
+			{ class: "review-session" },
+			h("p", { class: "waiting", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, h("span", {}, reviewLine(now, "Writing questions from your pages…"))),
+			keyed("stop-writing", h("div", { class: "q-actions", "data-enter": `stop-writing-${String(session.ticket)}`, "data-enter-delay": "200" }, press(label, { kind: "review", message: { kind: "end" } }, { class: "quiet-button stop-writing" }, ...mark, label))),
+		);
 	}
 	if (session.phase === "failed" || (session.phase === "done" && session.again === true)) {
 		return h(
@@ -2356,7 +2371,7 @@ function menuView(now: Workspace): Node | false {
 
 function toastsView(now: Workspace): Node | false {
 	const shown = noticesOf(now).filter((toast) => toast.undo === undefined || canUndo(now, toast)).reverse();
-	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast, at) => toastView(toast, opensReady(now, toast), toast.id === offeredLast(now)?.id, at === 0 ? shown.length - 1 : 0)));
+	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast, at) => toastView(toast, opensReady(now, toast), toast.id === offeredLast(now)?.id, shown.length - 1 - at)));
 }
 
 function toastView({ id, text, name = text, undo }: Toast, ready: Ready | undefined, answersKey: boolean, under: number): Node {
