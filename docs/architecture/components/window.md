@@ -402,7 +402,8 @@ it needs and draws what comes back.
   a change to its words, mode or picked files, Don't send yet, another chat, a chat or class deleted or moved, or an
   answer that failed takes it back, which is said once, and the words stay in the box. One not found while files are being added keeps its card, and the next goes on. A renamed class keeps it. A quit
   keeps the words, unsent. While a file deleted in its class can still be brought back, it waits on, so
-  that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is
+  that Undo stays, and goes once the file is gone or back. Meanwhile Search says of another question to open the chat and send it there. When it goes,
+  the other pages say that the next question is being answered, the notice that an answer is
   ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in
   another. For the length of a double click after that, Stop does nothing, and nor does the microphone
   once an answer has landed while Send next stood there. A cursor on Don't send yet or Send next goes to
@@ -711,7 +712,8 @@ it needs and draws what comes back.
   is in while the student is somewhere else is told in a notice that names the class, with Open, which goes
   there. The class, and the chat, say New in the list, and in the row's name for a screen reader, until it
   is opened. A question that failed or was stopped, and files that were refused or stopped, keep their own
-  words. The marks are not kept over a quit. A notice that a file was not added, or that something is ready and not yet opened, stays when more is told or
+  words. The marks are not kept over a quit. A file refused while more of its lot are to come is told then; the
+  next one changes the words to how many, and the end of the lot says it only when it is news. A notice that a file was not added, or that something is ready and not yet opened, stays when more is told or
   something is deleted: new words go into it, or beside a newer Undo, and its time starts again. It holds
   three messages at most. Files that are ready make room first, since the list marks them, then the oldest.
   (`ready`, `toldReady` and `withPart` in `desktop/renderer/workspace.ts`)
