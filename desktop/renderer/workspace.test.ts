@@ -12191,7 +12191,7 @@ test("a file whose name an older one in its class has (issue 1033) is said besid
 	assert.deepEqual(run(removed.workspace, { kind: "expired", id }).requests, [{ call: "deleteFile", className: given.hydrology, fileId: "d-3", id }]);
 
 	const kept = run(bothListed, olderButton(bothListed, "Keep both"));
-	assert.deepEqual([olderWords(kept.workspace), kept.requests], [undefined, []]);
+	assert.deepEqual([olderWords(kept.workspace), kept.requests, spoken(kept.workspace)], [undefined, [], "Nothing was removed."]);
 	assert.equal(run(bothListed, { kind: "closing" }).requests.length, 0, "closing before a press deletes nothing");
 });
 
@@ -12202,7 +12202,7 @@ test("five corrected files are one offer that names each older file once, and on
 	const before = run(loaded, holds(old), { kind: "pick", className: given.hydrology }, { kind: "tab", tab: "files" }).workspace;
 	const listed = holds([...old, ...five.map((each): Lists[number] => [`d-${each}2`, `Lecture ${each} (2).pdf`])]);
 	const now = run(dropping(before, given.hydrology, ...added.map(([file]) => file)).workspace, ...correctedIn(1, added), listed).workspace;
-	assert.equal(olderWords(now), "Lecture 1.pdf, Lecture 2.pdf, Lecture 3.pdf, Lecture 4.pdf and Lecture 5.pdf were already in Hydrology, so the new ones have a number after their names.");
+	assert.equal(olderWords(now), "Lecture 1.pdf, Lecture 2.pdf, Lecture 3.pdf, Lecture 4.pdf and Lecture 5.pdf were already in Hydrology, so the new ones have a number in their names.");
 
 	const removed = run(now, olderButton(now, "Remove the 5 older ones")).workspace;
 	const id = removed.toast?.id ?? assert.fail("there is no Undo");
@@ -12232,7 +12232,7 @@ test("what counts as an older file: one that was in the same class before and wh
 		["two of one name added together", [["/a/Quiz.pdf", "d-4"], ["/b/Quiz.pdf", "d-5"]], [...lectures, ["d-4", "Quiz.pdf"], ["d-5", "Quiz (2).pdf"]], undefined],
 		["the older one deleted meanwhile", [["/new/Lecture 3.pdf", "d-32"]], [["d-32", "Lecture 3 (2).pdf"]], undefined],
 		["the older one renamed meanwhile", [["/new/Lecture 3.pdf", "d-32"]], [["d-3", "Old.pdf"], ["d-32", "Lecture 3 (2).pdf"]], undefined],
-		["more than five", ["1", "2", "3", "4", "5", "6"].map((each): [string, string] => [`/new/${each}.pdf`, `n-${each}`]), ["1", "2", "3", "4", "5", "6"].flatMap((each): Lists => [[`o-${each}`, `${each}.pdf`], [`n-${each}`, `${each} (2).pdf`]]), "6 files were already in Hydrology, so the new ones have a number after their names."],
+		["more than five", ["1", "2", "3", "4", "5", "6"].map((each): [string, string] => [`/new/${each}.pdf`, `n-${each}`]), ["1", "2", "3", "4", "5", "6"].flatMap((each): Lists => [[`o-${each}`, `${each}.pdf`], [`n-${each}`, `${each} (2).pdf`]]), "6 files were already in Hydrology, so the new ones have a number in their names."],
 	];
 	for (const [what, added, files, words] of cases) {
 		assert.equal(after(added, files), words, what);

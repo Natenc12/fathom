@@ -1864,7 +1864,7 @@ export function olderVersions(now: Workspace, className: string): OlderVersions 
 	const names = older.map(({ filename }) => apart(filename));
 	const listed = names.length > 5 ? plural(names.length, "file") : [names.slice(0, -1).join(", "), ...names.slice(-1)].filter((each) => each !== "").join(" and ");
 	const numbered = newer.every(({ filename }) => / \(\d+\)\.[^.]+$/.test(filename));
-	const called = others.length === 0 ? `the new one is called ${apart(only.filename)}.` : numbered ? "the new ones have a number after their names." : "the new ones are beside them.";
+	const called = others.length === 0 ? `the new one is called ${apart(only.filename)}.` : numbered ? "the new ones have a number in their names." : "the new ones are beside them.";
 	return {
 		files: older,
 		newer: newer.map(({ id }) => id),
@@ -5464,7 +5464,7 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 		case "stop":
 			return stopWords(before, now);
 		case "keep-older":
-			return { className: chosen, words: "The older files stay." };
+			return { className: chosen, words: "Nothing was removed." };
 		case "off-list":
 			return { className: chosen, words: `\u201c${apart(lastPart(message.file))}\u201d is off the list.` };
 		case "kept": {
