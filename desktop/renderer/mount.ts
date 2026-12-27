@@ -1816,6 +1816,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let justLeft: { answer: PageElement | null } | undefined;
 	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
 	let offerChanged: object | undefined;
+	let noNameField: { on: PageElement | null; typed: boolean } | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -2199,6 +2200,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const couldSendNext = root.querySelector(".send-next") !== null && boxOf(previous, previous.chosen) !== "";
 			now = step.workspace;
 			redraw(dispatch, message);
+			if (message.kind === "rename-start") {
+				noNameField = now.renaming === undefined ? { on: root.ownerDocument.activeElement, typed: false } : undefined;
+			}
 			if (["classes", "made", "removed", "renamed-file"].includes(message.kind) && offered(previous) !== offered(now)) {
 				const change = {};
 				offerChanged = change;
@@ -2365,6 +2369,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	}, true);
 	root.addEventListener("pointerdown", (event) => {
 		lastKey = undefined;
+		noNameField = undefined;
 		if (event.target === questionField()) {
 			boxUsed();
 		}
@@ -2387,6 +2392,17 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
 		const at = event.target as PageElement | null;
+		if (noNameField !== undefined && openOver(now).length === 0) {
+			const { typed } = noNameField;
+			const ends = ["Enter", "Escape", "Tab"].includes(event.key ?? "") && event.repeat !== true;
+			noNameField = ends ? undefined : { ...noNameField, typed: typed || typesWords(event) };
+			if (typed && (event.key === "Enter" || event.key === " ")) {
+				event.preventDefault();
+			}
+			if (!ends) {
+				return;
+			}
+		}
 		if (typesWords(event) && !inside(at, "input, textarea") && openOver(now).length === 0 && !now.listOver && !(now.tight && beside !== undefined)) {
 			const box = questionField();
 			box?.setSelectionRange?.(box.selectionEnd ?? 0, box.selectionEnd ?? 0, "none");
@@ -2439,6 +2455,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			selectReturned();
 		}
 		owed = undefined;
+		if (event.target !== noNameField?.on) {
+			noNameField = undefined;
+		}
 		if (event.target !== waitsInBox?.box) {
 			waitsInBox = undefined;
 		}
