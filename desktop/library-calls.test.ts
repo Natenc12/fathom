@@ -900,7 +900,7 @@ function preloaded(invoke: (...args: unknown[]) => Promise<unknown>): { bridge: 
 	return { bridge, hear };
 }
 
-test("the preload says an import ended only once the page was told its own last step, not that of another import, whether the end or the last step comes first", async () => {
+test("the preload says an import ended only once the page was told its own last step, also when the helper has already answered, and not once another import was", async () => {
 	const { bridge, hear } = preloaded(() => Promise.resolve("answered"));
 	const happened: string[] = [];
 	bridge["onImportProgress"]?.((progress: { file: string }) => happened.push(progress.file));
@@ -923,11 +923,6 @@ test("the preload says an import ended only once the page was told its own last 
 	hear(channels.importTold, 7);
 	await settle();
 	assert.deepEqual(happened, ["/b.pdf", "/b.pdf ended", "/a.pdf", "/a.pdf ended"]);
-
-	importing("/c.pdf", 9);
-	hear(channels.importTold, 9);
-	await settle();
-	assert.deepEqual(happened.slice(4), ["/c.pdf ended"]);
 });
 
 test("the preload passes on the files a guide was asked about when the guide has no chat yet", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GuideHint, KeptDrafts, ReviewCard, ReviewResultView } from "./contract.ts";
+import type { AskView, GuideHint, KeptDrafts, ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { mount, placePreview, gatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
@@ -2768,4 +2768,167 @@ test("next question: a Stop meant for the answer that has just landed does not s
 	passes(timers.splice(0));
 	dispatch({ kind: "listen" });
 	assert.equal(calls("startListening"), 1);
+});
+
+function startedWithChats(): Opened {
+	const open = started();
+	for (const view of [given.cellBiologyConversations, given.hydrologyConversations]) {
+		assert.ok(view.shown === "conversations");
+		open.dispatch({ kind: "pick", className: view.className });
+		const asked = open.sent.findLast((each) => each.call === "listConversations" && each.className === view.className);
+		assert.ok(asked?.call === "listConversations");
+		open.dispatch({ kind: "listed", className: view.className, ticket: asked.ticket, view });
+	}
+	return open;
+}
+
+function only(found: FakeElement[]): FakeElement {
+	assert.equal(found.length, 1, `expected one element, found ${String(found.length)}`);
+	const [first] = found;
+	assert.ok(first);
+	return first;
+}
+
+const fieldNamed = ({ root }: Opened, name: string): FakeElement => only(root.querySelectorAll(`[name="${name}"]`));
+
+function typeInto(page: Opened, name: string, words: string): FakeElement {
+	const field = fieldNamed(page, name);
+	field.value = words;
+	field.fire("input");
+	return field;
+}
+
+function prevents(element: FakeElement, type: string, event: object = {}): boolean {
+	let prevented = false;
+	element.fire(type, { ...event, preventDefault: () => (prevented = true) });
+	return prevented;
+}
+
+const writtenStep: GuideHint = {
+	shown: "hint",
+	className: given.hydrology,
+	notice: null,
+	hint: "Reread what the notes say about groundwater reaching the channel [1].",
+	citations: [given.notesPage3],
+	question: "Where does base flow come from?",
+	choices: ["Groundwater seeping in", "Last night's rain"],
+};
+
+test("words are saved as they are typed, before anything else is pressed: in the message box, in a guide's own answer field and in Review", () => {
+	const page = startedWithChats();
+	for (const words of ["W", "What is base fl"]) {
+		typeInto(page, "question", words);
+		assert.deepEqual(drafts(page.sent).at(-1), { [given.hydrology]: words });
+	}
+	typeInto(page, "question", "");
+	assert.deepEqual(drafts(page.sent).at(-1), {});
+
+	page.dispatch({ kind: "guideStart", question: "What is base flow?" });
+	page.dispatch({ kind: "guided", view: writtenStep });
+	page.dispatch({ kind: "guideHow", how: "write" });
+	for (const words of ["I", "It seeps in"]) {
+		typeInto(page, "answer", words);
+		assert.deepEqual(Object.values(drafts(page.sent).at(-1) ?? {}).map((each) => typeof each === "object" && "guide" in each ? each.guide.typed : ""), [words]);
+	}
+
+	const reviewing = startedWithChats();
+	reviewing.dispatch({ kind: "reviewTab", className: given.hydrology });
+	reviewing.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology } });
+	const asked = reviewing.sent.findLast((each) => each.call === "startReview");
+	assert.ok(asked);
+	const { passageId, file, unit, pageOrSlide } = given.notesPage3;
+	reviewing.dispatch({ kind: "review", message: { kind: "started", ticket: asked.ticket, view: { shown: "started", className: given.hydrology, cards: [{ passageId, file, unit, pageOrSlide, id: 11, question: "Where does base flow come from?" }], total: 1, trouble: null } } });
+	for (const words of ["g", "gr", "groundwater"]) {
+		typeInto(reviewing, "answer", words);
+		assert.deepEqual(Object.values(drafts(reviewing.sent).at(-1) ?? {}), [words]);
+	}
+});
+
+test("a chat dragged onto a class moves that chat there, whichever chat is open, and nothing moves on its own class or after a drag that was given up", () => {
+	const chatRow = (page: Opened, className: string, label: string): FakeElement => only(classItem(page, className).querySelectorAll(".chat-item").filter((each) => each.textContent.startsWith(label)));
+	const classItem = ({ root }: Opened, className: string): FakeElement => only(root.querySelectorAll(".class").filter((each) => each.querySelector(".class-toggle")?.textContent === className));
+	const classRow = (page: Opened, className: string): FakeElement => only(classItem(page, className).querySelectorAll(".class-row"));
+	const moved = (page: Opened): unknown[] => page.sent.flatMap((each) => (each.call === "moveConversation" ? [[each.className, each.conversation, each.to]] : []));
+	const data = { types: [], files: [], effectAllowed: "", dropEffect: "", setData: () => undefined };
+	const drags = [
+		[given.hydrology, given.grounded.question, 1, given.cellBiology],
+		[given.hydrology, given.twoParagraphs.question, 2, "Medieval Trade"],
+		[given.cellBiology, given.membrane.question, 1, given.hydrology],
+	] as const;
+	const open = [undefined, given.hydrologyConversation1, given.hydrologyConversation2, given.cellBiologyConversation1];
+	for (const view of open) {
+		for (const [from, label, number, to] of drags) {
+			const page = startedWithChats();
+			if (view?.shown === "conversation") {
+				page.dispatch({ kind: "chat", className: view.className, conversation: view.conversation });
+				const loading = page.sent.findLast((each) => each.call === "showConversation");
+				assert.ok(loading);
+				page.dispatch({ kind: "shown", className: view.className, ticket: loading.ticket, view });
+			}
+			chatRow(page, from, label).fire("dragstart", { dataTransfer: data });
+			assert.equal(prevents(classRow(page, from), "dragover"), false, "its own class takes it");
+			classRow(page, from).fire("drop");
+			assert.deepEqual(moved(page), []);
+
+			chatRow(page, from, label).fire("dragstart", { dataTransfer: data });
+			chatRow(page, from, label).fire("dragend");
+			assert.equal(prevents(classRow(page, to), "dragover"), false);
+			classRow(page, to).fire("drop");
+			assert.deepEqual(moved(page), []);
+
+			chatRow(page, from, label).fire("dragstart", { dataTransfer: data });
+			assert.equal(prevents(classRow(page, to), "dragover"), true, "the class refuses the chat");
+			classRow(page, to).fire("drop");
+			assert.deepEqual(moved(page), [[from, number, to]]);
+		}
+	}
+});
+
+test("Tab and the up and down arrows leave words typed in the message box as they are", () => {
+	const page = startedWithChats();
+	const field = typeInto(page, "question", "What is ba");
+	const suggested = field.getAttribute("placeholder");
+	for (const key of ["Tab", "ArrowDown", "ArrowUp"]) {
+		assert.equal(prevents(field, "keydown", { key }), false, key);
+		assert.equal(fieldNamed(page, "question").value, "What is ba", key);
+	}
+	assert.equal(fieldNamed(page, "question").getAttribute("placeholder"), suggested);
+	assert.deepEqual(drafts(page.sent).at(-1), { [given.hydrology]: "What is ba" });
+	assert.deepEqual(askCalls(page.sent), []);
+});
+
+test("Return that picks a word of a language written with an input method, such as Japanese, does not send the half-typed question", () => {
+	const page = startedWithChats();
+	const field = typeInto(page, "question", "\u57fa\u5e95\u6d41");
+	field.fire("keydown", { key: "Enter", isComposing: true });
+	assert.deepEqual(askCalls(page.sent), []);
+	assert.equal(fieldNamed(page, "question").value, "\u57fa\u5e95\u6d41");
+	field.fire("keydown", { key: "Enter", isComposing: false });
+	assert.deepEqual(askCalls(page.sent), ["\u57fa\u5e95\u6d41"]);
+});
+
+test("a question picked in Search is the one gone to in a chat where an answer that was not saved stands between the saved ones", () => {
+	const page = startedWithChats();
+	page.dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	const loading = page.sent.findLast((each) => each.call === "showConversation");
+	assert.ok(loading);
+	page.dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.grounded] } });
+	const { notSaved } = given;
+	assert.ok(notSaved.shown === "unsaved");
+	const answers: [string, (question: string) => AskView][] = [
+		["Is it measured in winter?", (question) => ({ ...notSaved, reply: { ...given.grounded, question } })],
+		["What is recharge?", (question) => given.answered({ ...given.grounded, question }, 1)],
+		["What is a spring?", (question) => given.answered({ ...given.grounded, question }, 1)],
+	];
+	for (const [question, answer] of answers) {
+		typeInto(page, "question", question);
+		fieldNamed(page, "question").fire("keydown", { key: "Enter" });
+		page.dispatch({ kind: "asked", view: answer(question) });
+	}
+	for (const [reply, question] of [[1, given.grounded.question], [2, "What is recharge?"], [3, "What is a spring?"]] as const) {
+		page.root.ownerDocument.scrolledTo = [];
+		page.dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply });
+		const went = only(page.root.ownerDocument.scrolledTo.filter((each) => each.getAttribute("data-reply") !== null));
+		assert.ok(went.textContent.startsWith(question), `${String(reply)} went to ${went.textContent}`);
+	}
 });
