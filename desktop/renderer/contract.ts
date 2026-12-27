@@ -35,7 +35,7 @@ export type ImportStep =
 	| { step: "started"; file: string }
 	| { step: "read"; file: string; unit: Unit; number: number; of: number }
 	| { step: "ready"; file: string; percent: number }
-	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; partlyRead?: string };
+	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; added?: string; nameTakenBy?: string; partlyRead?: string };
 
 export type ImportProgress = ImportStep & { batch: number };
 
@@ -437,6 +437,8 @@ export interface KeptQuestion {
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
 	stopped?: true;
+	notYet?: true;
+	failed?: true;
 	chatGone?: true;
 	edited?: true;
 	newChat?: number;
@@ -503,7 +505,7 @@ export interface TutorBridge {
 	reviewOverview: () => Promise<ReviewOverviewView>;
 	startReview: (className: string, scope: ReviewScope | null) => Promise<ReviewStartView>;
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;
-	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
+	checkReview: (className: string, question: number, answer: string | null, passageId: string) => Promise<ReviewResultView>;
 	stopReview: (className: string, work: ReviewWork) => Promise<void>;
 	stopCheckAnswer: (className: string, conversation: number, reply: number) => Promise<void>;
 	stopAddReview: (className: string, passageId: string) => Promise<void>;

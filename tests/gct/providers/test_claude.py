@@ -578,6 +578,12 @@ def test_an_empty_ending_stops_with_a_plain_message(fake, final, message):
     assert "success" not in str(caught.value)
 
 
+def test_half_a_character_in_a_reply_becomes_a_replacement_mark(fake):
+    fake(_init(), _result("Rain \ud83d and \U0001f30a."))
+
+    assert ClaudeGeneration().generate(MESSAGES) == "Rain \ufffd and \U0001f30a."
+
+
 def test_a_call_that_hangs_is_ended_at_the_time_limit_and_worth_the_one_retry(fake):
     stub = fake(_init(), HANG)
     started = time.monotonic()
@@ -659,6 +665,19 @@ def test_stopping_from_another_thread_ends_the_running_call_and_sends_none_after
     assert stub.closed and stub.folder_existed_at_close
     with pytest.raises(ClaudeError, match=claude.STOPPED):
         model.generate(MESSAGES)
+
+
+def test_a_stop_before_the_call_starts_ends_it_at_once(fake):
+    stub = fake(_init(), HANG)
+    model = ClaudeGeneration()
+    model.stop()
+
+    started = time.monotonic()
+    with pytest.raises(ClaudeError, match=claude.STOPPED):
+        model.generate(MESSAGES)
+
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
+    assert stub.closed
 
 
 def test_a_stop_after_the_answer_is_in_does_nothing(fake):

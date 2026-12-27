@@ -24,6 +24,9 @@ Two front doors to the same library code.
   it. There are three exceptions. Renaming or deleting the class that gets the files waits for them,
   and so does a check of the library. Deleting the file that is being added waits for that one file.
   A file deleted meanwhile stays deleted when the same file comes again later in the same lot.
+- An import looks up its class by name at its place in the order of changes, not when its turn for long
+  work comes. The files go to that class even if another copy of Fathom renames it while they wait. If it
+  is deleted, the import is refused, also when a new class has its name.
 - What asks Claude (a question, an example, Guide me, an answer check, a review question) has a worker
   of its own, so it starts while files are being added. The review overview runs there too, after the
   review question whose result it counts. A question waits there for the last change sent before it, and
@@ -32,8 +35,8 @@ Two front doors to the same library code.
   import or a pack. Any other change goes ahead, so tidying up one class while Claude answers in another
   holds nothing up. Changes keep the order they were sent in, so one that waits also holds up those
   sent after it. A review overview that is still waiting its turn there holds no change up.
-- A file that is still being added is left out of answers, new review questions and what Review counts until it is
-  completely in, because Stop can still take it out again. If a class, or the picked files, hold
+- A file that is still being added is left out of answers, new review questions, what Review counts and the Map
+  until it is completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.
   (`src/gct/library/adding.py`)
 - While files are being added to the class, "not found" is never saved, because the answer may be in a

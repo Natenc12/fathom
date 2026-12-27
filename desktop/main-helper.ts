@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
 import { endGroup } from "./main-process-group.ts";
@@ -841,7 +842,7 @@ function importStep(progress: Progress): ImportStep | undefined {
 	}
 	const ended = typeof imported === "boolean" && isText(message);
 	if (step === "finished" && ended && isTextOrNull(length)) {
-		return { step, file, imported, message, length, ...(isText(progress["partly_read"]) ? { partlyRead: progress["partly_read"] } : {}) };
+		return { step, file, imported, message, length, ...(isText(progress["added"]) ? { added: progress["added"] } : {}), ...(isText(progress["name_taken_by"]) ? { nameTakenBy: progress["name_taken_by"] } : {}), ...(isText(progress["partly_read"]) ? { partlyRead: progress["partly_read"] } : {}) };
 	}
 	return undefined;
 }
@@ -892,6 +893,7 @@ const waitBeforePacking = 5000;
 const longestLookAtSizes = 1000;
 const mostLettersToFind = 300;
 const answeredBesideTheRest = "status";
+const deletes: readonly unknown[] = ["delete-class", "delete-file", "delete-conversation"];
 
 const reviewing = (work: ReviewWork, className: string): string => `review-${work}\u0000${className}`;
 const answerCheck = (className: string, conversation: number, reply: number): string => `check-answer\u0000${className}\u0000${String(conversation)}\u0000${String(reply)}`;
@@ -922,6 +924,7 @@ export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
 	readonly #usedBefore: UsedBefore;
+	readonly #classesListed = Promise.withResolvers<undefined>();
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
 	#asking: number | undefined;
@@ -958,8 +961,19 @@ export class LibraryCalls {
 		}
 	}
 
+	async libraryFile(longest = 2000): Promise<string | undefined> {
+		const slow = new AbortController();
+		const outcome = await Promise.race([this.#helper.request({ op: "library-file" }), sleep(longest, undefined, { signal: slow.signal })]);
+		slow.abort();
+		const result = outcome === undefined ? undefined : answered(outcome);
+		const file = result?.["file"];
+		return isText(file) && result?.["exists"] === true ? file : undefined;
+	}
+
 	async listClasses(): Promise<ClassesView> {
-		return this.#classes(await this.#helper.request({ op: "list" }));
+		const listed = await this.#helper.request({ op: "list" });
+		this.#classesListed.resolve(undefined);
+		return this.#classes(listed);
 	}
 
 	#classes(listed: Outcome): ClassesView {
@@ -1162,8 +1176,8 @@ export class LibraryCalls {
 		return reviewMoreView(await this.#stoppable(reviewing("more", className), { op: "review-more", class: className, ...scopeFields(scope) }));
 	}
 
-	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
-		return reviewResultView(await this.#stoppable(reviewing("check", className), { op: "review-check", class: className, question, answer }));
+	async checkReview(className: string, question: number, answer: string | null, passageId: string): Promise<ReviewResultView> {
+		return reviewResultView(await this.#stoppable(reviewing("check", className), { op: "review-check", class: className, question, passage: passageId, answer }));
 	}
 
 	async #stoppable(name: string, fields: Record<string, unknown>): Promise<Outcome> {
@@ -1202,6 +1216,7 @@ export class LibraryCalls {
 	}
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {
+		await this.#classesListed.promise;
 		for (;;) {
 			const result = answered(await this.#helper.request({ op: "pictures" }));
 			if (result === undefined || result["remaining"] === 0) {
@@ -1314,7 +1329,7 @@ export class Helper {
 		void this.request({ op: "quit" });
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
-			await this.#packed();
+			await this.#deletedAndPacked();
 			await Promise.race([this.#exited, pauseFor(this.#graces.beforeTerm)]);
 		}
 		await this.#endHelperAndWhatItStarted();
@@ -1326,10 +1341,16 @@ export class Helper {
 		return this.#groupEnded;
 	}
 
-	async #packed(): Promise<void> {
-		const oldest = [...this.#pending.values()].find((each) => each.op !== answeredBesideTheRest);
-		if (oldest?.op === "pack") {
-			await Promise.race([oldest.outcome, pauseFor(this.#graces.forPacking)]);
+	async #deletedAndPacked(): Promise<void> {
+		const longEnough = pauseFor(this.#graces.forPacking).then(() => true);
+		const unfinished = (): Waiting | undefined => {
+			const open = [...this.#pending.values()].filter((each) => each.op !== answeredBesideTheRest);
+			return open.find((each) => deletes.includes(each.op)) ?? open.find((each, place) => place === 0 && each.op === "pack");
+		};
+		for (let next = unfinished(); next !== undefined; next = unfinished()) {
+			if (await Promise.race([next.outcome.then(() => false), longEnough])) {
+				return;
+			}
 		}
 	}
 

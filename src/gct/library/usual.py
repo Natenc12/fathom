@@ -12,7 +12,7 @@ from pathlib import Path
 
 from gct import app_folder
 from gct.library.schema import APPLICATION_ID
-from gct.library.store import Library, LibraryError, _transaction
+from gct.library.store import Library, LibraryError, _transaction, keep_private
 from gct.sandbox import library_refusal
 
 OLD = "tutor.sqlite3"
@@ -85,6 +85,8 @@ def settle() -> None:
                 if not os.path.lexists(new.with_name(copy.name)):
                     with suppress(OSError):
                         copy.rename(new.with_name(copy.name))
+        if current() == new:
+            keep_private(old, only_copies=left_beside() is None)
 
 
 def clean_up(now: datetime, stop: Callable[[], bool]) -> bool:

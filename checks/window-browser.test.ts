@@ -6,8 +6,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { scratchFolder } from "./scratch.ts";
-import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter, startBrowser, type ChromeStart, type WindowPage } from "./window-browser/browser.ts";
-import { runningChromes, withWindow } from "./window-browser/one-chrome.ts";
+import { browserMissing, chromePath, killOutright, processesNamingProfile, openWindowIn, processesNamingProfileAfter, startBrowser, type Browser, type ChromeStart, type WindowPage } from "./window-browser/browser.ts";
+import { firstWindowOf, runningChromes, withWindow } from "./window-browser/one-chrome.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
 const browserHelper = pathToFileURL(path.join(import.meta.dirname, "window-browser", "browser.ts")).href;
@@ -95,7 +95,10 @@ const hangingChrome = (silentFrom: SilentFrom): string => `
 		const accepted = createHash("sha1").update(headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
 		socket.write(["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Accept: " + accepted, "", ""].join("\\r\\n"));
 	});
-	server.listen(0, "127.0.0.1", () => { writeFileSync("DevToolsActivePort", server.address().port + "\\n/devtools/browser/made-up"); });
+	server.listen(0, "127.0.0.1", () => {
+		writeFileSync("DevToolsActivePort", "");
+		setTimeout(() => { writeFileSync("DevToolsActivePort", server.address().port + "\\n/devtools/browser/made-up"); }, 300);
+	});
 `;
 
 function madeUpChrome(t: TestContext, hangs: "once" | "always", silentFrom: SilentFrom): { program: string; hung: string } {
@@ -181,6 +184,15 @@ test("a press waits until what covers a control is gone", { skip }, (t: TestCont
 	}),
 );
 
+test("a press fails, and names what it is under, when something lies over the control for seconds", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`${coverTheWindow("div")}; setTimeout(() => { document.getElementById("arrived-late").remove(); }, 10_000)`);
+		await assert.rejects(page.click(button), /covered by <div id="arrived-late"/);
+		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), undefined);
+	}),
+);
+
 for (const [cover, named] of [["div", "something else"], ["button", "a disabled button"]] as const) {
 	test(`a press that lands on ${named} fails, names what it hit, and leaves the next press alone`, { skip }, (t: TestContext) =>
 		withWindow(t, "set=small", async (page) => {
@@ -202,6 +214,48 @@ test("a press on a control that goes away while it is waited for fails at once",
 		await assert.rejects(page.click(`${button}.closest("button")`), /null/);
 	}),
 );
+
+test("a fresh Chrome whose first window hangs while it opens is ended and another is started, once; a window that fails is not tried again", { skip }, async (t: TestContext) => {
+	const patienceMs = 5_000;
+	const started: Browser[] = [];
+	const start = async (): Promise<Browser> => {
+		assert.ok(started.length < 5, "a second window that hangs gets no third Chrome");
+		const browser = await startBrowser(t);
+		started.push(browser);
+		return browser;
+	};
+	const open = (browser: Browser): ReturnType<typeof openWindowIn> => openWindowIn(browser, "set=small");
+	const hang = async (browser: Browser): ReturnType<typeof openWindowIn> => {
+		const page = await open(browser);
+		try {
+			await page.evaluate("(() => { for (;;); })()");
+			return page;
+		} finally {
+			await page.close().catch(() => undefined);
+		}
+	};
+	const untilStarted = async (chromes: number): Promise<void> => {
+		while (started.length < chromes) await wait(100);
+	};
+	try {
+		const page = await firstWindowOf(start, (browser) => started.length === 1 ? hang(browser) : open(browser), patienceMs);
+		assert.equal(await page.evaluate<number>("1 + 1"), 2);
+		await page.close();
+		assert.deepEqual(started.map((each) => each.hasQuit()), [true, false], "the one that hung is gone, and one other was started");
+
+		await assert.rejects(firstWindowOf(start, () => Promise.reject(new Error("the window is broken"))), /the window is broken/);
+		assert.equal(started.length, 3, "a window that fails gets no second Chrome");
+
+		const hungAgain = firstWindowOf(start, hang, patienceMs);
+		const failed = assert.rejects(hungAgain, /Chrome closed the debugging connection/);
+		await untilStarted(5);
+		await wait(patienceMs + 3_000);
+		await started[4]?.stop();
+		await failed;
+	} finally {
+		await Promise.all(started.map((each) => each.stop()));
+	}
+});
 
 test("windows opened one after another carry nothing over to the next", { skip }, async (t: TestContext) => {
 	const kept = `JSON.stringify([
