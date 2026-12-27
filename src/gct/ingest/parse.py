@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
     from pypdf import PageObject, PdfReader
-    from pypdf.generic import DictionaryObject, PdfObject, StreamObject
+    from pypdf.generic import DictionaryObject, IndirectObject, PdfObject, StreamObject
 
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
 from gct.ingest.scripts import Piece, joined, written
@@ -35,6 +35,8 @@ _PDF_STREAM_LIMITS = (
     "run_length_maximum_output_length",
     "zlib_maximum_output_length",
 )
+
+_MOST_PAGES_MISSING = 2_000
 
 _MOST_FIELD_PARENTS = 32
 _PASSWORD_FIELD = 1 << 13
@@ -191,31 +193,83 @@ def _opens_without_password(reader: PdfReader) -> bool:
         return False
 
 
-def _page_numbers(reader: PdfReader) -> list[int]:
+def _reader(source: BinaryIO) -> PdfReader:
+    from pypdf import PdfReader
+    from pypdf.generic import DictionaryObject
+
+    class Reader(PdfReader):
+        def get_object(self, indirect_reference: int | IndirectObject) -> PdfObject | None:
+            if isinstance(indirect_reference, int):
+                return super().get_object(indirect_reference)
+            key = indirect_reference.generation, indirect_reference.idnum
+            if key in self.resolved_objects:
+                return super().get_object(indirect_reference)
+            found = super().get_object(indirect_reference)
+            if self._is_the_next_one(*key):
+                found = DictionaryObject()
+                self.resolved_objects[key] = found
+            return found
+
+        def _is_the_next_one(self, generation: int, number: int) -> bool:
+            offsets = self.xref.get(generation, {})
+            if number not in offsets or (generation == 0 and number in self.xref_objStm):
+                return False
+            named, ends = self._header_at(offsets[number])
+            if named is None or named == (number, generation):
+                return False
+            own = self.xref.get(named[1], {}).get(named[0])
+            return own is not None and self._header_at(own) == (named, ends)
+
+        def _header_at(self, offset: int) -> tuple[tuple[int, int] | None, int]:
+            self.stream.seek(offset)
+            try:
+                named = self.read_object_header(self.stream)
+            except Exception:
+                named = None
+            return named, self.stream.tell()
+
+    return Reader(source)
+
+
+def _page_numbers(reader: PdfReader) -> tuple[list[int], list[int]]:
     from pypdf.generic import ArrayObject, DictionaryObject
 
     given = len(reader.pages)
     number = 0
     found: list[int] = []
-    levels = [iter([reader.root_object["/Pages"]])]
+    missing: list[int] = []
+    pages = reader.root_object["/Pages"]
+    if not pages:
+        raise ValueError("the list of pages is missing")
+    levels = [iter([pages])]
     while levels:
         entry = next(levels[-1], None)
         if entry is None:
             levels.pop()
             continue
         node = entry.get_object()
-        if not isinstance(node, DictionaryObject) or not node:
-            number += 1
-            continue
-        kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
-        if kind == "/Pages" and "/Kids" in node:
-            kids = node["/Kids"]
-            levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
-            continue
+        kind = None
+        if isinstance(node, DictionaryObject) and node:
+            kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
+            if kind == "/Pages" and "/Kids" in node:
+                kids = node["/Kids"]
+                levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
+                continue
         number += 1
         if kind == "/Page":
             found.append(number)
-    return found if len(found) == given else list(range(1, given + 1))
+        elif kind != "/Pages" and len(missing) < _MOST_PAGES_MISSING:
+            missing.append(number)
+    if len(found) != given:
+        return list(range(1, given + 1)), []
+    if not missing:
+        return found, []
+    listed = pages.get("/Count") if isinstance(pages, DictionaryObject) else None
+    if not isinstance(listed, int) or listed > _MOST_PAGES_MISSING:
+        listed = number
+    last = max([*found, listed])
+    missing = [each for each in missing if each <= last]
+    return found, [*missing, *range(number + 1, listed + 1)]
 
 
 @dataclass(frozen=True)
@@ -526,7 +580,7 @@ def _is_damaged(page: PageObject) -> bool:
 
 
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
-    from pypdf import PdfReader, apply_configuration, get_configuration
+    from pypdf import apply_configuration, get_configuration
     from pypdf.errors import DependencyError, LimitReachedError
 
     try:
@@ -534,10 +588,10 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
         source.seek(0)
         repair_limit = max(get_configuration().maximum_declared_stream_length, size)
         with apply_configuration(maximum_declared_stream_length=repair_limit):
-            reader = PdfReader(source)
+            reader = _reader(source)
             if reader.is_encrypted and not _opens_without_password(reader):
                 raise ParseError("protected", f"{path.name} is password-protected")
-            numbers = _page_numbers(reader)
+            numbers, missing = _page_numbers(reader)
             has_form = "/AcroForm" in reader.root_object
     except (
         ParseError,
@@ -551,8 +605,8 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
     total = max(numbers, default=0)
-    units: list[ParsedUnit] = []
-    failures: list[Exception] = []
+    units = [ParsedUnit(text="", file=path.name, page_or_slide=i) for i in missing]
+    failures: list[Exception] = [ValueError(f"page {i} is missing") for i in missing]
     room = _Room(path.name)
     for at, i in enumerate(numbers):
         try:
@@ -582,11 +636,11 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
                 if typed
                 else ParsedUnit(text=text, file=path.name, page_or_slide=i)
             )
-    if failures and len(failures) == len(numbers):
+    if failures and len(failures) == len(numbers) + len(missing):
         raise ParseError(
             "unparseable", f"could not extract text from any page of {path.name}: {failures[0]}"
         ) from failures[0]
-    return units
+    return sorted(units, key=lambda unit: unit.page_or_slide)
 
 
 NOTES_HEADING = "Speaker notes:"

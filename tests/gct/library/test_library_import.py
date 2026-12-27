@@ -698,7 +698,35 @@ def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_fo
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert "(4 pages). Answers cannot use 2 of its pages" in result.message
+    assert (
+        "(4 pages). Page 3 could not be read, so its words are not searchable. "
+        "Answers also cannot use 2 of its pages"
+    ) in result.message
+
+
+@pytest.mark.parametrize("lost", [1, 2, 3])
+def test_a_page_that_cannot_be_found_is_counted_named_and_opens_empty(
+    library, biology, files, lost
+):
+    texts = ["First", "Second", "Third"]
+    path = write_pdf(files / "Reader.pdf", list(texts))
+    writer = PdfWriter(clone_from=path)
+    writer.root_object["/Pages"]["/Kids"][lost - 1] = NullObject()
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        f"Imported Reader.pdf (3 pages). Page {lost} could not be read, so its words are not "
+        "searchable."
+    )
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == [
+        "" if number == lost else text for number, text in enumerate(texts, start=1)
+    ]
+    pictures = [library.page_picture(result.document.id, number) for number in (1, 2, 3)]
+    assert [number for number in (1, 2, 3) if pictures[number - 1] is None] == [lost]
 
 
 def test_pages_that_cannot_be_found_after_the_last_one_do_not_count_towards_the_page_limit(

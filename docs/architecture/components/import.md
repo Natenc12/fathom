@@ -105,7 +105,10 @@ pictures of pages and slides for the window.
   numbers. The message names each broken page, or counts them when there are more than five, apart from
   any scans. pypdf often gives a damaged page back as an empty one, so the import checks for itself that
   the page's content is there, can be unpacked and does not break off inside a string or an instruction; a
-  blank page passes, and so does a page that is only written carelessly. When some words of a damaged page were read they are kept, and the message says that the page
+  blank page passes, and so does a page that is only written carelessly. A page the file lists but no
+  longer holds, as after a download with a hole in it, is counted and named the same way, up to the 2,000
+  pages a file may have. Where such a hole makes pypdf read the next piece of the file in place of the
+  lost one, the import leaves it out, so no page gets another page's words. When some words of a damaged page were read they are kept, and the message says that the page
   could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
   it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
   passes a limit.

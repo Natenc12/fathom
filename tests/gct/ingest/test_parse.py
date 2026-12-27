@@ -86,14 +86,70 @@ class TestPdfHappyPath:
         assert [(u.page_or_slide, u.text.strip()) for u in units] == [
             (1, "First"),
             (2, "Second"),
+            (3, ""),
             (4, "Fourth"),
         ]
+        assert [u.page_or_slide for u in units if u.unreadable] == [3]
         assert counted == [(1, 4), (2, 4), (4, 4)]
         with pdfium.PdfDocument(path) as drawn:
             assert len(drawn) == 4
             for unit in units:
+                if unit.unreadable:
+                    continue
                 text = drawn[unit.page_or_slide - 1].get_textpage().get_text_range()
                 assert text.strip() == unit.text.strip()
+
+    @pytest.mark.parametrize("part", ["Page", "Contents"])
+    @pytest.mark.parametrize("lost", [1, 2, 3])
+    def test_a_page_under_a_hole_in_the_file_never_gets_the_words_of_the_next_one(
+        self, pdf_factory, lost, part
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
+        page = PdfReader(path).pages[lost - 1]
+        gone = page.indirect_reference if part == "Page" else page.raw_get("/Contents")
+        data = path.read_bytes()
+        start = data.index(b"\n%d 0 obj" % gone.idnum) + 1
+        end = data.index(b"endobj\n", start) + len(b"endobj\n")
+        path.write_bytes(data[:start] + bytes(end - start) + data[end:])
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [
+            (number, "" if number == lost else text)
+            for number, text in enumerate(["First", "Second", "Third"], start=1)
+        ]
+
+    @pytest.mark.parametrize(
+        ("listed", "unreadable"),
+        [(2, []), (3, [3]), (5, [3, 4, 5]), (10_000_000, [3])],
+        ids=["not counted", "counted", "a lost part of several pages", "a count nobody can trust"],
+    )
+    def test_pages_lost_from_the_end_are_the_ones_the_file_counts(
+        self, pdf_factory, listed, unreadable
+    ):
+        path = _lose_pages_after(pdf_factory("damaged.pdf", ["First", "Second"]), 1, listed)
+
+        units = parse_file(path)
+
+        assert [u.text.strip() for u in units if not u.unreadable] == ["First", "Second"]
+        assert [u.page_or_slide for u in units if u.unreadable] == unreadable
+
+    def test_a_very_long_list_of_lost_pages_is_not_given_page_by_page(self, pdf_factory):
+        path = _lose_pages_after(pdf_factory("damaged.pdf", ["First"]), 50_000, 50_001)
+
+        assert len(parse_file(path)) == 1 + parse_mod._MOST_PAGES_MISSING
+
+    def test_a_pdf_with_every_page_lost_is_unparseable(self, pdf_factory):
+        path = pdf_factory("damaged.pdf", ["First", "Second"])
+        writer = PdfWriter(clone_from=path)
+        kids = ArrayObject([IndirectObject(9998 + n, 0, writer) for n in range(2)])
+        writer.root_object["/Pages"][NameObject("/Kids")] = kids
+        writer.write(path)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
 
     def test_an_empty_part_of_the_list_of_pages_counts_as_the_page_it_is_drawn_as(
         self, pdf_factory
@@ -1506,6 +1562,15 @@ def _lose_third_page(path, found_there, nested):
     pages[NameObject("/Kids")] = ArrayObject(kids)
     pages[NameObject("/Count")] = NumberObject(4)
     writer.write(path)
+
+
+def _lose_pages_after(path, count, listed):
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].extend(IndirectObject(9999, 0, writer) for _ in range(count))
+    pages[NameObject("/Count")] = NumberObject(listed)
+    writer.write(path)
+    return path
 
 
 def _pdf_with_character_map(path, page_texts, character_map):
