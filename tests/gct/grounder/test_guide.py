@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from gct.grounder.answer import (
+    ERROR_KIND_PROVIDER_TRANSIENT,
     MAX_GENERATION_ATTEMPTS,
     Failed,
     GrounderState,
@@ -76,6 +77,7 @@ def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(s
         ),
         (STEP + "\nANSWER: Groundwater [S1]", "never states the answer"),
         (STEP.replace("COVERAGE: complete", ""), "coverage marker"),
+        ("COVERAGE: complete", "has no step"),
         ("I cannot help with that.", "coverage marker"),
         ("", "coverage marker"),
     ],
@@ -122,6 +124,17 @@ def test_a_retry_after_a_reply_with_no_labels_can_still_give_the_step(scripted, 
 
     assert isinstance(result, GuideHint)
     assert len(model.calls) == 2
+
+
+def test_a_busy_model_after_a_step_that_broke_the_form_is_a_failure_and_not_a_flag(
+    scripted, chunks
+):
+    model = scripted(STEP.replace("[S1]", "[S9]"), TransientGenerationError("busy"))
+
+    result = guide("What is base flow?", chunks(2), generator=model)
+
+    assert isinstance(result, Failed)
+    assert result.error.kind == ERROR_KIND_PROVIDER_TRANSIENT
 
 
 def test_when_the_files_do_not_cover_the_question_it_is_a_refusal_not_a_hint(scripted, chunks):

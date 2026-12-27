@@ -23,9 +23,9 @@ _SLASHES = ("/", "\u2044")
 
 _SMALLER = 0.97
 _OFF_THE_LINE = 0.03
-_SIZES = (0.5, 0.85)
-_RISES = (0.2, 0.7)
-_DROPS = (0.12, 0.7)
+SIZES = (0.5, 0.85)
+RISES = (0.2, 0.7)
+DROPS = (0.12, 0.7)
 _TOUCHING = 0.2
 _OVERLAP = 0.08
 _WORD_GAP = 0.6
@@ -100,8 +100,8 @@ class _Script:
         return 1 if self.rise > 0 else -1
 
     def looks_like_one(self) -> bool:
-        least, most = _RISES if self.rise > 0 else _DROPS
-        smallest, largest = _SIZES
+        least, most = RISES if self.rise > 0 else DROPS
+        smallest, largest = SIZES
         return (
             not self.doubtful
             and smallest * self.base.size <= self.texts[0].size <= largest * self.base.size
