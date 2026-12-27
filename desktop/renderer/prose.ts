@@ -214,33 +214,31 @@ export type Direction = "ltr" | "rtl" | "auto";
 const isolated = /[\u2066-\u2068]([^\u2066-\u2069]*)\u2069/;
 const allIsolated = new RegExp(isolated, "g");
 
-const nameEnding = /\.\w{1,5}$/;
-const quoted = /(?<!\p{L})(?:"[^"\n]*"|\u201c[^\u201d\n]*\u201d|«[^»\n]*»|\([^()\n]*\))(?!\p{L})/gu;
-const asks = /^\P{L}*(?:what|how|why|when|where|which|who|explain|describe|define|compare|translate|summari[sz]e|ما|ماذا|كيف|لماذا|هل|متى|أين|اين|كم|اشرح|عرف|قارن|ترجم|لخص|מה|מהו|מהי|מהם|איך|כיצד|למה|מדוע|האם|מתי|איפה|היכן|מי|כמה|הסבר|תסביר|תרגם)(?!\p{L})/iu;
-const englishSentence = /(?<!\p{L})(?:is|are|was|were|be|means?|called|has|have|does|do|did|can|its|it|this|that|which|they|we|you)(?!\p{L})/iu;
-const smallEnglish = /(?<!\p{L})(?:a|an|the|of|in|on|to|for|from|with|by|at|as|and|or|not|is|are|was|were|be|means?|called|has|have|does|do|did|can|its|it|this|that|which|they|we|you)(?!\p{L})/iu;
-const smallRightToLeft = /(?<!\p{L})(?:و|في|من|على|إلى|الى|عن|هو|هي|ثم|أو|او|مع|بين|هذا|هذه|الذي|التي|ال|לפי|של|על|את|זה|זו|זאת|הוא|היא|הם|הן|עם|גם|או|אל|בין|כי|לא)ـ*(?![\u05d0-\u06ff])|(?<!\p{L})[\u05d0-\u05ea]{1,3}-?(?=\p{Script=Latin})/u;
+const quoted = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|«[^»\n]*»|\([^()\n]*\)/g;
+const asksInEnglish = /^\P{L}*(?:(?:what|how|why|when|where|which|who)\s.*\?\s*$|(?:explain|describe|define|compare|translate)(?=[\s:]))/iu;
+const asksInArabicOrHebrew = /^\P{L}*(?:اشرح|شرح|عرف|قارن|لخص|הסבר|הסבירי|תרגם|תרגמי)\s+\p{Script=Latin}|\u061f\s*$/u;
+const englishSentence = /(?<!\p{L})(?:is|are|was|were|be|means?|and|or|as|vs|has|have|does|do|its|it|this|that|they|we|you)(?!\p{L})/iu;
+const joinsTerms = /(?<=\p{Script=Latin}[\w)]*\s+)(?:(?:و|في|من|على|إلى|الى|عن|ثم|أو|او|مع|در|از|به|با|של|על|עם|או)(?=\s+\p{Script=Latin})|[\u05d0-\u05ea]{1,3}-(?=\p{Script=Latin}))/gu;
 
-function moreRightToLeft(text: string): number {
+function direct(text: string): Direction {
 	const words = text.match(wordOfLetters) ?? [];
-	return words.filter((each) => hasRightToLeft(each.charAt(0))).length * 2 - words.length;
-}
-
-export function direction(text: string): Direction {
-	if (!hasRightToLeft(text)) {
-		return "auto";
-	}
-	const own = text.replace(allIsolated, "").replace(nameEnding, "");
-	const told = own.replace(quoted, " ");
-	const said = /\p{L}/u.test(told) ? told : own;
-	const first = /\p{L}/u.exec(said)?.[0];
+	const rightToLeft = words.filter((each) => hasRightToLeft(each.charAt(0))).length;
+	const first = /\p{L}/u.exec(text)?.[0];
 	if (first === undefined) {
 		return "auto";
 	}
-	if (hasRightToLeft(first)) {
-		return moreRightToLeft(said) < 0 && englishSentence.test(said) && !asks.test(said) ? "ltr" : "rtl";
+	const opensRightToLeft = hasRightToLeft(first);
+	if (rightToLeft * 2 > words.length || (rightToLeft * 2 === words.length && opensRightToLeft)) {
+		const around = text.replace(quoted, " ");
+		const glossed = !hasRightToLeft(around) && around.search(wordOfLetters) !== -1;
+		return !opensRightToLeft && (glossed || asksInEnglish.test(text)) ? "ltr" : "rtl";
 	}
-	return !asks.test(said) && ((moreRightToLeft(said) > 0 && moreRightToLeft(own) > 0) || (smallRightToLeft.test(said) && !smallEnglish.test(said))) ? "rtl" : "ltr";
+	const joins = englishSentence.test(text) ? 0 : (text.match(joinsTerms) ?? []).length;
+	return joins >= (opensRightToLeft ? 1 : 2) || (opensRightToLeft && asksInArabicOrHebrew.test(text)) ? "rtl" : "ltr";
+}
+
+export function direction(text: string): Direction {
+	return hasRightToLeft(text) ? direct(text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "")) : "auto";
 }
 
 const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };

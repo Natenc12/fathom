@@ -562,13 +562,13 @@ it needs and draws what comes back.
   moves an element beside it, because an edge that is taken out and put back loses the pointer that
   drags it. (`desktop/renderer/mount.ts`)
 - **What a person or a file wrote decides its own direction.** Hebrew and Arabic run from right to left, in
-  an answer, a quote or a name, when its own sentence is Hebrew or Arabic (`direction` in
-  `desktop/renderer/prose.ts`). A text that starts in Hebrew or Arabic runs that way however many English terms
-  it holds, unless most of its words are English and make a sentence. A text that starts with an English
-  word runs from right to left when most of its words are Hebrew or Arabic, with and without what stands in
-  quotation marks or brackets, or when only the small words
-  between its terms are ("ATP و NADH في mitochondria"). A text that opens by asking or telling ("What does", "ما معنى")
-  goes by that word. In a field, and in
+  an answer, a quote or a name, when most of its words are Hebrew or Arabic (`direction` in
+  `desktop/renderer/prose.ts`), and the first letter decides when neither has more. With more English words, only
+  clear signs turn it: it opens in Hebrew or Arabic and a small word such as و or في joins its English terms
+  ("ما هو ATP و NADH في glycolysis و Krebs cycle"), it ends in "؟", or it opens with "اشرح" or a word like it. A
+  text that opens in English needs two such small words. An English sentence, title or word list that names a Hebrew
+  or Arabic word stays left to right, also when the Hebrew or Arabic is long but stands in quotation marks or
+  brackets, or follows an English question or "Translate". In a field, and in
   each line of a question once it is sent, the first letter decides, so sending never moves it to the other
   side. A list keeps its bullets on one side. A name keeps its place in the layout, which stays as it is,
   and inside one of Fathom's sentences it is kept apart, so that it cannot reorder the words around it.
