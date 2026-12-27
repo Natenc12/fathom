@@ -243,10 +243,10 @@ jobs:
 
   # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
   # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
-  # checks/window-browser/share.ts), shared by three Macs; `programs`, the three test files that
-  # start whole programs, among them the speech helper's compiler, and have a Mac to themselves
-  # because they kept a window check beside them from answering in time; and `rest`, which is every
-  # other node test in checks/ and desktop/, a share of the second kind of window checks and the
+  # checks/window-browser/share.ts), shared by three Macs; `programs`, the speech helper's compiler
+  # and the test runner's own tests, which have a Mac to themselves because they kept a Chrome
+  # beside them from answering in time; and `rest`, which is every other node test in checks/ and
+  # desktop/, those of the hidden Chrome among them, a share of the second kind of window checks and the
   # Python tests that only run on a Mac. Most of the node tests would pass on Linux too; they stay
   # with the few that need a Mac. GitHub gives five Macs at a time. A window check goes to the share
   # with the least to do, by the times in checks/window-browser/slow-checks.ts. A time that is wrong
