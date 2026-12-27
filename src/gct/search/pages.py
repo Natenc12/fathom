@@ -364,11 +364,17 @@ def _around(line: str, held: Sequence[_Word], start: int) -> str:
     hits = _hits(line, held)
     if hits:
         room = SNIPPET_LENGTH - BEFORE_THE_MATCH
-
-        def held_from(at: int) -> int:
-            return len({number for place, _, number in hits if at <= place < at + room})
-
-        match = max((place for place, _, _ in hits), key=lambda at: (held_from(at), -at))
+        near: Counter[int] = Counter()
+        most = match = end = 0
+        for place, _, number in hits:
+            while end < len(hits) and hits[end][0] < place + room:
+                near[hits[end][2]] += 1
+                end += 1
+            if len(near) > most:
+                most, match = len(near), place
+            near[number] -= 1
+            if not near[number]:
+                del near[number]
         start = max(0, min(match - BEFORE_THE_MATCH, len(line) - SNIPPET_LENGTH))
         if start > 0 and line[start - 1] != " " and not _RUN.match(line, start):
             start = line.find(" ", start, match) + 1 or match

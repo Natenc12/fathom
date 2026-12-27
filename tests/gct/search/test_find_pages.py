@@ -20,7 +20,7 @@ import pytest
 
 from gct.ingest.parse import NOTES_HEADING, ParsedUnit
 from gct.library import Library
-from gct.search import meaning, model
+from gct.search import meaning, model, pages
 from gct.search.pages import (
     CLOSE_IN_MEANING,
     MOST_PAGES,
@@ -284,6 +284,27 @@ def test_the_words_found_are_pieces_of_their_own_in_one_short_line(library: Libr
     assert "The Krebs cycle turns. filler0" in line
     assert line.startswith("…filler") and line.endswith("…")
     assert set(line.strip("…").split()) <= set(f"{long} The Krebs cycle turns.".split())
+
+
+def test_the_line_shown_for_a_page_that_holds_the_words_very_many_times_is_picked_in_one_pass(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    looked_at = 0
+
+    class Counted(list[tuple[int, int, int]]):
+        def __iter__(self) -> Iterator[tuple[int, int, int]]:
+            nonlocal looked_at
+            for each in super().__iter__():
+                looked_at += 1
+                yield each
+
+    hits = pages._hits
+    monkeypatch.setattr(pages, "_hits", lambda line, held: Counted(hits(line, held)))
+    add(library, "Biology", "a.pdf", [f"Rivers\n\n{'water ' * 500}water flow {'flow ' * 500}"])
+
+    (found,) = PageFinder(missing).find(library, "water flow")
+    assert found.snippet[1::2].count("flow") > 0
+    assert looked_at < 5000
 
 
 def test_a_page_is_found_by_meaning_only_when_it_is_really_close(library: Library):
