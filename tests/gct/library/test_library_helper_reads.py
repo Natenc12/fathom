@@ -490,7 +490,7 @@ def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     assert due_now(course) == []
 
 
-@pytest.fixture(params=["check-answer", "review-add"])
+@pytest.fixture(params=["check-answer", "review-add", "review-start"])
 def small_work(request: pytest.FixtureRequest, course: Course) -> tuple[str, dict[str, object]]:
     """A check of a worked example's answer, or a question for Review, each one call to Claude."""
     with Library(course.path) as library:
@@ -516,6 +516,7 @@ def small_work(request: pytest.FixtureRequest, course: Course) -> tuple[str, dic
     fields: dict[str, dict[str, object]] = {
         "check-answer": {"conversation": 1, "reply": 2, "answer": "3 million"},
         "review-add": {"passage": course.passage},
+        "review-start": {},
     }
     return request.param, {**HYDROLOGY, **fields[request.param]}
 
@@ -564,7 +565,7 @@ def test_a_check_or_a_question_for_review_that_was_finished_when_stop_came_is_ke
 
     assert acknowledged["result"] == {"target": op, "stopping": True}
     assert finished["ok"] is True, finished
-    assert len(due_now(course)) == (1 if op == "review-add" else 0)
+    assert len(due_now(course)) == (0 if op == "check-answer" else 1)
 
 
 @pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
@@ -611,6 +612,26 @@ def test_a_question_waiting_behind_a_change_is_stopped_at_once_and_never_begins(
     assert [each["id"] for each in served.rest()] == ["add-class"]
     assert not model.started.is_set()
     assert questions_saved(course) == [1]
+
+
+def test_a_review_waiting_behind_an_answer_is_stopped_at_once_and_never_begins(
+    course: Course, serve: Callable[..., Served]
+):
+    model = HeldModel()
+    generators: list[Generation] = [model]
+    served = serve(lambda: generators.pop(0))
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert model.started.wait(WAIT)
+    served.send("review-start", **HYDROLOGY)
+
+    served.send("stop-ask", target="review-start")
+    stopped, acknowledged = served.next(), served.next()
+    model.release.set()
+
+    assert (stopped["id"], stopped["error_kind"]) == ("review-start", "stopped")
+    assert acknowledged["result"] == {"target": "review-start", "stopping": True}
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("ask", True)]
+    assert due_now(course) == []
 
 
 def test_a_stop_for_a_question_already_answered_says_there_is_nothing_to_stop(
