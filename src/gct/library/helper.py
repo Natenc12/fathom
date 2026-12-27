@@ -1723,6 +1723,9 @@ class Helper:
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)
+        places: dict[str, int] = {}
+        for place, topic in enumerate(topic for _, topics in built.files for topic in topics):
+            places.setdefault(topic.id, place)
         return _Reply(
             result={
                 "class": target.name,
@@ -1751,8 +1754,9 @@ class Helper:
                     for document, (_, topics) in zip(documents, built.files, strict=True)
                 ],
                 "links": [
-                    {"from": link.source, "to": link.target, "page": link.page}
+                    number
                     for link in built.links
+                    for number in (places[link.source], places[link.target], link.page)
                 ],
             }
         )
