@@ -869,6 +869,18 @@ it needs and draws what comes back.
   is still answering there. An answer that could
   not be saved is kept in the window until its chat is opened. (`asking.away` and `unsavedAway` in
   `desktop/renderer/workspace.ts`)
+- **An answer that could not be saved has a Save button under the words that say so.** It saves that very
+  answer, without asking Claude again, into its chat, or as a new chat when it had none. The words and
+  the button go, the chat gets its row, and a worked example keeps the steps that were opened. When it
+  still cannot be saved the new reason stands there and Save can be pressed again. When Fathom no
+  longer has the answer it says so and offers Ask again; when the chat or the class is gone it only says
+  so. The window sends the name the helper gave the answer, never its words. While one is being saved the
+  class counts as changing, so no question is sent in it and nothing in it is renamed, moved or deleted. While
+  Claude is at work in the class, Save says what to wait for and sends nothing, because the save would wait
+  behind Claude and hold up the library. An answer that can still be saved is kept with its chat when another
+  one is opened, also after it was seen. An answer
+  saved late stands last in its chat when the chat is opened again. (`saveAnswer` and `answerSaved` in
+  `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not

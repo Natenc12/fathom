@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, mock, test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { scratchFolder } from "../checks/scratch.ts";
@@ -320,6 +321,29 @@ test("real helper: an answer arrives with its stages, its citation, the file pic
 		{ className: "Hydrology", conversation: 1, reply: 1, question: "What is base flow of a river?" },
 		{ className: "Hydrology", conversation: 1, reply: 2, question: "How is it fed?" },
 	]);
+});
+
+test("real helper: an answer the library could not save is saved once when it is asked to, as it was shown, and one that is not kept says so", async () => {
+	const library = new DatabaseSync(course("library.sqlite3"));
+	library.exec("BEGIN IMMEDIATE");
+	const asked = as(await calls.ask("Hydrology", "What is base flow of a river?", null, ({ stage }) => {
+		if (stage === "checking") {
+			library.exec("CREATE TRIGGER full BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'full'); END");
+			library.exec("COMMIT");
+		}
+	}), "unsaved");
+	assert.match(asked.message, /not saved/);
+	library.exec("DROP TRIGGER full");
+	library.close();
+	const kept = present(asked.kept);
+	const saved = as(await calls.saveAnswer("Hydrology", null, kept), "saved");
+	assert.equal(saved.className, "Hydrology");
+	const { replies } = as(await calls.showConversation("Hydrology", saved.conversation), "conversation");
+	assert.deepEqual(replies, [{ ...asked.reply, askedAt: asked.reply.askedAt.replace(/\.\d+/, "") }]);
+	const again = as(await calls.saveAnswer("Hydrology", saved.conversation, kept), "gone");
+	assert.equal(again.what, "answer");
+	assert.match(again.message, /Ask again/);
+	assert.deepEqual(await calls.deleteConversation("Hydrology", saved.conversation), { shown: "done" });
 });
 
 test("real helper: the pages that hold a word still being typed come back with their file and page, the open class first, and other words find none", async () => {
