@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, RefusedFiles, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -380,6 +380,10 @@ const tutor = {
 	leftImport: () => ready(null),
 	noteWaiting: (waiting: WaitingFiles[]) => {
 		log("noteWaiting", waiting);
+		return ready(undefined);
+	},
+	noteRefused: (refused: RefusedFiles[]) => {
+		log("noteRefused", refused);
 		return ready(undefined);
 	},
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),

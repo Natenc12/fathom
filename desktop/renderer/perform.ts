@@ -155,6 +155,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "noteWaiting":
 			void tutor.noteWaiting(request.waiting).catch(() => undefined);
 			return;
+		case "noteRefused":
+			void tutor.noteRefused(request.refused).catch(() => undefined);
+			return;
 		case "leftImport":
 			void tutor.leftImport().then((left) => {
 				reply({ kind: "leftImport", left });
