@@ -194,7 +194,7 @@ function busyWindow(library: LibraryCalls): TutorBridge {
 			}
 		}
 	};
-	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, waitsFor: () => false, left: () => Promise.resolve(null) };
 	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
 	const appearance = { look: () => ({ choice: "system", shown: "light" }) as const, set: () => ({ choice: "system", shown: "light" }) as const, frame: () => ({ sidebar: 264, panel: 360 }), setFrame: () => undefined };
 	const signIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
@@ -248,6 +248,25 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual(await calls.deleteClass("Spare"), { shown: "done" });
 	assert.equal(imported.stopped, true);
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
+});
+
+test("real helper: a file of the lot being read can be deleted before the rest are in, and it stays out", async () => {
+	as(await calls.addClass("Lot"), "made");
+	const ended: string[] = [];
+	let deleting: Promise<unknown> = Promise.resolve();
+	const importing = calls.importFiles("Lot", [course("notes.pdf"), course("rivers.pdf")], (step) => {
+		if (step.step === "finished" && ended.push(step.file) === 1) {
+			deleting = fileId("Lot").then((id) => calls.deleteFile("Lot", id)).then((view) => {
+				assert.deepEqual(view, { shown: "done" });
+			});
+		}
+	});
+	as(await importing, "done");
+	await deleting;
+	assert.equal(ended.length, 2);
+	const { classes } = as(await calls.listClasses(), "classes");
+	assert.deepEqual(present(classes.find((each) => each.name === "Lot")).files.map((each) => each.filename), ["rivers.pdf"]);
+	assert.deepEqual(await calls.deleteClass("Lot"), { shown: "done" });
 });
 
 test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
@@ -347,6 +366,7 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.deepEqual(source, { shown: "source", className: "Hydrology", passageId, documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, before: "", marked: baseFlow, after: "" });
 	assert.match(picture?.src ?? "", fromAPicture);
 	assert.equal(picture?.marks.length, 1);
+	assert.deepEqual(await calls.openSource("Hydrology", passageId, true), { ...source, picture: null, wordsOnly: true });
 	const pageTwo = as(await calls.pagePicture("Hydrology", passageId, 2), "picture").picture.src;
 	assert.match(pageTwo, fromAPicture);
 	assert.notEqual(pageTwo, picture.src);
