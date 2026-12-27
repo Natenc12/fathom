@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from pathlib import Path
@@ -908,6 +908,21 @@ def _frame_lines(text_frame) -> list[str]:
     return lines
 
 
+_READ_AS = {
+    f"{_CHART}{kind}Chart": f"{_CHART}{like}Chart"
+    for kind, like in {
+        "area3D": "area",
+        "bar3D": "bar",
+        "line3D": "line",
+        "pie3D": "pie",
+        "ofPie": "pie",
+        "stock": "line",
+        "surface": "line",
+        "surface3D": "line",
+    }.items()
+}
+
+
 def _graphic_lines(shape) -> list[str]:
     try:
         if getattr(shape, "has_table", False):
@@ -923,12 +938,19 @@ def _table_lines(table) -> list[str]:
     lines: list[str] = []
     for row in table.rows:
         cells = [
-            "" if cell.is_spanned else " ".join(_frame_lines(cell.text_frame)).strip()
+            "" if _is_spanned(cell) else " ".join(_frame_lines(cell.text_frame)).strip()
             for cell in row.cells
         ]
         if any(cells):
             lines.append(f"Row {len(lines) + 1}: " + " | ".join(cells))
     return lines
+
+
+def _is_spanned(cell) -> bool:
+    try:
+        return cell.is_spanned
+    except Exception:
+        return False
 
 
 def _chart_lines(chart) -> list[str]:
@@ -938,15 +960,35 @@ def _chart_lines(chart) -> list[str]:
         title = " ".join(_frame_lines(chart.chart_title.text_frame)).strip()
         if title:
             lines.append(f"Chart: {title}")
-    for plot in chart.plots:
-        categories = [str(c) for c in plot.categories if str(c).strip()]
-        if categories:
-            lines.append("Categories: " + ", ".join(categories))
+    read = damaged = 0
+    for plot in _plots(chart):
+        with suppress(Exception):
+            categories = [str(c) for c in plot.categories if str(c).strip()]
+            if categories:
+                lines.append("Categories: " + ", ".join(categories))
         for series in plot.series:
-            values = ", ".join(_number(v) for v in _series_values(series))
-            name = series.name or "Series"
+            try:
+                values = ", ".join(_number(v) for v in _series_values(series))
+                name = series.name or "Series"
+            except Exception:
+                damaged += 1
+                continue
+            read += 1
             lines.append(f"{name}: {values}" if values else name)
-    return lines
+    return [] if damaged and not read else lines
+
+
+def _plots(chart):
+    from lxml import etree
+    from pptx.chart.plot import PlotFactory
+    from pptx.oxml import parse_xml
+
+    area = chart._chartSpace.chart.plotArea
+    if not any(each.tag in _READ_AS for each in area.iter_xCharts()):
+        return chart.plots
+    for each in area.iter_xCharts():
+        each.tag = _READ_AS.get(each.tag, each.tag)
+    return [PlotFactory(each, chart) for each in parse_xml(etree.tostring(area)).iter_xCharts()]
 
 
 def _series_values(series) -> list[float | None]:
@@ -957,7 +999,14 @@ def _series_values(series) -> list[float | None]:
         return []
     points = {point.get("idx"): point for point in reversed(list(data.iter(f"{_CHART}pt")))}
     count = min(data.ptCount_val, _MOST_ROWS_IN_A_SHEET)
-    return [None if (point := points.get(str(at))) is None else point.value for at in range(count)]
+    return [_value(points.get(str(at))) for at in range(count)]
+
+
+def _value(point) -> float | None:
+    try:
+        return None if point is None else point.value
+    except Exception:
+        return None
 
 
 def _number(value) -> str:
