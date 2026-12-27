@@ -196,11 +196,13 @@ test("words typed in a chat stay in that chat's class when a guide is under way 
 
 test("words typed while the first step of a guide on an answer is written are kept when it is stopped or fails while another chat is open", () => {
 	const writing = run(inHydrology1(loaded), { kind: "guideStart", question: given.grounded.question, fromAnswer: true }, typing("Maybe rain"), { kind: "fresh" }).workspace;
-	assert.deepEqual(unsentWords(writing), { [given.hydrology]: "Maybe rain" });
 	const stopped = run(writing, clicked(only(withClass(view(writing), "stop-answer"))), { kind: "guided", view: { shown: "cancelled" } }).workspace;
-	assert.deepEqual(unsentWords(stopped), { [given.hydrology]: "Maybe rain" });
 	const failed = run(writing, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
-	assert.deepEqual(unsentWords(failed), { [given.hydrology]: "Maybe rain" });
+	const inTheBox = (now: Workspace): string => texts(only(nodes(view(now), (each) => each.attrs["name"] === "question")));
+	for (const now of [writing, stopped, failed]) {
+		assert.deepEqual(Object.values(unsentWords(now)), ["Maybe rain"], "they are what is kept over a quit");
+		assert.equal(inTheBox(inHydrology1(now)), "Maybe rain", "and are back in the box of the chat they were typed in");
+	}
 });
 
 test("a question found in Search opens in its own class after another class was renamed while Search was open", () => {
@@ -238,7 +240,7 @@ test("a review put aside for another class's review asks nothing more from a fil
 test("next start: an answer typed in Review is back in its box, and words in the message boxes stay, also when fewer questions are due than a day's number", () => {
 	const wordsLeft = run(pick(run(pick(loaded, given.cellBiology), typing("What is a cell wall?")).workspace, given.hydrology), typing("And in winter?")).workspace;
 	const typed = run(reviewing(wordsLeft, given.hydrology, [notesCard]), { kind: "review", message: { kind: "typed", answer: "soil" } }).workspace;
-	const overview: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 1, daily: 6, minutes: 1, total: 1, totalMinutes: 1, topics: [], week: [], next: null }] } } };
+	const overview: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 1, daily: 6, minutes: 1, total: 1, totalMinutes: 1, topics: [], week: [], next: null, minutesFor: [] }] } } };
 	const started = run({ ...opening, drafts: typed.drafts }, { kind: "classes", view: given.library }, overview).workspace;
 	const back = reviewing(started, given.hydrology, [notesCard]);
 	assert.equal(texts(only(nodes(view(back), (each) => each.attrs["placeholder"] === "Answer from memory"))), "soil");
