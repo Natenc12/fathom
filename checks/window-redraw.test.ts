@@ -2109,7 +2109,7 @@ test("Stop checking puts the cursor back in the answer with its words, and Stop 
 		await page.type(" and more");
 		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
 
-		await page.evaluate("tutor.startReview = () => new Promise(() => undefined)");
+		await page.evaluate("tutor.startReview = () => new Promise((done) => { window.__cancelled = () => done({ shown: 'cancelled' }); })");
 		await page.click(q('[aria-label="End review"]'));
 		await page.click(byText(".review-screen .big-button", "Start review"));
 		await page.waitFor(q(".stop-writing"));
@@ -2118,6 +2118,7 @@ test("Stop checking puts the cursor back in the answer with its words, and Stop 
 		assert.deepEqual(await comesIn(".q-actions"), ["fade", true]);
 		await page.click(q(".stop-writing"));
 		await page.waitFor(cursorOn(byText(".review-screen .big-button", "Start review")));
+		await page.evaluate("__cancelled()");
 
 		await page.evaluate("tutor.stopReview = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); })");
 		await page.click(byText(".review-screen .big-button", "Start review"));
