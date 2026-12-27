@@ -1,5 +1,6 @@
 import fs, { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { writePrivate } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClassesView, ImportStep, ImportView, LeftImport, ShownFile, WaitingFiles } from "./preload-bridge.ts";
@@ -12,6 +13,7 @@ export interface KeptImport {
 export interface KeepingImports {
 	begin: (className: string, files: readonly string[], library: Listing) => KeptImport;
 	waiting: (lots: readonly WaitingFiles[]) => void;
+	classGone: (className: string, newName?: string) => void;
 	stopping: () => () => void;
 	closing: () => void;
 	left: (library: Listing) => Promise<LeftImport | null>;
@@ -40,10 +42,14 @@ function isSaved(value: unknown): value is Saved {
 	);
 }
 
+function withWaitingRead(value: unknown): unknown {
+	return isLot(value) && "waiting" in value ? { ...value, waiting: Array.isArray(value.waiting) ? value.waiting.filter(isLot) : [] } : value;
+}
+
 function savedIn(file: string): Record<string, Saved> {
 	try {
 		const found: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-		return typeof found === "object" && found !== null ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
+		return typeof found === "object" && found !== null ? Object.fromEntries(Object.entries(found).map(([library, value]) => [library, withWaitingRead(value)]).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
 	} catch {
 		return {};
 	}
@@ -91,6 +97,8 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			let coming = files.map((each) => path.basename(each));
 			const lot: NonNullable<typeof current> = { className, files: coming, added: 0, stopped: false };
 			current = lot;
+			const turn = waiting.findIndex((each) => each.className === className && isDeepStrictEqual(each.files, coming));
+			waiting = waiting.filter((_each, at) => at !== turn);
 			save();
 			const heldBeforeItIsSent = calls.listClasses();
 			void heldBeforeItIsSent.then(
@@ -120,21 +128,27 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 					save();
 				},
 				ended: (view) => {
-					if (current !== lot || closing) {
+					if (closing || lost) {
 						return;
 					}
-					if (view.shown === "stopped" && !lot.stopped) {
-						lost = true;
-					} else {
+					const died = view.shown === "stopped";
+					if (current === lot && (!died || lot.stopped)) {
 						current = null;
 						save();
 					}
+					lost = died;
 				},
 			};
 		},
 		waiting: (lots) => {
 			if (!lost && !closing) {
 				waiting = lots.map(({ className, paths }) => ({ className, files: paths.map((each) => path.basename(each)) }));
+				save();
+			}
+		},
+		classGone: (className, newName) => {
+			if (waiting.some((each) => each.className === className)) {
+				waiting = waiting.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }]));
 				save();
 			}
 		},
