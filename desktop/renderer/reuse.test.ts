@@ -7,7 +7,7 @@ import * as given from "./fixtures/study.ts";
 import type { Node } from "./view.ts";
 import { opening, update, type Message, type Request, type Target, type Workspace } from "./workspace.ts";
 
-const sessions = 29;
+const sessions = 32;
 const steps = 45;
 
 const { view } = await import("./view.ts");
@@ -239,6 +239,16 @@ const scripted: Next[][] = [
 	[{ kind: "addHere", reply: 4, question: given.refusal.question }, { kind: "drop", paths: ["/files/c.pdf"] }, { kind: "stop" }],
 	unasked.filter(({ kind }) => kind === "clock"),
 	[{ kind: "open", reply: 0, citation: given.notesPage3 }, { kind: "back" }, { kind: "tab", tab: "map" }, { kind: "topic", id: "0-0" }, { kind: "tab", tab: "ask" }],
+	[{ kind: "open", reply: 0, citation: given.notesPage3 }, { kind: "back" }, { kind: "home" }, { kind: "pick", className: given.hydrology }],
+	[{ kind: "addHere", reply: 4, question: given.refusal.question }, { kind: "chose", paths: ["/files/c.pdf"] }, { kind: "drop", paths: ["/files/d.pdf"] }, { kind: "tab", tab: "ask" }],
+	[
+		{ kind: "rename-start", target: rivers },
+		{ kind: "rename", name: "Rivers" },
+		{ kind: "pick", className: given.cellBiology },
+		{ kind: "send", question: "What is a cell?" },
+		{ kind: "pick", className: given.hydrology },
+		{ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } },
+	],
 	[{ kind: "send", question: given.refusal.question }, { kind: "asked", view: given.answered(given.refusal, 1) }, { kind: "classes", view: withLaterFile }, { kind: "classes", view: given.library }],
 	[{ kind: "addHere", reply: 4, question: given.refusal.question }, { kind: "chose", paths: [] }],
 	[
@@ -320,7 +330,9 @@ test("an answer reused from the last redraw is the answer a new drawing would gi
 					known.set(answer, shown);
 				} else {
 					reused += 1;
-					assert.equal(looked, words(again), `session ${String(seed)} after ${done.slice(-6).join(", ")}`);
+					const after = `session ${String(seed)} after ${done.slice(-6).join(", ")}`;
+					assert.equal(looked, words(again), after);
+					assert.equal(looked, words(answer), `${after}: the kept answer was changed`);
 				}
 			}
 			const buttons = nodes.flatMap(presses);
