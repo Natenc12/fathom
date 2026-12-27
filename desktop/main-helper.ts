@@ -1183,6 +1183,11 @@ export class LibraryCalls {
 		}
 	}
 
+	async doQuietWork(): Promise<void> {
+		await this.fillPictures();
+		await this.#giveSpaceBack();
+	}
+
 	async openSource(className: string, passageId: string): Promise<SourceView> {
 		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId }));
 	}
