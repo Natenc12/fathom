@@ -1569,6 +1569,22 @@ def test_a_cited_passage_opens_with_its_page_split_around_the_passage(tmp_path: 
     assert after.split() == words[STRIDE + CHUNK_SIZE_WORDS :]
 
 
+def test_a_source_asked_for_in_words_only_is_the_same_without_drawing_or_sending_its_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    _, [_, middle, _] = page_and_passages(library, "Hydrology")
+    whole = result(request("source", **HYDROLOGY, passage=middle))
+    drawn: list[object] = []
+    monkeypatch.setattr(helper_module.pictures, "ensure_page", lambda *given: drawn.append(given))
+
+    words = result(request("source", **HYDROLOGY, passage=middle, words_only=True))
+
+    assert whole["picture"] is not None
+    assert words == {**whole, "picture": None, "words_only": True}
+    assert drawn == []
+
+
 def test_a_passage_across_lines_keeps_its_line_breaks_in_the_marked_text(tmp_path: Path):
     library, request = one_page_class(tmp_path, GAUGE_LOG)
     _, [first, middle, _] = page_and_passages(library, "Hydrology")
