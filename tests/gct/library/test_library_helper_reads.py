@@ -2,8 +2,10 @@
 
 The window asks for a chat, a source, the files or the map with short reads, and one slow request
 can hold the helper for minutes. Reads get a thread of their own, so they are answered at once.
-Everything that changes the library, draws a picture or asks Claude stays on one thread, in the
-order it was sent, and so does the review overview, which counts what a review has just written.
+Everything that changes the library stays on one thread, in the order it was sent. Adding files and
+drawing have a thread of their own, and a change goes past them unless it touches what is being
+added. What asks Claude has a thread of its own too. It waits there for the last change sent before
+it, and its place in the order is kept, so a change sent after a question waits for the answer.
 A read keeps its place in that order when it cannot be answered at once, and a read and a change
 are always answered in the order they were sent. When the app quits, the changes that still wait
 are saved on the reads' thread instead, because the slow work may be ended before their turn comes.
@@ -12,6 +14,7 @@ are saved on the reads' thread instead, because the slow work may be ended befor
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import json
 import queue
@@ -20,22 +23,27 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
-from gct.ingest import pictures as drawing
 from gct.ingest.parse import ParsedUnit
-from gct.library import Library, LibraryError, cli, helper, importer, pictures, store
+from gct.library import Library, LibraryError, adding, cli, helper, importer, pictures, store
 from gct.library.helper import READS, Helper, _Reply, _Request
 from gct.library.store import Exchange, SavedCitation
 from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
-from gct.search.model import ModelMissingError
+from gct.search import combined, meaning
+from gct.search.meaning import PASSAGES_PER_STEP
+from gct.search.model import DIMENSIONS, MODEL_DIR_ENV, NAME, ModelMissingError
 
 WAIT = 60
 TODAY = datetime.now().astimezone().date()
@@ -98,6 +106,8 @@ class Course:
         return {
             "list": {},
             "conversations": HYDROLOGY,
+            "questions": {},
+            "find-pages": {**HYDROLOGY, "query": "recharg"},
             "show": {**HYDROLOGY, "number": 1},
             "source": {**HYDROLOGY, "passage": self.passage},
             "map": HYDROLOGY,
@@ -197,7 +207,7 @@ def serve(course: Course) -> Iterator[Callable[..., Served]]:
 
     def begin(generator: Callable[[], Generation] = StandInGeneration) -> Served:
         served = Served(course.path, generator)
-        served.send("pictures")
+        served.send("list")
         assert served.next()["ok"] is True
         return served
 
@@ -217,6 +227,26 @@ def hold(monkeypatch: pytest.MonkeyPatch, op: str) -> Held:
 
     monkeypatch.setattr(Helper, "_operations", lambda self: {**real(self), op: slowly})
     return held
+
+
+def one_at_a_time(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Say of each drawing, as it starts, whether another one was still under way."""
+    under_way = threading.Lock()
+    met: list[bool] = []
+    real = pictures._draw
+
+    def draw(*given: Any) -> Any:
+        alone = under_way.acquire(blocking=False)
+        met.append(not alone)
+        try:
+            time.sleep(0.05)
+            return real(*given)
+        finally:
+            if alone:
+                under_way.release()
+
+    monkeypatch.setattr(pictures, "_draw", draw)
+    return met
 
 
 def picture(reply: Reply) -> object:
@@ -444,6 +474,27 @@ def test_stopping_an_answer_check_saves_no_grade_and_lets_the_next_request_run(
     assert due_now(course) == [due]
 
 
+@pytest.mark.parametrize("op", ["review-start", "review-more"])
+def test_stopping_a_review_question_being_written_saves_none(
+    op: str, course: Course, serve: Callable[..., Served]
+):
+    model = EndableModel(TransientGenerationError("busy"))
+    models: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: models.pop(0) if len(models) > 1 else models[0])
+    served.send(op, **HYDROLOGY)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    replies = {str(each["id"]): each for each in (served.next(), served.next())}
+
+    assert model.asked == 1
+    assert replies[op]["error_kind"] == "stopped"
+    assert due_now(course) == []
+    served.send("review-start", **HYDROLOGY)
+    assert [each["ok"] for each in served.rest()] == [True]
+    assert len(due_now(course)) == 1, "the page it was stopped on is asked about again"
+
+
 def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     course: Course, due: int, serve: Callable[..., Served]
 ):
@@ -460,6 +511,84 @@ def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     assert acknowledged["result"] == {"target": "review-check", "stopping": True}
     assert graded["ok"] is True
     assert due_now(course) == []
+
+
+@pytest.fixture(params=["check-answer", "review-add", "review-start"])
+def small_work(request: pytest.FixtureRequest, course: Course) -> tuple[str, dict[str, object]]:
+    """A check of a worked example's answer, or a question for Review, each one call to Claude."""
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        library.save_exchange(
+            hydrology.id,
+            Exchange(
+                asked_at=datetime(2026, 12, 17, tzinfo=UTC),
+                question="How much is lost?",
+                state=GrounderState.GROUNDED,
+                answer="",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(),
+                answered_by="a test model",
+                example=json.dumps(
+                    {"problem": {"text": "What is lost?"}, "answer": {"text": "2 million"}}
+                ),
+            ),
+            conversation=1,
+        )
+    fields: dict[str, dict[str, object]] = {
+        "check-answer": {"conversation": 1, "reply": 2, "answer": "3 million"},
+        "review-add": {"passage": course.passage},
+        "review-start": {},
+    }
+    return request.param, {**HYDROLOGY, **fields[request.param]}
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+def test_stopping_a_check_or_a_question_for_review_saves_nothing_and_lets_the_next_request_run(
+    failure: Exception,
+    course: Course,
+    small_work: tuple[str, dict[str, object]],
+    serve: Callable[..., Served],
+):
+    op, fields = small_work
+    model = EndableModel(failure)
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+
+    served.send("stop-ask", target=op)
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
+    assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
+    assert replies["ask"]["ok"] is True
+    assert due_now(course) == []
+
+
+def test_a_check_or_a_question_for_review_that_was_finished_when_stop_came_is_kept(
+    course: Course, small_work: tuple[str, dict[str, object]], serve: Callable[..., Served]
+):
+    op, fields = small_work
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    acknowledged = served.next()
+    model.release.set()
+    [finished] = served.rest()
+
+    assert acknowledged["result"] == {"target": op, "stopping": True}
+    assert finished["ok"] is True, finished
+    assert len(due_now(course)) == (0 if op == "check-answer" else 1)
 
 
 @pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
@@ -482,7 +611,7 @@ def test_a_reply_that_was_finished_when_stop_came_is_shown_and_saved(
 
 
 @pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
-def test_a_question_waiting_behind_an_import_is_stopped_at_once_and_never_begins(
+def test_a_question_waiting_behind_a_change_is_stopped_at_once_and_never_begins(
     op: str,
     fields: dict[str, object],
     course: Course,
@@ -491,8 +620,8 @@ def test_a_question_waiting_behind_an_import_is_stopped_at_once_and_never_begins
 ):
     model = HeldModel()
     served = serve(lambda: model)
-    held = hold(monkeypatch, "import")
-    served.send("import")
+    held = hold(monkeypatch, "add-class")
+    served.send("add-class")
     assert held.started.wait(WAIT)
     served.send(op, **HYDROLOGY, **fields)
 
@@ -503,9 +632,29 @@ def test_a_question_waiting_behind_an_import_is_stopped_at_once_and_never_begins
 
     assert (stopped["id"], stopped["ok"], stopped["error_kind"]) == (op, False, "stopped")
     assert [each["id"] for each in acknowledged] == ["stop-ask", "stop-ask"]
-    assert [each["id"] for each in served.rest()] == ["import"]
+    assert [each["id"] for each in served.rest()] == ["add-class"]
     assert not model.started.is_set()
     assert questions_saved(course) == [1]
+
+
+def test_a_review_waiting_behind_an_answer_is_stopped_at_once_and_never_begins(
+    course: Course, serve: Callable[..., Served]
+):
+    model = HeldModel()
+    generators: list[Generation] = [model]
+    served = serve(lambda: generators.pop(0))
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert model.started.wait(WAIT)
+    served.send("review-start", **HYDROLOGY)
+
+    served.send("stop-ask", target="review-start")
+    stopped, acknowledged = served.next(), served.next()
+    model.release.set()
+
+    assert (stopped["id"], stopped["error_kind"]) == ("review-start", "stopped")
+    assert acknowledged["result"] == {"target": "review-start", "stopping": True}
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("ask", True)]
+    assert due_now(course) == []
 
 
 def test_a_stop_for_a_question_already_answered_says_there_is_nothing_to_stop(
@@ -575,6 +724,211 @@ def test_a_question_stopped_as_it_begins_never_reaches_the_model(serve: Callable
     assert model.asked == 0
 
 
+class SlowReader:
+    """A search model that is in the middle of its second step until the test lets it go on."""
+
+    def __init__(self) -> None:
+        self.second_step = Held()
+        self.steps: list[list[str]] = []
+
+    def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+        self.steps.append(list(texts))
+        if len(self.steps) == 2:
+            self.second_step.wait()
+        return np.full((len(texts), DIMENSIONS), DIMENSIONS**-0.5, dtype=np.float32)
+
+
+@pytest.fixture
+def unready(course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SlowReader:
+    """Hydrology with four steps of pages not made ready to search, as a kill in an import leaves
+    them, and the model that makes them ready."""
+    pages = [f"Base flow at gauge {number}." for number in range(4 * PASSAGES_PER_STEP - 2)]
+    units = [ParsedUnit(text, "gauges.pdf", at) for at, text in enumerate(pages, start=1)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        library.save_document(hydrology.id, "gauges.pdf", b"%PDF gauges", len(pages), units)
+    assert len(left_to_make_ready(course)) == 4 * PASSAGES_PER_STEP
+    reader = SlowReader()
+    monkeypatch.setenv(MODEL_DIR_ENV, str(tmp_path / "models"))
+    monkeypatch.setattr(meaning, "_load", lambda _: reader)
+    return reader
+
+
+def left_to_make_ready(course: Course) -> list[str]:
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        left = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)
+    return [text for _, text in left]
+
+
+SEARCHES = [each for each in ASKING if "conversation" not in each[1]]
+
+
+@pytest.mark.parametrize(("op", "fields"), SEARCHES, ids=["answer", "example", "practice", "guide"])
+def test_a_question_stopped_while_its_files_are_made_ready_ends_there_and_the_next_goes_on(
+    op: str,
+    fields: dict[str, object],
+    course: Course,
+    unready: SlowReader,
+    serve: Callable[..., Served],
+):
+    """After Fathom was killed in an import, this work can take minutes for a long file."""
+    passages = left_to_make_ready(course)
+    served = serve()
+    served.send(op, **HYDROLOGY, **fields)
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    assert served.next()["result"] == {"target": op, "stopping": True}
+    unready.second_step.release.set()
+    stopped = served.next()
+
+    assert (stopped["id"], stopped["ok"], stopped["error_kind"]) == (op, False, "stopped")
+    assert unready.steps == [
+        passages[:PASSAGES_PER_STEP],
+        passages[PASSAGES_PER_STEP : 2 * PASSAGES_PER_STEP],
+    ]
+    assert left_to_make_ready(course) == passages[2 * PASSAGES_PER_STEP :]
+    assert questions_saved(course) == [1]
+
+    served.send(op, **HYDROLOGY, **fields)
+    [answered] = served.rest()
+    assert answered["ok"] is True, answered
+    assert [text for step in unready.steps[:4] for text in step] == passages
+    assert left_to_make_ready(course) == []
+
+
+def test_quitting_ends_the_making_ready_of_files_and_sends_no_reply_to_the_question(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    """The window keeps a question that had no reply, and brings it back at the next start."""
+    served = serve()
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("add-class", name="Geology")
+    served.send("quit")
+    assert served.next()["id"] == "add-class"
+    unready.second_step.release.set()
+
+    assert served.rest() == []
+    assert len(unready.steps) == 2
+    with Library(course.path) as library:
+        hydrology = next(each for each in library.list_classes() if each.name == "Hydrology")
+        left = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)
+    assert len(left) == 2 * PASSAGES_PER_STEP
+
+
+def pictures_until_none_remain(served: Served) -> int:
+    """What the window does after it starts; the number of requests it took."""
+    for asked in range(1, 100):
+        served.send("pictures")
+        reply = served.next()
+        assert (reply["id"], reply["ok"]) == ("pictures", True)
+        if reply["result"] == {"remaining": 0}:
+            return asked
+    raise AssertionError("the quiet work never ended")
+
+
+@pytest.mark.parametrize("already", [0, 11], ids=["none ready", "some ready"])
+def test_files_a_kill_left_unready_are_made_ready_after_the_start_and_no_question_waits(
+    already: int, course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    passages = left_to_make_ready(course)
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        done = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)[:already]
+        library.save_vectors(NAME, [(at, text, b"\0" * 4 * DIMENSIONS) for at, text in done])
+        words = library.page_passages(hydrology.id)
+    unready.second_step.release.set()
+    served = serve()
+
+    assert pictures_until_none_remain(served) <= 6
+    assert [text for step in unready.steps for text in step] == passages[already:]
+    assert left_to_make_ready(course) == []
+
+    unready.steps.clear()
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    [answered] = served.rest()
+    assert answered["ok"] is True
+    assert unready.steps == [["What feeds base flow?"]]
+    with Library(course.path) as library:
+        assert library.page_passages(hydrology.id) == words
+
+
+def test_the_first_look_at_the_library_does_not_wait_for_files_being_made_ready(
+    unready: SlowReader, serve: Callable[..., Served]
+):
+    """The window asks for its classes right after the first of these, and waits for both."""
+    served = serve()
+    served.send("pictures")
+
+    assert served.next()["result"] == {"remaining": 1}
+    assert unready.steps == []
+
+
+def test_making_files_ready_after_the_start_gives_way_to_a_question(
+    course: Course,
+    unready: SlowReader,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A question starts beside this work, which stops at its next step to leave it the Mac."""
+    served = serve()
+    served.send("pictures")
+    assert served.next()["result"] == {"remaining": 1}
+    served.send("pictures")
+    assert unready.second_step.started.wait(WAIT)
+
+    asking = hold(monkeypatch, "ask")
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert asking.started.wait(WAIT)
+    unready.second_step.release.set()
+
+    quiet = served.next()
+    assert (quiet["id"], quiet["result"]) == ("pictures", {"remaining": 1})
+    assert len(unready.steps) == 2
+    asking.release.set()
+    assert served.next()["id"] == "ask"
+    pictures_until_none_remain(served)
+    assert served.rest() == []
+
+
+def test_quitting_stops_making_files_ready_after_the_start(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    served = serve()
+    before = len(left_to_make_ready(course))
+    served.send("pictures")
+    assert served.next()["result"] == {"remaining": 1}
+    served.send("pictures")
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("quit")
+    while not served.helper._ending:
+        time.sleep(0.01)
+    unready.second_step.release.set()
+
+    assert [each["id"] for each in served.rest()] == ["pictures"]
+    assert len(unready.steps) == 2
+    assert len(left_to_make_ready(course)) == before - sum(map(len, unready.steps))
+
+
+def test_words_an_earlier_reading_left_behind_are_not_made_ready(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    unready.second_step.release.set()
+    with sqlite3.connect(course.path) as connection:
+        connection.execute(
+            "INSERT INTO earlier_passages SELECT id FROM passages WHERE text LIKE '%gauge 3.'"
+        )
+    pictures_until_none_remain(serve())
+
+    read = [text for step in unready.steps for text in step]
+    assert "Base flow at gauge 4." in read
+    assert "Base flow at gauge 3." not in read
+
+
 def test_a_read_sent_after_a_change_waits_for_it_even_while_claude_is_answering(
     serve: Callable[..., Served],
 ):
@@ -642,7 +996,7 @@ def test_a_change_sent_after_a_read_waits_for_it(
 
 @pytest.mark.parametrize(
     ("after", "fields"),
-    [("rename-class", {"name": "Water"}), ("ask", {"question": "What feeds base flow?"})],
+    [("rename-class", {"name": "Water"}), ("delete-conversation", {"number": 1})],
 )
 def test_a_read_that_cannot_be_answered_at_once_keeps_its_place_before_what_was_sent_after_it(
     after: str,
@@ -675,24 +1029,17 @@ def test_a_read_that_cannot_be_answered_at_once_keeps_its_place_before_what_was_
 
 
 @pytest.mark.usefixtures("draws_here")
-def test_a_page_with_no_picture_yet_waits_and_is_drawn_on_the_thread_that_draws_the_others(
+def test_a_page_with_no_picture_yet_waits_for_the_import_and_is_never_drawn_beside_another(
     course: Course,
     serve: Callable[..., Served],
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """PDFium crashes when two threads draw at once, so only one thread ever draws."""
+    """PDFium crashes when two threads draw at once, so only one page is ever drawn at a time."""
     served = serve()
     course.forget_pictures()
-    drew: list[int] = []
-    real = drawing.draw_pages
-
-    def draw_pages(*given, **named):
-        drew.append(threading.get_ident())
-        return real(*given, **named)
-
-    monkeypatch.setattr(drawing, "draw_pages", draw_pages)
-    held = hold(monkeypatch, "ask")
-    served.send("ask")
+    draws = one_at_a_time(monkeypatch)
+    held = hold(monkeypatch, "import")
+    served.send("import")
     assert held.started.wait(WAIT)
 
     for op in ("source", "thumbnails", "page-picture", "list"):
@@ -700,13 +1047,63 @@ def test_a_page_with_no_picture_yet_waits_and_is_drawn_on_the_thread_that_draws_
     served.lines.put(None)
     first = served.next()
     held.release.set()
-    asked, source, thumbnails, page = served.rest()
+    later = {str(each["id"]): each for each in served.rest()}
 
     assert first["id"] == "list"
-    assert [asked["id"], source["id"], thumbnails["id"]] == ["ask", "source", "thumbnails"]
-    assert picture(source) is not None
-    assert picture(page) is not None
-    assert set(drew) == {held.thread}
+    assert later.keys() == {"import", "source", "thumbnails", "page-picture"}
+    assert picture(later["source"]) is not None
+    assert picture(later["page-picture"]) is not None
+    assert draws == [False] * len(draws) != []
+
+
+@pytest.mark.usefixtures("draws_here")
+def test_a_page_opened_while_pages_are_drawn_in_the_background_waits_for_that_drawing(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    course.forget_pictures()
+    draws = one_at_a_time(monkeypatch)
+    held = Held()
+    real = pictures.fill_some
+
+    def fill_some(library: Library) -> int:
+        held.started.set()
+        return real(library)
+
+    monkeypatch.setattr(pictures, "fill_some", fill_some)
+    served.send("pictures")
+    assert held.started.wait(WAIT)
+    for op in ("page-picture", "source"):
+        served.send(op, **course.reads()[op])
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert picture(replies["page-picture"]) is not None
+    assert picture(replies["source"]) is not None
+    assert draws == [False] * len(draws) != []
+
+
+@pytest.mark.parametrize("op", ["delete-file", "delete-class"])
+def test_a_file_deleted_while_its_pages_are_drawn_in_the_background_does_not_fail_the_drawing(
+    op: str, course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    """The window stops asking for pictures until it is opened again once one ask has failed."""
+    served = serve()
+    course.forget_pictures()
+    held = Held()
+    real = pictures._draw
+
+    def draw(*given: Any) -> Any:
+        held.wait()
+        return real(*given)
+
+    monkeypatch.setattr(pictures, "_draw", draw)
+    served.send("pictures")
+    assert held.started.wait(WAIT)
+    served.send(op, **HYDROLOGY, file=course.file_id)
+    assert (served.next()["id"], held.release.is_set()) == (op, False)
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("pictures", True)]
 
 
 def test_a_read_that_meets_a_locked_library_is_answered_in_turn_instead_of_refused(
@@ -721,7 +1118,7 @@ def test_a_read_that_meets_a_locked_library_is_answered_in_turn_instead_of_refus
     assert held.started.wait(WAIT)
     refused = threading.Event()
 
-    def opened(path: Path) -> Library:
+    def opened(path: Path, **_: object) -> Library:
         try:
             return Library(path, timeout=0.05)
         except LibraryError:
@@ -736,10 +1133,7 @@ def test_a_read_that_meets_a_locked_library_is_answered_in_turn_instead_of_refus
     saving.close()
     held.release.set()
 
-    assert [(each["id"], each["ok"]) for each in served.rest()] == [
-        ("import", True),
-        ("show", True),
-    ]
+    assert {str(each["id"]): each["ok"] for each in served.rest()} == {"import": True, "show": True}
 
 
 @pytest.mark.parametrize(("running", "waiting"), [("ask", "import"), ("import", "ask")])
@@ -774,7 +1168,10 @@ def test_quitting_saves_each_waiting_change_once_in_order_and_starts_nothing_els
     early = [served.next() for _ in changes]
     held.release.set()
 
-    assert [(each["id"], each["ok"]) for each in early] == [(op, True) for op, _ in changes]
+    saved = [(each["id"], each["ok"]) for each in early]
+    in_order = [(op, True) for op, _ in changes]
+    assert sorted(saved) == sorted(in_order)
+    assert running == "import" or saved == in_order
     assert [each["id"] for each in served.rest()] == [running]
     with Library(course.path) as library:
         [left] = library.list_classes()
@@ -1036,31 +1433,36 @@ def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_
         assert len(library.list_conversations(left.id)) == 1
 
 
-@pytest.mark.parametrize("sent", [("pictures", "list"), ("list", "pictures")])
+@pytest.mark.parametrize("sent", [("pictures", "list"), ("list", "pictures"), ("import", "list")])
 def test_only_one_thread_opens_the_library_until_the_first_request_has_upgraded_it(
-    sent: tuple[str, str], course: Course, monkeypatch: pytest.MonkeyPatch
+    sent: tuple[str, str], course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """The window asks for pictures and the class list together as it opens. An upgrade copies the
     library first, so a second thread that met it could wait five seconds and be refused."""
     both_sent = threading.Event()
-    opened_by: list[int] = []
+    opened: list[str] = []
+    answering = Helper.handle
 
-    def opened(path: Path) -> Library:
+    def opens(path: Path, **_: object) -> Library:
         assert both_sent.wait(WAIT)
-        opened_by.append(threading.get_ident())
+        opened.append("opened")
         return Library(path)
 
-    monkeypatch.setattr(cli, "Library", opened)
+    def handle(self: Helper, line: bytes) -> None:
+        answering(self, line)
+        opened.append("answered")
+
+    monkeypatch.setattr(cli, "Library", opens)
+    monkeypatch.setattr(Helper, "handle", handle)
     served = Served(course.path, StandInGeneration)
     for op in sent:
-        served.send(op)
+        served.send(op, **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
     served.send("stop-import", target="nothing")
     assert served.next()["id"] == "stop-import"
     both_sent.set()
 
     assert [(each["id"], each["ok"]) for each in served.rest()] == [(op, True) for op in sent]
-    assert len(opened_by) == 2
-    assert len(set(opened_by)) == 1
+    assert opened[:3] == ["opened", "answered", "opened"]
 
 
 @pytest.fixture
@@ -1105,8 +1507,10 @@ def test_a_pack_that_comes_up_with_the_person_waiting_behind_it_is_put_off(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Drawing the next pages can wait for a pack, and the list was answered during the import."""
-    served = serve()
+    model = HeldModel()
+    served = serve(lambda: model)
     held = hold(monkeypatch, "import")
+    changing = hold(monkeypatch, "rename-class")
     served.send("import")
     assert held.started.wait(WAIT)
     served.send("pack")
@@ -1115,7 +1519,12 @@ def test_a_pack_that_comes_up_with_the_person_waiting_behind_it_is_put_off(
     before = [served.next() for _ in range(2 if behind == "list" else 1)]
     size = emptied.path.stat().st_size
     held.release.set()
-    replies = [*before, *(served.next() for _ in range(4 - len(before)))]
+    replies = list(before)
+    while not any(each["id"] == "pack" for each in replies):
+        replies.append(served.next())
+    model.release.set()
+    changing.release.set()
+    replies += [served.next() for _ in range(4 - len(replies))]
 
     assert {str(each["id"]) for each in replies} == {"import", "pack", behind, "stop-import"}
     assert all(each["ok"] for each in replies)
@@ -1170,12 +1579,14 @@ def test_a_pack_already_running_stops_for_whatever_the_person_does_next(
     assert started.wait(WAIT)
     reading = hold(monkeypatch, "map")
     served.send(op, **HYDROLOGY, **fields)
-    packed = served.next()
+    first = served.next()
     reading.release.set()
-    [done] = served.rest()
+    [last] = served.rest()
 
-    assert (packed["id"], packed["result"]) == ("pack", {"remaining": 1})
-    assert (done["id"], done["ok"]) == (op, True)
+    replies = {each["id"]: each for each in (first, last)}
+    assert op != "map" or first["id"] == "pack"
+    assert replies["pack"]["result"] == {"remaining": 1}
+    assert replies[op]["ok"] is True
 
 
 def test_quitting_stops_a_pack_that_is_running(
@@ -1188,3 +1599,806 @@ def test_quitting_stops_a_pack_that_is_running(
     assert started.wait(WAIT)
 
     assert [(each["id"], each["result"]) for each in served.rest()] == [("pack", {"remaining": 1})]
+
+
+QUESTION = {**HYDROLOGY, "question": "What feeds base flow?"}
+Serve = Callable[..., Served]
+
+
+@pytest.fixture
+def importing(monkeypatch: pytest.MonkeyPatch) -> Held:
+    """The next import saves its file, then waits before its pictures are made."""
+    held = Held()
+    real = pictures.draw_step
+
+    def draw_step(library: Library, document_id: str, filename: str) -> bool:
+        if threading.current_thread().name.startswith("ThreadPoolExecutor"):
+            held.wait()
+        return real(library, document_id, filename)
+
+    monkeypatch.setattr(pictures, "draw_step", draw_step)
+    return held
+
+
+def add(served: Served, held: Held, path: Path, text: str, **where: str) -> None:
+    file = write_pdf(path, [text])
+    served.send("import", **{**HYDROLOGY, **where}, files=[str(file)])
+    assert held.started.wait(WAIT)
+
+
+SOLVED = [
+    "Problem: The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent a year.",
+    "Step 1: Multiply the storage by the rate, 40 million times 0.005.",
+    "Answer: The Kell Reservoir loses 0.2 million cubic metres of storage each year.",
+]
+LOSS = "How much storage does the Kell Reservoir lose each year?"
+
+
+@pytest.mark.parametrize(
+    ("op", "fields"),
+    [
+        ("ask", {"question": LOSS}),
+        ("ask", {"question": LOSS, "mode": "example"}),
+        ("ask", {"question": LOSS, "mode": "practice"}),
+        ("ask", {"question": LOSS, "conversation": 1}),
+        ("guide", {"question": LOSS, "move": "next", "turns": []}),
+    ],
+    ids=ASKING_NAMES,
+)
+def test_a_question_is_answered_and_saved_while_a_file_is_added_to_its_class(
+    op: str,
+    fields: dict[str, object],
+    course: Course,
+    serve: Serve,
+    importing: Held,
+    tmp_path: Path,
+):
+    solved = canvas.Canvas(str(tmp_path / "solved.pdf"), pagesize=(612, 792))
+    for row, line in enumerate(SOLVED):
+        solved.drawString(40, 760 - 14 * row, line)
+    solved.save()
+    with Library(course.path) as library:
+        importer.import_file(library, library.list_classes()[0].id, tmp_path / "solved.pdf")
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "The Kell Reservoir loses storage each year.")
+
+    served.send(op, **HYDROLOGY, **fields)
+    answered = served.next()
+
+    assert (answered["id"], answered["ok"]) == (op, True)
+    result = answered["result"]
+    assert isinstance(result, dict)
+    cited = {each["file"] for each in result["citations"]}
+    assert cited == (set() if fields.get("mode") == "practice" else {"solved.pdf"})
+    assert MISSED in str(result["notice"])
+    assert not importing.release.is_set()
+    importing.release.set()
+    [imported] = served.rest()
+    assert (imported["id"], imported["ok"]) == ("import", True)
+    assert sum(questions_saved(course)) == (1 if op == "guide" else 2)
+
+
+def test_a_file_can_be_cited_once_it_is_in(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "A karst spring drains limestone.")
+    importing.release.set()
+    assert served.next()["ok"] is True
+
+    served.send("ask", **HYDROLOGY, question="What does a karst spring drain?")
+
+    assert "springs.pdf" in str(served.next()["result"])
+    assert adding.unfinished() == frozenset()
+
+
+@pytest.mark.parametrize("op", ["ask", "guide"])
+def test_a_class_whose_first_file_is_being_added_says_so_and_saves_nothing(
+    op: str, course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    served = serve()
+    served.send("add-class", name="Geology")
+    served.next()
+    add(served, importing, tmp_path / "rocks.pdf", "Basalt is igneous.", **{"class": "Geology"})
+
+    served.send(op, **{"class": "Geology"}, question="What is basalt?", move="hint", turns=[])
+    refused = served.next()
+    importing.release.set()
+    served.rest()
+
+    assert refused["error"] == (
+        "The files to answer from are still being added to Geology. "
+        "Ask again once one of them is in."
+    )
+    with sqlite3.connect(course.path) as connection:
+        assert connection.execute("SELECT count(*) FROM messages").fetchone() == (1,)
+
+
+NOT_YET = (
+    "Not found in the files that are already in Hydrology. "
+    "Some files are still being added, so ask again once they are in."
+)
+MISSED = "Some files were still being added to Hydrology, so this may not use all of them."
+
+
+def ids(course: Course) -> dict[str, str]:
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        return {each.filename: each.id for each in library.list_documents(hydrology.id)}
+
+
+@pytest.mark.parametrize("picks", [None, ["notes.pdf", "springs.pdf"]], ids=["all", "picked"])
+@pytest.mark.parametrize(
+    ("op", "mode"), [("ask", "answer"), ("ask", "example"), ("ask", "practice"), ("guide", None)]
+)
+def test_not_found_is_never_saved_while_the_answer_may_be_in_a_file_still_being_added(
+    op: str,
+    mode: str | None,
+    picks: list[str] | None,
+    course: Course,
+    serve: Serve,
+    importing: Held,
+    tmp_path: Path,
+):
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "A karst spring drains limestone.")
+    fields: dict[str, object] = {"question": "What does a karst spring drain?"}
+    if picks is not None:
+        fields["files"] = [ids(course)[each] for each in picks]
+    fields |= {"move": "hint", "turns": []} if op == "guide" else {"mode": mode}
+
+    served.send(op, **HYDROLOGY, **fields)
+    early = served.next()
+    importing.release.set()
+    served.rest()
+
+    assert (early["ok"], early["result"], early["error"]) == (False, {}, NOT_YET)
+    assert questions_saved(course) == [1]
+
+
+def test_not_found_is_not_saved_while_a_file_is_still_being_read(
+    course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    """The file is not in the list yet, so nothing in the library shows that more is coming."""
+    served = serve()
+    held = hold(monkeypatch, "import")
+    served.send("import", **{"class": " hydrology "}, files=[])
+    assert held.started.wait(WAIT)
+
+    served.send("ask", **HYDROLOGY, question="What does a karst spring drain?")
+    early = served.next()
+    held.release.set()
+    served.next()
+    served.send("ask", **HYDROLOGY, question="What does a karst spring drain?")
+
+    assert early["error"] == NOT_YET
+    [later] = served.rest()
+    assert later["ok"] is True
+    assert questions_saved(course) == [1, 1]
+
+
+class HalfAnswer(StandInGeneration):
+    def generate(self, messages: Sequence[Message]) -> str:
+        return "Groundwater feeds base flow. [S1]\nCOVERAGE: gaps: what springs drain"
+
+
+@pytest.mark.parametrize("while_adding", [True, False])
+def test_what_a_partial_answer_leaves_out_is_saved_with_the_files_still_being_added(
+    while_adding: bool, course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve(HalfAnswer)
+    held = hold(monkeypatch, "import")
+    served.send("import", **{"class": "Hydrology" if while_adding else "Geology"}, files=[])
+    assert held.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow, and what do springs drain?")
+    answered = served.next()
+    held.release.set()
+    served.rest()
+
+    assert answered["ok"] is True
+    with Library(course.path) as library:
+        [saved] = library.conversation(library.list_classes()[0].id, 2)
+    added = " (some files were still being added)" if while_adding else ""
+    assert (saved.state, saved.gaps) == (GrounderState.PARTIAL, (f"what springs drain{added}",))
+
+
+def test_a_file_added_to_another_class_changes_nothing_here(
+    course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "import")
+    served.send("import", **{"class": "Geology"}, files=[])
+    assert held.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What does a karst spring drain?")
+    refused = served.next()
+    held.release.set()
+    served.rest()
+
+    assert refused["ok"] is True
+    assert "still being added" not in str(refused)
+
+
+def test_an_answer_made_while_files_are_added_says_so_and_lists_only_the_files_it_used(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "Base flow feeds springs.")
+    documents = ids(course)
+
+    served.send("ask", **QUESTION, files=[documents["notes.pdf"], documents["springs.pdf"]])
+    both = served.next()
+    served.send("ask", **QUESTION, files=[documents["notes.pdf"]])
+    one = served.next()
+    importing.release.set()
+    served.rest()
+
+    result = both["result"]
+    assert isinstance(result, dict) and MISSED in str(result["notice"])
+    assert MISSED not in str(one["result"])
+    with Library(course.path) as library:
+        hydrology = library.list_classes()[0].id
+        saved = [library.conversation(hydrology, number)[-1] for number in (2, 3)]
+    assert [[each.filename for each in one.picked] for one in saved] == [["notes.pdf"]] * 2
+
+
+def test_a_question_does_not_prepare_a_file_that_is_still_being_added(
+    course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    left_out: list[bool] = []
+    monkeypatch.setattr(
+        combined.meaning,
+        "prepare",
+        lambda *_, leaving_out: left_out.append(leaving_out == adding.unfinished() != frozenset()),
+    )
+    with Library(course.path) as library, adding.new_document():
+        with contextlib.suppress(Exception):
+            hydrology = library.list_classes()[0].id
+            combined.find(library, hydrology, "Base flow?", load_model=lambda: object())
+    assert left_out == [True]
+
+
+def test_a_question_waits_for_a_clean_up_that_has_begun(
+    course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    cleaning = Held()
+    monkeypatch.setattr(helper.usual, "clean_up", lambda *_: cleaning.wait() or True)
+    served = serve()
+    served.send("add-class", name="Geology")
+    served.next()
+    now: Future[None] = Future()
+    now.set_result(None)
+    clean_up = served.helper._clean_up
+    threading.Thread(target=clean_up, args=(now, None, None), daemon=True).start()
+    assert cleaning.started.wait(WAIT)
+
+    served.send("ask", **QUESTION)
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    cleaning.release.set()
+
+    assert served.next()["id"] == "ask"
+    served.rest()
+
+
+def test_review_writes_no_question_from_a_file_that_is_still_being_added(
+    course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    long = "Springs drain limestone where the water table meets the ground surface in a valley."
+    seen: list[tuple[int, int]] = []
+    with Library(course.path) as library:
+        hydrology = library.list_classes()[0].id
+
+        def askable() -> tuple[int, int]:
+            found = library.passages_to_ask_about(hydrology, 100)
+            return len(found), library.passages_left_to_ask_about(hydrology, 100, set())
+
+        before = askable()
+        real = pictures.draw_step
+
+        def draw_step(*given) -> bool:
+            seen.append(askable())
+            return real(*given)
+
+        monkeypatch.setattr(pictures, "draw_step", draw_step)
+        importer.import_file(library, hydrology, write_pdf(tmp_path / "springs.pdf", [long]))
+        assert set(seen) == {before}
+        assert askable() == (before[0] + 1, before[1] + 1)
+
+
+@pytest.mark.parametrize("sent", ["rename-class", "import", "delete-class"])
+def test_what_is_sent_after_a_question_waits_for_the_answer(
+    sent: str, course: Course, serve: Serve, tmp_path: Path
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+
+    rocks = str(write_pdf(tmp_path / "rocks.pdf", ["Basalt is igneous."]))
+    served.send(sent, **HYDROLOGY, name="Water", files=[rocks])
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    model.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("ask", True), (sent, True)]
+
+
+def test_a_question_waits_for_a_change_sent_before_it_and_not_for_the_import_sent_after_that(
+    course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    renaming, adding_files = hold(monkeypatch, "rename-class"), hold(monkeypatch, "import")
+    served.send("rename-class")
+    assert renaming.started.wait(WAIT)
+    served.send("import")
+    served.send("ask", **QUESTION)
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    renaming.release.set()
+
+    assert [served.next()["id"], served.next()["id"]] == ["rename-class", "ask"]
+    adding_files.release.set()
+    assert [each["id"] for each in served.rest()] == ["import"]
+
+
+def test_questions_are_answered_one_at_a_time_in_order(serve: Serve):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("review")
+    served.send("review-start", **HYDROLOGY)
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    model.release.set()
+
+    assert [each["id"] for each in served.rest()] == ["ask", "review", "review-start"]
+
+
+def test_a_question_waits_for_packing_that_has_begun_but_not_for_the_import_behind_it(
+    course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    packing = Held()
+    monkeypatch.setattr(Library, "pack", lambda self, stop: packing.wait() or True)
+    adding_files = hold(monkeypatch, "import")
+    served.send("pack")
+    assert packing.started.wait(WAIT)
+    served.send("import")
+    served.send("ask", **QUESTION)
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    packing.release.set()
+
+    assert [served.next()["id"], served.next()["id"]] == ["pack", "ask"]
+    adding_files.release.set()
+    served.rest()
+
+
+def test_an_answer_outlasts_a_large_file_that_is_being_saved(
+    course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    """Saving a very large file can keep the library locked for longer than a lookup waits."""
+    served = serve()
+    saving = sqlite3.connect(course.path, isolation_level=None, check_same_thread=False)
+    saving.execute("BEGIN EXCLUSIVE")
+    served.send("ask", **QUESTION)
+    time.sleep(6)
+    saving.close()
+
+    [answered] = served.rest()
+    assert (answered["id"], answered["ok"]) == ("ask", True)
+    assert questions_saved(course) == [1, 1]
+
+
+@pytest.mark.parametrize("behind", ["ask", "rename-class"])
+def test_quitting_drops_a_question_that_waits_and_saves_the_change_sent_after_it(
+    behind: str, course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    asked: list[object] = []
+    served = serve(lambda: asked.append(1) or StandInGeneration())
+    held = hold(monkeypatch, behind)
+    served.send(behind)
+    assert held.started.wait(WAIT)
+    served.send("guide", **QUESTION, move="hint", turns=[])
+    served.send("add-class", name="Geology")
+    served.send("quit")
+    assert served.next()["id"] == "add-class"
+    held.release.set()
+
+    assert [each["id"] for each in served.rest()] == [behind]
+    assert asked == []
+
+
+@pytest.mark.parametrize("first", ["import", "answer"])
+def test_quitting_ends_the_helper_with_an_import_an_answer_and_a_waiting_question_under_way(
+    first: str, course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    add(served, importing, tmp_path / "springs.pdf", "Base flow feeds springs.")
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("guide", **QUESTION, move="hint", turns=[])
+    served.send("add-class", name="Geology")
+    served.send("quit")
+    assert served.next()["id"] == "add-class"
+
+    ends = {"import": importing, "answer": model}
+    ends.pop(first).release.set()
+    done = served.next()
+    ends.popitem()[1].release.set()
+
+    assert (done["id"], done["ok"]) == ("import" if first == "import" else "ask", True)
+    [last] = served.rest()
+    assert {done["id"], last["id"]} == {"import", "ask"}
+    assert last["ok"] is True
+
+
+def test_a_change_refused_as_the_app_quits_waits_for_the_import_and_the_answer(
+    course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    adding_files = hold(monkeypatch, "import")
+    served.send("import", **HYDROLOGY, files=[])
+    assert adding_files.started.wait(WAIT)
+    served.send("ask", **{**QUESTION, "question": "What slows recharge of the water table?"})
+    assert model.started.wait(WAIT)
+    rename = Library.rename_class
+    refusals = iter([LibraryError("The library is busy.")])
+
+    def rename_class(*given):
+        for refusal in refusals:
+            raise refusal
+        return rename(*given)
+
+    monkeypatch.setattr(Library, "rename_class", rename_class)
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    served.send("quit")
+    adding_files.release.set()
+    assert served.next()["id"] == "import"
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    model.release.set()
+
+    replies = [(each["id"], each["ok"]) for each in served.rest()]
+    assert replies == [("ask", True), ("rename-class", True)]
+
+
+def test_an_answer_check_begins_and_can_be_stopped_while_files_are_added(
+    course: Course, due: int, serve: Serve, importing: Held, tmp_path: Path
+):
+    model = EndableModel(RuntimeError("ended"))
+    served = serve(lambda: model)
+    add(served, importing, tmp_path / "springs.pdf", "Base flow feeds springs.")
+    served.send("review-check", **HYDROLOGY, question=due, answer="groundwater")
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target="review-check")
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in [served.next(), served.next()]}
+    importing.release.set()
+
+    assert replies["review-check"]["error_kind"] == "stopped"
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    assert due_now(course) == [due]
+
+
+def test_stopping_the_import_leaves_an_answer_made_meanwhile_whole(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    add(served, importing, tmp_path / "springs.pdf", "Base flow feeds springs.")
+    served.send("ask", **QUESTION)
+    assert model.started.wait(WAIT)
+    served.send("stop-import", target="import")
+    assert served.next()["id"] == "stop-import"
+    importing.release.set()
+    model.release.set()
+
+    replies = {each["id"]: each for each in served.rest()}
+
+    assert replies["ask"]["ok"] is True
+    assert questions_saved(course) == [1, 1]
+    with Library(course.path) as library:
+        [kept] = library.list_documents(library.list_classes()[0].id)
+        assert kept.filename == "notes.pdf"
+        assert library.check() == []
+
+
+def test_every_operation_that_asks_claude_has_the_thread_for_it():
+    assert set(helper.ON_THE_ASKER) >= {*helper.ASKS, "check-answer"}
+    assert set(helper.ON_THE_ASKER) == set(helper.READS_GO_AHEAD_OF) - {
+        "import",
+        "pictures",
+        "pack",
+    }
+
+
+WHILE_FILES_ARE_ADDED: list[tuple[str, dict[str, object]]] = [
+    ("add-class", {"name": "Botany"}),
+    ("rename-class", {"class": "Geology", "name": "Rocks"}),
+    ("delete-class", {"class": "Geology"}),
+    ("rename-conversation", {**HYDROLOGY, "number": 1, "name": "Rivers"}),
+    ("move-conversation", {**HYDROLOGY, "number": 1, "to": "Geology"}),
+    ("delete-conversation", {**HYDROLOGY, "number": 1}),
+    ("rename-file", {**HYDROLOGY, "name": "rivers.pdf"}),
+    ("delete-file", HYDROLOGY),
+]
+
+
+def held_import(monkeypatch: pytest.MonkeyPatch) -> Held:
+    held = Held()
+    real = pictures.draw_step
+
+    def draw_step(library: Library, document_id: str, filename: str) -> bool:
+        held.wait()
+        return real(library, document_id, filename)
+
+    monkeypatch.setattr(pictures, "draw_step", draw_step)
+    return held
+
+
+def files_of(course: Course, name: str = "Hydrology") -> list[str]:
+    with Library(course.path) as library:
+        [target] = [each for each in library.list_classes() if each.name == name]
+        return [each.filename for each in library.list_documents(target.id)]
+
+
+@pytest.mark.parametrize(("op", "fields"), WHILE_FILES_ARE_ADDED, ids=lambda each: str(each)[:20])
+def test_a_change_is_saved_while_files_are_added_and_what_is_sent_after_it_does_not_wait(
+    op: str,
+    fields: dict[str, object],
+    course: Course,
+    serve: Serve,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """One rename used to put every later click and question behind the whole import."""
+    served = serve()
+    served.send("add-class", name="Geology")
+    served.next()
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+
+    served.send(op, **fields, **({"file": course.file_id} if op.endswith("-file") else {}))
+    served.send("list")
+    served.send("review")
+    early = [served.next() for _ in range(3)]
+    held.release.set()
+
+    assert sorted((str(each["id"]), each["ok"]) for each in early) == sorted(
+        [(op, True), ("list", True), ("review", True)]
+    )
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    assert "rocks.pdf" in files_of(course)
+
+
+@pytest.mark.parametrize("quits", [False, True])
+@pytest.mark.parametrize("op", ["rename-class", "delete-class"])
+def test_a_change_to_the_class_that_is_getting_files_waits_for_them_unless_the_app_quits(
+    op: str,
+    quits: bool,
+    course: Course,
+    serve: Serve,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    served = serve()
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    served.send(op, **HYDROLOGY, name="Water")
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.3)
+    if quits:
+        served.send("quit")
+        assert (served.next()["id"], held.release.is_set()) == (op, False)
+    held.release.set()
+
+    assert [each["id"] for each in served.rest()] == (["import"] if quits else ["import", op])
+    with Library(course.path) as library:
+        assert [each.name for each in library.list_classes()] == (
+            ["Water"] if op == "rename-class" else []
+        )
+
+
+def test_a_file_deleted_while_others_are_added_stays_deleted_when_it_comes_again_in_the_same_lot(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks), str(tmp_path / "notes.pdf")])
+    assert held.started.wait(WAIT)
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    assert (served.next()["id"], held.release.is_set()) == ("delete-file", False)
+    held.release.set()
+    assert served.next()["ok"] is True
+    assert files_of(course) == ["rocks.pdf"]
+
+    served.send("import", **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
+    assert served.next()["ok"] is True
+    served.rest()
+    assert sorted(files_of(course)) == ["notes.pdf", "rocks.pdf"]
+
+
+def test_deleting_the_file_that_is_being_added_waits_for_that_file_and_not_for_the_next(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    started: queue.Queue[str] = queue.Queue()
+    go_on: queue.Queue[None] = queue.Queue()
+    real = pictures.draw_step
+
+    def draw_step(library: Library, document_id: str, filename: str) -> bool:
+        if library.pages_without_pictures(document_id):
+            started.put(document_id)
+            go_on.get(timeout=WAIT)
+        return real(library, document_id, filename)
+
+    monkeypatch.setattr(pictures, "draw_step", draw_step)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    sand = write_pdf(tmp_path / "sand.pdf", ["Sand is worn quartz."])
+    served.send("import", **HYDROLOGY, files=[str(rocks), str(sand)])
+    first = started.get(timeout=WAIT)
+    served.send("delete-file", **HYDROLOGY, file=first)
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.3)
+    go_on.put(None)
+    started.get(timeout=WAIT)
+    assert (served.next()["id"], go_on.empty()) == ("delete-file", True)
+    go_on.put(None)
+
+    [imported] = served.rest()
+    assert imported["ok"] is True
+    assert sorted(files_of(course)) == ["notes.pdf", "sand.pdf"]
+
+
+def test_a_page_with_no_picture_yet_is_never_drawn_beside_an_import_and_holds_no_change_up(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    course.forget_pictures()
+    drawing_now = threading.Lock()
+    real = pictures._draw
+
+    def draw(*given):
+        assert drawing_now.acquire(blocking=False)
+        try:
+            return real(*given)
+        finally:
+            drawing_now.release()
+
+    monkeypatch.setattr(pictures, "_draw", draw)
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    served.send("page-picture", **course.reads()["page-picture"])
+    served.send("add-class", name="Geology")
+    assert (served.next()["id"], held.release.is_set()) == ("add-class", False)
+    held.release.set()
+
+    late = served.rest()
+    assert [(each["id"], each["ok"]) for each in late] == [("import", True), ("page-picture", True)]
+    assert picture(late[1]) is not None
+
+
+def test_an_import_waits_for_the_change_sent_before_it(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = Held()
+    create = Library.create_class
+
+    def create_class(*given):
+        held.wait()
+        return create(*given)
+
+    monkeypatch.setattr(Library, "create_class", create_class)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("add-class", name="Geology")
+    served.send("import", **{"class": "Geology"}, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [
+        ("add-class", True),
+        ("import", True),
+    ]
+    assert files_of(course, "Geology") == ["rocks.pdf"]
+
+
+def test_a_change_under_way_as_the_app_quits_holds_the_next_back_until_it_is_done_and_no_longer(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The app ends an import that takes too long, so what waited for its end would be lost."""
+    served = serve()
+    importing = hold(monkeypatch, "import")
+    served.send("import", **HYDROLOGY, files=[])
+    assert importing.started.wait(WAIT)
+    held = Held()
+    rename = Library.rename_conversation
+
+    def rename_conversation(*given):
+        held.wait()
+        return rename(*given)
+
+    monkeypatch.setattr(Library, "rename_conversation", rename_conversation)
+    served.send("rename-conversation", **HYDROLOGY, number=1, name="Rivers")
+    assert held.started.wait(WAIT)
+    served.send("delete-class", **HYDROLOGY)
+    served.send("quit")
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.3)
+    held.release.set()
+
+    assert [served.next()["id"] for _ in range(2)] == ["rename-conversation", "delete-class"]
+    importing.release.set()
+    assert [each["id"] for each in served.rest()] == ["import"]
+    with Library(course.path) as library:
+        assert library.list_classes() == []
+
+
+def test_a_file_added_again_right_after_it_was_deleted_is_added(
+    course: Course, serve: Serve, tmp_path: Path
+):
+    """The window sends both together when files are added while a delete can still be undone."""
+    served = serve()
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    served.send("import", **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
+
+    deleted, imported = served.rest()
+    assert (deleted["ok"], imported["ok"]) == (True, True)
+    assert files_of(course) == ["notes.pdf"]
+
+
+def test_a_file_deleted_during_one_import_and_added_again_by_a_later_one_is_added(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    notes = str(tmp_path / "notes.pdf")
+    served.send("import", **HYDROLOGY, files=[str(rocks), notes])
+    assert held.started.wait(WAIT)
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    assert served.next()["id"] == "delete-file"
+    again = {"id": "again", "op": "import", **HYDROLOGY, "files": [notes]}
+    served.lines.put(json.dumps(again).encode())
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [
+        ("import", True),
+        ("again", True),
+    ]
+    assert files_of(course) == ["notes.pdf", "rocks.pdf"]
+
+
+def test_a_file_is_listed_only_once_it_can_be_asked_about(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The window opens a new class for questions as soon as its first file is listed."""
+
+    def listed() -> list[str]:
+        served.send("list")
+        result: Any = served.next()["result"]
+        return [each["filename"] for each in result["classes"][0]["files"]]
+
+    served = serve()
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    assert files_of(course) == ["notes.pdf", "rocks.pdf"]
+    assert listed() == ["notes.pdf"]
+    held.release.set()
+
+    assert served.next()["id"] == "import"
+    assert listed() == ["notes.pdf", "rocks.pdf"]

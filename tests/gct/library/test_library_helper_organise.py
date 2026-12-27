@@ -24,16 +24,23 @@ import gct.library.cli as cli
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
-from gct.library import Library, importer, pictures
+from gct.library import Library, LibraryError, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
-from gct.library.store import Exchange, SavedCitation
+from gct.library.store import Exchange, MadeUp, SavedCitation
 from gct.providers import active
+from gct.providers.base import Message
 from gct.providers.standin import StandInGeneration
 from gct.search import meaning, model
 
 Reply = dict[str, object]
 PAGES = ["Hydrology studies\nhow water   moves.", "Base flow is fed by groundwater."]
 LONG_PAGE = "word " * 100
+EXAMPLE = {
+    "kind": "practice",
+    "problem": {"text": "Find the base flow.", "labels": []},
+    "steps": [],
+    "answer": {"text": "2 cubic metres a second.", "labels": []},
+}
 ASKED = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
 FILE_GONE = (
@@ -254,6 +261,36 @@ def test_conversations_carry_the_newest_question_time_and_a_title_or_null(
     ]
 
 
+def test_the_questions_of_every_class_come_with_their_chat_and_reply_and_without_made_up_problems(
+    request_: Callable[..., Reply], path: Path, seeded: dict[str, str]
+):
+    with Library(path) as library:
+        hydrology, geology = (
+            next(each for each in library.list_classes() if each.name == name)
+            for name in ("Hydrology", "Geology")
+        )
+        made_up = replace(
+            _exchange("base flow", 10), state=MadeUp.MADE_UP, example=json.dumps(EXAMPLE)
+        )
+        library.save_exchange(hydrology.id, made_up, conversation=1)
+        library.save_exchange(hydrology.id, _exchange("And in winter?", 11), conversation=1)
+        library.save_exchange(geology.id, _exchange("What is a fault?", 12), conversation=None)
+
+    asked = _ok(request_("questions"))["questions"]
+
+    assert [
+        (each["class"], each["conversation"], each["reply"], each["question"]) for each in asked
+    ] == [
+        ("Geology", 1, 1, "What is a fault?"),
+        ("Hydrology", 1, 1, "What is base flow?"),
+        ("Hydrology", 1, 2, "And recharge?"),
+        ("Hydrology", 1, 4, "And in winter?"),
+        ("Hydrology", 2, 1, "What is a gauge?"),
+    ]
+    shown = _ok(request_("show", **{"class": "Hydrology", "number": 1}))["exchanges"]
+    assert shown[3]["question"] == "And in winter?"
+
+
 def test_renaming_a_class_replies_with_the_trimmed_name_and_a_blank_one_is_refused(
     request_: Callable[..., Reply], seeded: dict[str, str]
 ):
@@ -441,7 +478,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         imported.append(file.name)
         first_running.set()
         release.wait(30)
-        return True, f"Imported {file.name} (1 page).", "1 page"
+        return True, f"Added {file.name} (1 page).", "1 page"
 
     monkeypatch.setattr(cli, "_import_one", import_a_file)
 
@@ -466,7 +503,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         "class": "Hydrology",
         "stopped": True,
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf (1 page)."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf (1 page)."},
             {"file": "b.pdf", "imported": False, "message": NOT_STARTED},
             {"file": "c.pdf", "imported": False, "message": NOT_STARTED},
         ],
@@ -485,7 +522,7 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     monkeypatch.setattr(
         cli,
         "_import_one",
-        lambda library, target, file, **_: (True, f"Imported {file.name}.", "1 page"),
+        lambda library, target, file, **_: (True, f"Added {file.name}.", "1 page"),
     )
 
     lines.put(_line(7, "import", **{"class": "Hydrology", "files": ["a.pdf", "b.pdf"]}))
@@ -497,8 +534,8 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     assert reply["result"] == {
         "class": "Hydrology",
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf."},
-            {"file": "b.pdf", "imported": True, "message": "Imported b.pdf."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf."},
+            {"file": "b.pdf", "imported": True, "message": "Added b.pdf."},
         ],
     }
 
@@ -898,6 +935,34 @@ def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(
     assert [each["number"] for each in numbers] == [2, 3]
 
 
+@pytest.mark.parametrize(
+    ("op", "fields"),
+    [
+        ("ask", {"mode": "answer", "conversation": None}),
+        ("ask", {"mode": "example", "conversation": None}),
+        ("guide", {"move": "hint", "turns": []}),
+    ],
+)
+def test_half_a_character_in_a_question_is_replaced_before_anything_searches_or_answers(
+    path: Path, seeded: dict[str, str], op: str, fields: dict[str, object]
+):
+    sent: list[str] = []
+
+    class Recording(StandInGeneration):
+        def generate(self, messages: Sequence[Message]) -> str:
+            sent.extend(message["content"] for message in messages)
+            return super().generate(messages)
+
+    replies: list[str] = []
+    asked = {"id": 1, "op": op, "class": "Hydrology", "question": "Base flow \ud83d?", **fields}
+    Helper(cli._place(str(path)), Recording, replies.append).handle(json.dumps(asked).encode())
+
+    reply = json.loads(replies[-1])
+    assert reply["ok"] is True, reply["error"]
+    assert any("Base flow \ufffd?" in text for text in sent)
+    assert "\ud83d" not in "".join(sent) + str(reply)
+
+
 def test_a_page_is_one_read_not_the_whole_file(
     request_: Callable[..., Reply], seeded: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ):
@@ -1095,6 +1160,108 @@ def test_stopping_while_search_is_prepared_keeps_a_file_that_was_already_in_the_
         assert [each.filename for each in library.list_documents(hydrology)] == ["long.pdf"]
         left = library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)
         assert len(left) == 1, "what was prepared before the stop is kept too"
+
+
+def _refusing_to_delete(monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+    real = Library.delete_document
+    refusals = iter(range(times))
+
+    def delete_document(library: Library, class_id: str, document_id: str) -> None:
+        if next(refusals, None) is not None:
+            raise LibraryError("The file was not deleted: the disk is full.")
+        real(library, class_id, document_id)
+
+    monkeypatch.setattr(Library, "delete_document", delete_document)
+
+
+def _files_held(path: Path) -> list[str]:
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        return [each.filename for each in library.list_documents(hydrology.id)]
+
+
+@pytest.mark.parametrize(
+    ("pages", "when_finished"),
+    [(pictures.PAGES_PER_STEP * 2 + 1, False), (2, True)],
+    ids=["while pictures are drawn", "after the pictures"],
+)
+def test_a_file_that_stop_could_not_take_out_again_is_reported_as_added(
+    path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pages: int,
+    when_finished: bool,
+):
+    _refusing_to_delete(monkeypatch, times=1000)
+    file = _written_pdf(tmp_path / "long.pdf", pages)
+    result = _stopped_after(path, file, monkeypatch, when_finished=when_finished)
+
+    [outcome] = result["files"]
+    assert outcome["imported"] is True
+    assert outcome["message"].endswith(f" long.pdf ({pages} pages).")
+    assert _files_held(path) == ["long.pdf"]
+
+
+def test_a_file_that_can_be_taken_out_at_the_second_try_is_not_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _refusing_to_delete(monkeypatch, times=1)
+    file = _written_pdf(tmp_path / "long.pdf", pictures.PAGES_PER_STEP * 2 + 1)
+    result = _stopped_after(path, file, monkeypatch, when_finished=False)
+
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    _nothing_kept(path)
+
+
+def test_a_file_someone_else_deleted_before_stop_took_it_out_is_not_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    real = Library.delete_document
+
+    def deleted_already(library: Library, class_id: str, document_id: str) -> None:
+        real(library, class_id, document_id)
+        real(library, class_id, document_id)
+
+    monkeypatch.setattr(Library, "delete_document", deleted_already)
+    file = _written_pdf(tmp_path / "short.pdf", 2)
+    result = _stopped_after(path, file, monkeypatch, when_finished=True)
+
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    _nothing_kept(path)
+
+
+def test_a_file_that_stop_could_not_take_out_while_search_is_prepared_is_reported_as_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    _refusing_to_delete(monkeypatch, times=1000)
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    embedded: list[int] = []
+
+    class StopPressed:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            embedded.append(len(texts))
+            helper._stops.add("import-1")
+            return np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning, "load_model", StopPressed)
+    pages = meaning.PASSAGES_PER_STEP * 2
+    files = [str(_written_pdf(tmp_path / name, pages)) for name in ("long.pdf", "next.pdf")]
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": files}))
+
+    [reply] = [each for each in map(json.loads, written) if each["type"] == "reply"]
+    result = _ok(reply)
+    assert embedded == [meaning.PASSAGES_PER_STEP]
+    assert result["stopped"] is True
+    kept, not_started = result["files"]
+    assert kept["imported"] is True
+    assert kept["message"].endswith(f" long.pdf ({pages} pages).")
+    assert (not_started["imported"], not_started["message"]) == (False, NOT_STARTED)
+    assert _files_held(path) == ["long.pdf"]
 
 
 def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(

@@ -29,7 +29,7 @@ export interface Cancelled {
 
 export type ClassesView = { shown: "classes"; classes: ShownClass[] } | Trouble;
 
-export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView } | Trouble;
+export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView; newLibrary?: boolean } | Trouble;
 
 export type ImportStep =
 	| { step: "started"; file: string }
@@ -50,6 +50,18 @@ export type ImportView = { shown: "done"; className: string; files: ImportedFile
 export interface LeftImport {
 	className: string;
 	files: string[];
+	waiting?: { className: string; files: string[] }[];
+	refused?: RefusedFiles[];
+}
+
+export interface RefusedFiles {
+	className: string;
+	files: { file: string; message: string }[];
+}
+
+export interface WaitingFiles {
+	className: string;
+	paths: string[];
 }
 
 export type RenamedView = { shown: "renamed"; name: string } | Trouble;
@@ -74,6 +86,24 @@ export interface ConversationSummary {
 export type ConversationsView =
 	| { shown: "conversations"; className: string; conversations: ConversationSummary[] }
 	| Trouble;
+
+export interface AskedQuestion {
+	className: string;
+	conversation: number;
+	reply: number;
+	question: string;
+}
+
+export type QuestionsView = { shown: "questions"; questions: AskedQuestion[] } | Trouble;
+
+export interface FoundPage {
+	fileId: string;
+	page: number;
+	title: string[];
+	snippet: string[];
+}
+
+export type PagesView = { shown: "pages"; pages: FoundPage[] } | Trouble;
 
 export type AskStage =
 	| { stage: "reading" }
@@ -142,6 +172,7 @@ export type AskView =
 
 export type CheckView =
 	| { shown: "checked"; verdict: "correct" | "not yet"; feedback: string }
+	| { shown: "cancelled" }
 	| Trouble;
 
 export type GuideMove = "next" | "hint";
@@ -257,9 +288,21 @@ export interface ReviewDay {
 }
 
 export interface ReviewTopic {
+	documentId: string;
 	file: string;
+	pages: number;
 	questions: number;
 	strength: number;
+	due: number;
+	left: number;
+	week: number[];
+	next: ReviewNext | null;
+}
+
+export interface ReviewNext {
+	date: string;
+	label: string;
+	count: number;
 }
 
 export interface ReviewClass {
@@ -270,7 +313,8 @@ export interface ReviewClass {
 	totalMinutes: number;
 	daily: number;
 	week: ReviewDay[];
-	next: { label: string; count: number } | null;
+	next: ReviewNext | null;
+	minutesFor: number[];
 	topics: ReviewTopic[];
 }
 
@@ -295,14 +339,16 @@ export interface ReviewScope {
 }
 
 export type ReviewStartView =
-	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null }
+	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null; again?: true }
 	| Trouble;
 
 export type ReviewMoreView =
-	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null }
+	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null; again?: true }
 	| Trouble;
 
 export type ReviewOutcome = "remembered" | "missed";
+
+export type ReviewWork = "start" | "more" | "check";
 
 export type ReviewResultView =
 	| {
@@ -321,7 +367,7 @@ export type ReviewResultView =
 	| Cancelled
 	| Trouble;
 
-export type ReviewAddView = { shown: "added"; className: string; added: boolean } | Trouble;
+export type ReviewAddView = { shown: "added"; className: string; added: boolean } | { shown: "cancelled" } | Trouble;
 
 export type Look = "light" | "dark";
 
@@ -339,7 +385,7 @@ export interface Frame {
 }
 
 export type ClaudeView =
-	| { state: "ready"; email: string | null; plan: string | null }
+	| { state: "ready"; email: string | null; plan: string | null; address?: string }
 	| { state: "signed-out" }
 	| { state: "unknown" }
 	| { state: "unused" };
@@ -367,9 +413,24 @@ export type Command =
 	| "tab-map"
 	| "focus-question"
 	| "toggle-sidebar"
-	| "back";
+	| "back"
+	| "undo";
 
 export type Drafts = Readonly<Record<string, string>>;
+
+export interface KeptGuide {
+	shown: GuideTurn[];
+	step: GuideHint;
+	files?: string[];
+	fromAnswer: boolean;
+	followUp: boolean;
+	how: "choose" | "write";
+	typed: string;
+	box: string;
+	triedUnchecked?: true;
+}
+
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] } | { words: string; guide: KeptGuide }>>;
 
 export interface KeptQuestion {
 	className: string;
@@ -380,6 +441,11 @@ export interface KeptQuestion {
 	stopped?: true;
 	chatGone?: true;
 	edited?: true;
+	newChat?: number;
+}
+
+export interface KeptQuestions extends KeptQuestion {
+	others?: KeptQuestion[];
 }
 
 export interface TutorBridge {
@@ -409,13 +475,18 @@ export interface TutorBridge {
 	deleteConversation: (className: string, conversation: number) => Promise<DoneView>;
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
+	askedQuestions: () => Promise<QuestionsView>;
+	findPages: (query: string, className: string | undefined, without: string[]) => Promise<PagesView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
-	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keepQuestion: (question: KeptQuestions | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
-	keptQuestion: () => Promise<KeptQuestion | null>;
-	keepDrafts: (drafts: Drafts) => Promise<void>;
-	keptDrafts: () => Promise<Drafts>;
+	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
+	noteRefused: (refused: RefusedFiles[]) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestions | null>;
+	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
+	keptDrafts: () => Promise<KeptDrafts>;
+	heldWords: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
@@ -435,7 +506,9 @@ export interface TutorBridge {
 	startReview: (className: string, scope: ReviewScope | null) => Promise<ReviewStartView>;
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;
 	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
-	stopCheck: (className: string) => Promise<void>;
+	stopReview: (className: string, work: ReviewWork) => Promise<void>;
+	stopCheckAnswer: (className: string, conversation: number, reply: number) => Promise<void>;
+	stopAddReview: (className: string, passageId: string) => Promise<void>;
 	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
 	startListening: () => Promise<void>;

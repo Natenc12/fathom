@@ -8,12 +8,13 @@ import type {
 	ReviewResultView,
 	ReviewScope,
 	ReviewStartView,
+	ReviewWork,
 } from "./contract.ts";
 
 export type Graded = Extract<ReviewResultView, { shown: "result" }>;
 
 export interface QuizTopic {
-	title: string;
+	title?: string;
 	scope: ReviewScope;
 }
 
@@ -43,6 +44,7 @@ export interface ReviewSession {
 	stopRefused?: string | undefined;
 	message: string | undefined;
 	signedOut?: true | undefined;
+	again?: true;
 	typed: string;
 	outdated: ReviewClass | undefined;
 }
@@ -52,8 +54,10 @@ export interface ReviewState {
 	overviewProblem: string | undefined;
 	session: ReviewSession | undefined;
 	aside: readonly ReviewSession[];
+	stopped: ReviewSession[];
 	ticket: number;
 	adds: Readonly<Record<string, string>>;
+	adding: Readonly<Record<string, Adding>>;
 }
 
 export const noReview: ReviewState = {
@@ -61,8 +65,10 @@ export const noReview: ReviewState = {
 	overviewProblem: undefined,
 	session: undefined,
 	aside: [],
+	stopped: [],
 	ticket: 0,
 	adds: {},
+	adding: {},
 };
 
 export type ReviewMessage =
@@ -77,11 +83,25 @@ export type ReviewMessage =
 	| { kind: "stopCheck" }
 	| { kind: "end" }
 	| { kind: "add"; className: string; passageId: string }
+	| { kind: "stopAdd"; passageId: string; reply: number }
 	| { kind: "added"; passageId: string; view: ReviewAddView };
 
 export interface ReviewStop {
-	call: "stopCheck";
+	call: "stopReview";
+	work: ReviewWork;
 	className: string;
+}
+
+export interface AddStop {
+	call: "stopAddReview";
+	className: string;
+	passageId: string;
+}
+
+export interface Adding {
+	className: string;
+	stopping: AddStop | undefined;
+	stopRefused?: string | undefined;
 }
 
 export type ReviewRequest =
@@ -90,6 +110,7 @@ export type ReviewRequest =
 	| { call: "moreReview"; className: string; ticket: number; scope?: ReviewScope }
 	| { call: "checkReview"; className: string; question: number; answer: string | null; ticket: number }
 	| ReviewStop
+	| AddStop
 	| { call: "addReview"; className: string; passageId: string };
 
 export interface ReviewStep {
@@ -98,14 +119,12 @@ export interface ReviewStep {
 }
 
 export const noMoreLine = "No more questions could be written from your pages today.";
+export const tryAgainLine = "No question could be written from the pages Fathom tried. Try again.";
+export const tryMoreLine = "No other question could be written from the pages Fathom tried this time.";
 
 export const addingLine = "Adding to Review…";
 export const addedLine = "Added to Review";
 export const alreadyLine = "Already in Review";
-
-export function dueIn(review: ReviewState, className: string): number {
-	return review.overviews[className]?.due ?? 0;
-}
 
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
@@ -130,7 +149,17 @@ export function takenUpIn(now: ReviewState, className: string): ReviewState {
 }
 
 export function changeSessions(now: ReviewState, change: (session: ReviewSession) => ReviewSession | undefined): ReviewState {
-	return { ...now, session: now.session === undefined ? undefined : change(now.session), aside: now.aside.flatMap((each) => change(each) ?? []) };
+	return { ...now, session: now.session === undefined ? undefined : change(now.session), aside: now.aside.flatMap((each) => change(each) ?? []), stopped: now.stopped.flatMap((each) => change(each) ?? []) };
+}
+
+export function writingAgain(now: ReviewState, stop: ReviewStop, stopRefused: string): ReviewState | undefined {
+	const { session, aside } = now;
+	const stopped = now.stopped.find((each) => each.stopping === stop);
+	if (stopped === undefined || [session, ...aside].some((each) => each?.className === stopped.className)) {
+		return undefined;
+	}
+	const back: ReviewSession = { ...stopped, stopping: undefined, stopRefused };
+	return { ...now, stopped: now.stopped.filter((each) => each !== stopped), ...(session === undefined ? { session: back } : { aside: [...aside, back] }) };
 }
 
 export function needsSignIn(session: ReviewSession | undefined): boolean {
@@ -151,6 +180,14 @@ export function remembered(session: ReviewSession): number {
 
 export function dayWords(days: number): string {
 	return days === 1 ? "tomorrow" : `in ${String(days)} days`;
+}
+
+export function wholeFile(file: string, documentId: string, pages: number): QuizTopic {
+	return { scope: { file, documentId, firstPage: 1, lastPage: pages } };
+}
+
+export function gradeLine({ outcome, days }: Graded): string {
+	return `${outcome === "remembered" ? "Remembered" : "Not yet"} \u00b7 back ${dayWords(days)}`;
 }
 
 function moreFor(session: ReviewSession): ReviewRequest {
@@ -205,7 +242,8 @@ function lastInTopic(session: ReviewSession): ReviewSession {
 
 export function changeReviewFile(now: ReviewState, className: string, change: FileChange): ReviewState {
 	const changed = changeSessions(now, (session) => (session.className === className ? changeSessionFile(session, change) : session));
-	return changed.session === now.session && changed.aside.length === now.aside.length && changed.aside.every((each, at) => each === now.aside[at]) ? now : changed;
+	const same = (before: readonly ReviewSession[], after: readonly ReviewSession[]): boolean => after.length === before.length && after.every((each, at) => each === before[at]);
+	return changed.session === now.session && same(now.stopped, changed.stopped) && same(now.aside, changed.aside) ? now : changed;
 }
 
 function changeSessionFile(session: ReviewSession, change: FileChange): ReviewSession | undefined {
@@ -230,7 +268,7 @@ function changeSessionFile(session: ReviewSession, change: FileChange): ReviewSe
 		};
 	}
 	if (active && topic !== undefined && session.phase !== "starting") {
-		const close = session.phase === "asking" || session.phase === "failed";
+		const close = session.phase === "asking" || session.phase === "failed" || session.again === true;
 		return close ? undefined : lastInTopic(changed);
 	}
 	const answered = session.phase === "asking" ? at : at + 1;
@@ -276,6 +314,10 @@ function withoutAnswered(session: ReviewSession, question: number, stop: ReviewS
 	return cards.length === session.cards.length ? session : withRemainingCards(session, cards);
 }
 
+function without<Value>(record: Readonly<Record<string, Value>>, gone: string): Record<string, Value> {
+	return Object.fromEntries(Object.entries(record).filter(([key]) => key !== gone));
+}
+
 export function sessionWith(now: ReviewState, ticket: number): ReviewSession | undefined {
 	return [now.session, ...now.aside].find((each) => each?.ticket === ticket);
 }
@@ -292,7 +334,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 	}
 	const className = graded?.className ?? message.view.className;
 	const asksAgain = (session: ReviewSession): boolean => session.className === className && session.ticket !== message.ticket;
-	const stop: ReviewStop = { call: "stopCheck", className };
+	const stop: ReviewStop = { call: "stopReview", className, work: "check" };
 	const checkedAgain = [now.session, ...now.aside].some((each) => each !== undefined && asksAgain(each) && each.phase === "checking" && each.stopping === undefined && cardOf(each)?.id === question);
 	return {
 		review: changeSessions(step.review, (session) => (asksAgain(session) ? withoutAnswered(session, question, stop) : session)),
@@ -348,12 +390,17 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 				typed: "",
 				outdated: undefined,
 			};
+			const aside = setAside(now, message.className);
+			const dropped = session?.fetching === true && !aside.includes(session);
 			return {
-				review: { ...now, ticket, session: started, aside: setAside(now, message.className) },
-				requests: [{ call: "startReview", className: message.className, ticket, ...scopeOf(message.topic) }],
+				review: { ...now, ticket, session: started, aside },
+				requests: [...(dropped ? [{ call: "stopReview", className: session.className, work: "more" } as const] : []), { call: "startReview", className: message.className, ticket, ...scopeOf(message.topic) }],
 			};
 		}
 		case "started": {
+			if (now.stopped.some((each) => each.ticket === message.ticket)) {
+				return { review: { ...now, stopped: now.stopped.filter((each) => each.ticket !== message.ticket) }, requests: [] };
+			}
 			if (!inSession(session, message.ticket) || session.phase !== "starting") {
 				return { review: now, requests: [] };
 			}
@@ -363,6 +410,9 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			}
 			if (view.shown === "problem" || view.shown === "stopped") {
 				return { review: { ...now, session: { ...session, phase: "failed", message: view.message } }, requests: [] };
+			}
+			if (view.cards.length === 0 && view.again === true) {
+				return { review: { ...now, session: { ...session, phase: "done", again: true, message: tryAgainLine } }, requests: [refreshed] };
 			}
 			if (view.cards.length === 0) {
 				return {
@@ -437,7 +487,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 					requests: [refreshed],
 				};
 			}
-			const because = view.shown !== "more" ? view.message : view.card === null ? noMoreLine : undefined;
+			const because = view.shown !== "more" ? view.message : view.card !== null ? undefined : view.again === true ? tryMoreLine : noMoreLine;
 			const shorter = { ...session, total: session.cards.length, fetching: false, changesWhileWaiting: [], shortBecause: because };
 			return session.phase === "writing"
 				? { review: { ...now, session: { ...shorter, phase: "done", graded: undefined, message: because } }, requests: [refreshed] }
@@ -460,30 +510,47 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			if (session?.phase !== "checking" || session.stopping !== undefined) {
 				return { review: now, requests: [] };
 			}
-			const stopping: ReviewStop = { call: "stopCheck", className: session.className };
+			const stopping: ReviewStop = { call: "stopReview", className: session.className, work: "check" };
 			return { review: { ...now, session: { ...session, stopping } }, requests: [stopping] };
 		}
 		case "end": {
-			if (session === undefined || session.phase === "starting") {
+			if (session === undefined) {
 				return { review: now, requests: [] };
 			}
-			const stops: ReviewRequest[] = session.phase === "checking" ? [{ call: "stopCheck", className: session.className }] : [];
-			return { review: { ...now, session: undefined }, requests: [...stops, refreshed] };
+			if (session.phase === "starting") {
+				const stopping: ReviewStop = { call: "stopReview", className: session.className, work: "start" };
+				return { review: { ...now, session: undefined, stopped: [...now.stopped, { ...session, stopping }] }, requests: [stopping, refreshed] };
+			}
+			const work = session.phase === "checking" ? "check" : session.fetching ? "more" : undefined;
+			return { review: { ...now, session: undefined }, requests: [...(work === undefined ? [] : [{ call: "stopReview", className: session.className, work } as const]), refreshed] };
 		}
 		case "add": {
 			if (message.passageId in now.adds && now.adds[message.passageId] === addingLine) {
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, adds: { ...now.adds, [message.passageId]: addingLine } },
+				review: { ...now, adds: { ...now.adds, [message.passageId]: addingLine }, adding: { ...now.adding, [message.passageId]: { className: message.className, stopping: undefined } } },
 				requests: [{ call: "addReview", className: message.className, passageId: message.passageId }],
 			};
 		}
+		case "stopAdd": {
+			const { passageId } = message;
+			const under = now.adding[passageId];
+			if (under === undefined || under.stopping !== undefined) {
+				return { review: now, requests: [] };
+			}
+			const stopping: AddStop = { call: "stopAddReview", className: under.className, passageId };
+			return { review: { ...now, adding: { ...now.adding, [passageId]: { ...under, stopping } } }, requests: [stopping] };
+		}
 		case "added": {
 			const { view } = message;
+			const adding = without(now.adding, message.passageId);
+			if (view.shown === "cancelled") {
+				return { review: { ...now, adds: without(now.adds, message.passageId), adding }, requests: [] };
+			}
 			const line = view.shown === "added" ? (view.added ? addedLine : alreadyLine) : view.message;
 			return {
-				review: { ...now, adds: { ...now.adds, [message.passageId]: line } },
+				review: { ...now, adds: { ...now.adds, [message.passageId]: line }, adding },
 				requests: view.shown === "added" ? [refreshed] : [],
 			};
 		}

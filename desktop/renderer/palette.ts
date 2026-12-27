@@ -2,6 +2,7 @@ interface Entry {
 	label: string;
 	hint?: string;
 	within?: string;
+	asked?: true;
 }
 
 function plain(text: string): string {
@@ -50,8 +51,11 @@ function score(text: string, query: string, words: string[]): number {
 	return lower.includes(query) || (words.length > 0 && words.every((word) => lower.includes(word))) ? 3 : 0;
 }
 
-function points({ label, hint = "", within }: Entry, query: string, words: string[]): number {
+function points({ label, hint = "", within, asked }: Entry, query: string, words: string[]): number {
 	const own = score(label, query, words);
+	if (asked === true) {
+		return own === 0 ? 0 : 2 + own / 10;
+	}
 	if (own > 0) {
 		return own;
 	}
@@ -60,6 +64,8 @@ function points({ label, hint = "", within }: Entry, query: string, words: strin
 	}
 	return words.length === 1 && initials(plain(label)).includes(query) ? 1 : 0;
 }
+
+export const writtenWithoutSpaces = /[\u0e01-\u0e3a\u0e40-\u0e4e\u0e50-\u0e59\u0e80-\u0eff\u1000-\u1049\u1050-\u109d\u1780-\u17d3\u17dc-\u17e9\u3005-\u3007\u3040-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3400-\u9fff\uf900-\ufaff\uff66-\uff9f\u{20000}-\u{3ffff}]/u;
 
 export function rank<T extends Entry>(items: T[], query: string): T[] {
 	const wanted = plain(query.trim());
