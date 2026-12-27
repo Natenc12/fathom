@@ -48,7 +48,7 @@ Two front doors to the same library code.
   lookups included, waits for it to end. A pack that meets another program using the library is put
   off as well. Quitting is treated like something the person asked for. The Terminal command deletes
   nothing, so it never packs.
-- Three operations never wait: stopping an import, saying which library file is in use, and the
+- Four operations never wait: stopping an import, stopping a question, saying which library file is in use, and the
   status, which has its own worker because its Claude sign-in check can take up to 20 seconds.
 - After its first request, the helper deletes upgrade copies the usual library no longer needs. This
   runs on the first worker, so never during an answer or an import. It stops as soon as the person
@@ -75,6 +75,14 @@ Two front doors to the same library code.
   90 MB and the status comes on every return to the window. A model installed while the app runs
   shows once the app is opened again. When there is a second library in the home folder, the reply
   also holds `second_library`: the sentence the window shows about it.
+- **A question can be stopped, and so can a check of an answer and a question being added to
+  Review.** `stop-ask` names the ask, guide, `check-answer`, `review-check` or `review-add` request
+  to end. One that has not
+  begun, because files are being added, is answered as stopped at once and never begins. One that is
+  running has its request to Claude ended, and nothing asks Claude again for it, neither a second
+  try nor a retry. Its own reply then comes back with `"error_kind": "stopped"`, and nothing is
+  saved. If the answer was finished before the stop took hold, it is saved and sent as usual.
+  Stopping a request that is not there changes nothing. (`src/gct/library/helper.py`)
 - **A signed-out Claude is a kind, not words.** When an ask, a guide step, an answer check or a
   review request fails because Claude is not signed in, its reply carries
   `"error_kind": "claude-signed-out"` beside error text that names no command, so the window can
