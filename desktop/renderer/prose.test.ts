@@ -149,6 +149,27 @@ test("words that only look like a list or code stay as written", () => {
 	assert.deepEqual(drawn(blocksOf(lines("1. Read.", "2. Revise.", "3. Rest.", "", "The exam is on", "3. of May."))).slice(1), ["The exam is on\n3. of May."]);
 });
 
+test("a divider of spaced dashes or stars stays as written, however long, with or without a title after it, and the lists around it stay lists", () => {
+	for (const mark of ["- ", "* ", "-\t", "-\u00a0"]) {
+		for (const many of [3, 24, 12000]) {
+			for (const title of ["", "Chapter 3 [1]"]) {
+				const divider = `${mark.repeat(many)}${title}`;
+				assert.deepEqual(blocksOf(divider), [{ kind: "text", text: divider }], `${JSON.stringify(mark)} ${String(many)} times before ${title}`);
+			}
+		}
+	}
+	assert.deepEqual(
+		blocksOf("- the first point\n- the second point\n\n- - - -\n\n- the third point\n- the fourth point").map((block) => block.kind),
+		["list", "text", "list"],
+	);
+	for (const around of [(divider: string) => `${divider}\n- the first point\n- the second point`, (divider: string) => `- the first point\n- the second point\n${divider}\n- the third point\n- the fourth point`]) {
+		assert.deepEqual(blocksOf(around("- - -")).map((block) => block.kind), blocksOf(around("---")).map((block) => block.kind), "a list that touches a divider reads the same under either kind");
+	}
+	for (const kept of ["- - the first point\n- - the second point", "- -5 degrees\n- -7 degrees"]) {
+		assert.deepEqual(blocksOf(kept).map((block) => block.kind), ["list"], kept);
+	}
+});
+
 test("a very wide line in or above a list is read at once", () => {
 	const began = performance.now();
 	const above = `${" ".repeat(60_000)}x`;
