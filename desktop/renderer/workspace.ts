@@ -477,7 +477,7 @@ export interface Palette {
 	questions?: AskedQuestion[];
 	late?: AskedQuestion[];
 	sought?: string | undefined;
-	pages?: { query: string; found: FoundPage[] } | undefined;
+	pages?: { query: string; found: FoundPage[]; failed?: "problem" | "stopped"; unlisted?: boolean } | undefined;
 	nothing?: boolean;
 	look?: number;
 	told?: number | undefined;
@@ -2921,7 +2921,7 @@ function pageItems(now: Workspace): Pick[] {
 
 export function lookingInFiles(now: Workspace): boolean {
 	const { sought, pages } = now.palette ?? {};
-	return sought !== undefined && pages?.query !== sought;
+	return sought !== undefined && (pages?.query !== sought || (pages.unlisted === true && now.homeProgress === "refreshing"));
 }
 
 export function foundNothing(now: Workspace): boolean {
@@ -3311,8 +3311,9 @@ function checkStopped(where: string): string {
 }
 
 function withoutTakenBack(before: Workspace, message: Message, now: Workspace): Workspace {
-	const old = takenBack(before, message, now);
-	return old.length === 0 ? now : withNotices(now, withoutWords(noticesOf(now), old));
+	const notices = noticesOf(now);
+	const left = withoutWords(notices, takenBack(before, message, now));
+	return left.length === notices.length && left.every((each, at) => each === notices[at]) ? now : withNotices(now, left);
 }
 
 function withoutWords(notices: Toast[], old: string[]): Toast[] {
@@ -4415,7 +4416,7 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const source = reply === -1 && kept?.picture === null && kept.wordsOnly !== true ? undefined : kept;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], texts: {}, opened: undefined };
 	return {
-		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
+		workspace: { ...now, reading, returnTo: undefined, making: false, tab, copied: now.copied?.reply === -1 ? undefined : now.copied },
 		requests: lookupFor(reading),
 	};
 }
@@ -5118,8 +5119,13 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (palette?.sought !== query || look !== (palette.look ?? 0)) {
 				return { workspace: now };
 			}
-			const pages = { query, found: view.shown === "pages" ? view.pages : [] };
-			return { workspace: { ...now, trouble: view.shown === "stopped" ? view.message : now.trouble, palette: { ...palette, pages, picked: returnOpens(now) ?? palette.picked } } };
+			const listed = new Set(everyFile(now));
+			const found = view.shown === "pages" ? view.pages : [];
+			const unlisted = found.filter(({ fileId }) => !listed.has(fileId));
+			const pages = { query, found, ...(view.shown === "pages" ? {} : { failed: view.shown }), unlisted: found.length > 0 && unlisted.length === found.length };
+			const shown = { ...now, trouble: view.shown === "stopped" ? view.message : now.trouble, palette: { ...palette, pages, picked: returnOpens(now) ?? palette.picked } };
+			const filesComeIn = importsOf(now).some(({ result, listing: awaited }) => result === undefined || awaited === true);
+			return unlisted.length > 0 && filesComeIn ? classList(shown, "progress") : { workspace: shown };
 		}
 		case "openReady": {
 			const ready = now.ready.find((each) => each.id === message.id);
