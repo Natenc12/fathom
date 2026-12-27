@@ -6,6 +6,15 @@ export function questionWords(className: string, question: number): string {
 	return `${className}\u0000?${String(question)}`;
 }
 
+export function guideKey(className: string, conversation: number | null, newChat = 0): string {
+	return conversation === null ? `${className}\u0000guide\u0000${String(newChat)}` : `${chatWords(className, conversation)}\u0000guide`;
+}
+
+export function guideChat(key: string): { className: string; conversation: number | null } | undefined {
+	const [className = "", chat, last] = key.split("\u0000");
+	return chat === "guide" ? { className, conversation: null } : last === "guide" ? { className, conversation: Number(chat) } : undefined;
+}
+
 export function isAbout(key: string, className: string, documentId: string): boolean {
 	const [of, question, file] = key.split("\u0000");
 	return of === className && question?.startsWith("?") === true && file === documentId;
