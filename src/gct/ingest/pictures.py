@@ -7,7 +7,7 @@ import os
 import re
 import unicodedata
 from collections import Counter, deque
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
@@ -30,6 +30,7 @@ from pptx.shapes.picture import Picture
 
 from gct.ingest.drawing_order import holds_right_to_left, in_drawing_order
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
+from gct.ingest.own_page import OwnPages
 from gct.ingest.parse import (
     MOST_BOXES_PLACED,
     MOST_OPTIONS,
@@ -110,8 +111,9 @@ _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFra
 
 
 class Original:
-    def __init__(self, data: bytes) -> None:
+    def __init__(self, data: bytes, own_pages: OwnPages | None = None) -> None:
         self._data = data
+        self.own_pages = own_pages
         self._pdf: pdfium.PdfDocument | None = None
         self._deck = None
 
@@ -137,10 +139,15 @@ class Original:
 
 
 def draw_pages(
-    original: bytes, suffix: str, pages: Sequence[int], passages: Sequence[WantedPassage] = ()
+    original: bytes,
+    suffix: str,
+    pages: Sequence[int],
+    passages: Sequence[WantedPassage] = (),
+    words: Callable[[], Mapping[int, str]] | None = None,
 ) -> Drawn:
     drawn = Drawn([], {})
-    with closing(Original(original)) as opened:
+    own_pages = None if words is None else OwnPages(words)
+    with closing(Original(original, own_pages)) as opened:
         for _, picture, marks in draw_each(opened, suffix, pages, passages):
             if picture is not None:
                 drawn.pictures.append(picture)
@@ -159,7 +166,7 @@ def draw_each(
 ) -> Generator[_DrawnPage]:
     suffix = suffix.lower()
     if suffix == ".pdf":
-        yield from _draw_pdf(original.pdf(), pages, passages)
+        yield from _draw_pdf(original.pdf(), pages, passages, original.own_pages)
     elif suffix == ".pptx":
         yield from _draw_slides(original.deck(), pages)
     else:
@@ -272,7 +279,10 @@ class _Packing(ThreadPoolExecutor):
 
 
 def _draw_pdf(
-    document: pdfium.PdfDocument, pages: Iterable[int], passages: Sequence[WantedPassage]
+    document: pdfium.PdfDocument,
+    pages: Iterable[int],
+    passages: Sequence[WantedPassage],
+    own_pages: OwnPages | None,
 ) -> Iterator[_DrawnPage]:
     on_page: dict[int, list[WantedPassage]] = {}
     for passage in passages:
@@ -281,7 +291,13 @@ def _draw_pdf(
         for number in pages:
             marks = None
             try:
-                page = document[number - 1]
+                wanted = on_page.get(number, [])
+                place: int | None = number
+                if own_pages is not None:
+                    place = own_pages.find(document, number, (each.text for each in wanted))
+                if place is None:
+                    raise ValueError("no page holds these words")
+                page = document[place - 1]
                 try:
                     width_points, height_points = page.get_size()
                     scale = min(
@@ -290,7 +306,6 @@ def _draw_pdf(
                     )
                     bitmap = page.render(scale=scale).to_pil()
                     marks = packing.start(number, bitmap)
-                    wanted = on_page.get(number, [])
                     marks.update(
                         _place_on_page(page, bitmap.width, bitmap.height, wanted, document.formenv)
                     )
