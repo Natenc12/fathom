@@ -79,6 +79,10 @@
 	.working::before {
 		animation: none !important;
 	}
+	.sources-line .icon,
+	.partly-line .icon {
+		transition: none !important;
+	}
 }
 
 * {
@@ -169,6 +173,25 @@ kbd {
 
 .icon {
 	flex: none;
+}
+
+/* A name in Hebrew or Arabic runs from right to left and is cut off at its own end, but keeps its place in the layout. */
+:is(b, h2, small, span)[dir]:not(.preview),
+.answer .points :is(p, .points) {
+	text-align: -webkit-match-parent;
+}
+
+:is(.t, .line, .choice > span)[dir] {
+	text-align: start;
+}
+
+:is(.names, .resume-text small) bdi:dir(rtl),
+.source-card .label b:dir(rtl) {
+	display: inline-block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: bottom;
 }
 
 .label {
@@ -567,6 +590,25 @@ kbd {
 	font-variant-numeric: tabular-nums;
 }
 
+.class[data-chosen] .due {
+	right: 38px;
+}
+
+.unseen {
+	font-weight: 600;
+	color: var(--t1);
+}
+
+.chat-item .unseen {
+	flex: none;
+	margin-left: auto;
+	font-size: 12px;
+}
+
+.unseen + .guiding {
+	margin-left: 0;
+}
+
 .class-row .add,
 .class-row .more {
 	position: absolute;
@@ -621,6 +663,17 @@ kbd {
 	padding: 0 10px 0 35px;
 	border-radius: 8px;
 	font-size: 13px;
+}
+
+.guiding {
+	flex: none;
+	margin-left: auto;
+	padding: 1px 6px;
+	border-radius: 5px;
+	background: var(--sb-on);
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--t1);
 }
 
 .chat-item:is(:hover, :has(:focus-visible)) .chat-row:not(.editing) {
@@ -723,13 +776,15 @@ kbd {
 .head-actions [data-tip]::after,
 .link-list [data-tip]::after,
 .r-top [data-tip]::after,
+.off-list[data-tip]::after,
 .back[data-tip]::after {
 	left: auto;
 	right: 0;
 	transform: none;
 }
 
-.link-list [data-tip]::after {
+.link-list [data-tip]::after,
+.stop-answer[data-tip]::after {
 	width: max-content;
 	max-width: 260px;
 	white-space: normal;
@@ -743,11 +798,13 @@ kbd {
 }
 
 .plus-button[aria-expanded="true"]::after,
+.mode-button[aria-expanded="true"]::after,
 .section-head:has(+ .make) [data-tip]::after {
 	display: none;
 }
 
 .send[data-tip]::after,
+.stop-answer[data-tip]::after,
 .guide-send[data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
@@ -951,6 +1008,123 @@ kbd {
 	background: var(--ac-text);
 }
 
+.adding {
+	display: grid;
+	flex: none;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 6px 10px;
+	padding: 8px 10px;
+	color: var(--t2);
+	font-size: 12.5px;
+}
+
+.adding-words {
+	min-width: 0;
+}
+
+.adding-name,
+.adding small {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.adding-name b {
+	color: var(--t1);
+	font-weight: 500;
+}
+
+.adding small {
+	color: var(--t3);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.adding .bar {
+	grid-column: 1 / -1;
+}
+
+.adding:last-child {
+	margin-bottom: 10px;
+}
+
+.main > .adding {
+	padding: 4px 24px;
+}
+
+.main > .adding .adding-words {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 10px;
+}
+
+.main > .adding .adding-name {
+	max-width: 100%;
+}
+
+.main > .adding .bar {
+	display: none;
+}
+
+.coming {
+	flex: none;
+	padding: 0 10px 4px;
+	list-style: none;
+}
+
+.coming li {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 28px;
+	color: var(--t3);
+}
+
+.coming .label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.coming small {
+	font-size: 11.5px;
+}
+
+.coming-shape {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 1.5px dashed currentcolor;
+	border-radius: 50%;
+}
+
+.adding .act,
+.claude-foot .act {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ac-text);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.adding .act {
+	margin: 0 -6px;
+	padding: 5px 6px;
+	border-radius: 6px;
+}
+
+.adding .act:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
 .claude-foot {
 	display: flex;
 	flex: none;
@@ -1002,13 +1176,6 @@ kbd {
 
 .claude-foot .act {
 	margin-left: auto;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: var(--ac-text);
-	font: inherit;
-	font-weight: 600;
-	cursor: pointer;
 }
 
 .claude-foot .act:disabled {
@@ -1034,26 +1201,13 @@ kbd {
 
 .chat {
 	--column: 37.5rem;
-	--end-gap: 26px;
+	--end-gap: max(26px, calc(var(--notice-room, 0px) + 16px));
 	position: relative;
 	padding-bottom: 32px;
 }
 
 .chat:has(> .composer) {
 	--behind-box: calc(var(--box-height, 32px) - 32px);
-}
-
-/* The Undo notice sits above the message box, so while it shows the chat can be scrolled clear of it too. */
-.app:has(> .toasts) .chat {
-	--end-gap: 58px;
-}
-
-.app:has(> .toasts > :nth-child(2)) .chat {
-	--end-gap: 106px;
-}
-
-.app:has(> .toasts > :nth-child(3)) .chat {
-	--end-gap: 154px;
 }
 
 .scroll {
@@ -1064,6 +1218,17 @@ kbd {
 	overscroll-behavior: contain;
 	scroll-padding-block: var(--fade);
 	container-type: scroll-state;
+}
+
+.app :is(.main .scroll:not(.chat > .scroll), .source-scroll, .topic-scroll) {
+	scroll-padding-bottom: calc(max(var(--fade, 0px), min(var(--notice-room, 0px), 24px)) + var(--notice-room, 0px));
+}
+
+.app :is(.main .scroll:not(.chat > .scroll), .source-scroll, .topic-scroll)::after {
+	content: "";
+	display: block;
+	flex: none;
+	height: calc(var(--notice-room, 0px) + min(var(--notice-room, 0px), 24px));
 }
 
 /* Words soften as they reach the top bar. The fade sticks to the top of the scrolled page itself, so it leaves the
@@ -1106,7 +1271,7 @@ kbd {
 	margin-bottom: var(--end-gap);
 }
 
-/* A hidden source preview keeps its box, so one near the conversation's right edge would let a sideways swipe shift the whole conversation. placePreview keeps a shown preview inside the conversation's visible width, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
+/* A source preview opens in the middle under its chip, so near the conversation's right edge it could shift the whole conversation until placePreview has moved it inside the visible width. A placed preview is never wider than that, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
 .chat > .scroll {
 	overflow-x: hidden;
 }
@@ -1172,6 +1337,10 @@ kbd {
 	cursor: text;
 }
 
+.question .line {
+	display: block;
+}
+
 .replies > :first-child > .question {
 	margin-top: 16px;
 }
@@ -1226,7 +1395,7 @@ kbd {
 
 .answer .points {
 	margin: 0 0 0.6em;
-	padding-left: 28px;
+	padding-inline-start: 28px;
 	list-style: disc;
 }
 
@@ -1265,7 +1434,7 @@ kbd {
 
 .answer .listed ul {
 	list-style: disc;
-	padding-left: 20px;
+	padding-inline-start: 20px;
 }
 
 .answer .listed {
@@ -1324,9 +1493,11 @@ kbd {
 	cursor: default;
 }
 
-.failed-acts {
+.failed-acts,
+.refused-acts {
 	display: flex;
-	gap: 8px;
+	flex-wrap: wrap;
+	column-gap: 8px;
 }
 
 .state-error {
@@ -1391,7 +1562,8 @@ kbd {
 	min-width: 15px;
 	height: 15px;
 	padding: 0 4px;
-	margin: 0 1px 0 3px;
+	margin: 0;
+	margin-inline: 3px 1px;
 	border-radius: 4px;
 	background: var(--tag-bg);
 	color: var(--t2);
@@ -1427,7 +1599,7 @@ kbd {
 	z-index: 20;
 	left: 50%;
 	top: calc(100% + 8px);
-	display: block;
+	display: none;
 	width: 250px;
 	padding: 10px;
 	border: 1px solid var(--ln);
@@ -1444,7 +1616,7 @@ kbd {
 	opacity: 0;
 	visibility: hidden;
 	transform: translate(calc(-50% + var(--nudge, 0px)), var(--pop));
-	transition: opacity var(--fast) var(--eo), transform var(--fast) var(--eo), visibility 0s var(--fast);
+	transition: opacity var(--fast) var(--eo), transform var(--fast) var(--eo), visibility 0s var(--fast), display var(--fast) allow-discrete;
 }
 
 .preview[data-side="above"] {
@@ -1455,10 +1627,24 @@ kbd {
 
 .cite-wrap:hover .preview,
 .cite-wrap:has(.cite:focus-visible) .preview {
+	display: block;
 	opacity: 1;
 	visibility: visible;
 	transform: translate(calc(-50% + var(--nudge, 0px)), 0);
 	transition-delay: 0s;
+}
+
+@starting-style {
+	.cite-wrap:hover .preview,
+	.cite-wrap:has(.cite:focus-visible) .preview {
+		opacity: 0;
+		transform: translate(calc(-50% + var(--nudge, 0px)), var(--pop));
+	}
+
+	.cite-wrap:hover .preview[data-side="above"],
+	.cite-wrap:has(.cite:focus-visible) .preview[data-side="above"] {
+		transform: translate(calc(-50% + var(--nudge, 0px)), calc(0px - var(--pop)));
+	}
 }
 
 /* A source button inside code sits in a box that scrolls sideways, which would cut its preview off. The preview is placed against the whole code block instead, at its button. */
@@ -1495,6 +1681,7 @@ kbd {
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 	margin-top: 6px;
+	text-align: start;
 	font-size: 13px;
 	line-height: 1.5;
 	color: var(--t1);
@@ -1918,6 +2105,7 @@ kbd {
 }
 
 .waiting[data-enter],
+.q-actions[data-enter],
 .source-body[data-enter],
 .menu[data-enter] {
 	animation: fade var(--fast) ease-out both;
@@ -1950,6 +2138,44 @@ kbd {
 
 .app:has(> .toasts) .begin > .composer {
 	bottom: 62px;
+}
+
+/* Shown while an answer that arrived below what is being read has not been seen (mount.ts). It stands above a notice too. */
+.to-answer {
+	position: absolute;
+	bottom: calc(var(--box-height, 32px) + var(--end-gap) - 14px);
+	left: 50%;
+	z-index: 1;
+	display: none;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--box);
+	box-shadow: var(--float);
+	color: var(--t2);
+	font-size: 13px;
+	font-weight: 500;
+	white-space: nowrap;
+	translate: -50%;
+}
+
+.chat[data-unread] > .to-answer {
+	display: flex;
+}
+
+.app:has(> .toasts) .to-answer {
+	margin-bottom: 10px;
+}
+
+.to-answer:hover {
+	color: var(--t1);
+}
+
+.to-answer .icon {
+	rotate: 90deg;
 }
 
 .begin .box {
@@ -1994,7 +2220,7 @@ kbd {
 	font-style: italic;
 }
 
-.box:has(.ghost) textarea::placeholder {
+.box textarea[data-suggests]::placeholder {
 	color: transparent;
 }
 
@@ -2076,14 +2302,15 @@ kbd {
 	color: var(--t1);
 }
 
-.plus-button[data-tip]::after {
+.plus-button[data-tip]::after,
+.mode-button[data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
 	left: 0;
 	transform: none;
 }
 
-.menu-item:disabled {
+.menu-item:is(:disabled, [aria-disabled="true"]) {
 	opacity: 0.5;
 	cursor: default;
 }
@@ -2117,6 +2344,30 @@ kbd {
 	background: var(--s2);
 	color: var(--t2);
 	font-size: 12.5px;
+}
+
+/* In a low window the picked files stand in one row that scrolls sideways, and the answer keeps the lines they took. A
+   name leaves room for the start of the next one, which shows that there are more. */
+@media (height < 620px) {
+	.aims {
+		flex-wrap: nowrap;
+		overflow: auto hidden;
+		overscroll-behavior: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--ln-strong) transparent;
+	}
+
+	.aim {
+		flex: none;
+	}
+
+	.aim:not(:only-child) {
+		max-width: calc(100% - 28px);
+	}
+
+	.begin .aims:has(> :nth-child(2)) + .field textarea {
+		max-height: 160px;
+	}
 }
 
 .aim:focus-visible {
@@ -2256,7 +2507,7 @@ kbd {
 	color: var(--ac-text);
 }
 
-.menu-item:hover:not(:disabled),
+.menu-item:hover:not(:disabled, [aria-disabled="true"]),
 .menu-item:focus-visible {
 	background: var(--ac-tint);
 }
@@ -2272,7 +2523,8 @@ kbd {
 }
 
 .mic,
-.send {
+.send,
+.stop-answer {
 	display: grid;
 	place-items: center;
 	width: 28px;
@@ -2287,6 +2539,7 @@ kbd {
 
 .mic:hover:not(:disabled),
 .send:hover:not(:disabled),
+.stop-answer:hover:not(:disabled),
 .guide-send:hover:not(:disabled) {
 	background: var(--s2);
 }
@@ -2297,8 +2550,14 @@ kbd {
 
 .mic:disabled,
 .send:disabled,
+.stop-answer:disabled,
 .guide-send:disabled {
 	opacity: 0.5;
+}
+
+.send:disabled,
+.stop-answer:disabled {
+	pointer-events: none;
 }
 
 .mic.on {
@@ -2312,6 +2571,35 @@ kbd {
 	left: auto;
 	right: 0;
 	transform: none;
+}
+
+.stop-answer {
+	background: var(--s2);
+	color: var(--t1);
+}
+
+.stop-answer svg,
+.stop-check svg {
+	fill: currentColor;
+}
+
+.still-answering {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 8px;
+	font-size: 12.5px;
+	color: var(--t2);
+}
+
+.still-answering > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.still-answering > .stop-answer {
+	flex: none;
 }
 
 .voice-note {
@@ -2396,6 +2684,14 @@ kbd {
 	min-width: 0;
 }
 
+.files-head .quiet-button {
+	flex: none;
+}
+
+.files-title h2 {
+	outline: 0;
+}
+
 .files-head .muted {
 	overflow: hidden;
 	font-size: 11px;
@@ -2427,6 +2723,10 @@ kbd {
 	background: var(--sf);
 	font-size: 13px;
 	line-height: 1.45;
+}
+
+.file.removable {
+	grid-template-columns: 36px minmax(0, 1fr) auto;
 }
 
 .cover {
@@ -2561,7 +2861,7 @@ kbd {
 	transition: filter var(--fast) ease;
 }
 
-.resume:hover .resume-go {
+.resume:hover:not(:disabled) .resume-go {
 	filter: brightness(1.08);
 }
 
@@ -2694,7 +2994,7 @@ kbd {
 	transition: transform var(--base) var(--eo), background-color var(--fast) ease;
 }
 
-.file-card:hover:not(.loading) {
+.file-card:hover:not(.loading, .queued) {
 	z-index: 1;
 	transform: translateY(var(--lift));
 }
@@ -2760,7 +3060,7 @@ kbd {
 }
 
 .file-card:hover .cover-page {
-	transform: translateY(-3px);
+	transform: translateY(var(--lift));
 }
 
 .cover-heading {
@@ -2829,6 +3129,15 @@ kbd {
 
 .file-card .bar {
 	margin: 0 12px 12px;
+}
+
+.file-card.queued .file-open {
+	border-style: dashed;
+}
+
+.file-card.queued .cover-band,
+.file-card.queued .file-name {
+	opacity: 0.6;
 }
 
 .fill.moving {
@@ -3045,7 +3354,57 @@ kbd {
 	transform: translateX(-50%);
 }
 
+/* In a small window the newest notice stands alone and says how many are under it. The pointer or the cursor on it
+   brings the others up. mount.ts keeps the heights. */
+.app {
+	--notice-room: var(--room-for-all, 0px);
+}
+
+@media (width < 900px) or (height < 620px) {
+	.app {
+		--notice-room: var(--room-for-newest, 0px);
+	}
+
+	.toasts:not(:hover, :focus-within) {
+		max-height: calc(var(--newest-notice, 162px) + 29px);
+	}
+
+	.toasts:is(:hover, :focus-within) {
+		top: auto;
+	}
+
+	.toasts:not(:hover, :focus-within) .toast {
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+	}
+
+	.toasts:not(:hover, :focus-within) .toast:not(:first-child) {
+		box-shadow: none;
+	}
+
+	.toasts:not(:hover, :focus-within) .toast-more {
+		display: inline;
+	}
+}
+
+/* Search has the notices under it: they go to the foot of the window, and its list ends above them. */
+.app:has(> .scrim) > .toasts {
+	top: auto;
+	bottom: -10px;
+}
+
+.app:has(> .toasts) .palette ul {
+	max-height: min(50vh, max(72px, calc(100vh - 146px - var(--notice-room))));
+}
+
+.toast-more {
+	display: none;
+	flex: none;
+	opacity: 0.75;
+	white-space: nowrap;
+}
+
 .toast {
+	position: relative;
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -3058,6 +3417,14 @@ kbd {
 	box-shadow: var(--float);
 	pointer-events: auto;
 	animation: toast-in var(--base) var(--eo) both;
+}
+
+/* Covers the gap to the notice above, so the notices stay open while the pointer crosses it. */
+.toast:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	inset: -7px 0 auto;
+	height: 7px;
 }
 
 @container (width < 300px) {
@@ -3407,6 +3774,21 @@ mark {
 	color: var(--t2);
 }
 
+.palette li .asked {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: 6px 0;
+}
+
+.palette li .in-chat {
+	overflow: hidden;
+	color: var(--t3);
+	font-size: 11.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .palette li small {
 	margin-left: auto;
 	flex: none;
@@ -3431,7 +3813,7 @@ mark {
 	background: var(--ac-tint);
 }
 
-.palette li[aria-selected="true"] :is(small, kbd) {
+.palette li[aria-selected="true"] :is(small, kbd, .in-chat) {
 	color: var(--t2);
 }
 
@@ -3481,8 +3863,8 @@ mark {
 
 .cited-quote {
 	margin: 0;
-	padding-left: 12px;
-	border-left: 3px solid rgb(232, 183, 60);
+	padding-inline-start: 12px;
+	border-inline-start: 3px solid rgb(232, 183, 60);
 	font-size: 15px;
 	line-height: 24px;
 	color: var(--t1);
@@ -3502,13 +3884,11 @@ mark {
 	color: var(--t3);
 }
 
-.pager {
+.page-acts {
 	position: relative;
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 2px;
-	margin: 8px 0 0 -6px;
+	justify-content: flex-end;
+	margin: 8px 0 0;
 }
 
 .page-box {
@@ -3533,23 +3913,11 @@ mark {
 	color: var(--t1);
 }
 
-.pager .spacer {
-	flex: 1;
-}
-
-.pager [data-tip]::after {
+.page-acts [data-tip]::after {
 	top: auto;
-	bottom: calc(100% + 6px);
-}
-
-.pager > [data-tip]:first-child::after {
-	left: 0;
-	transform: none;
-}
-
-.pager > [data-tip]:last-child::after {
-	left: auto;
 	right: 0;
+	bottom: calc(100% + 6px);
+	left: auto;
 	transform: none;
 }
 
@@ -3558,11 +3926,6 @@ mark {
 	font-size: 12px;
 	line-height: 16px;
 	color: var(--t3);
-}
-
-.pager button:disabled {
-	opacity: 0.35;
-	pointer-events: none;
 }
 
 .page-picture {
@@ -3907,6 +4270,11 @@ mark {
 	min-height: 0;
 }
 
+/* A change to one row, or to the topic beside it, leaves the rest of a long list alone. */
+.map-screen .scroll {
+	contain: strict;
+}
+
 .outline {
 	display: flex;
 	flex-direction: column;
@@ -4222,6 +4590,10 @@ button.page-tile:hover {
 	font-size: 12.5px;
 	font-weight: 500;
 	transition: filter var(--fast) ease;
+}
+
+.home .trouble + .primary-small {
+	margin: 12px 0;
 }
 
 .primary-small:hover:not(:disabled) {
@@ -4888,6 +5260,7 @@ button.page-tile:hover {
 	align-items: flex-start;
 	gap: 8px;
 	margin-top: 12px;
+	container-type: inline-size;
 }
 
 .try-form {
@@ -4910,8 +5283,32 @@ button.page-tile:hover {
 	font: 15px/24px var(--font);
 }
 
-.try .check-button {
+.try .check-button,
+.try .stop-check {
 	height: 36px;
+	min-height: 0;
+	white-space: nowrap;
+}
+
+.try .stop-check::after {
+	display: none;
+}
+
+@container (width < 400px) {
+	.try .stop-check {
+		flex: none;
+		justify-content: center;
+		width: 36px;
+		padding: 0;
+	}
+
+	.try .stop-check::after {
+		display: block;
+	}
+
+	.try .stop-words {
+		display: none;
+	}
 }
 
 .try-result {
@@ -4960,7 +5357,7 @@ button.page-tile:hover {
 .reply:hover .answer-acts,
 .reply:not(:has(~ .reply .answer-acts)) .answer-acts,
 .answer-acts:focus-within,
-.answer-acts:has([data-state="failed"]) {
+.answer-acts:has(.stop-check, [data-state="failed"]) {
 	opacity: 1;
 }
 
@@ -5034,34 +5431,34 @@ button.page-tile:hover {
 	line-height: 20px;
 }
 
-.state-refusal .import-here {
+.import-here {
 	margin-top: 10px;
 	display: flex;
 	align-items: center;
 	gap: 12px;
 }
 
-.state-refusal .import-here .working {
+.import-here .working {
 	margin: 0;
 	font-variant-numeric: tabular-nums;
 }
 
-.state-refusal .import-here .read-count {
+.import-here .read-count {
 	display: inline-grid;
 	justify-items: end;
 }
 
-.state-refusal .import-here .read-count::before {
+.import-here .read-count::before {
 	content: attr(data-widest);
 	grid-area: 1 / 1;
 	visibility: hidden;
 }
 
-.state-refusal .import-here .read-count > span {
+.import-here .read-count > span {
 	grid-area: 1 / 1;
 }
 
-.state-refusal .import-here .quiet-button {
+.import-here .quiet-button {
 	padding: 3px 10px;
 	font-size: 13px;
 	line-height: 20px;
@@ -5070,6 +5467,10 @@ button.page-tile:hover {
 .reader .source-head {
 	padding: 12px 12px 16px 24px;
 	border-bottom: 0;
+}
+
+.reader .source-name:has(.page-box) {
+	flex-basis: 128px;
 }
 
 .reader .source-scroll {
@@ -5084,14 +5485,9 @@ button.page-tile:hover {
 	margin: 0;
 }
 
-.reader .picture-note,
-.reader .note-room {
+.reader .picture-note {
 	margin: 6px 0 0;
 	font-size: 11.5px;
-}
-
-.reader .note-room {
-	visibility: hidden;
 }
 
 .picture-wait {
@@ -5137,10 +5533,11 @@ button.page-tile:hover {
 	}
 
 	/* Not before the window has seen the new width: what is being typed in must not lose the cursor. */
-	.app[data-tight="true"][data-panel="open"] > .main > :not(.head, .banner) {
+	.app[data-tight="true"][data-panel="open"] > .main > :not(.head, .banner, .adding) {
 		visibility: hidden;
 	}
 
+	.main > .adding,
 	.main > .banner {
 		anchor-name: --notice;
 	}

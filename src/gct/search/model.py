@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     import onnxruntime
 
 MODEL_DIR_ENV = "GCT_MODEL_DIR"
+NO_REPORTS_ENV = "ORT_DISABLE_TELEMETRY"
 REPOSITORY = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 NAME = f"all-MiniLM-L6-v2@{REVISION[:12]}"
@@ -157,7 +158,8 @@ def problem(root: Path | None = None) -> str | None:
     except ModelError:
         return (
             "Fathom cannot search your files by meaning yet, because its search model is missing "
-            "or damaged. Questions may miss pages until it is installed again."
+            "or damaged. Questions may miss pages until it is back. Replace Fathom with a new "
+            "copy, then open it again."
         )
     return None
 
@@ -211,6 +213,7 @@ def quietly[T](action: Callable[[], T]) -> T:
 
 
 def _start_session(model: bytes) -> onnxruntime.InferenceSession:
+    os.environ[NO_REPORTS_ENV] = "1"
     import onnxruntime
 
     options = onnxruntime.SessionOptions()
