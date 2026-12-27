@@ -37,11 +37,13 @@ question or the files Fathom was closed on.
 - **The end of an import comes after everything told about its files.** While the window is busy
   drawing, Electron can hand it the reply to a call before events that were sent earlier. The bridge
   sends one last event when an import ends, on the events' own way, and the preload holds the reply
-  until that event is there. The window can then count the files that could not be added.
+  until that event is there. The window can then count the files that could not be added. The last
+  event about a file that was added carries the id it is saved under and, if its name was taken by just one file, the id of that file, so the window can tell the new
+  file from the one that already had its name.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
-  it started has stopped. The helper gets three seconds to finish. If it is packing the library
-  file, that is waited for first, up to a minute, so that a delete sent as the window closes is
-  still saved. Then it and every program it started are asked to stop, which is what ends Claude in
+  it started has stopped. The helper gets three seconds to finish. Deletes still being
+  saved, and the library file being packed, are waited for first, up to a minute: clearing the
+  text of a very large class from the file can take longer than three seconds. Then it and every program it started are asked to stop, which is what ends Claude in
   the middle of an answer, and anything still running two seconds later is killed. The programs of a
   helper that ends first, or crashes, are ended the same way.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
@@ -71,8 +73,8 @@ question or the files Fathom was closed on.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
   change, and a window on a display that is no longer there is brought back on screen. The look, the
   sidebars' widths and whether the class list is hidden are in the same file, each kept when another is
-  written. A width outside its limits is refused, and one that is missing or wrong in the file is read as
-  the first width.
+  written. The file is private and replaced in one rename, like `question.json` below. A width outside its
+  limits is refused, and one that is missing or wrong in the file is read as the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A disk that cannot be written does not leave the app without a window.** At launch the app needs
   `preload.js` in its data folder. It is written only when it does not already hold this version's
@@ -134,8 +136,9 @@ question or the files Fathom was closed on.
   library that is only missing, on a disk that is not connected, or cannot be opened keeps everything.
   (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
 - **A write that was cut off leaves nothing behind.** At the start the bridge removes the half-written files
-  of its kept files from its folder once they are a minute old. A younger one may still be on its way to being
-  saved by another copy of Fathom. (`desktop/left-over.ts`)
+  of its kept files and `window.json` from its folder once they are a minute old. A younger one may still be on
+  its way to being saved by another copy of Fathom, so the bridge looks once more a little over a minute after
+  the start. (`desktop/left-over.ts`)
 - **A class just made has nothing from before it.** Its name was free, so the bridge and the window drop
   anything still kept under that name, on disk too. (`desktop/main-page.ts`, `desktop/kept-import.ts`)
 - **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
@@ -196,17 +199,19 @@ question or the files Fathom was closed on.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
+- `desktop/privacy.ts`: the two answers in the Help menu, what is sent to Claude and how to remove everything.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
 - `desktop/library-before.ts`: tells whether there was a usual library before.
-- `desktop/left-over.ts`: removes half-written files at the start.
-- `desktop/saved-files.ts`: writes a small file whole or not at all.
+- `desktop/left-over.ts`: removes half-written files at the start and once more a minute later.
+- `desktop/private-file.ts`: writes a private file whole or not at all.
+- `desktop/saved-files.ts`: does the same for the preload script, only when it changed.
 - `desktop/opening.ts`: says in plain words why the app cannot open.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
-  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
+  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/privacy.test.ts`, `desktop/served-paths.test.ts`,
   `desktop/window-state.test.ts`, `desktop/saved-files.test.ts`, `desktop/opening.test.ts`,
   `desktop/kept-question.test.ts`, `desktop/kept-import.test.ts`.

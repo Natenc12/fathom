@@ -49,7 +49,7 @@ def draw(
 
 def read(path: Path) -> tuple[str, str]:
     [unit] = parse_file(path)
-    return with_raised_numbers(path.read_bytes(), {1: unit.text})[1], unit.text
+    return dict(with_raised_numbers(path.read_bytes(), {1: unit.text}))[1], unit.text
 
 
 def drawn(path: Path, pieces: list[Drawn], **how: int) -> tuple[str, str]:

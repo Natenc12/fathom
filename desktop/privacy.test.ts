@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { howToRemove, showButton, whatIsSent } from "./privacy.ts";
+
+const folder = "/Users/ana/Library/Application Support/Fathom";
+
+test("what is sent names Claude, the passages, earlier turns, typed answers and the Claude program's own reports", () => {
+	const said = whatIsSent().detail ?? "";
+	for (const part of ["on your own Claude account", "few passages", "names and page numbers", "five earlier questions", "earlier hints and your replies", "Add to Review", "what you look up in Search, and your voice", "the answer you typed", "reports about how it runs", "Everything else stays on this Mac"]) {
+		assert.ok(said.includes(part), part);
+	}
+});
+
+test("the number of earlier questions is the one a follow-up really sends", () => {
+	const rewrite = readFileSync(path.join(import.meta.dirname, "..", "src/gct/library/rewrite.py"), "utf8");
+	assert.match(rewrite, /^EARLIER_LIMIT = 5$/m);
+});
+
+test("removing everything names the one folder when the library is in it", () => {
+	const { detail = "", buttons } = howToRemove(folder, `${folder}/tutor.sqlite3`);
+	assert.ok(detail.includes("the folder \u201cFathom\u201d"));
+	assert.ok(detail.includes("The folder holds your classes, the copies of your files, your chats"));
+	assert.ok(detail.includes("in your home folder"), "an older library or copy left there is named too");
+	assert.equal(howToRemove(folder, undefined).detail, detail, "with no library to be found the folder and the older place are still the answer");
+	assert.equal(buttons?.[showButton], "Show in Finder");
+});
+
+test("removing everything also names a library kept in another place, and its copies from before updates", () => {
+	const { detail = "" } = howToRemove(folder, "/Users/ana/study.sqlite3");
+	assert.equal(detail.includes("The folder holds your classes"), false);
+	assert.ok(detail.includes("with your classes, files and chats, is /Users/ana/study.sqlite3."));
+	assert.ok(detail.includes("\u201cstudy.before-upgrade\u201d"));
+});

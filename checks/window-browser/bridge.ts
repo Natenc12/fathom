@@ -307,11 +307,14 @@ const tutor = {
 					break;
 				}
 			}
-			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : "Added", length: stopped ? null : `${String(of)} pages`, batch });
+			const target = classes.find((each) => each.name === className);
+			const own = path.split("/").pop() ?? path;
+			const holder = target?.files.find((each) => each.filename === own);
+			const filename = holder !== undefined ? own.replace(/(?=\.[^.]+$)/, " (2)") : own;
+			if (!stopped) target?.files.push({ ...fileAt(className, 0), id: `d-new-${path}`, filename, addedAt: new Date().toISOString() });
+			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : holder !== undefined ? `Added ${filename}` : "Added", length: stopped ? null : `${String(of)} pages`, ...(stopped ? {} : { added: `d-new-${path}`, ...(holder === undefined ? {} : { nameTakenBy: holder.id }) }), batch });
 			done.push({ file: path, imported: !stopped, message: stopped ? "Stopped" : "Added" });
 			if (stopped) break;
-			const target = classes.find((each) => each.name === className);
-			target?.files.push({ ...fileAt(className, 0), id: `d-new-${path}`, filename: path.split("/").pop() ?? path, addedAt: new Date().toISOString() });
 		}
 		return { shown: "done", className, files: done, stopped: stopping() };
 	},
