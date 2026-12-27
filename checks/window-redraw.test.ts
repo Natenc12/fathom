@@ -3116,7 +3116,7 @@ test("the Undo notice goes once the cursor on it goes nowhere, as after a click 
 	}),
 );
 
-test("a notice that goes from under the cursor leaves it on what Undo brought back, or in the message box or on the page's heading when that is out of sight, also with the class list hidden", { skip }, (t: TestContext) =>
+test("a notice that goes from under the cursor, with Undo or without, leaves it on what Undo brought back, or in the message box or on the page's heading when that is out of sight, also with the class list hidden", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
 		await holdNoticeClock(page);
@@ -3155,6 +3155,14 @@ test("a notice that goes from under the cursor leaves it on what Undo brought ba
 		await hideList();
 		await pressByKey(page, undoButton);
 		assert.equal(await page.evaluate(cursorOn(files)), true, "Undo on Files with the class list hidden");
+
+		await chooseByKey(page, q(".file-card .more"), "Delete");
+		await page.evaluate(`${undoButton}.focus()`);
+		await page.evaluate("__harness.chosen = ['/fictional/new-a.pdf']");
+		await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('add-files'); })");
+		await page.waitFor(`${undoButton} === null`);
+		assert.deepEqual(await deletesSent(page), ["deleteFile"]);
+		assert.equal(await page.evaluate(cursorOn(files)), true, "adding files sends the delete, and its notice goes from under the cursor");
 	}),
 );
 
