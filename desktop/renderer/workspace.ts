@@ -3991,8 +3991,8 @@ function sayRefused(now: Workspace, { className, batch, steps, refusedTold }: Im
 		return { workspace: now };
 	}
 	if (view?.shown === "done" && only === undefined && partlyOnly !== undefined) {
-		const which = partly.length === 1 ? `\u201c${apart(partlyOnly)}\u201d has` : `${String(partly.length)} files added to ${apart(className)} have`;
-		const cannot = `${which} pages Fathom cannot search. See Files in ${partly.length === 1 ? apart(className) : "that class"}.`;
+		const which = partly.length === 1 ? `\u201c${apart(partlyOnly)}\u201d` : `${String(partly.length)} files added to ${apart(className)}`;
+		const cannot = `${which} could be read only in part. See Files in ${partly.length === 1 ? apart(className) : "that class"}.`;
 		return toasted({ ...now, saidWithTheList: cannot }, cannot, undefined, undoWindow);
 	}
 	const what = refused.length === 1 && only !== undefined ? `\u201c${apart(only)}\u201d was` : `${String(refused.length)} files were`;
@@ -5749,7 +5749,7 @@ function importWords(now: Workspace, lot: Importing): string | undefined {
 	const { added, total, words } = counts;
 	const why = added === 0 ? "why" : total - added === 1 ? "why the other was not" : "why the others were not";
 	const partly = lot.steps.some((step) => step.step === "finished" && step.partlyRead !== undefined);
-	return [words, added < total ? `The Files screen says ${why}.` : "", partly ? "Some pages cannot be searched: the Files screen says which." : ""].filter((part) => part !== "").join(" ");
+	return [words, added < total ? `The Files screen says ${why}.` : "", partly ? "Fathom could not read everything: the Files screen says what." : ""].filter((part) => part !== "").join(" ");
 }
 
 interface Outcome {
