@@ -5464,7 +5464,7 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 			return stopWords(before, now);
 		case "keep-earlier": {
 			const [first, ...others] = chosen === undefined ? [] : earlierFiles(before, chosen);
-			return first === undefined ? undefined : { className: chosen, words: others.length === 0 ? `${apart(first.earlier.filename)} stays.` : `The ${String(others.length + 1)} files that were already here stay.` };
+			return first === undefined ? undefined : { className: chosen, words: others.length === 0 ? `${apart(first.earlier.filename)} stays.` : `The ${String(others.length + 1)} files that were already there stay.` };
 		}
 		case "off-list":
 			return { className: chosen, words: `\u201c${apart(lastPart(message.file))}\u201d is off the list.` };

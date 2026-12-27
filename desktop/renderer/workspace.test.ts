@@ -12199,10 +12199,10 @@ test("a file that got a number because its name was taken (issue 1033) is said b
 	assert.equal(spoken(bothListed), `1 of 1 file added. ${lecture3} You can delete the one that was already there.`);
 	assert.deepEqual(spokenElsewhere(bothListed, lecture3), []);
 	const box = texts(only(withClass(view(bothListed), "earlier")));
-	assert.match(box, /Deleting the one that was already here also deletes its Review questions and your progress on them, and answers that cite it can no longer open its pages\./);
+	assert.match(box, /Deleting the one that was already there also deletes its Review questions and your progress on them, and answers that cite it can no longer open its pages\./);
 	assert.doesNotMatch(box, /older|earlier|[Rr]emov/);
 
-	const deleted = run(bothListed, offerButton(bothListed, "Delete the Lecture 3.pdf that was already here"));
+	const deleted = run(bothListed, offerButton(bothListed, "Delete the Lecture 3.pdf that was already there"));
 	const id = deleted.workspace.toast?.id ?? assert.fail("there is no Undo");
 	assert.deepEqual(deleted.requests, [{ call: "hold", id, ms: 7000 }], "nothing is deleted while Undo is there");
 	assert.equal(spoken(deleted.workspace), "Deleted the Lecture 3.pdf that was already there. Undo is available.");
@@ -12217,10 +12217,10 @@ test("five files whose names were taken are one offer with a row and a button fo
 	assert.equal(offerWords(fiveListed), "5 files of the same names were already in Hydrology, so the new ones have a number in their names.");
 	assert.deepEqual(nodes(only(withClass(view(fiveListed), "earlier")), (each) => each.tag === "li").map(texts), five.map((each) => `Lecture ${each}.pdfDelete`));
 
-	const one = run(fiveListed, offerButton(fiveListed, "Delete the Lecture 2.pdf that was already here")).workspace;
+	const one = run(fiveListed, offerButton(fiveListed, "Delete the Lecture 2.pdf that was already there")).workspace;
 	assert.deepEqual([one.toast?.text, one.pending.length, offerWords(one)?.slice(0, 7)], ["Deleted the Lecture 2.pdf that was already there", 1, "4 files"]);
 
-	const all = run(fiveListed, offerButton(fiveListed, "Delete the 5 that were already here")).workspace;
+	const all = run(fiveListed, offerButton(fiveListed, "Delete the 5 that were already there")).workspace;
 	const id = all.toast?.id ?? assert.fail("there is no Undo");
 	assert.equal(spoken(all), "Deleted 5 files that were already there. Undo is available.");
 	assert.equal(headerNote(all), "5 of 5 files added.");
@@ -12270,15 +12270,15 @@ test("Keep both is remembered for the file that was kept, so its next version is
 	assert.equal(offerWords(addedTo(kept.workspace, 2, withBoth, [["/newer/Lecture 3.pdf", "d-33", "Lecture 3 (3).pdf", "d-3"]])), undefined);
 	const other = addedTo(kept.workspace, 2, withBoth, [["/newer/Lecture 3.pdf", "d-33", "Lecture 3 (3).pdf", "d-3"], ["/newer/Syllabus.pdf", "d-92", "Syllabus (2).pdf", "d-9"]]);
 	assert.equal(offerWords(other), "Syllabus.pdf was already in Hydrology, so the new one is called Syllabus (2).pdf.");
-	const one = run(fiveListed, offerButton(fiveListed, "Delete the Lecture 2.pdf that was already here")).workspace;
+	const one = run(fiveListed, offerButton(fiveListed, "Delete the Lecture 2.pdf that was already there")).workspace;
 	const rest = run(one, offerButton(one, "Keep all")).workspace;
 	assert.deepEqual([offerWords(rest), rest.pending.length], [undefined, 1]);
-	assert.match(spoken(rest), /^The 4 files that were already here stay\./, "a file just deleted is not said to stay");
+	assert.match(spoken(rest), /^The 4 files that were already there stay\./, "a file just deleted is not said to stay");
 });
 
 test("the offer outlives the next files added and waits while the class is busy", () => {
 	const adding = dropping(bothListed, given.hydrology, "/new/Extra.pdf");
-	const waits = run(adding.workspace, offerButton(adding.workspace, "Delete the Lecture 3.pdf that was already here"));
+	const waits = run(adding.workspace, offerButton(adding.workspace, "Delete the Lecture 3.pdf that was already there"));
 	assert.deepEqual([waits.workspace.pending, waits.workspace.toast?.text], [[], "Wait for Hydrology to finish what it is doing, then try again."]);
 	const ended = addedTo(bothListed, 2, withBoth, [["/new/Extra.pdf", "d-10", "Extra.pdf"]]);
 	assert.equal(offerWords(ended), lecture3);

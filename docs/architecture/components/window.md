@@ -277,9 +277,10 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`)
 - **A new file whose name was taken says so, and offers to delete the file that had it.** When a file
   got a number because its class already had a file of that exact name, the class's Files screen
-  names both, with "Delete the Lecture 3.pdf that was already here" and "Keep both" (issue #1033).
+  names both, with "Delete the Lecture 3.pdf that was already there" and "Keep both" (issue #1033).
   Fathom knows which file was there first, not which version is newer, so it says no more than that. The helper tells which
-  file had the name when the new one was added, and one renamed to it later is not offered. Several are one offer: a
+  file had the name when the new one was added, and one renamed to it later is not offered. When two files
+  of an older library had the name, there is no offer. Several are one offer: a
   row with its own button for each file, in a list that scrolls by itself, then one button for all of
   them and "Keep all". Files added under an unanswered question say it there too. A file with another
   name is never offered, however alike its numbered name looks, nor is one added in the same lot.

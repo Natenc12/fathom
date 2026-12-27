@@ -1014,12 +1014,15 @@ class Library:
         names = self._connection.execute(
             "SELECT filename, id FROM documents WHERE class_id = ?", (class_id,)
         )
-        taken = {as_read(name): document_id for name, document_id in names}
+        taken: dict[str, list[str]] = {}
+        for name, document_id in names:
+            taken.setdefault(as_read(name), []).append(document_id)
         path, free, number = Path(filename), filename, 2
         while as_read(free) in taken:
             free = f"{path.stem} ({number}){path.suffix}"
             number += 1
-        return free, taken.get(as_read(filename))
+        holders = taken.get(as_read(filename), [])
+        return free, holders[0] if len(holders) == 1 else None
 
     def save_document(
         self,

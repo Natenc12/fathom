@@ -38,7 +38,7 @@ closed on.
   drawing, Electron can hand it the reply to a call before events that were sent earlier. The bridge
   sends one last event when an import ends, on the events' own way, and the preload holds the reply
   until that event is there. The window can then count the files that could not be added. The last
-  event about a file that was added carries the id it is saved under and, if its name was taken, the id of the file that had it, so the window can tell the new
+  event about a file that was added carries the id it is saved under and, if its name was taken by just one file, the id of that file, so the window can tell the new
   file from the one that already had its name.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
   it started has stopped. The helper gets three seconds to finish. If it is packing the library

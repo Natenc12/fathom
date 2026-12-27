@@ -3147,7 +3147,7 @@ test("deleting an earlier file whose name a new one wanted (issue 1033) works by
 		await enter(page);
 		await page.waitFor(`document.querySelectorAll(".earlier li").length === 4`);
 		assert.match(await page.evaluate<string>("document.activeElement.getAttribute('aria-label') ?? ''"), /^Delete the Week 3 /, "the cursor goes to the next row");
-		await page.evaluate(`${byText(".earlier-acts button", "Delete the 4 that were already here")}.focus()`);
+		await page.evaluate(`${byText(".earlier-acts button", "Delete the 4 that were already there")}.focus()`);
 		await enter(page);
 		await page.waitFor(`${q(".earlier")} === null`);
 		assert.equal(await page.evaluate("document.activeElement.closest('.file-card') !== null"), true, "the cursor goes to a file");
