@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import Future
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
@@ -80,6 +81,7 @@ LOCKED_DOWN = {
     },
     "extra_args": {"no-session-persistence": None},
     "verbatim_prompts": True,
+    "include_partial_messages": True,
 }
 
 WATER = RetrievedChunk(
@@ -105,6 +107,14 @@ def _init(**data):
 
 def _retry(status):
     return sdk.SystemMessage(subtype="api_retry", data={"error_status": status})
+
+
+def _event(kind, **event):
+    return sdk.StreamEvent(uuid="u", session_id="s", event={"type": kind, **event})
+
+
+def _piece(kind):
+    return _event("content_block_delta", delta={"type": kind})
 
 
 def _said(text, error=None):
@@ -172,6 +182,11 @@ class FakeStream:
         if item is HANG:
             await asyncio.sleep(HANG_HARD_STOP_SECONDS)
             raise StopAsyncIteration
+        if callable(item):
+            return await item(self)
+        if isinstance(item, float):
+            await asyncio.sleep(item)
+            return await self.__anext__()
         if isinstance(item, BaseException):
             raise item
         return item
@@ -223,9 +238,9 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
 def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
     """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
 
-    That option, the two that leave no session behind and the settings that turn reports off are
-    added after `request`, whose result recorded replies are matched on: every recorded prompt is
-    sent the same with or without them.
+    That option, the one that passes on each piece of an answer, the two that leave no session
+    behind and the settings that turn reports off are added after `request`, whose result recorded
+    replies are matched on: every recorded prompt is sent the same with or without them.
     """
     stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
     ClaudeGeneration().generate(MESSAGES)
@@ -235,6 +250,7 @@ def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_
     assert call["options"] == dataclasses.replace(
         matched_on,
         verbatim_prompts=True,
+        include_partial_messages=True,
         extra_args={"no-session-persistence": None},
         env=matched_on.env | {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"},
         settings=json.dumps(json.loads(matched_on.settings) | {"env": REPORTS_OFF}),
@@ -818,6 +834,101 @@ def test_a_claude_that_is_slow_to_start_says_so_plainly_and_is_worth_the_one_ret
     with pytest.raises(TransientGenerationError) as failure:
         ClaudeGeneration().generate(MESSAGES)
     assert str(failure.value) == SLOW_START
+
+
+def test_an_answer_that_keeps_coming_is_not_cut_off_at_the_time_limit(fake):
+    fake(_init(), *[_piece("text_delta"), 0.3] * 4, _result("Rain falls [S1]."))
+    assert ClaudeGeneration(time_limit=1.0).generate(MESSAGES) == "Rain falls [S1]."
+
+
+def test_an_answer_that_leaves_off_halfway_says_so_and_is_worth_the_one_retry(fake):
+    stub = fake(_init(), _piece("thinking_delta"), _piece("text_delta"), HANG)
+    with pytest.raises(TransientGenerationError) as caught:
+        ClaudeGeneration(time_limit=0.2).generate(MESSAGES)
+    assert str(caught.value) == claude.LEFT_OFF
+    assert stub.closed
+
+
+def test_a_piece_that_comes_as_the_time_runs_out_leaves_the_answer_worth_the_one_retry(fake):
+    async def late_piece(stream):
+        with suppress(asyncio.CancelledError):
+            await asyncio.sleep(HANG_HARD_STOP_SECONDS)
+        return _piece("text_delta")
+
+    stub = fake(_init(), late_piece, HANG)
+    with pytest.raises(TransientGenerationError):
+        ClaudeGeneration(time_limit=0.2).generate(MESSAGES)
+    assert stub.closed
+
+
+def test_an_answer_that_never_ends_is_ended_at_the_longest_wait_and_not_asked_again(
+    fake, monkeypatch
+):
+    monkeypatch.setattr(claude, "LONGEST_ANSWER_SECONDS", 1.0)
+    stub = fake(_init(), *[_piece("text_delta"), 0.1] * 30, HANG)
+
+    result = answer("What is it?", [WATER], "owner", generator=ClaudeGeneration(time_limit=2))
+
+    assert result.error.kind == ERROR_KIND_PROVIDER_TERMINAL
+    assert claude.TOO_LONG in result.error.message
+    assert len(stub.calls) == 1
+
+
+def test_an_answer_ended_at_the_longest_wait_is_not_asked_again_when_claude_was_busy_last(
+    fake, monkeypatch
+):
+    monkeypatch.setattr(claude, "LONGEST_ANSWER_SECONDS", 0.5)
+    fake(_init(), _piece("text_delta"), _retry(529), HANG)
+    with pytest.raises(ClaudeError, match=claude.TOO_LONG):
+        ClaudeGeneration(time_limit=2).generate(MESSAGES)
+
+
+def test_a_busy_claude_that_then_goes_silent_after_a_word_is_not_called_busy(fake):
+    fake(_init(), _retry(529), _piece("text_delta"), HANG)
+    with pytest.raises(TransientGenerationError, match=claude.LEFT_OFF):
+        ClaudeGeneration(time_limit=0.2).generate(MESSAGES)
+
+
+def test_lost_connections_count_from_the_last_word_that_came(fake):
+    lost = [_retry(None)] * 3
+    fake(_init(), *lost, _piece("text_delta"), *lost, _result("ok"))
+    assert ClaudeGeneration().generate(MESSAGES) == "ok"
+
+
+def test_what_claude_is_doing_is_told_once_each_time_it_changes(fake):
+    fake(
+        _init(),
+        _retry(None),
+        _retry(None),
+        _retry(529),
+        _retry(500),
+        _event("message_start", message={}),
+        _event("content_block_start", content_block={"type": "thinking"}),
+        _piece("thinking_delta"),
+        _event("ping"),
+        _event("content_block_start", content_block={"type": "text"}),
+        _piece("text_delta"),
+        _piece("text_delta"),
+        _result("ok"),
+    )
+    told = []
+    model = ClaudeGeneration()
+    model.tell(told.append)
+
+    assert model.generate(MESSAGES) == "ok"
+
+    assert told == ["unreached", "busy", "retrying", "thinking", "writing"]
+
+
+def test_the_claude_program_tells_when_it_writes(pretend_server):
+    pretend_server(PretendClaude)
+    told = []
+    model = ClaudeGeneration(model="sonnet")
+    model.tell(told.append)
+
+    assert model.generate(MESSAGES) == "Rain falls [S1]."
+
+    assert told == ["thinking", "writing"]
 
 
 def test_with_no_connection_a_call_stops_after_four_tries_and_is_not_asked_again(fake):

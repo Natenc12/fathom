@@ -18,12 +18,13 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
-from gct.providers.base import Message, TransientGenerationError
+from gct.providers.base import Message, Sign, TellSign, TransientGenerationError
 from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
 TIME_LIMIT_SECONDS = 120.0
+LONGEST_ANSWER_SECONDS = 300.0
 STATUS_SECONDS = 20.0
 ADDRESS_SECONDS = 5.0
 UNREACHED_TRIES = 4
@@ -118,6 +119,8 @@ WINDOW_NOT_SIGNED_IN = (
 UNREACHABLE = "Claude could not be reached. Check this Mac's internet connection, then try again."
 BUSY = "Claude is too busy to answer right now. Try again in a few minutes."
 SLOW_START = "Claude took too long to start. Try again in a moment."
+LEFT_OFF = "Claude started to answer, then nothing more came. Try again."
+TOO_LONG = "Claude did not finish within five minutes. Try again."
 NO_ANSWER = "Claude finished without writing an answer."
 STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
@@ -132,6 +135,14 @@ _BUSY_STATUSES = frozenset({429, 502, 503, 504, 529})
 _TRANSIENT_KINDS = frozenset({"rate_limit", "server_error"})
 _NOT_SIGNED_IN_KINDS = frozenset({"authentication_failed"})
 _NOT_SIGNED_IN_STATUSES = frozenset({401})
+
+_SIGNS: dict[str, Sign] = {
+    "message_start": "thinking",
+    "text_delta": "writing",
+    "thinking": "thinking",
+    "thinking_delta": "thinking",
+    "redacted_thinking": "thinking",
+}
 
 _env_lock = threading.Lock()
 _log = logging.getLogger("gct.providers")
@@ -291,6 +302,7 @@ class ClaudeGeneration:
         self._stopping = threading.Lock()
         self._stopped = False
         self._end_request: Callable[[], object] | None = None
+        self._tell_sign: TellSign | None = None
 
     @property
     def model_id(self) -> str:
@@ -317,6 +329,9 @@ class ClaudeGeneration:
                 )
             else:
                 answered.set_exception(err)
+
+    def tell(self, tell_sign: TellSign) -> None:
+        self._tell_sign = tell_sign
 
     def stop(self) -> None:
         with self._stopping:
@@ -346,6 +361,8 @@ class ClaudeGeneration:
 
         kind: str | None = None
         result: Any = None
+        sign: Sign | None = None
+        latest = anyio.current_time() + LONGEST_ANSWER_SECONDS
         retry_status: int | None = None
         unreached = 0
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
@@ -353,6 +370,7 @@ class ClaudeGeneration:
             options = replace(
                 options,
                 verbatim_prompts=True,
+                include_partial_messages=True,
                 extra_args=dict(NOTHING_KEPT),
                 env=options.env | UNTITLED,
                 settings=json.dumps(json.loads(options.settings) | {"env": REPORTS_OFF}),
@@ -367,7 +385,19 @@ class ClaudeGeneration:
                         self._stops_with(limit.cancel),
                     ):
                         async for message in replies:
-                            if isinstance(message, sdk.SystemMessage) and message.subtype == "init":
+                            now = _sign(message)
+                            if now is not None and now != sign:
+                                sign = now
+                                if self._tell_sign is not None:
+                                    self._tell_sign(now)
+                            if isinstance(message, sdk.StreamEvent):
+                                retry_status, unreached = None, 0
+                                if not limit.cancel_called:
+                                    ends = anyio.current_time() + self._time_limit
+                                    limit.deadline = min(ends, latest)
+                            elif (
+                                isinstance(message, sdk.SystemMessage) and message.subtype == "init"
+                            ):
                                 self.last_start = {
                                     key: message.data.get(key)
                                     for key in (
@@ -396,8 +426,12 @@ class ClaudeGeneration:
                         answered.set_result(storable(result.result))
                         return
             except TimeoutError as err:
+                if anyio.current_time() >= latest:
+                    raise ClaudeError(TOO_LONG) from err
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
+                if sign in ("thinking", "writing"):
+                    raise TransientGenerationError(LEFT_OFF) from err
                 raise TransientGenerationError(
                     f"Claude did not answer within {self._time_limit:g} seconds."
                 ) from err
@@ -419,6 +453,18 @@ class ClaudeGeneration:
         if result.is_error:
             raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
         raise ClaudeError(NO_ANSWER)
+
+
+def _sign(message: object) -> Sign | None:
+    event = getattr(message, "event", None)
+    if isinstance(event, dict):
+        part = event.get("delta") or event.get("content_block")
+        kind = part.get("type") if isinstance(part, dict) else event.get("type")
+        return _SIGNS.get(kind or "")
+    if getattr(message, "subtype", None) != "api_retry":
+        return None
+    status = getattr(message, "data", {}).get("error_status")
+    return "unreached" if status is None else "busy" if status in _BUSY_STATUSES else "retrying"
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:
