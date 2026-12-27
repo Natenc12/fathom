@@ -3711,6 +3711,10 @@ function removing(now: Workspace, target: Target): Step {
 	if (busyWith(now, className)) {
 		return waitForClass(now, className);
 	}
+	const reviewing = target.kind === "class" ? [now.review.session, ...now.review.aside].find((each) => each?.className === className && (each.phase === "checking" || each.phase === "starting")) : undefined;
+	if (reviewing !== undefined) {
+		return toasted({ ...now, menu: undefined }, reviewing.phase === "checking" ? waitForCheck(className) : `Wait for the review questions in ${apart(className)} to be written, or stop them, then try again.`);
+	}
 	const id = now.ticket + 1;
 	const label = targetLabel(now, target);
 	const waiting = target.kind === "class" ? queuedPaths(now, target.name).length : 0;
@@ -4132,10 +4136,12 @@ const noAnswerTyped = "Type your answer first.";
 const noTopicTyped = "Name a topic first.";
 const noQuestionTyped = "Type a question first.";
 
+const waitForCheck = (className: string): string => `Wait for your answer in ${apart(className)} to be checked, then try again.`;
+
 function withReview(now: Workspace, message: ReviewMessage): Step {
 	const { session } = now.review;
 	if (message.kind === "begin" && session?.phase === "checking" && session.className !== message.className) {
-		return toasted(now, `Wait for your answer in ${apart(session.className)} to be checked, then try again.`);
+		return toasted(now, waitForCheck(session.className));
 	}
 	if (message.kind === "answer" && message.answer?.trim() === "" && session?.phase === "asking") {
 		return toasted(now, noAnswerTyped);
