@@ -6,6 +6,7 @@ import re
 import tempfile
 import zipfile
 import zlib
+from bisect import bisect_right
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -38,9 +39,7 @@ _PDF_STREAM_LIMITS = (
 
 _STATED_LENGTH = re.compile(r"Declared stream length of (\d+) ")
 _ONLY_DAMAGE = re.compile(
-    r"Detected |CID width range|character widths|/ToUnicode|Row length|Number of columns|"
-    r"Color value|Root object recovery|Declared size|brotli is required|jbig2dec|"
-    r"maximum allowed length of \d{1,4}\.$"
+    r"Detected |CID width range|/ToUnicode|brotli is required|maximum allowed length of \d{1,4}\.$"
 )
 
 _MOST_PAGES_MISSING = 2_000
@@ -205,6 +204,8 @@ def _reader(source: BinaryIO) -> PdfReader:
     from pypdf.generic import DictionaryObject
 
     class Reader(PdfReader):
+        _starts: Sequence[int] = ()
+
         def get_object(self, indirect_reference: int | IndirectObject) -> PdfObject | None:
             if isinstance(indirect_reference, int):
                 return super().get_object(indirect_reference)
@@ -212,28 +213,30 @@ def _reader(source: BinaryIO) -> PdfReader:
             if key in self.resolved_objects:
                 return super().get_object(indirect_reference)
             found = super().get_object(indirect_reference)
-            if self._is_the_next_one(*key):
+            if self._is_lost(*key):
                 found = DictionaryObject()
                 self.resolved_objects[key] = found
             return found
 
-        def _is_the_next_one(self, generation: int, number: int) -> bool:
-            offsets = self.xref.get(generation, {})
-            if number not in offsets or (generation == 0 and number in self.xref_objStm):
+        def _is_lost(self, generation: int, number: int) -> bool:
+            start = self.xref.get(generation, {}).get(number)
+            if start is None or (generation == 0 and number in self.xref_objStm):
                 return False
-            named, ends = self._header_at(offsets[number])
-            if named is None or named == (number, generation):
-                return False
-            own = self.xref.get(named[1], {}).get(named[0])
-            return own is not None and self._header_at(own) == (named, ends)
-
-        def _header_at(self, offset: int) -> tuple[tuple[int, int] | None, int]:
-            self.stream.seek(offset)
+            self.stream.seek(start)
             try:
-                named = self.read_object_header(self.stream)
+                if self.read_object_header(self.stream) == (number, generation):
+                    return False
             except Exception:
-                named = None
-            return named, self.stream.tell()
+                pass
+            ends = self.stream.tell()
+            starts = self._all_starts()
+            after = bisect_right(starts, start)
+            return after < len(starts) and starts[after] < ends
+
+        def _all_starts(self) -> Sequence[int]:
+            if len(self._starts) != sum(map(len, self.xref.values())):
+                self._starts = sorted(at for each in self.xref.values() for at in each.values())
+            return self._starts
 
     return Reader(source)
 
@@ -637,7 +640,8 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
                 exc, size
             ):
                 raise
-            failures.append(exc)
+            exc.__cause__ = exc.__context__ = None
+            failures.append(exc.with_traceback(None))
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
             text, damaged = "", False
         room.take(text)

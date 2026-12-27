@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import gc
 import re
 import struct
 import time
 import tracemalloc
+import weakref
 import zipfile
 import zlib
 
@@ -106,11 +108,7 @@ class TestPdfHappyPath:
     ):
         path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
         page = PdfReader(path).pages[lost - 1]
-        gone = page.indirect_reference if part == "Page" else page.raw_get("/Contents")
-        data = path.read_bytes()
-        start = data.index(b"\n%d 0 obj" % gone.idnum) + 1
-        end = data.index(b"endobj\n", start) + len(b"endobj\n")
-        path.write_bytes(data[:start] + bytes(end - start) + data[end:])
+        _lose_object(path, page.indirect_reference if part == "Page" else page.raw_get("/Contents"))
 
         units = parse_file(path)
 
@@ -118,6 +116,43 @@ class TestPdfHappyPath:
             (number, "" if number == lost else text)
             for number, text in enumerate(["First", "Second", "Third"], start=1)
         ]
+
+    def test_a_hole_that_reaches_into_the_next_page_does_not_hide_whose_words_those_are(
+        self, pdf_factory
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
+        _, second, third = (page.raw_get("/Contents") for page in PdfReader(path).pages)
+        assert third.idnum == second.idnum + 1 == 11
+        _lose_object(path, second, into_the_next=1)
+
+        units = parse_file(path)
+
+        assert [u.text.strip() for u in units] == ["First", "", "Third"]
+
+    def test_a_pdf_with_a_hole_where_its_list_of_pages_was_is_unparseable(self, pdf_factory):
+        path = pdf_factory("damaged.pdf", ["First", "Second"])
+        _lose_object(path, PdfReader(path).root_object.raw_get("/Pages"))
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+    def test_a_hole_where_an_earlier_version_of_an_object_was_costs_nothing(self, tmp_path):
+        path = _pdf_with_compressed_page(tmp_path / "lecture.pdf", 1000)
+        pages = PdfReader(path).root_object.raw_get("/Pages")
+        _lose_object(_pack_page_list(path, 1000), pages)
+
+        [unit] = parse_file(path)
+
+        assert "Visible fact" in unit.text
+
+    def test_a_file_that_counts_too_many_pages_but_lost_none_names_none(self, pdf_factory):
+        path = _lose_pages_after(pdf_factory("lecture.pdf", ["First", "Second"]), 0, 9)
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [(1, "First"), (2, "Second")]
 
     @pytest.mark.parametrize(
         ("listed", "unreadable"),
@@ -1144,6 +1179,33 @@ class TestTerminalFailures:
         ]
         assert counted == [(1, 4), (2, 4), (3, 4), (4, 4)]
 
+    def test_what_was_unpacked_for_a_page_that_failed_is_let_go(self, pdf_factory, monkeypatch):
+        class Unpacked:
+            pass
+
+        path = pdf_factory("lecture.pdf", ["One", "Two", "Three"])
+        held, alive = [], []
+
+        def fails(self, *args, **kwargs):
+            unpacked = Unpacked()
+            held.append(weakref.ref(unpacked))
+            try:
+                raise KeyError("a missing part")
+            except KeyError as exc:
+                raise ValueError("this page is damaged") from exc
+
+        def page_read(number, total):
+            gc.collect()
+            alive.append(sum(each() is not None for each in held))
+
+        monkeypatch.setattr(pypdf.PageObject, "extract_text", fails)
+
+        with pytest.raises(ParseError):
+            parse_file(path, read=page_read)
+
+        assert len(held) == 3
+        assert alive == [0, 0, 0]
+
     @pytest.mark.parametrize(
         ("page_texts", "broken", "reason"),
         [(["One", "Two"], [1, 2], "unparseable"), (["One", None], [1], "empty")],
@@ -1564,6 +1626,13 @@ def _lose_third_page(path, found_there, nested):
     writer.write(path)
 
 
+def _lose_object(path, reference, into_the_next=0):
+    data = path.read_bytes()
+    start = data.index(b"\n%d 0 obj" % reference.idnum) + 1
+    end = data.index(b"endobj\n", start) + len(b"endobj\n") + into_the_next
+    path.write_bytes(data[:start] + bytes(end - start) + data[end:])
+
+
 def _lose_pages_after(path, count, listed):
     writer = PdfWriter(clone_from=path)
     pages = writer.root_object["/Pages"]
@@ -1979,6 +2048,10 @@ def _overlong_character_code(writer, page):
     _font(writer, page, Subtype=NameObject("/Type1"), ToUnicode=writer._add_object(table))
 
 
+def _endless_name(_, page):
+    page["/Contents"][NameObject("/" + "N" * 5000)] = NumberObject(1)
+
+
 def _content_packed_with(name):
     def change(writer, page):
         packed = _packed(b"\x0b\x02\x80words\x03", name)
@@ -1995,8 +2068,9 @@ class TestDamageIsNotCalledTooLong:
             lambda path: _with_page_two(path, _backwards_widths),
             lambda path: _with_page_two(path, _overlong_character_code),
             lambda path: _with_page_two(path, _content_packed_with("/BrotliDecode")),
+            lambda path: _with_page_two(path, _endless_name),
         ],
-        ids=["points at itself", "font widths", "font characters", "Brotli"],
+        ids=["points at itself", "font widths", "font characters", "Brotli", "a name"],
     )
     def test_a_damaged_page_costs_only_itself(self, pdf_factory, damage):
         path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
@@ -2030,6 +2104,20 @@ class TestDamageIsNotCalledTooLong:
                 found.append(exc.reason)
 
         assert found == ["too_long", [2]]
+
+    def test_a_long_page_that_does_not_state_its_length_is_still_too_long(
+        self, tmp_path, monkeypatch
+    ):
+        path = _unpack(_pdf_with_compressed_page(tmp_path / "long.pdf", 30_000))
+        data = path.read_bytes()
+        assert data.count(b"/Length 30000") == 1
+        path.write_bytes(data.replace(b"/Length 30000", b"/Longer 30000"))
+        monkeypatch.setattr(parse_mod, "_PDF_STREAM_MAX_BYTES", 20_000)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "too_long"
 
     def test_a_pdf_packed_with_brotli_is_unparseable(self, pdf_factory):
         path = pdf_factory("lecture.pdf", ["First"])

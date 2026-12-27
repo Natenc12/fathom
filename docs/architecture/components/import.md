@@ -156,7 +156,12 @@ pictures of pages and slides for the window.
   the words of a file and counts its pages that hold only a picture. It ends itself when one page takes
   over 60 seconds of work or four minutes in all, or when it holds over 3 GB, and the file is refused
   with a reason. The helper asks several times a second whether to stop, so Stop works while one page is
-  being read. Reading and drawing have separate processes, so neither waits for the other.
+  being read. Reading and drawing have separate processes, so neither waits for the other. The limits are
+  for one page. There is none for reading or drawing a whole file, on purpose: a dense book of 2,000 pages
+  is read and drawn in a minute or two, but one full of heavy drawings may take much longer on a slow Mac
+  and is still worth adding. The page count and the percent show that it goes on, and Stop ends it at
+  once. Only two smaller steps have a limit for the whole file, marking raised numbers and counting the
+  pages that hold only a picture, and the file is still added when one of them passes it.
 - **The parser reads the bytes the library will save.** The importer reads the original once into
   memory. Parsing needs no second file under the student's filename. For PowerPoint, a temporary
   file without a name still holds the checked parts of the deck while they are read.
