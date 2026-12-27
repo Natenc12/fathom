@@ -1114,13 +1114,13 @@ class Helper:
         now = self._clock()
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            asked = library.review_question(target.id, number)
             try:
                 result = session.answer(
                     library, target.id, number, given or "", model, now, passage_id
                 )
             except Exception as exc:
                 return self._failed_review(request, model, exc)
-            asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return self._failed_asking(
                 request,
