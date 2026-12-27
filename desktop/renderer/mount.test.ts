@@ -1254,6 +1254,58 @@ test("question box (goal): a question typed in the Ask box is still there, with 
 	assert.equal(questionField(open.root)?.value, "");
 });
 
+test("question box: letters typed are kept without working out the whole page again, also while notices show", () => {
+	const { dispatch, root, sent } = started();
+	let drawings = 0;
+	Object.defineProperty(root, "childNodes", {
+		get() {
+			drawings += 1;
+			return root.children;
+		},
+	});
+	const drawingsWhenTyped = (text: string): number => {
+		const before = drawings;
+		typeQuestion(root, text);
+		assert.equal(drafts(sent).at(-1)?.[given.hydrology], text);
+		return drawings - before;
+	};
+	assert.deepEqual(["W", "Wh"].map(drawingsWhenTyped), [0, 0]);
+	for (const conversation of [1, 2]) {
+		dispatch({ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation } });
+	}
+	assert.ok(drawings > 0, "a deleted chat is taken off the page, and that is counted");
+	assert.deepEqual(["Why", "Why?"].map(drawingsWhenTyped), [0, 0]);
+});
+
+test("a notice that something must be typed first goes with the first letter, in the message box, a practice problem and Review", () => {
+	const { dispatch, root } = started();
+	const notices = (): string => root.querySelector(".toasts")?.textContent ?? "";
+	dispatch({ kind: "send", question: "" });
+	assert.match(notices(), /Type a question first\./);
+	typeQuestion(root, "W");
+	assert.doesNotMatch(notices(), /Type a question first/);
+
+	const typeAnswer = (box: FakeElement | null | undefined): void => {
+		assert.match(notices(), /Type your answer first\./);
+		assert.ok(box);
+		box.value = "s";
+		box.fire("input");
+		assert.doesNotMatch(notices(), /Type your answer first/);
+	};
+	dispatch({ kind: "asked", view: given.answered(given.practiceProblem) });
+	dispatch({ kind: "workOut", reply: 0 });
+	const practice = root.querySelector(".try-form");
+	practice?.fire("submit");
+	typeAnswer(practice?.querySelector("input"));
+
+	dispatch({ kind: "tab", tab: "review" });
+	dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology } });
+	const card: ReviewCard = { id: 21, question: "Infiltration is water soaking into the _____.", file: "watershed-notes.pdf", documentId: "d-1c0a", unit: "page", pageOrSlide: 6, passageId: "p-0-1-6" };
+	dispatch({ kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [card], total: 1, trouble: null } } });
+	dispatch({ kind: "review", message: { kind: "answer", answer: "" } });
+	typeAnswer(root.querySelector('[name="answer"]'));
+});
+
 test("question box (goal): a question sent from the box does not come back after another tab and back, in Answer now and in Guide me", () => {
 	for (const mode of ["answer", "guide"] as const) {
 		const open = started();
