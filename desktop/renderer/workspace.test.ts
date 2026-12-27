@@ -10071,6 +10071,20 @@ test("quit while Claude worked, with other words not sent (issue 966): with thei
 	}
 });
 
+test("quit after two questions of one unsaved chat were not answered (issue 966): both are back in one chat, and the one in the box has the files picked for it", () => {
+	const asking = ask(run(newChatFrom(inHydrology), picksNotes).workspace, "Why?").workspace;
+	const elsewhere = run(typeAndSend(asking, "And then?").workspace, { kind: "chat", className: given.hydrology, conversation: 2 }).workspace;
+	const failed = run(elsewhere, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const kept = questionsToKeep(failed);
+	assert.equal(kept?.others?.length, 1);
+	const start = run(startedAgain(failed).workspace, { kind: "kept", question: kept }).workspace;
+	const [other] = failedHere(start, given.hydrology);
+	assert.deepEqual([inBox(start), other?.question].sort(), ["And then?", "Why?"]);
+	assert.deepEqual([picksShown(start), other?.files], [["watershed-notes.pdf"], [notesId]]);
+	assert.deepEqual(ask(start, inBox(start)).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId]], "Return asks about that file only");
+	assert.deepEqual(picksShown(newChatFrom(start)), []);
+});
+
 test("quit while Claude worked, with other words that have the same files (issue 966): the question's own chat opens with its card, and the words and files are in the box", () => {
 	for (const [mode, conversation] of [["answer", 1], ["practice", 1], ["answer", null]] as const) {
 		const kept: KeptQuestion = { ...leftByQuit, conversation, mode, files: ["watershed-notes.pdf", "old.pdf"] };

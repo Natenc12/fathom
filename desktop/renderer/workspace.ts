@@ -1750,8 +1750,8 @@ function severalBroughtBack(now: Workspace, latest: KeptQuestion, others: KeptQu
 	}
 	const talk = talkOf(workspace, question.className);
 	const chat = talk.newChat ?? workspace.ticket + 1;
-	const numbered = { ...workspace, ticket: Math.max(workspace.ticket, chat), talks: { ...workspace.talks, [question.className]: { ...talk, newChat: chat } } };
-	return joined(opened, broughtBackAsCards(numbered, cards, new Map([[chatWords(question.className, newChat), chat]])));
+	const itsChat = numbered({ ...workspace, ticket: Math.max(workspace.ticket, chat) }, question.className, chat);
+	return joined(opened, broughtBackAsCards(itsChat, cards, new Map([[chatWords(question.className, newChat), chat]])));
 }
 
 function broughtBackFrom(now: Workspace, question: KeptQuestions | null): Step {
