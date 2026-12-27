@@ -36,5 +36,5 @@ test("removing everything also names a library kept in another place, and its co
 
 test("removing one file says that a chat which used it keeps its name and quotes", () => {
 	const { detail = "" } = howToRemove(folder, undefined);
-	assert.ok(detail.includes("keeps the file\u2019s name and the words it quoted, so delete that chat too"));
+	assert.ok(detail.includes("keeps the file\u2019s name and the words it quoted until you delete that chat too"));
 });
