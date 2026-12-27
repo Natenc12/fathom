@@ -13,6 +13,7 @@ from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
+from math import ceil
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -46,6 +47,7 @@ MAX_PICTURE_SIDE = 2000
 WEBP_QUALITY = 80
 MOST_PACKED_AT_ONCE = 4
 MOST_PIXELS = 100_000_000
+PIXELS_READ_FOR_EACH_DRAWN = 2
 PICTURE_FORMATS = ("BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP")
 COVERING_SHARE = 1 / 2
 MOST_BOXES_MARKED = 2_000
@@ -901,8 +903,17 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
         return
     try:
         with Image.open(io.BytesIO(shape.image.blob), formats=PICTURE_FORMATS) as source:
-            if source.width * source.height > MOST_PIXELS:
-                source.draft("RGB", (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE))
+            most = MAX_PICTURE_SIDE
+            if source.width * source.height <= MOST_PIXELS:
+                most = max(source.size)
+            across = 1 - shape.crop_left - shape.crop_right
+            down = 1 - shape.crop_top - shape.crop_bottom
+            if min(across, down) > 0:
+                enough = [
+                    min(most, ceil(PIXELS_READ_FOR_EACH_DRAWN * drawn / part))
+                    for drawn, part in ((width, across), (height, down))
+                ]
+                source.draft(None, (enough[0], enough[1]))
             if source.width * source.height > MOST_PIXELS:
                 raise ValueError("the picture has too many pixels")
             kept = (
@@ -911,7 +922,10 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
                 round(source.width * (1 - shape.crop_right)),
                 round(source.height * (1 - shape.crop_bottom)),
             )
-            cropped = source.convert("RGBA").crop(kept)
+            source.load()
+            covers = min(kept[:2]) >= 0 and kept[2] <= source.width and kept[3] <= source.height
+            see_through = source.has_transparency_data or not covers
+            cropped = source.convert("RGBA" if see_through else "RGB").crop(kept)
             if 0 in cropped.size:
                 raise ValueError("the crop keeps less than one pixel")
             across, down = cropped.width / width, cropped.height / height
@@ -922,7 +936,8 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
     except Exception:
         _paint_placeholder(ImageDraw.Draw(image), box, "Picture")
         return
-    image.paste(fitted, (left + seen[0], top + seen[1]), fitted)
+    corner = left + seen[0], top + seen[1]
+    image.paste(fitted, corner, fitted if see_through else None)
 
 
 def _paint_placeholder(
