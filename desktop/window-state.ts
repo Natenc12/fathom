@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writePrivate } from "./private-file.ts";
 import type { Frame } from "./renderer/contract.ts";
 import { firstFrame, fits } from "./renderer/frame.ts";
-import { replaceFile } from "./saved-files.ts";
 
 export interface Rectangle {
 	x: number;
@@ -83,7 +83,8 @@ export function writeState(folder: string, state: WindowState): void {
 }
 
 function write(folder: string, saved: object): void {
-	replaceFile(stateFile(folder), JSON.stringify(saved));
+	mkdirSync(folder, { recursive: true });
+	writePrivate(stateFile(folder), JSON.stringify(saved));
 }
 
 function keep(folder: string, saved: object): void {

@@ -1210,7 +1210,7 @@ test("keys (review fix): Cmd-Enter still sends a question from the Ask box and t
 	assert.ok(answer);
 	answer.value = "groundwater";
 	answer.fire("keydown", { key: "Enter", metaKey: true });
-	assert.deepEqual(sent.filter((each) => each.call === "checkReview"), [{ call: "checkReview", className: given.hydrology, question: 5, answer: "groundwater", ticket }]);
+	assert.deepEqual(sent.filter((each) => each.call === "checkReview"), [{ call: "checkReview", className: given.hydrology, question: 5, passageId: "p-1", answer: "groundwater", ticket }]);
 });
 
 function questionField(root: FakeElement): FakeElement | null {

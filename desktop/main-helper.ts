@@ -1171,8 +1171,8 @@ export class LibraryCalls {
 		return reviewMoreView(await this.#stoppable(reviewing("more", className), { op: "review-more", class: className, ...scopeFields(scope) }));
 	}
 
-	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
-		return reviewResultView(await this.#stoppable(reviewing("check", className), { op: "review-check", class: className, question, answer }));
+	async checkReview(className: string, question: number, answer: string | null, passageId: string): Promise<ReviewResultView> {
+		return reviewResultView(await this.#stoppable(reviewing("check", className), { op: "review-check", class: className, question, passage: passageId, answer }));
 	}
 
 	async #stoppable(name: string, fields: Record<string, unknown>): Promise<Outcome> {

@@ -244,7 +244,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	moveConversation: { call: "moveConversation", className: "Hydrology", conversation: 4, to: "Soil", undoing: false },
 	reviewOverview: { call: "reviewOverview" },
 	startReview: { call: "startReview", className: "Hydrology", ticket: 6 },
-	checkReview: { call: "checkReview", className: "Hydrology", question: 8, answer: "base flow", ticket: 6 },
+	checkReview: { call: "checkReview", className: "Hydrology", question: 8, passageId: "p8", answer: "base flow", ticket: 6 },
 	moreReview: { call: "moreReview", className: "Hydrology", ticket: 6 },
 	addReview: { call: "addReview", className: "Hydrology", passageId: "p1" },
 	readClock: { call: "readClock" },

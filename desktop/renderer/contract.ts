@@ -501,7 +501,7 @@ export interface TutorBridge {
 	reviewOverview: () => Promise<ReviewOverviewView>;
 	startReview: (className: string, scope: ReviewScope | null) => Promise<ReviewStartView>;
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;
-	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
+	checkReview: (className: string, question: number, answer: string | null, passageId: string) => Promise<ReviewResultView>;
 	stopReview: (className: string, work: ReviewWork) => Promise<void>;
 	stopCheckAnswer: (className: string, conversation: number, reply: number) => Promise<void>;
 	stopAddReview: (className: string, passageId: string) => Promise<void>;

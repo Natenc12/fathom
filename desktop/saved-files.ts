@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs, { mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
-export function replaceFile(file: string, text: string): void {
+function replaceFile(file: string, text: string): void {
 	mkdirSync(path.dirname(file), { recursive: true });
 	const temporary = `${file}.${randomUUID()}.tmp`;
 	try {
