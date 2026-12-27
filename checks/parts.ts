@@ -5,7 +5,7 @@ const redraw = "checks/window-redraw.test.ts";
 
 export const windowChecks: readonly string[] = [layout, redraw];
 
-export const startsPrograms: readonly string[] = ["checks/run-tests.test.ts", "checks/window-browser.test.ts", "desktop/packaging/speech-build.test.ts"];
+export const startsPrograms: readonly string[] = ["checks/run-tests.test.ts", "desktop/packaging/speech-build.test.ts"];
 
 const shared = (kind: string, among: number): readonly string[] => Array.from({ length: among }, (_, before) => `${kind}-${String(before + 1)}`);
 

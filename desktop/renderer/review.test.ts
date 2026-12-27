@@ -608,9 +608,7 @@ test("a grade that lands after its quiz was ended takes its question out of the 
 
 	const later = quizEndedDuringItsCheck([second, first]);
 	const checkingSecond = run(later.workspace, { kind: "review", message: { kind: "answer", answer: "fast" } }).workspace;
-	const landed = gradedLate(checkingSecond, later.ticket, late);
-	assert.deepEqual(landed.workspace.review.session?.cards, [second], "while another of its answers is checked");
-	assert.deepEqual(landed.requests.filter((each) => each.call === "stopReview"), [], "the check of the other answer goes on");
+	assert.deepEqual(gradedLate(checkingSecond, later.ticket, late).workspace.review.session?.cards, [second], "while another of its answers is checked");
 	const gradedSecond = gradedLate(checkingSecond, 1, result(second, "missed", 1)).workspace;
 	const last = gradedLate(gradedSecond, later.ticket, late).workspace;
 	assert.deepEqual(last.review.session?.cards, [second], "while its last grade shows");

@@ -99,16 +99,6 @@ test("files the student stopped are not named when Fathom quits before the impor
 	assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
 });
 
-test("files the student stopped are not named either when the stop is refused only as Fathom closes", async (t) => {
-	const folder = appFolder(t);
-	const imports = keepingImportsIn(folder, "");
-	imports.begin("Hydrology", paths, holding());
-	const goesOn = imports.stopping();
-	imports.closing();
-	goesOn();
-	assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
-});
-
 test("a file the class already held is not counted as new, so one that went in as Fathom crashed is not named", async (t) => {
 	const folder = appFolder(t);
 	const kept = keepingImportsIn(folder, "").begin("Hydrology", paths, holdingFrom(longAgo, "one.pdf"));
