@@ -1267,6 +1267,55 @@ function failedCard(now: Workspace, failed: FailedAsk): Node {
 	);
 }
 
+interface Noted {
+	from: (now: Workspace) => unknown;
+	value: unknown;
+}
+
+interface DrawnReply {
+	read: readonly Noted[];
+	className: string;
+	index: number;
+	fresh: boolean;
+	node: Node;
+}
+
+let drawnReplies: ReadonlyMap<Said, DrawnReply> = new Map();
+
+function noting(now: Workspace, read: Map<PropertyKey, Noted>): Workspace {
+	const note = (key: PropertyKey, from: Noted["from"]): unknown => {
+		const value = from(now);
+		read.set(key, { from, value });
+		return value;
+	};
+	const peeks = new Proxy(now.peeks, {
+		get: (_, name) => note(`peeks ${String(name)}`, (at) => Reflect.get(at.peeks, name)),
+		ownKeys: () => {
+			note("peeks", (at) => at.peeks);
+			return Reflect.ownKeys(now.peeks);
+		},
+	});
+	return new Proxy(now, { get: (_, name) => (name === "peeks" ? peeks : note(name, (at) => Reflect.get(at, name))) });
+}
+
+function drawReplies(now: Workspace, className: string, replies: readonly Said[]): Node[] {
+	const drawn = new Map<Said, DrawnReply>();
+	const nodes = replies.map((said, index) => {
+		const fresh = index === replies.length - 1;
+		const before = drawnReplies.get(said);
+		if (before?.className === className && before.index === index && before.fresh === fresh && before.read.every(({ from, value }) => from(now) === value)) {
+			drawn.set(said, before);
+			return before.node;
+		}
+		const read = new Map<PropertyKey, Noted>();
+		const node = replyView(noting(now, read), className, said, index, fresh);
+		drawn.set(said, { read: [...read.values()], className, index, fresh, node });
+		return node;
+	});
+	drawnReplies = drawn;
+	return nodes;
+}
+
 function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = answerComing(now, className) ? now.asking : undefined;
@@ -1290,9 +1339,9 @@ function conversation(now: Workspace, className: string): Node {
 				h(
 					"ol",
 					{ class: "replies" },
-					...replies.flatMap((reply, index) => [
+					...drawReplies(now, className, replies).flatMap((reply, index) => [
 						...failed.filter((each) => each.after === index).map((each) => failedCard(now, each)),
-						replyView(now, className, reply, index, index === replies.length - 1),
+						reply,
 					]),
 					...failed.filter((each) => each.after >= replies.length).map((each) => failedCard(now, each)),
 					guide !== undefined && keyed(`guide-${String(guide.id)}`, guideCard(now, className, guide)),
