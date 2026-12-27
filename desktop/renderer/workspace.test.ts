@@ -5,7 +5,7 @@ import type { CheckView, ClassesView, ConversationSummary, ConversationsView, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, openBeside, withWords } from "./workspace.ts";
+import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, openBeside, withWords, foundNothing, lookingInFiles } from "./workspace.ts";
 import { followed } from "./words.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
@@ -1000,8 +1000,57 @@ test("search: that nothing was found is said once, and not before the files were
 	assert.equal(liveIn(run(more, pagesFor("zzzzqqq")).workspace), "Nothing matches");
 	const found = run(more, pagesFor("zzzzqqq", pageOf(firstFile(waits, given.hydrology).id, 1, [], "zzzzqqq"))).workspace;
 	assert.equal(liveIn(found), "");
-	const failed = run(now, { kind: "pagesFound", query: "zzzzqq", look: 0, view: { shown: "problem", message: "The class could not be searched." } }).workspace;
-	assert.deepEqual([liveIn(failed), failed.toast], ["Nothing matches", undefined]);
+});
+
+test("search: files that could not be searched are said to be, once, under the names that are found all the same", () => {
+	const failedFor = (query: string, shown: "problem" | "stopped" = "problem"): Message => ({ kind: "pagesFound", query, look: 0, view: { shown, message: "The class could not be searched." } });
+	const inList = (now: Workspace): string => texts(only(nodes(view(now), (each) => each.attrs["id"] === "palette-results")));
+	const failed = run(typedIn(askingInConversation1(), "zzzzqq"), failedFor("zzzzqq")).workspace;
+	assert.deepEqual([liveIn(failed), inList(failed), failed.toast], ["Your files could not be searched.", "Your files could not be searched.", undefined]);
+	const named = typedIn(listedHydrology, "hydrology");
+	const rows = paletteResults(named);
+	const some = run(named, failedFor("hydrology")).workspace;
+	assert.deepEqual([paletteResults(some), paletteSelected(some)], [rows, paletteSelected(named)]);
+	assert.match(inList(some), /Your files could not be searched\.$/);
+	const more = run(some, { kind: "typed", query: "hydrology 1" }).workspace;
+	assert.equal(liveIn(more), "Your files could not be searched.", "it stays as it was, so it is not said again");
+	assert.equal(liveIn(run(more, failedFor("hydrology 1")).workspace), "Your files could not be searched.");
+	const works = run(more, pagesFor("hydrology 1")).workspace;
+	assert.doesNotMatch(liveIn(works) + inList(works), /could not/);
+	const gone = run(named, failedFor("hydrology", "stopped")).workspace;
+	assert.deepEqual([gone.trouble, liveIn(gone)], ["The class could not be searched.", ""], "the notice above the window says it");
+	assert.match(inList(gone), /could not be searched\.$/);
+});
+
+test("search: a found page of a file that has just come in asks for the class list once, waits for it and leaves the highlight where it is", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const finished: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/Rocks.pdf", imported: true, message: "", length: "3 pages" } };
+	const adding = run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["/a/Rocks.pdf", "/a/Tides.pdf"] }, finished).workspace;
+	const lists = ({ requests }: { requests: Request[] }): Request[] => requests.filter((each) => each.call === "listClasses");
+	const fresh = pageOf("new file", 1, ["", "Zzkrebs"]);
+	const known = pageOf(file.id, 2, ["", "Zzkrebs"]);
+	assert.ok(given.library.shown === "classes");
+	const withNew: Message = { kind: "classes", view: { ...given.library, classes: given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, { ...file, id: "new file", filename: "Rocks.pdf" }] } : each)) } };
+
+	const both = run(typedIn(adding, "zzkrebs"), pagesFor("zzkrebs", fresh, known));
+	assert.equal(lists(both).length, 1);
+	const row = (now: Workspace): Message | undefined => paletteResults(now)[paletteSelected(now)]?.message;
+	const before = row(both.workspace);
+	assert.ok(before);
+	const came = run(both.workspace, withNew);
+	assert.equal(pagesShown(came.workspace).length, 2);
+	assert.deepEqual(row(came.workspace), before);
+	const again = run(came.workspace, { ...pagesFor("zzkrebs", fresh, known), look: 1 } as Message);
+	assert.deepEqual([lists(again), pagesShown(again.workspace).length, row(again.workspace)], [[], 2, before]);
+
+	const alone = run(typedIn(adding, "zzkrebs"), pagesFor("zzkrebs", fresh));
+	assert.equal(lists(alone).length, 1);
+	assert.equal(foundNothing(alone.workspace), false, "it still waits for the list");
+	const unknown = run(alone.workspace, { kind: "classes", view: given.library });
+	assert.deepEqual([lists(unknown), lookingInFiles(unknown.workspace)], [[], false], "a list without the file is not asked for again");
+
+	assert.deepEqual(lists(run(typedIn(adding, "zzkrebs"), pagesFor("zzkrebs", known))), []);
+	assert.deepEqual(lists(run(typedIn(listedHydrology, "zzkrebs"), pagesFor("zzkrebs", fresh))), [], "nothing is being added");
 });
 
 test("search: files whose delete waits for its Undo are left out of what is asked for, and an open Search looks again when files come or go", () => {
@@ -5985,10 +6034,13 @@ test("voice input (brief): leaving the question box for another tab, Home or Sea
 
 test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
 	const box = (now: Workspace): Node => only(withClass(view(now), "box"));
+	const hidesItsPlaceholder = (now: Workspace): boolean => only(nodes(box(now), (each) => each.tag === "textarea")).attrs["data-suggests"] === "true";
 	assert.equal(withClass(box(inHydrology), "ghost").length, 1);
+	assert.equal(hidesItsPlaceholder(inHydrology), true, "or the placeholder shows through the suggestion");
 
 	const now = listening();
 	assert.deepEqual(withClass(box(now), "ghost"), []);
+	assert.equal(hidesItsPlaceholder(now), false);
 	assert.equal(only(withClass(box(now), "hear")).tag, "span");
 	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening");
 	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
@@ -10379,6 +10431,39 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 	const twins = listed.map((each) => ({ ...each, files: each.files.map((file) => (file.id === "d-52b7" ? { ...file, filename: "watershed-notes.pdf" } : file)) }));
 	const elsewhere = run(back, { kind: "classes", view: { shown: "classes", classes: twins } }, { kind: "renamed-file", className: given.cellBiology, id: "d-52b7", view: { shown: "renamed", name: "cells.pdf" } }).workspace;
 	assert.deepEqual(unanswered(elsewhere)?.files, files, "a file with the same name was renamed in another class");
+});
+
+test("picking a topic on the Map draws again only the files whose marked topic changed, and a changed file or link is always drawn", () => {
+	const { hydrologyMap } = given;
+	assert.equal(hydrologyMap.shown, "map");
+	const [notes, groundwater] = hydrologyMap.files;
+	assert.ok(notes && groundwater);
+	const files: MapFile[] = [notes, groundwater, { ...notes, filename: "third.pdf", topics: notes.topics.map((topic) => ({ ...topic, id: `third-${topic.id}` })) }];
+	const mapped = (map: typeof hydrologyMap): Workspace => run(inHydrology, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 1, view: map }).workspace;
+	const drawn = (now: Workspace): Node[] => withClass(view(now), "outline-file");
+	const marked = (now: Workspace, mark = "aria-current"): string[] => withClass(view(now), "topic-row").filter((row) => row.attrs[mark] === "true").map((row) => row.attrs["aria-label"] ?? "");
+	const linked = (now: Workspace): number => withClass(view(now), "link-mark").length;
+
+	const first = mapped({ ...hydrologyMap, files });
+	const picked = run(first, { kind: "topic", id: "1-1" }).workspace;
+	assert.deepEqual(marked(first), ["Watershed basics, pages 1\u20134, asked about"]);
+	assert.deepEqual(marked(picked), ["Base flow, slides 7\u201312, asked about, linked to another file"]);
+	const [before, after] = [drawn(first), drawn(picked)];
+	assert.deepEqual(before.map((file, at) => file === after[at]), [false, false, true]);
+
+	const shut = run(picked, { kind: "topic-shut" }).workspace;
+	assert.deepEqual([marked(shut), marked(shut, "data-return").length], [[], 1], "a shut topic is marked to return to");
+	assert.equal(linked(first), 2);
+	assert.equal(linked(mapped({ ...hydrologyMap, files, links: [] })), 0, "the same files with no links");
+	assert.equal(linked(first), 2);
+	const asked = mapped({ ...hydrologyMap, files: files.map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, questions: 1 })) })) });
+	assert.ok(withClass(view(asked), "outline-file").every((file) => withClass(file, "topic-dot").every((dot) => dot.attrs["data-state"] === "asked")), "new counts are shown");
+});
+
+test("no rule styles a placeholder through :has, which makes Chrome style the whole window again at every change", () => {
+	const selectors = [...styles.replaceAll(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)].flatMap(([, list = ""]) => list.split(/,(?![^(]*\))/)).map((each) => each.trim());
+	assert.ok(selectors.some((each) => each.includes(":has(")), "the rules are read");
+	assert.deepEqual(selectors.filter((each) => /:has\(.*::placeholder/.test(each)), []);
 });
 
 test("a Hebrew or Arabic name inside one of Fathom's sentences is kept apart, so that it cannot reorder the words around it, and an English one is left as it is", () => {
