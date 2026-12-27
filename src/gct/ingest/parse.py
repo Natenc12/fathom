@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -828,44 +828,52 @@ def _frame_lines(text_frame) -> list[str]:
 
 
 def _graphic_lines(shape) -> list[str]:
-    try:
-        if getattr(shape, "has_table", False):
-            return _table_lines(shape.table)
-        if getattr(shape, "has_chart", False):
-            return _chart_lines(shape.chart)
-        return _smartart_lines(shape)
-    except Exception:
-        return []
-
-
-def _table_lines(table) -> list[str]:
     lines: list[str] = []
-    for row in table.rows:
-        cells = [
-            "" if cell.is_spanned else " ".join(_frame_lines(cell.text_frame)).strip()
-            for cell in row.cells
-        ]
-        if any(cells):
-            lines.append(f"Row {len(lines) + 1}: " + " | ".join(cells))
+    with suppress(Exception):
+        if getattr(shape, "has_table", False):
+            found = _table_lines(shape.table)
+        elif getattr(shape, "has_chart", False):
+            found = _chart_lines(shape.chart)
+        else:
+            found = iter(_smartart_lines(shape))
+        for line in found:
+            lines.append(line)
     return lines
 
 
-def _chart_lines(chart) -> list[str]:
-    lines = []
+def _table_lines(table) -> Iterator[str]:
+    number = 0
+    for row in table.rows:
+        cells = [
+            "" if _is_spanned(cell) else " ".join(_frame_lines(cell.text_frame)).strip()
+            for cell in row.cells
+        ]
+        if any(cells):
+            number += 1
+            yield f"Row {number}: " + " | ".join(cells)
+
+
+def _is_spanned(cell) -> bool:
+    try:
+        return cell.is_spanned
+    except Exception:
+        return False
+
+
+def _chart_lines(chart) -> Iterator[str]:
     if chart.has_title and chart.chart_title.has_text_frame:
         keep_within_bounds(chart.chart_title.text_frame._txBody)
         title = " ".join(_frame_lines(chart.chart_title.text_frame)).strip()
         if title:
-            lines.append(f"Chart: {title}")
+            yield f"Chart: {title}"
     for plot in chart.plots:
         categories = [str(c) for c in plot.categories if str(c).strip()]
         if categories:
-            lines.append("Categories: " + ", ".join(categories))
+            yield "Categories: " + ", ".join(categories)
         for series in plot.series:
             values = ", ".join(_number(v) for v in _series_values(series))
             name = series.name or "Series"
-            lines.append(f"{name}: {values}" if values else name)
-    return lines
+            yield f"{name}: {values}" if values else name
 
 
 def _series_values(series) -> list[float | None]:
@@ -876,7 +884,14 @@ def _series_values(series) -> list[float | None]:
         return []
     points = {point.get("idx"): point for point in reversed(list(data.iter(f"{_CHART}pt")))}
     count = min(data.ptCount_val, _MOST_ROWS_IN_A_SHEET)
-    return [None if (point := points.get(str(at))) is None else point.value for at in range(count)]
+    return [_value(points.get(str(at))) for at in range(count)]
+
+
+def _value(point) -> float | None:
+    try:
+        return None if point is None else point.value
+    except Exception:
+        return None
 
 
 def _number(value) -> str:

@@ -842,6 +842,56 @@ class TestPptxGraphicFrames:
 
         assert unit.text.splitlines() == ["Categories: Africa, Asia", "Myths collected: 12, 30.5"]
 
+    @pytest.mark.parametrize("odd", ["#N/A", ""])
+    def test_a_value_that_is_no_number_is_left_blank_and_the_chart_keeps_its_words(
+        self, tmp_path, odd
+    ):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes, title="Myths by region").chart
+        chart.plots[0].series[0]._element.val.numRef[-1][-1][0].text = odd
+        path = tmp_path / "gap.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == [
+            "Chart: Myths by region",
+            "Categories: Africa, Asia",
+            "Myths collected: 12, ",
+        ]
+
+    def test_a_chart_damaged_halfway_keeps_the_lines_before_the_damage(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes, title="Myths by region").chart
+        chart.plots[0].series[0]._element.val.numRef[-1].find(
+            "{http://schemas.openxmlformats.org/drawingml/2006/chart}ptCount"
+        ).set("val", "many")
+        path = tmp_path / "half.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Chart: Myths by region", "Categories: Africa, Asia"]
+
+    def test_a_table_cell_with_an_odd_setting_keeps_its_words_and_the_other_rows(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        table = _blank_slide(deck).shapes.add_table(3, 1, 0, 0, 100, 100).table
+        for row, word in enumerate(["Sand", "Silt", "Clay"]):
+            table.cell(row, 0).text = word
+        table.cell(1, 0)._tc.set("hMerge", "maybe")
+        path = tmp_path / "odd.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Row 1: Sand", "Row 2: Silt", "Row 3: Clay"]
+
     def test_chart_inside_a_group_is_extracted(self, tmp_path):
         from pptx import Presentation as PresentationBuilder
 
