@@ -1296,6 +1296,19 @@ test("quit while Claude answered: a question on its own card stays saved while o
 	}
 });
 
+test("several kept questions are saved together, and removing one saves the rest", () => {
+	const open = started();
+	const lost = { className: given.hydrology, conversation: null, mode: "answer" as const, files: [], newChat: 1 };
+	open.dispatch({ kind: "home" });
+	open.dispatch({ kind: "kept", question: { ...lost, question: "What is base flow?", others: [{ ...lost, question: "What is recharge?" }] } });
+	const saved = (): string[][] => open.sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question === null ? [] : [each.question, ...(each.question.others ?? [])].map((one) => one.question)] : []));
+	assert.deepEqual(saved(), [["What is base flow?", "What is recharge?"]]);
+	const remove = open.root.querySelectorAll("button").find((each) => each.textContent === "Remove");
+	assert.ok(remove);
+	remove.fire("click");
+	assert.deepEqual(saved(), [["What is base flow?", "What is recharge?"], ["What is base flow?"]]);
+});
+
 test("quit while Claude answered: a question that came back is saved once more when it is first edited, typed or dictated, not at each letter", () => {
 	const kept = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer" as const, files: [] };
 	const typed = started();

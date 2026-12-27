@@ -344,7 +344,7 @@ it needs and draws what comes back.
   class's saved chats until it is answered or removed. A failure that arrives while another class,
   Home or another tab is open is told in a notice that names the class. Until it has been on screen,
   a failed question is also kept over a quit, like the question described next, whatever else is asked
-  meanwhile. Of several with a card, the latest is kept. Failed questions follow a moved chat and a renamed class,
+  meanwhile. Failed questions follow a moved chat and a renamed class,
   go with a deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that
   failed has no card: its try stays in the guide, ready to send, until the guide is closed, also after a quit.
   The reason it failed is not kept.
@@ -359,8 +359,11 @@ it needs and draws what comes back.
   when they name no class, once another class or Home is opened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
-  Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
-  stopped.
+  Every question on such a card is kept over a quit, and so is every failure not yet seen. At the next
+  start the latest is ready to send again and the others are on cards in their own chats. Those that
+  shared an unsaved new chat share one again. None is sent by itself. One notice names the classes of
+  those that are not on screen. If a class was already open, or an answer is on its way, all of them are
+  on cards.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands between
   the typed answer and "Checking…" under a worked example and a practice problem, so "Checking…" keeps

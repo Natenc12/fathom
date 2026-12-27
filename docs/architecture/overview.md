@@ -155,7 +155,8 @@ flowchart TD
 - **The search model** is a pinned file downloaded into its own folder. The app checks it before use.
 - **A question still waiting for its answer** is kept in `question.json` in the app's own data folder,
   readable only by the person's account, until its answer is in. It is there so that closing Fathom
-  mid-answer does not lose the question.
+  mid-answer does not lose the question. Questions that were stopped or failed and still wait on a card
+  are kept there too.
 - **Words typed in the message box but not sent**, and which files were picked for them, are kept in `drafts.json` in the same folder, for each
   class of each library, readable only by the person's account, until they are sent or erased or their
   class is deleted. A Guide me under way is kept there too, with its hints and tries, until it ends, is stopped or its chat or class is

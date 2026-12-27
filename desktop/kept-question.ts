@@ -3,7 +3,7 @@ import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
-import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion } from "./preload-bridge.ts";
+import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion, KeptQuestions } from "./preload-bridge.ts";
 import { chatOf, followed, typedSince, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
@@ -12,8 +12,8 @@ type Saved = KeptQuestion & { askedAt: string };
 type Chats = Pick<LibraryCalls, "listClasses" | "listConversations" | "showConversation">;
 
 export interface Keeping {
-	keep: (question: KeptQuestion | null) => void;
-	unanswered: (library: Chats) => Promise<KeptQuestion | null>;
+	keep: (question: KeptQuestions | null) => void;
+	unanswered: (library: Chats) => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	drafts: () => KeptDrafts;
 	saveDrafts: () => void;
@@ -34,7 +34,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, chatGone, edited } = value;
+	const { className, conversation, question, mode, files, stopped, chatGone, edited, newChat } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -44,8 +44,13 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		files.every((file) => typeof file === "string") &&
 		(stopped === undefined || stopped === true) &&
 		(chatGone === undefined || chatGone === true) &&
-		(edited === undefined || edited === true)
+		(edited === undefined || edited === true) &&
+		(newChat === undefined || isNumber(newChat))
 	);
+}
+
+export function isKeptQuestions(value: unknown): value is KeptQuestions {
+	return isKeptQuestion(value) && (!("others" in value) || value.others === undefined || isListOf(value.others, isKeptQuestion));
 }
 
 function isSaved(value: unknown): value is Saved {
@@ -160,6 +165,18 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 	return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Value] => isWhole(entry[1]))) : {};
 }
 
+function questionsSaved(file: string): Record<string, Saved[]> {
+	const read = ({ others, ...latest }: Record<string, unknown>): Saved[] => {
+		const all: unknown[] = Array.isArray(others) ? others : [];
+		return [...all, latest].filter(isSaved);
+	};
+	return Object.fromEntries(Object.entries(savedIn(file, isRecord)).map(([library, value]) => [library, read(value)]));
+}
+
+function sameQuestion(one: Saved | KeptQuestion, other: Saved | KeptQuestion): boolean {
+	return one.className === other.className && one.conversation === other.conversation && one.question === other.question && one.mode === other.mode && one.stopped === other.stopped;
+}
+
 function draftsSaved(file: string): Record<string, KeptDrafts> {
 	const whole = (drafts: Record<string, FoundDraft>): KeptDrafts =>
 		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || (isDraft(draft) && !lacksSource(draft)) ? draft : draft.words]));
@@ -245,23 +262,36 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 
 export function keepingIn(folder: string, library: string, now: () => Date = () => new Date()): Keeping {
 	const file = questionFile(folder);
-	const keep = (question: KeptQuestion | null): void => {
-		const all = savedIn(file, isSaved);
-		const others = Object.entries(all).filter(([each]) => each !== library);
-		const before = all[library];
-		const askedAt = question?.edited === true && before?.question === question.question ? before.askedAt : now().toISOString();
-		replace(file, question === null ? others : [...others, [library, { ...question, askedAt }]]);
+	let notYetBack: Saved[] = [];
+	const lastTime = (): Saved[] => questionsSaved(file)[library] ?? [];
+	const write = (questions: Saved[]): void => {
+		const all = Object.entries(questionsSaved(file)).filter(([each]) => each !== library);
+		const entries = [...all, [library, questions] as const].flatMap(([each, saved]): [string, object][] => {
+			const [others, latest] = [saved.slice(0, -1), saved.at(-1)];
+			return latest === undefined ? [] : [[each, others.length === 0 ? latest : { ...latest, others }]];
+		});
+		replace(file, entries);
+	};
+	const keep = (question: KeptQuestions | null): void => {
+		const before = lastTime();
+		const { others = [], ...latest } = question ?? {};
+		const askedAt = (each: KeptQuestion): string => before.find((saved) => sameQuestion(saved, each))?.askedAt ?? now().toISOString();
+		const kept = (isKeptQuestion(latest) ? [...others, latest] : others).map((each): Saved => {
+			const edits = each.edited === true ? before.findLast((saved) => saved.question === each.question) : undefined;
+			return { ...each, askedAt: edits?.askedAt ?? askedAt(each) };
+		});
+		write([...notYetBack.filter((each) => !kept.some((saved) => sameQuestion(saved, each))), ...kept]);
 	};
 	const { changeDrafts, ...drafts } = draftsIn(folder, library);
 	const wordsFollow = (from: string, to: string | undefined) => (): void => {
 		changeDrafts((words) => followed(words, from, to));
 	};
-	const changeQuestion = (isOf: (saved: Saved) => boolean, to?: Partial<Saved>): void => {
-		const all = savedIn(file, isSaved);
-		const saved = all[library];
-		if (saved !== undefined && isOf(saved)) {
-			const others = Object.entries(all).filter(([each]) => each !== library);
-			replace(file, to === undefined ? others : [...others, [library, { ...saved, ...to }]]);
+	const changeQuestions = (isOf: (saved: Saved) => boolean, to?: Partial<Saved>): void => {
+		const changed = (all: Saved[]): Saved[] => all.flatMap((saved) => (!isOf(saved) ? [saved] : to === undefined ? [] : [{ ...saved, ...to }]));
+		const all = lastTime();
+		notYetBack = changed(notYetBack);
+		if (all.some(isOf)) {
+			write(changed(all));
 		}
 	};
 	const atStart = <Kept>(read: () => Kept): Kept | undefined => {
@@ -271,7 +301,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			return undefined;
 		}
 	};
-	const lastQuestion = atStart(() => savedIn(file, isSaved)[library]);
+	const lastQuestions = atStart(lastTime) ?? [];
 	const lastDrafts = atStart(() => draftsSaved(draftsFile(folder))[library]) ?? {};
 	const gone = (...forgets: (() => void)[]): void => {
 		for (const forget of forgets) {
@@ -287,19 +317,19 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		keep,
 		classGone: (className, newName) => {
 			gone(() => {
-				changeQuestion((saved) => saved.className === className, newName === undefined ? undefined : { className: newName });
+				changeQuestions((saved) => saved.className === className, newName === undefined ? undefined : { className: newName });
 			}, wordsFollow(className, newName));
 		},
 		wordsGone: (from, to) => {
 			const chat = chatOf(from);
 			gone(() => {
-				changeQuestion((saved) => saved.className === chat?.className && saved.conversation === chat.conversation, to === undefined ? undefined : chatOf(to));
+				changeQuestions((saved) => saved.className === chat?.className && saved.conversation === chat.conversation, to === undefined ? undefined : chatOf(to));
 			}, wordsFollow(from, to));
 		},
 		libraryStarted: () => {
 			gone(
 				() => {
-					changeQuestion((saved) => saved.question === lastQuestion?.question && saved.edited === lastQuestion.edited);
+					changeQuestions((saved) => lastQuestions.some((last) => saved.question === last.question && saved.edited === last.edited));
 				},
 				() => {
 					changeDrafts((words) => typedSince(words, lastDrafts));
@@ -312,29 +342,37 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			});
 		},
 		unanswered: async (chats) => {
-			const saved = savedIn(file, isSaved)[library];
-			if (saved === undefined) {
-				return null;
+			const all = lastTime();
+			notYetBack = all.slice(0, -1);
+			const found: { saved: Saved; left: KeptQuestion | null | "unavailable" }[] = [];
+			for (const saved of all) {
+				found.push({ saved, left: await withoutAnswer(chats, saved) });
 			}
-			const left = await withoutAnswer(chats, saved);
-			if (!isDeepStrictEqual(savedIn(file, isSaved)[library], saved)) {
-				return null;
-			}
-			if (left === "unavailable") {
+			const kept = lastTime();
+			const still = found.filter(({ saved }) => kept.some((each) => isDeepStrictEqual(each, saved)));
+			notYetBack = [];
+			if (all.length === 1 && still.some(({ left }) => left === "unavailable")) {
 				throw new Error("Fathom couldn’t check the saved practice problem.");
 			}
-			if (left === null) {
-				keep(null);
+			const answered = still.filter(({ left }) => left === null);
+			if (answered.length > 0) {
+				write(kept.filter((each) => !answered.some(({ saved }) => isDeepStrictEqual(each, saved))));
 			}
-			return left;
+			const back = still.flatMap(({ saved, left }) => (left === null ? [] : [left === "unavailable" ? parted(saved).question : left]));
+			const [others, latest] = [back.slice(0, -1), back.at(-1)];
+			return latest === undefined ? null : others.length === 0 ? latest : { ...latest, others };
 		},
 	};
 }
 
+function parted({ askedAt, ...question }: Saved): { askedAt: string; question: KeptQuestion } {
+	return { askedAt, question };
+}
+
 async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {
-	const { askedAt, ...question } = saved;
+	const { askedAt, question } = parted(saved);
 	const wholeSecond = Math.floor(Date.parse(askedAt) / 1000) * 1000;
-	const isAnswer = (asked: string, at: string): boolean => asked === question.question.toWellFormed() && Date.parse(at) >= wholeSecond;
+	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question.toWellFormed() && Date.parse(at) >= wholeSecond;
 	const { className, conversation } = question;
 	if (conversation === null) {
 		const listed = await chats.listConversations(className);
