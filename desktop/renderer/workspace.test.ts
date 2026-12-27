@@ -968,9 +968,8 @@ test("a file whose last page is read says it is getting ready to search, then ho
 	assert.deepEqual(shown(read6), { says: "rivers-lab.pdfGetting it ready to search…", bar: { class: "fill moving" } });
 	const ready = run(read6, { kind: "progress", progress: { batch: 1, step: "ready", file: lab, percent: 40 } }).workspace;
 	assert.deepEqual(shown(ready), { says: "rivers-lab.pdfGetting it ready to search, 40%", bar: { class: "fill", style: "width: 40%" } });
-	const spoken = only(nodes(only(withClass(view(ready), "loading")), (node) => node.attrs["role"] === "status"));
-	const unspoken = nodes(spoken, (node) => node.attrs["aria-hidden"] === "true").map(texts);
-	assert.deepEqual(unspoken, [", 40%"], "a screen reader isn't told each new percent");
+	assert.deepEqual(nodes(view(ready), (node) => node.attrs["role"] === "status" || node.attrs["aria-live"] !== undefined).filter((node) => texts(node).includes("40%")), [], "a screen reader isn't told each new percent");
+	assert.equal(ready.announcement, read6.announcement);
 });
 
 test("re-added file: a file already in the class shows the tutor's words, not Added, and is not counted as added", () => {
