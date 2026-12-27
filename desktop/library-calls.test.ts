@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import { scratchFolder } from "../checks/scratch.ts";
 import type { KeepingImports } from "./kept-import.ts";
 import type { Keeping } from "./kept-question.ts";
-import { chosenFiles, Helper, isNewUserWithNoLibrary, LibraryCalls, noLibraryYet, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
+import { chosenFiles, Helper, isNewUserWithNoLibrary, libraryGone, LibraryCalls, noLibraryYet, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
 import { bridgeName, channels, type AskStage, type DoneView, type Frame, type GuideView, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
 
@@ -507,18 +507,19 @@ test("Show library in Finder shows the file the helper uses, and says so when th
 	const file = "/Users/someone/Library/Application Support/Fathom/tutor.sqlite3";
 	const missing = `Fathom does not have permission to open ${file}.`;
 	const seen: string[] = [];
-	const asked = async (outcome: Outcome, isNewUser = true): Promise<void> => {
+	const asked = async (outcome: Outcome, isNewUser = true, usedBefore = false): Promise<void> => {
 		const helper = new StandInHelper(outcome);
-		await new LibraryCalls(helper, () => isNewUser).showLibrary((shown) => seen.push(`shown ${shown}`), (message) => seen.push(message));
+		await new LibraryCalls(helper, () => isNewUser, { was: () => usedBefore, note: () => undefined }).showLibrary((shown) => seen.push(`shown ${shown}`), (message) => seen.push(message));
 		assert.deepEqual(helper.ops(), ["library-file"]);
 	};
 
 	await asked({ reply: { ok: true, result: { file, exists: true }, error: null } });
 	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } });
 	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } }, false);
+	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } }, true, true);
 	await asked({ stopped: stoppedWorking });
 
-	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, missing, stoppedWorking]);
+	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, missing, libraryGone(file), stoppedWorking]);
 });
 
 test("someone is new only with no library in Fathom's folder, none in the home folder and none named", (t) => {
