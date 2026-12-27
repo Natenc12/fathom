@@ -1277,6 +1277,35 @@ test("question box: letters typed are kept without working out the whole page ag
 	assert.deepEqual(["Why", "Why?"].map(drawingsWhenTyped), [0, 0]);
 });
 
+test("a notice that something must be typed first goes with the first letter, in the message box, a practice problem and Review", () => {
+	const { dispatch, root } = started();
+	const notices = (): string => root.querySelector(".toasts")?.textContent ?? "";
+	dispatch({ kind: "send", question: "" });
+	assert.match(notices(), /Type a question first\./);
+	typeQuestion(root, "W");
+	assert.doesNotMatch(notices(), /Type a question first/);
+
+	const typeAnswer = (box: FakeElement | null | undefined): void => {
+		assert.match(notices(), /Type your answer first\./);
+		assert.ok(box);
+		box.value = "s";
+		box.fire("input");
+		assert.doesNotMatch(notices(), /Type your answer first/);
+	};
+	dispatch({ kind: "asked", view: given.answered(given.practiceProblem) });
+	dispatch({ kind: "workOut", reply: 0 });
+	const practice = root.querySelector(".try-form");
+	practice?.fire("submit");
+	typeAnswer(practice?.querySelector("input"));
+
+	dispatch({ kind: "tab", tab: "review" });
+	dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology } });
+	const card: ReviewCard = { id: 21, question: "Infiltration is water soaking into the _____.", file: "watershed-notes.pdf", documentId: "d-1c0a", unit: "page", pageOrSlide: 6, passageId: "p-0-1-6" };
+	dispatch({ kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [card], total: 1, trouble: null } } });
+	dispatch({ kind: "review", message: { kind: "answer", answer: "" } });
+	typeAnswer(root.querySelector('[name="answer"]'));
+});
+
 test("question box (goal): a question sent from the box does not come back after another tab and back, in Answer now and in Guide me", () => {
 	for (const mode of ["answer", "guide"] as const) {
 		const open = started();
