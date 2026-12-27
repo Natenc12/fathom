@@ -39,7 +39,8 @@ _PDF_STREAM_LIMITS = (
 
 _STATED_LENGTH = re.compile(r"Declared stream length of (\d+) ")
 _ONLY_DAMAGE = re.compile(
-    r"Detected |CID width range|/ToUnicode|brotli is required|maximum allowed length of \d{1,4}\.$"
+    r"Detected |Declared size|CID width range|/ToUnicode|brotli is required"
+    r"|maximum allowed length of \d{1,4}\.$"
 )
 
 _MOST_PAGES_MISSING = 2_000
@@ -234,7 +235,7 @@ def _reader(source: BinaryIO) -> PdfReader:
             return after < len(starts) and starts[after] < ends
 
         def _all_starts(self) -> Sequence[int]:
-            if len(self._starts) != sum(map(len, self.xref.values())):
+            if not self._starts:
                 self._starts = sorted(at for each in self.xref.values() for at in each.values())
             return self._starts
 

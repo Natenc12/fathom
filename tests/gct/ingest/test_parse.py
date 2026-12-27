@@ -2119,6 +2119,16 @@ class TestDamageIsNotCalledTooLong:
 
         assert caught.value.reason == "too_long"
 
+    def test_an_index_that_states_too_many_entries_is_unparseable(self, pdf_factory):
+        path = pdf_factory("lecture.pdf", ["First"])
+        whole = path.read_bytes()
+        path.write_bytes(re.sub(rb"(xref\n0 \d+)\n", rb"\g<1>9", whole, count=1))
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
     def test_a_pdf_packed_with_brotli_is_unparseable(self, pdf_factory):
         path = pdf_factory("lecture.pdf", ["First"])
         writer = PdfWriter(clone_from=path)
