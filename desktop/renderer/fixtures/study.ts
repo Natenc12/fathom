@@ -272,7 +272,7 @@ export const mixedImportEnds: ImportProgress[] = [
 		step: "finished",
 		file: lab,
 		imported: true,
-		message: "Imported rivers-lab.pdf (6 pages).",
+		message: "Added rivers-lab.pdf (6 pages).",
 		length: "6 pages",
 	},
 	{
@@ -281,7 +281,7 @@ export const mixedImportEnds: ImportProgress[] = [
 		file: scan,
 		imported: false,
 		message:
-			"field-photos.pptx has no text the tutor can search; it is probably a scan or made only of pictures. Use a version with text you can select, or run text recognition (OCR) on it first.",
+			"field-photos.pptx has no text Fathom can search; it is probably a scan or made only of pictures. Use a version with text you can select, or run text recognition (OCR) on it first.",
 		length: null,
 	},
 ];
@@ -291,11 +291,11 @@ export const mixedImportDone: ImportView = {
 	stopped: false,
 	className: hydrology,
 	files: [
-		{ file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." },
+		{ file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages)." },
 		{
 			file: scan,
 			imported: false,
-			message: "field-photos.pptx has no text the tutor can search; it is probably a scan or made only of pictures.",
+			message: "field-photos.pptx has no text Fathom can search; it is probably a scan or made only of pictures.",
 		},
 	],
 };
@@ -440,5 +440,5 @@ export const hydrologyMap: MapView = {
 	shown: "map",
 	className: hydrology,
 	files: [notes, groundwater],
-	links: [{ from: "0-2", to: "1-1", page: 10 }],
+	links: [2, 4, 10],
 };

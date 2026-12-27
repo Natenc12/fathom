@@ -500,9 +500,9 @@ def test_deleting_an_unknown_conversation_or_class_is_refused_in_the_stores_word
 ):
     hydrology = library.create_class("Hydrology")
 
-    with pytest.raises(UnknownConversationError, match="There is no conversation 4 in this class"):
+    with pytest.raises(UnknownConversationError, match="That chat is no longer in this class"):
         library.delete_conversation(hydrology.id, 4)
-    with pytest.raises(UnknownClassError, match="That class is not in this library"):
+    with pytest.raises(UnknownClassError, match="That class is no longer in your library"):
         library.delete_conversation("no-such-class", 1)
 
 
@@ -528,6 +528,58 @@ def test_moving_a_conversation_numbers_it_after_the_targets_and_keeps_its_messag
     ]
     assert [c.number for c in library.list_conversations(hydrology.id)] == [2]
     assert library.check() == []
+
+
+def test_a_new_chat_never_gets_the_number_of_one_that_was_deleted_or_moved_away(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Rivers?"), conversation=None)
+
+    library.delete_conversation(hydrology.id, 2)
+    with Library(library_path) as reopened:
+        assert reopened.save_exchange(hydrology.id, _asked("Lakes?"), conversation=None) == 3
+        assert reopened.move_conversation(hydrology.id, 3, geology.id) == 1
+        assert reopened.save_exchange(hydrology.id, _asked("Snow?"), conversation=None) == 4
+        with pytest.raises(UnknownConversationError):
+            reopened.delete_conversation(hydrology.id, 3)
+        assert reopened.move_conversation(geology.id, 1, hydrology.id, want=3) == 3
+        assert reopened.move_conversation(hydrology.id, 1, geology.id) == 2
+
+
+def test_a_deleted_chats_number_stays_taken_when_the_delete_has_to_be_done_again(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Rivers?"), conversation=None)
+    connection = library._connection
+    refused: list[str] = []
+
+    class NoRoomToClear:
+        in_transaction = property(lambda self: connection.in_transaction)
+
+        def execute(self, sql: str, *values: object):
+            clearing = connection.execute("PRAGMA secure_delete").fetchone() == (1,)
+            if sql == "COMMIT" and clearing:
+                refused.append(sql)
+                full = sqlite3.OperationalError("database or disk is full")
+                full.sqlite_errorcode = sqlite3.SQLITE_FULL
+                raise full
+            return connection.execute(sql, *values)
+
+    library._connection = NoRoomToClear()  # type: ignore[assignment]
+    try:
+        library.delete_conversation(hydrology.id, 2)
+    finally:
+        library._connection = connection
+
+    assert refused == ["COMMIT"]
+    assert [each.number for each in library.list_conversations(hydrology.id)] == [1]
+    assert library.save_exchange(hydrology.id, _asked("Lakes?"), conversation=None) == 3
+    assert library.save_exchange(hydrology.id, _asked("Snow?"), conversation=None) == 4
 
 
 def test_a_move_to_the_same_class_or_between_unknown_classes_changes_nothing(library: Library):
@@ -567,6 +619,7 @@ def test_renaming_a_conversation_trims_the_title_and_a_second_rename_replaces_it
         ("   ", "at least one visible character"),
         ("x" * (TITLE_LIMIT + 1), f"{TITLE_LIMIT} characters or fewer"),
         ("\ud800", "cannot be saved"),
+        ("Exam\x00prep", "cannot be saved"),
     ],
 )
 def test_a_bad_conversation_title_is_refused_and_the_old_one_stays(

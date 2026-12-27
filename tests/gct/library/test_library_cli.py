@@ -8,13 +8,12 @@ stack trace.
 from __future__ import annotations
 
 import contextlib
-import functools
 import io
-import logging
 import re
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -197,7 +196,10 @@ def test_a_library_in_a_folder_that_does_not_exist_is_a_plain_message(tmp_path: 
     code = cli.main(["add-class", "--library", str(missing), "Hydrology"], generator=never, err=err)
 
     assert code == 1
-    assert err.getvalue() == f"Could not open {missing}; check the folder exists.\n"
+    assert err.getvalue() == (
+        f"Could not open {missing}, because its folder is missing. If it is on another disk, "
+        "connect the disk, then try again.\n"
+    )
 
 
 def test_a_file_that_is_not_a_library_is_refused_and_left_alone(tmp_path: Path):
@@ -226,7 +228,7 @@ def test_a_damaged_list_of_classes_is_a_plain_message(run, library: Path, damage
 
 def test_a_library_open_in_another_window_is_a_plain_message(run, library: Path, monkeypatch):
     run("add-class", "Hydrology")
-    monkeypatch.setattr(cli, "Library", functools.partial(Library, timeout=0.05))
+    monkeypatch.setattr(cli, "Library", lambda path, **_: Library(path, timeout=0.05))
     other = sqlite3.connect(library, isolation_level=None)
     other.execute("BEGIN EXCLUSIVE")
     try:
@@ -286,7 +288,7 @@ def test_import_prints_the_importers_own_message_and_the_next_step(
 
     assert run("import", "Hydrology", str(pdf), generator=never) == (
         0,
-        "Imported lecture-03.pdf (2 pages).\n"
+        "Added lecture-03.pdf (2 pages).\n"
         "Ask the class a question with:\n"
         f"  uv run tutor ask --library {library} Hydrology QUESTION\n",
         "",
@@ -310,15 +312,13 @@ def test_a_path_with_no_file_and_a_folder_get_plain_messages(run, tmp_path: Path
         1,
         f"There is no file at {missing}. Check the file's name and folder, then try again; "
         "you can drag the file from Finder onto Terminal to type its path.\n"
-        f"{folder} is a folder, not a file. Import the PDF or PowerPoint files inside it "
+        f"{folder} is a folder, not a file. Add the PDF or PowerPoint files inside it "
         "instead.\n",
         "",
     )
 
 
-def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
-    run, tmp_path: Path, caplog
-):
+def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(run, tmp_path: Path):
     run("add-class", "Hydrology")
     good = write_pdf(tmp_path / "lecture-03.pdf", HYDROLOGY_PAGES)
     scan = write_pdf(tmp_path / "scan.pdf", [None])
@@ -332,14 +332,13 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
     assert out.splitlines()[:-2] == [
         f"There is no file at {tmp_path / 'lectur-03.pdf'}. Check the file's name and folder, "
         "then try again; you can drag the file from Finder onto Terminal to type its path.",
-        "scan.pdf has no text the tutor can search; it is probably a scan or made only of "
+        "scan.pdf has no text Fathom can search; it is probably a scan or made only of "
         "pictures. Use a version with text you can select, or run text recognition (OCR) on it "
         "first.",
         "cut.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
-        "PDF. Download it again, or open it and save a fresh copy, then import that.",
-        "Imported lecture-03.pdf (2 pages).",
+        "PDF. Download it again, or open it and save a fresh copy, then add that copy.",
+        "Added lecture-03.pdf (2 pages).",
     ]
-    assert [record.name for record in caplog.records if record.name.startswith("pypdf")] == []
 
 
 def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_import(
@@ -353,7 +352,7 @@ def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_i
     code, out, err = run("import", "Hydrology", "Lecture 3.pptx", "~$Lecture 3.pptx")
 
     assert (code, err) == (1, "")
-    assert out.startswith("Imported Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
+    assert out.startswith("Added Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
 
 
 def cut_pdf(path: Path) -> Path:
@@ -377,17 +376,6 @@ def test_a_damaged_pdf_shows_only_the_tutors_message_in_terminal(tmp_path: Path)
     assert finished.returncode == 1
     assert finished.stderr == ""
     assert finished.stdout.startswith(f"Library: {library}\ncut.pdf could not be read.")
-
-
-def test_the_pdf_reader_is_quiet_only_while_a_command_runs(run, tmp_path: Path):
-    reader_log = logging.getLogger("pypdf")
-    reader_log.setLevel(logging.INFO)
-    run("add-class", "Hydrology")
-    try:
-        run("import", "Hydrology", str(cut_pdf(tmp_path / "cut.pdf")))
-        assert reader_log.level == logging.INFO
-    finally:
-        reader_log.setLevel(logging.NOTSET)
 
 
 def test_an_unknown_class_names_the_classes_there_are(run, hydrology: Path):
@@ -439,8 +427,7 @@ def test_an_exact_name_wins_over_one_that_differs_only_in_capitals(
     assert run("ask", "BIO", "How do cells divide?", generator=never) == (
         1,
         "",
-        "More than one class matches 'BIO': Bio, bio. Type one exactly as it is written, capital "
-        "letters included.\n",
+        "More than one class matches 'BIO': Bio, bio. Copy the one you mean from this list.\n",
     )
     assert run("add-class", "Bio", generator=never) == (
         1,
@@ -662,6 +649,16 @@ def test_an_answer_prints_without_bold_marks_with_sources_numbered_and_one_line_
     assert run("show", "Hydrology", "1")[1].count(NUMBERED_ANSWER) == 1
 
 
+def test_an_answer_with_thousands_of_bold_words_prints_at_once(run, hydrology: Path):
+    reply = "**wet** " * 20_000 + "[S1].\nCOVERAGE: complete"
+    began = time.process_time()
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert time.process_time() - began < 10
+    assert "wet " * 20_000 + "[1]." in out
+
+
 def test_bold_marks_inside_words_or_without_a_partner_are_left_as_written(run, hydrology: Path):
     reply = "A snake__case__name and 2**10 stay [S1]. One ** alone stays.\nCOVERAGE: complete"
 
@@ -818,9 +815,9 @@ def test_a_misspelt_model_choice_points_to_claude_never_the_paid_one(
 
     assert (code, out) == (1, "")
     assert err == (
-        f"GCT_PROVIDERS is set to {typo!r}, which the tutor does not recognise. To get answers "
-        "from Claude on this Mac's login, remove the setting: unset GCT_PROVIDERS. To try the "
-        "tutor free with the stand-in model, which does not really read, use "
+        f"GCT_PROVIDERS is set to {typo!r}, which Fathom does not recognise. To get answers "
+        "from Claude on this Mac's login, remove the setting: unset GCT_PROVIDERS. To try "
+        "Fathom free with the stand-in model, which does not really read, use "
         "GCT_PROVIDERS=standin.\n"
     )
     assert "openai" not in err.casefold()
@@ -856,8 +853,8 @@ def test_openai_is_no_longer_a_choice_and_gets_the_plain_message(
         else "use GCT_PROVIDERS=claude"
     )
     assert finished.stderr == (
-        f"GCT_PROVIDERS is set to {written!r}, which the tutor does not recognise. To get "
-        f"answers from Claude on this Mac's login, {to_claude}. To try the tutor free with the "
+        f"GCT_PROVIDERS is set to {written!r}, which Fathom does not recognise. To get "
+        f"answers from Claude on this Mac's login, {to_claude}. To try Fathom free with the "
         "stand-in model, which does not really read, use GCT_PROVIDERS=standin.\n"
     )
 
@@ -1180,11 +1177,22 @@ def test_a_class_name_differing_only_in_capitals_is_refused(run, library: Path):
     assert run("add-class", "biology") == (
         1,
         "",
-        "There is already a class called 'Biology'. Names that differ only in capital letters "
-        "are too easy to mix up; choose another name.\n",
+        "There is already a class called 'Biology', which reads the same as this name. "
+        "Choose another name.\n",
     )
     with Library(library) as opened:
         assert [found.name for found in opened.list_classes()] == ["Biology"]
+
+
+def test_a_class_is_the_same_however_its_accents_are_stored(run, library: Path):
+    run("add-class", "Ge\u0301ologie")
+
+    code, _, err = run("add-class", "g\u00e9ologie")
+    assert code == 1
+    assert "which reads the same as this name" in err
+    assert run("ask", "G\u00e9ologie", "What is a fault?", generator=never)[2].startswith(
+        "The class Ge\u0301ologie has no files yet"
+    )
 
 
 @pytest.mark.parametrize(("chosen", "used"), [(None, USUAL), ("~/term.sqlite3", "term.sqlite3")])
@@ -1208,8 +1216,8 @@ def test_the_overview_names_the_library_actually_in_use(home: Path, monkeypatch,
     [
         (None, "Answers come from Claude on this Mac's login."),
         ("standin", "Answers come from the free stand-in model (GCT_PROVIDERS=standin)"),
-        ("OpenAI", "GCT_PROVIDERS is set to 'OpenAI', which the tutor does not recognise."),
-        ("cluade", "GCT_PROVIDERS is set to 'cluade', which the tutor does not recognise."),
+        ("OpenAI", "GCT_PROVIDERS is set to 'OpenAI', which Fathom does not recognise."),
+        ("cluade", "GCT_PROVIDERS is set to 'cluade', which Fathom does not recognise."),
     ],
 )
 def test_the_overview_names_the_model_actually_in_use(monkeypatch, written, line):
@@ -1251,9 +1259,9 @@ def test_the_overview_and_the_ask_help_say_why_the_question_needs_quotes():
 
 def _unrequested_claude(sandbox: Path) -> str:
     return (
-        f"This tutor runs from the git worktree {sandbox}, so it calls Claude only when asked "
-        "by name; nothing was asked. Set GCT_PROVIDERS=standin to use the free stand-in model, "
-        "or GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose."
+        f"This copy of Fathom runs from the git worktree {sandbox}, so it calls Claude only "
+        "when asked by name; nothing was asked. Set GCT_PROVIDERS=standin to use the free "
+        "stand-in model, or GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose."
     )
 
 
@@ -1330,8 +1338,8 @@ def test_from_a_sandbox_the_default_library_in_the_owners_home_is_refused(
     owners = owner_home / USUAL
     assert (code, out) == (1, f"Library: {owners}\n")
     assert err == (
-        f"{owners} was not opened: this tutor runs from the git worktree {fake_sandbox}, and "
-        f"that library is in your home folder outside it. Use a library in "
+        f"{owners} was not opened: this copy of Fathom runs from the git worktree {fake_sandbox}, "
+        f"and that library is in your home folder outside it. Use a library in "
         f"{fake_sandbox / '.work'} instead.\n"
     )
     assert sorted(owner_home.rglob("*")) == before
@@ -1347,7 +1355,7 @@ def test_from_a_sandbox_a_misspelt_model_choice_gives_the_sandbox_advice(
 
     assert (code, out) == (1, "")
     assert err == (
-        f"GCT_PROVIDERS is set to {typo!r}, which the tutor does not recognise. To get answers "
-        "from Claude on this Mac's login, use GCT_PROVIDERS=claude. To try the tutor free with "
+        f"GCT_PROVIDERS is set to {typo!r}, which Fathom does not recognise. To get answers "
+        "from Claude on this Mac's login, use GCT_PROVIDERS=claude. To try Fathom free with "
         "the stand-in model, which does not really read, use GCT_PROVIDERS=standin.\n"
     )

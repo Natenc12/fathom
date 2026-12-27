@@ -129,11 +129,11 @@ class Drive:
         self.run("add-class", HISTORY)
 
     def import_pdf(self) -> None:
-        _expect(self.run("import", HYDROLOGY, str(self.folder / PDF)), f"Imported {PDF} (3 pages).")
+        _expect(self.run("import", HYDROLOGY, str(self.folder / PDF)), f"Added {PDF} (3 pages).")
 
     def import_pptx(self) -> None:
         printed = self.run("import", HISTORY, str(self.folder / PPTX))
-        _expect(printed, f"Imported {PPTX} (2 slides).")
+        _expect(printed, f"Added {PPTX} (2 slides).")
 
     def list_library(self) -> None:
         printed = self.run("list")

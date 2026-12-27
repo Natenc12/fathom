@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-import logging
+import itertools
 import os
 import re
 import shlex
@@ -28,8 +28,15 @@ from gct.grounder.answer import (
 from gct.ingest.parse import Read
 from gct.library import usual
 from gct.library.ask import ask, exchange
-from gct.library.importer import Imported, RefusalReason, Refused, import_file
+from gct.library.importer import (
+    Imported,
+    RefusalReason,
+    Refused,
+    import_file,
+    unless_stopped,
+)
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -37,13 +44,17 @@ from gct.library.store import (
     MadeUp,
     SavedCitation,
     SavedState,
+    barred,
+    folder_missing,
+    no_permission,
 )
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, Stoppable
 from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
 from gct.search.combined import NEEDS_THE_MODEL
+from gct.text_forms import class_as_read
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
@@ -66,6 +77,7 @@ QUOTES_WHY = (
 )
 _CODE_OR_NAME = re.compile(r"(?s:```.*?```)|`++[^`\n]++`++|__\w+__")
 _POWER = r"[\w)\]}]\*\*(?=[-\u2212]?(?:\.?\d|\())"
+_LABEL_REACH = 200
 _BOLD = re.compile(
     rf"{_POWER}|\*\*(?=\S)(?P<stars>(?:{_POWER}|(?!\*\*).)++(?=\*\*(?!\w))"
     r"|[^\s*]++|(?<![A-Za-z\d)\]}]\*\*)(?:(?!\*\*).)++(?!\*\*\d))(?<=\S)\*\*"
@@ -182,17 +194,17 @@ def provider() -> str:
             else f"use {PROVIDERS_ENV}={CLAUDE}"
         )
         raise _Stop(
-            f"{PROVIDERS_ENV} is set to {written!r}, which the tutor does not recognise. "
-            f"To get answers from Claude on this Mac's login, {to_claude}. To try the tutor free "
+            f"{PROVIDERS_ENV} is set to {written!r}, which Fathom does not recognise. "
+            f"To get answers from Claude on this Mac's login, {to_claude}. To try Fathom free "
             f"with the stand-in model, which does not really read, use {PROVIDERS_ENV}={STANDIN}."
         )
     unrequested = claude_unrequested() if choice == CLAUDE else None
     if unrequested is not None:
         raise _Stop(
-            f"This tutor runs from the git worktree {unrequested}, so it calls Claude only when "
-            f"asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use the free "
-            f"stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on "
-            "purpose."
+            f"This copy of Fathom runs from the git worktree {unrequested}, so it calls Claude "
+            f"only when asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use "
+            f"the free stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's "
+            "login on purpose."
         )
     return choice
 
@@ -247,8 +259,7 @@ def main(
         print(f"Library: {arguments.library.path}", file=out, flush=True)
         if (second := arguments.library.second_library) is not None:
             print(second, file=out, flush=True)
-        with _pdf_reader_quiet():
-            return arguments.command(arguments, generator, out)
+        return arguments.command(arguments, generator, out)
     except (_Stop, LibraryError) as exc:
         print(exc, file=err)
         return 1
@@ -397,17 +408,6 @@ def _number(text: str) -> int:
     return int(text)
 
 
-@contextmanager
-def _pdf_reader_quiet() -> Iterator[None]:
-    reader_log = logging.getLogger("pypdf")
-    level = reader_log.level
-    reader_log.setLevel(logging.CRITICAL + 1)
-    try:
-        yield
-    finally:
-        reader_log.setLevel(level)
-
-
 def _refuse_the_place_it_left(place: _Place) -> None:
     if usual.moved_away(place.path):
         gone = f"There is no library at {place.path}. Fathom keeps yours at {usual.new_place()}."
@@ -418,9 +418,15 @@ def _refuse_the_place_it_left(place: _Place) -> None:
 
 
 @contextmanager
-def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Library]:
+def _opened(
+    place: _Place, out: TextIO, *, new: bool = False, timeout: float = 5.0
+) -> Iterator[Library]:
     _refuse_the_place_it_left(place)
-    with usual.opened(new=new) if place.chosen is None else Library(place.chosen) as library:
+    with (
+        usual.opened(new=new, timeout=timeout)
+        if place.chosen is None
+        else Library(place.chosen, timeout=timeout)
+    ) as library:
         if library.upgraded is not None:
             print(library.upgraded.message, file=out, flush=True)
             if place.chosen is None:
@@ -428,16 +434,29 @@ def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Librar
         yield library
 
 
+def _no_library(place: _Place) -> str:
+    refused = barred(place.path)
+    if refused is not None:
+        return no_permission(refused)
+    gone = f"There is no library at {place.path}"
+    if (place.chosen is not None or place.path.is_symlink()) and folder_missing(place.path):
+        return (
+            f"{gone}, because its folder is missing. If it is on another disk, connect the disk, "
+            "then quit Fathom and open it again."
+        )
+    return f"{gone}. Make a class to start a new one."
+
+
 @contextmanager
-def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
+def _existing(place: _Place, out: TextIO, *, timeout: float = 5.0) -> Iterator[Library]:
     if not place.path.exists():
         _refuse_the_place_it_left(place)
         raise _Stop(
             f"There is no library at {place.path}. Check the path, or make a new library with:\n"
             f"  {_command('add-class', place, 'CLASS')}",
-            window=f"There is no library at {place.path}. Make a class to start a new one.",
+            window=_no_library(place),
         )
-    with _opened(place, out) as library:
+    with _opened(place, out, timeout=timeout) as library:
         yield library
 
 
@@ -446,12 +465,14 @@ def _command(name: str, place: _Place, *rest: str) -> str:
     return shlex.join([*PROG.split(), name, *library, *rest])
 
 
-def _class(library: Library, place: _Place, name: str) -> LibraryClass:
+def _class(
+    library: Library, place: _Place, name: str, same: Callable[[str], str] = str.casefold
+) -> LibraryClass:
     classes = library.list_classes()
     wanted = name.strip()
     for matches in (
         [found for found in classes if found.name == wanted],
-        [found for found in classes if found.name.casefold() == wanted.casefold()],
+        [found for found in classes if same(found.name) == same(wanted)],
     ):
         if len(matches) == 1:
             return matches[0]
@@ -463,15 +484,15 @@ def _class(library: Library, place: _Place, name: str) -> LibraryClass:
             window=gone,
         )
     names = ", ".join(found.name for found in classes)
-    alike = [found.name for found in classes if found.name.casefold() == wanted.casefold()]
+    alike = [found.name for found in classes if same(found.name) == same(wanted)]
     if len(alike) > 1:
         raise _Stop(
-            f"More than one class matches {name!r}: {', '.join(alike)}. Type one exactly as it "
-            "is written, capital letters included."
+            f"More than one class matches {name!r}: {', '.join(alike)}. Copy the one you mean "
+            "from this list."
         )
     message = f"There is no class called {name!r} in this library. Its classes are: {names}."
-    prefix = f"{wanted} ".casefold()
-    spaced = [found for found in classes if found.name.casefold().startswith(prefix)]
+    prefix = f"{same(wanted)} "
+    spaced = [found for found in classes if same(found.name).startswith(prefix)]
     if spaced:
         message += f'\nA class name with spaces needs quotes around it, like "{spaced[0].name}".'
     raise _Stop(message, window=gone)
@@ -497,17 +518,17 @@ def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: 
     return 0
 
 
-def _refuse_capitals_clash(others: list[LibraryClass], wanted: str) -> None:
+def _refuse_a_name_that_reads_the_same(others: list[LibraryClass], wanted: str) -> None:
     for found in [] if wanted in {each.name for each in others} else others:
-        if found.name.casefold() == wanted.casefold():
+        if class_as_read(found.name) == class_as_read(wanted):
             raise _Stop(
-                f"There is already a class called {found.name!r}. Names that differ only in "
-                "capital letters are too easy to mix up; choose another name."
+                f"There is already a class called {found.name!r}, which reads the same as this "
+                "name. Choose another name."
             )
 
 
 def _new_class(library: Library, name: str) -> LibraryClass:
-    _refuse_capitals_clash(library.list_classes(), name.strip())
+    _refuse_a_name_that_reads_the_same(library.list_classes(), name.strip())
     return library.create_class(name)
 
 
@@ -532,7 +553,7 @@ def _list(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextI
 def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     refused = 0
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         for file in arguments.files:
             imported, message = _import_one(library, target, file)[:2]
             refused += not imported
@@ -559,17 +580,20 @@ def _import_one(
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
+    ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
 ) -> tuple[bool, str, str | None]:
-    if file.is_dir():
+    if unless_stopped(file.is_dir, stop):
         return (
             False,
-            f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it "
-            "instead.",
+            f"{file} is a folder, not a file. Add the PDF or PowerPoint files inside it instead.",
             None,
         )
-    if not file.exists():
+    if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop)
+    outcome = import_file(
+        library, target.id, file, read=read, stop=stop, ready=ready, deleted=deleted
+    )
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
@@ -579,7 +603,9 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
-    if outcome.unsearchable and partly_read is not None:
+    unread = outcome.unreadable or outcome.cut_short or outcome.unread_equations
+    partly = outcome.unsearchable or unread
+    if partly and partly_read is not None:
         partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 
@@ -587,9 +613,14 @@ def _import_one(
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:
     question = " ".join(arguments.question).strip()
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         asked, model = _asked(
-            library, arguments.library, target, question, arguments.conversation, generator
+            library,
+            arguments.library,
+            target,
+            question,
+            arguments.conversation,
+            lambda: _Watched(generator()),
         )
         result = asked.result
         match result:
@@ -642,12 +673,13 @@ def _asked(
     target: LibraryClass,
     question: str,
     conversation: int | None,
-    generator: Callable[[], Generation],
+    watched: Callable[[], _Watched],
     on_stage: ReportStage | None = None,
     document_ids: Collection[str] | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> tuple[AskResult, _Watched]:
     earlier = _earlier(library, place, target, question, conversation)
-    model = _Watched(generator())
+    model = watched()
     return (
         ask(
             library,
@@ -657,6 +689,7 @@ def _asked(
             earlier=earlier,
             document_ids=document_ids,
             on_stage=on_stage,
+            stop=stop,
         ),
         model,
     )
@@ -816,15 +849,26 @@ def _edited(text: str, edits: Sequence[tuple[int, int, str]]) -> str:
     return "".join(pieces) + text[at:]
 
 
+def _makes_a_label(
+    prose: str, taken_out: Sequence[tuple[int, int, str]], marks: Sequence[tuple[int, int, str]]
+) -> bool:
+    first, last = max(0, marks[0][0] - _LABEL_REACH), marks[-1][1] + _LABEL_REACH
+    near = list(itertools.takewhile(lambda edit: edit[0] >= first, reversed(taken_out)))
+    before, after = (
+        _edited(prose[first:last], [(start - first, end - first, new) for start, end, new in edits])
+        for edits in (near, [*near, *marks])
+    )
+    return len(_LABEL_RE.findall(after)) != len(_LABEL_RE.findall(before))
+
+
 def _printable(prose: str, numbers: dict[str, int]) -> str:
-    labels = len(_LABEL_RE.findall(prose))
     unbolded: list[tuple[int, int, str]] = []
     for found in _BOLD.finditer(_CODE_OR_NAME.sub(lambda kept: "x" * len(kept[0]), prose)):
         if found.lastgroup is None:
             continue
         start, end = found.span(found.lastgroup)
         marks = [(found.start(), start, ""), (end, found.end(), "")]
-        if len(_LABEL_RE.findall(_edited(prose, [*unbolded, *marks]))) == labels:
+        if not _makes_a_label(prose, unbolded, marks):
             unbolded += marks
     renumbered = [
         (found.start(), found.end(), f"[{numbers[label]}]")
@@ -851,7 +895,7 @@ def _questions(count: int) -> str:
 
 def _conversations(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         found = library.list_conversations(target.id)
     if not found:
         print(f"{target.name} has no conversations yet. Start one with:", file=out)
@@ -871,7 +915,7 @@ def _conversations(arguments: argparse.Namespace, _: Callable[[], Generation], o
 
 def _show(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     with _existing(arguments.library, out) as library:
-        target = _class(library, arguments.library, arguments.class_name)
+        target = _class(library, arguments.library, arguments.class_name, class_as_read)
         _refuse_unknown_conversation(library, arguments.library, target, arguments.number)
         exchanges = library.conversation(target.id, arguments.number)
     print(
@@ -898,10 +942,20 @@ def _check(arguments: argparse.Namespace, _: Callable[[], Generation], out: Text
     return 1
 
 
+class _Stopped(Exception):
+    pass
+
+
 class _Watched:
     def __init__(self, inner: Generation) -> None:
         self._inner = inner
+        self._stopped = False
         self.failure: Exception | None = None
+
+    def stop(self) -> None:
+        self._stopped = True
+        if isinstance(self._inner, Stoppable):
+            self._inner.stop()
 
     @property
     def model_id(self) -> str:
@@ -918,6 +972,8 @@ class _Watched:
     def generate(self, messages: Sequence[Message]) -> str:
         self.failure = None
         try:
+            if self._stopped:
+                raise _Stopped
             return self._inner.generate(messages)
         except Exception as exc:
             self.failure = exc

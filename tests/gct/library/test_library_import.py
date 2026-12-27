@@ -11,7 +11,9 @@ import errno
 import io
 import os
 import sqlite3
+import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -21,13 +23,19 @@ from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pypdf import PdfReader, PdfWriter, apply_configuration
+from pypdf.generic import DecodedStreamObject, NameObject, NullObject, NumberObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 import gct.ingest.parse as parse
+from gct.ingest import apart
+from gct.ingest.apart import ReadingStoppedError
+from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import count_with_pictures
-from gct.library import Imported, Library, RefusalReason, Refused, import_file
+from gct.library import Imported, Library, RefusalReason, Refused, import_file, importer, pictures
 from gct.library.importer import MAX_FILE_BYTES, MAX_PDF_PAGES, MAX_SLIDES
+from gct.library.store import LibraryUnavailableError
 from gct.search import keyword
 
 OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
@@ -216,7 +224,7 @@ def test_a_pdf_keeps_its_real_page_numbers_across_blank_pages(
 
     assert isinstance(result, Imported)
     assert not result.already_in_class
-    assert result.message == "Imported Cells.pdf (5 pages)."
+    assert result.message == "Added Cells.pdf (5 pages)."
     document = result.document
     assert (document.filename, document.page_count) == ("Cells.pdf", 5)
     assert library.list_documents(biology) == [document]
@@ -245,7 +253,7 @@ def test_a_pptx_keeps_its_real_slide_numbers_across_blank_slides(library, biolog
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert result.message == "Imported Week 3.pptx (6 slides)."
+    assert result.message == "Added Week 3.pptx (6 slides)."
     assert result.document.page_count == 6
     for word, slide in (("osmosis", 1), ("turgor", 3), ("solutes", 4)):
         (hit,) = search(library, biology, word)
@@ -269,7 +277,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
     path = write_restricted_pdf(
         files / "Reading.pdf", ["Stomata open in light", None, "Guard cells swell"], algorithm
     )
-    assert parse.PdfReader(path).is_encrypted
+    assert PdfReader(path).is_encrypted
 
     result = import_file(library, biology, path)
 
@@ -288,59 +296,59 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Reader.pdf",
             ["Course reader"] + [SCAN] * 40,
-            "Imported Reader.pdf (41 pages). Answers cannot use 40 of its pages: scans and "
-            "pictures have no text the tutor can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "Added Reader.pdf (41 pages). Answers cannot use 40 of its pages: scans and "
+            "pictures have no text Fathom can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="one page of text before forty scans",
         ),
         pytest.param(
             "Photos.pptx",
             ["Field trip", SCAN, SCAN],
-            "Imported Photos.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
-            "pictures have no text the tutor can search. To use every slide, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "Added Photos.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
+            "pictures have no text Fathom can search. To use every slide, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="slides of pictures only",
         ),
         pytest.param(
             "Ink.pptx",
             ["Field trip", INK, INK],
-            "Imported Ink.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
-            "pictures have no text the tutor can search. To use every slide, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "Added Ink.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
+            "pictures have no text Fathom can search. To use every slide, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="slides of handwriting only",
         ),
         pytest.param(
             "Reader.pdf",
             ["Course reader", SCAN_IN_FORMS, None, "Index"],
-            "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
-            "pictures have no text the tutor can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "Added Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
+            "pictures have no text Fathom can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="a quarter scanned, its picture nested in forms, the blank page not counted",
         ),
         pytest.param(
             "Reader.pdf",
             [SCAN, "Chapter 1", "Chapter 2", "Chapter 3"],
-            "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
-            "pictures have no text the tutor can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "Added Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
+            "pictures have no text Fathom can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="exactly a quarter without text, all of it scanned",
         ),
         pytest.param(
             "Textbook.pdf",
             [SCAN, None, "Chapter 1", "Chapter 2", "Chapter 3"],
-            "Imported Textbook.pdf (5 pages).",
+            "Added Textbook.pdf (5 pages).",
             id="a picture on the cover only",
         ),
         pytest.param(
             "Week 3.pptx",
             [None, LINE, "Osmosis"],
-            "Imported Week 3.pptx (3 slides).",
+            "Added Week 3.pptx (3 slides).",
             id="a blank slide, and one with only a drawn line",
         ),
         pytest.param(
             "Week 5.pptx",
             [PICTURE_WITH_WORDS] * 3,
-            "Imported Week 5.pptx (3 slides).",
+            "Added Week 5.pptx (3 slides).",
             id="slides that each hold a picture and words",
         ),
     ],
@@ -357,32 +365,431 @@ def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_answers_can
     assert library.list_documents(biology) == [result.document]
 
 
-def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(
+WHOLE_PAGE = (0, 0, 612, 792)
+MOST_OF_PAGE = (36, 72, 540, 640)
+FIGURE = (150, 400, 300, 200)
+STRIPS = [(0, 198 * at, 612, 198) for at in range(4)]
+FOOTER = "Scanned with CamScanner"
+
+
+def write_pictures_and_lines(path: Path, pages: list[tuple[object, list[str]]]) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    scan = ImageReader(Image.new("RGB", (200, 260), (235, 230, 220)))
+    pdf.beginForm("tenth")
+    pdf.drawImage(scan, 0, 0, width=61.2, height=79.2)
+    pdf.endForm()
+    for places, lines in pages:
+        if places == "in a form":
+            pdf.saveState()
+            pdf.scale(10, 10)
+            pdf.doForm("tenth")
+            pdf.restoreState()
+        elif places is not None:
+            for x, y, width, height in places if isinstance(places, list) else [places]:
+                pdf.drawImage(scan, x, y, width=width, height=height)
+        for at, line in enumerate(lines):
+            pdf.drawString(72, 40 + 20 * at, line)
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        pytest.param([(WHOLE_PAGE, [FOOTER])] * 8, id="the name of the scanner's app"),
+        pytest.param([(WHOLE_PAGE, [FOOTER])], id="one page with the name of the scanner's app"),
+        pytest.param([(MOST_OF_PAGE, [str(n)]) for n in range(1, 3)], id="page numbers"),
+        pytest.param(
+            [(WHOLE_PAGE, [f"Page {n} of 4", FOOTER]) for n in range(1, 5)] + [(None, [])],
+            id="both on each page, and a blank page",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, ["i"]), (WHOLE_PAGE, []), (WHOLE_PAGE, ["- iii -"])],
+            id="small roman numbers",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(n)]) for n in range(113, 121)], id="pages 113 to 120 of a book"
+        ),
+        pytest.param([(STRIPS, [FOOTER])] * 3, id="scans saved in strips"),
+        pytest.param([("in a form", [FOOTER])] * 3, id="scans enlarged inside a form"),
+    ],
+)
+def test_a_scan_with_only_a_printed_line_on_its_pages_is_refused_as_a_scan(
+    library, biology, files, library_with_a_document, pages
+):
+    result = import_file(library, biology, write_pictures_and_lines(files / "Scan.pdf", pages))
+
+    assert isinstance(result, Refused)
+    _, _, reason, message = REFUSALS["scanned PDF with no text"]
+    assert (result.reason, result.message) == (reason, message)
+    assert library.list_documents(biology) == library_with_a_document
+    assert library.check() == []
+
+
+@pytest.mark.parametrize(
+    ("pages", "unsearchable"),
+    [
+        pytest.param(
+            [(None, ["Course reader", "Week 1 to 8"])] + [(WHOLE_PAGE, [FOOTER])] * 8,
+            8,
+            id="scans with the app's name after a page of text",
+        ),
+        pytest.param(
+            [(None, ["Course reader"]), (WHOLE_PAGE, []), (WHOLE_PAGE, ["3"]), (None, ["Index"])],
+            2,
+            id="a scan with no text and one with a page number",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [title]) for title in ("Osmosis", "Diffusion", "DNA", "Q&A")],
+            0,
+            id="slides with a background picture and a short title",
+        ),
+        pytest.param(
+            [
+                (WHOLE_PAGE, ["Biology 101", title, str(n)])
+                for n, title in enumerate(("Osmosis", "Diffusion", "Turgor", "Stomata"), start=1)
+            ],
+            0,
+            id="slides with a background picture, a title and a repeated footer",
+        ),
+        pytest.param([(WHOLE_PAGE, ["Osmosis"])], 0, id="a title page on its own"),
+        pytest.param(
+            [(WHOLE_PAGE, ["Reserve desk", FOOTER, str(n)]) for n in range(1, 5)],
+            4,
+            id="the same short line on every scan",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, ["How a gel runs"])] * 5, 5, id="five steps of one slide being built"
+        ),
+        pytest.param(
+            [
+                (
+                    WHOLE_PAGE,
+                    ["Water rises in a stem because leaves lose it.", "Roots then draw in more."],
+                )
+            ]
+            * 3,
+            0,
+            id="three copies of a handout",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [f"Solve {n}x + 5 = {4 + n}"]) for n in range(2, 8)],
+            0,
+            id="problems that differ only in their numbers",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [year]) for year in ("1914", "1918", "1939", "1945")],
+            0,
+            id="slides titled only by a year",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(year)]) for year in range(1914, 1919)],
+            5,
+            id="numbers in a row that may be years",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(n)]) for n in (12, 40, 77, 81)], 0, id="numbers in no order"
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, ["The Kell Reservoir"]), (None, ["Chapter 1"]), (None, ["Chapter 2"])],
+            0,
+            id="a title page over a picture",
+        ),
+        pytest.param(
+            [(None, [f"Rain falls, part {n}"]) for n in range(3)]
+            + [(WHOLE_PAGE, [f"Figure {n}: a hydrograph"]) for n in range(1, 4)],
+            0,
+            id="picture pages with captions in a text PDF",
+        ),
+        pytest.param(
+            [(None, ["Smith 2019", f"Rain falls, part {n}"]) for n in range(8)]
+            + [(WHOLE_PAGE, ["Smith 2019", "9"])],
+            0,
+            id="one picture page with only the running header in a text PDF",
+        ),
+        pytest.param([(FIGURE, [FOOTER])] * 3, 0, id="small pictures"),
+        pytest.param([(None, ["Reserve desk"])] * 3, 0, id="no pictures"),
+    ],
+)
+def test_only_pages_whose_words_are_in_a_picture_are_counted_as_unsearchable(
+    library, biology, files, pages, unsearchable
+):
+    result = import_file(library, biology, write_pictures_and_lines(files / "Reader.pdf", pages))
+
+    assert isinstance(result, Imported)
+    assert result.unsearchable == unsearchable
+    assert library.list_documents(biology) == [result.document]
+
+
+@pytest.mark.parametrize(
+    ("line", "place", "refused"),
+    [
+        pytest.param(None, WHOLE_PAGE, True, id="a scan"),
+        pytest.param(FOOTER, WHOLE_PAGE, True, id="a scan with the name of the scanner's app"),
+        pytest.param("Name", WHOLE_PAGE, False, id="a page with a printed word"),
+        pytest.param(None, FIGURE, False, id="a small picture"),
+    ],
+)
+def test_what_was_typed_into_a_box_does_not_make_a_scan_readable(
+    library, biology, files, line, place, refused
+):
+    path = files / "Scan.pdf"
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    scan = ImageReader(Image.new("RGB", (200, 260), (235, 230, 220)))
+    for at in range(4):
+        x, y, width, height = place
+        pdf.drawImage(scan, x, y, width=width, height=height)
+        if line is not None:
+            pdf.drawString(72, 40, line)
+        pdf.acroForm.textfield(name=f"{at}", x=72, y=700, width=90, value="Ada")
+        pdf.showPage()
+    pdf.save()
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Refused) == refused
+    if isinstance(result, Refused):
+        assert result.reason is RefusalReason.EMPTY
+
+
+@pytest.mark.parametrize("line", ["." * 20_000 + "1" + "." * 20_000 + "x", "i" * 40_000 + "x"])
+def test_only_short_lines_can_be_page_numbers(library, biology, files, line):
+    path = write_pictures_and_lines(files / "Notes.pdf", [(WHOLE_PAGE, [line])] * 4)
+
+    started = time.monotonic()
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported) and not result.unsearchable
+    assert time.monotonic() - started < 30
+
+
+def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
     library, biology, files, monkeypatch
 ):
     import gct.library.importer as importer
 
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+    with monkeypatch.context() as before:
+        before.setattr(importer, "_pages_with_only_printed_lines", lambda *_: (set(), set()))
+        added = import_file(library, biology, path)
+    assert isinstance(added, Imported)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.already_in_class
+    assert library.list_documents(biology) == [added.document]
+
+
+def break_page(path: Path, number: int) -> Path:
+    writer = PdfWriter(clone_from=path)
+    stream = DecodedStreamObject()
+    stream.set_data(b"words")
+    stream[NameObject("/Filter")] = NameObject("/Unknown")
+    writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("pages", "broken", "said"),
+    [
+        pytest.param(12, [2], "Page 2 could not be read, so its words are not searchable.", id="1"),
+        pytest.param(
+            12,
+            [2, 5],
+            "Pages 2 and 5 could not be read, so their words are not searchable.",
+            id="2",
+        ),
+        pytest.param(
+            12,
+            [2, 5, 7, 8, 11],
+            "Pages 2, 5, 7, 8 and 11 could not be read, so their words are not searchable.",
+            id="5",
+        ),
+        pytest.param(
+            12,
+            [1, 2, 5, 7, 8, 11],
+            "6 pages could not be read, so their words are not searchable.",
+            id="6",
+        ),
+    ],
+)
+def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
+    library, biology, files, pages, broken, said
+):
+    texts = [f"Chapter {n}" for n in range(1, pages + 1)]
+    path = write_pdf(files / "Reader.pdf", list(texts))
+    for number in broken:
+        break_page(path, number)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == f"Added Reader.pdf ({pages} pages). {said}"
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == [
+        "" if number in broken else text for number, text in enumerate(texts, start=1)
+    ]
+    assert library.check() == []
+
+
+def write_equations(path: Path, *inside: str) -> Path:
+    made = Presentation()
+    for each in inside:
+        slide = made.slides.add_slide(made.slide_layouts[5])
+        slide.shapes.title.text = "Flow "
+        slide.shapes.title.text_frame.paragraphs[0]._p.append(
+            etree.fromstring(
+                '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+                'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+                f"<m:oMath>{each}</m:oMath></a14:m>"
+            )
+        )
+    made.save(str(path))
+    return path
+
+
+KNOWN_EQUATION, STRANGE_EQUATION = "<m:r><m:t>Q=KiA</m:t></m:r>", "<m:new/>"
+
+
+@pytest.mark.parametrize(
+    ("equations", "said"),
+    [
+        ([KNOWN_EQUATION], ""),
+        (
+            [KNOWN_EQUATION, STRANGE_EQUATION],
+            " Slide 2 has an equation Fathom cannot read, so answers cannot use it. "
+            "You see [equation] in its place.",
+        ),
+        (
+            [STRANGE_EQUATION, STRANGE_EQUATION],
+            " Slides 1 and 2 have equations Fathom cannot read, so answers cannot use them. "
+            "You see [equation] in their place.",
+        ),
+    ],
+)
+def test_the_slides_with_an_equation_that_cannot_be_read_are_named(
+    library, biology, files, equations: list[str], said: str
+):
+    path = write_equations(files / "Wells.pptx", *equations)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    count = f"{len(equations)} slide{'s' * (len(equations) > 1)}"
+    assert result.message == f"Added Wells.pptx ({count}).{said}"
+
+
+def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, biology, files):
+    path = write_pdf(files / "Reader.pdf", ["One", "Two", "Three", "Four"])
+    writer = PdfWriter(clone_from=path)
+    whole = writer.pages[1]["/Contents"].get_object().get_data()
+    for number, content in ((2, whole[: whole.rindex(b"ET")] + b"(and more) "), (3, b"BT (")):
+        stream = DecodedStreamObject()
+        stream.set_data(content)
+        writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        "Added Reader.pdf (4 pages). Page 3 could not be read, so its words are not "
+        "searchable. Page 2 could be read only in part, so some of its words are not searchable."
+    )
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == ["One", "Two", "", "Four"]
+
+
+def test_a_broken_page_is_told_apart_from_scans(library, biology, files):
+    pages = ["Contents", "Broken", SCAN, SCAN, "Index"]
+    path = break_page(write_part_scanned_pdf(files / "Reader.pdf", pages), 2)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        "Added Reader.pdf (5 pages). Page 2 could not be read, so its words are not "
+        "searchable. Answers also cannot use 2 of its pages: scans and pictures have no text "
+        "Fathom can search. To use every page, run text recognition (OCR) on the file, or find a "
+        "version with text you can select, and add that one."
+    )
+
+
+def test_a_broken_page_is_still_said_when_the_pictures_cannot_be_counted(
+    library, biology, files, reads_here
+):
     def broken(*_args: object) -> int:
         raise ValueError("this page cannot be opened")
 
-    monkeypatch.setattr(importer, "count_with_pictures", broken)
+    reads_here(count=broken)
+    path = break_page(write_part_scanned_pdf(files / "Reader.pdf", ["One", "Two", SCAN]), 2)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert (result.unreadable, result.unsearchable) == ((2,), 0)
+
+
+def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_found(
+    library, biology, files
+):
+    path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN, SCAN])
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].insert(2, NullObject())
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert "(4 pages). Answers cannot use 2 of its pages" in result.message
+
+
+def test_pages_that_cannot_be_found_after_the_last_one_do_not_count_towards_the_page_limit(
+    library, biology, files, monkeypatch
+):
+    import gct.library.importer as importer
+
+    kind = importer._KINDS[".pdf"]
+    monkeypatch.setitem(importer._KINDS, ".pdf", dataclasses.replace(kind, max_units=2))
+    path = write_pdf(files / "Reader.pdf", ["First", "Second"])
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].append(NullObject())
+    pages[NameObject("/Count")] = NumberObject(3)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.document.page_count == 2
+
+
+def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(
+    library, biology, files, reads_here
+):
+    def broken(*_args: object) -> int:
+        raise ValueError("this page cannot be opened")
+
+    reads_here(count=broken)
     path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN])
 
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert result.message == "Imported Reader.pdf (2 pages)."
+    assert result.message == "Added Reader.pdf (2 pages)."
 
 
 def test_control_c_while_the_scanned_pages_are_counted_leaves_no_file(
-    library, biology, files, monkeypatch
+    library, biology, files, reads_here
 ):
-    import gct.library.importer as importer
-
     def interrupted(*_args: object) -> int:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(importer, "count_with_pictures", interrupted)
+    reads_here(count=interrupted)
     path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN])
 
     with pytest.raises(KeyboardInterrupt):
@@ -428,11 +835,12 @@ def test_a_group_frame_or_shape_on_a_slide_is_counted_for_what_it_holds(files, c
 
 
 def test_a_missing_encryption_helper_is_a_plain_refusal(
-    library, biology, files, library_with_a_document, monkeypatch
+    library, biology, files, library_with_a_document, monkeypatch, reads_here
 ):
     import pypdf._encryption as encryption
     from pypdf._crypt_providers import _fallback
 
+    reads_here()
     path = write_restricted_pdf(files / "Reading.pdf", ["Stomata open in light"], "AES-256")
     for helper in ("CryptAES", "aes_cbc_decrypt", "aes_ecb_decrypt"):
         monkeypatch.setattr(encryption, helper, getattr(_fallback, helper))
@@ -441,12 +849,73 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
 
     assert result == Refused(
         RefusalReason.INSTALL_INCOMPLETE,
-        "The tutor cannot open Reading.pdf because part of its own installation is missing; "
-        "this is not a problem with the file. Reinstall the tutor (in Terminal, run uv sync in "
-        "its folder), then import the file again.",
+        "Fathom cannot open Reading.pdf because part of its own installation is missing; "
+        "this is not a problem with the file. Put a fresh copy of Fathom on this Mac (from "
+        "the code, run uv sync in its folder), then add the file again.",
     )
     assert library.list_documents(biology) == library_with_a_document
     assert library.check() == []
+
+
+@pytest.mark.parametrize("error", [ImportError, SyntaxError])
+def test_a_missing_or_damaged_pdf_reader_is_a_plain_refusal(
+    library, biology, files, monkeypatch, error
+):
+    """It is loaded with the first file, so its absence no longer shows when Fathom opens."""
+
+    class Damaged:
+        def find_spec(self, name, path=None, target=None):
+            if name == "pypdf.errors":
+                raise error("it will not load")
+
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+    monkeypatch.delitem(sys.modules, "pypdf.errors")
+    monkeypatch.setattr(sys, "meta_path", [Damaged(), *sys.meta_path])
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Refused)
+    assert result.reason is RefusalReason.INSTALL_INCOMPLETE
+    assert library.list_documents(biology) == []
+
+
+def test_a_file_is_added_once_a_missing_part_of_the_reading_process_is_back(
+    library, biology, files, monkeypatch
+):
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+    without = "import sys; sys.modules['pptx'] = None; from gct.ingest import apart; apart.main()"
+    reader = apart.Reader((sys.executable, "-I", "-B", "-c", without))
+    monkeypatch.setattr(importer, "_reader", reader)
+
+    refused = import_file(library, biology, path)
+
+    assert isinstance(refused, Refused)
+    assert refused.reason is RefusalReason.INSTALL_INCOMPLETE
+    assert library.list_documents(biology) == []
+
+    monkeypatch.setattr(reader, "_command", apart.Reader()._command)
+    assert isinstance(import_file(library, biology, path), Imported)
+
+
+def test_pictures_are_drawn_once_a_missing_part_is_back(library, biology, files, monkeypatch):
+    without = "import sys; sys.modules['PIL'] = None; from gct.ingest import apart; apart.main()"
+    drawer = apart.Drawer((sys.executable, "-I", "-B", "-c", without))
+    monkeypatch.setattr(pictures, "_drawer", drawer)
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+
+    added = import_file(library, biology, path)
+
+    assert isinstance(added, Imported)
+    document = added.document
+    for _ in range(2):
+        with pytest.raises(LibraryUnavailableError):
+            pictures.ensure_page(library, document.id, document.filename, 1)
+    assert library.page_picture(document.id, 1) is None
+
+    monkeypatch.setattr(drawer, "_command", apart.Drawer()._command)
+    assert pictures.fill_some(library) == 0
+    assert library.page_picture(document.id, 1) is not None
+    drawer.stop()
 
 
 def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, files):
@@ -454,7 +923,7 @@ def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, fi
     path.write_bytes(b"junk\n" + path.read_bytes())
     assert path.stat().st_size > 1000
 
-    with parse.apply_configuration(maximum_declared_stream_length=1000):
+    with apply_configuration(maximum_declared_stream_length=1000):
         result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
@@ -480,6 +949,292 @@ def test_importing_the_same_file_twice_gives_one_document(library, biology, file
     assert library.check() == []
 
 
+class StopHereError(Exception):
+    pass
+
+
+def _as_read_before(library: Library, class_id: str, path: Path, pages: list[str]) -> None:
+    units = [
+        ParsedUnit(text, path.name, number) for number, text in enumerate(pages, start=1) if text
+    ]
+    library.save_document(class_id, path.name, path.read_bytes(), len(pages), units)
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param(["First", "Water rises"], id="fewer pages"),
+        pytest.param(["First", "Water rises", ""], id="other page numbers"),
+        pytest.param(["First", "", "Water"], id="other words"),
+        pytest.param(["First", "", "Water rises", ""], id="more pages"),
+    ],
+)
+def test_adding_a_file_again_says_when_it_would_be_read_differently(
+    library, biology, files, before
+):
+    path = write_pdf(files / "Trees.pdf", ["First", None, "Water rises"])
+    _as_read_before(library, biology, path, before)
+    [kept] = library.list_documents(biology)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.already_in_class
+    assert again.message == (
+        "Trees.pdf is already in this class, so nothing was added. Fathom reads this file "
+        "differently now. To use the new reading, delete it and add it again: its Review questions "
+        "go with it, and some old answers may no longer open their source."
+    )
+    assert library.list_documents(biology) == [kept]
+    assert [page.text for page in library.document_pages(biology, kept.id)] == before
+
+    library.delete_document(biology, kept.id)
+    fresh = import_file(library, biology, path)
+    once_more = import_file(library, biology, path)
+
+    assert isinstance(fresh, Imported) and not fresh.already_in_class
+    assert isinstance(once_more, Imported)
+    assert once_more.message == "Trees.pdf is already in this class, so nothing was added."
+
+
+@pytest.mark.parametrize(
+    ("name", "write", "before"),
+    [
+        ("Trees.pdf", write_pdf, ["First", "", "Water  rises\n"]),
+        ("Trees.pptx", write_pptx, ["First", "", "Water\nrises"]),
+    ],
+)
+def test_a_file_whose_kept_words_differ_only_in_spacing_is_only_already_in_the_class(
+    library, biology, files, name, write, before
+):
+    path = write(files / name, ["First", None, "Water rises"])
+    _as_read_before(library, biology, path, before)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported)
+    assert again.message == f"{name} is already in this class, so nothing was added."
+
+
+def _write_page_with_raised_numbers(path: Path, *, form: bool = False) -> Path:
+    page = canvas.Canvas(str(path), pagesize=(612, 792))
+    for y, before, small, after in [
+        (700, "The sample holds 10", "23", " particles"),
+        (650, "Area in km", "2", ""),
+        (600, "Depth in m", "3", " of water"),
+    ]:
+        page.setFont("Times-Roman", 12)
+        page.drawString(72, y, before)
+        end = 72 + page.stringWidth(before, "Times-Roman", 12)
+        page.setFont("Times-Roman", 8)
+        page.drawString(end, y + 4.5, small)
+        page.setFont("Times-Roman", 12)
+        page.drawString(end + 8, y, after)
+    if form:
+        for name, y, value in [("area", 645, "about 30 km2"), ("depth", 595, "10")]:
+            page.acroForm.textfield(name=name, x=200, y=y, width=99, height=18, value=value)
+    page.save()
+    return path
+
+
+MARKED = "The sample holds 10²³ particles Area in km² Depth in m³ of water"
+
+
+def _words(library: Library, class_id: str, document_id: str) -> str:
+    [page] = library.document_pages(class_id, document_id)
+    return " ".join(page.text.split())
+
+
+def test_a_raised_number_beside_an_answer_typed_into_a_form_is_marked(library, biology, files):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf", form=True)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert _words(library, biology, result.document.id) == (
+        "The sample holds 10²³ particles Area in km² about 30 km2 Depth in m³ of water 10"
+    )
+
+
+def test_a_raised_number_on_a_page_that_breaks_off_is_marked_and_the_page_named(
+    library, biology, files
+):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf")
+    writer = PdfWriter(clone_from=path)
+    whole = writer.pages[0]["/Contents"].get_object().get_data()
+    stream = DecodedStreamObject()
+    stream.set_data(whole + b" BT (and more) ")
+    writer.pages[0][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.cut_short == (1,) and result.unreadable == ()
+    assert _words(library, biology, result.document.id) == MARKED
+
+
+def test_a_file_kept_without_its_raised_numbers_is_said_to_read_differently_now(
+    library, biology, files
+):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf")
+    plain = "The sample holds 1023 particles Area in km2 Depth in m3 of water"
+    _as_read_before(library, biology, path, [plain])
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.reads_differently_now
+
+
+def test_a_file_whose_raised_numbers_are_not_marked_this_time_is_only_already_in_the_class(
+    library, biology, files, monkeypatch
+):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf")
+    first = import_file(library, biology, path)
+    monkeypatch.setattr(
+        importer._reader, "_with_raised_numbers", lambda snapshot, units, stop: units
+    )
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(first, Imported) and isinstance(again, Imported)
+    assert _words(library, biology, first.document.id) == MARKED
+    assert again.already_in_class and not again.reads_differently_now
+
+
+def test_deleting_a_file_that_would_not_be_added_again_is_never_advised(library, biology, files):
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+    _as_read_before(library, biology, path, [FOOTER, FOOTER])
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported)
+    assert again.message == "Scan.pdf is already in this class, so nothing was added."
+    library.delete_document(biology, again.document.id)
+    assert isinstance(import_file(library, biology, path), Refused)
+
+
+def test_a_file_already_in_the_class_is_read_once_to_say_so(library, biology, files, reads_here):
+    path = write_pdf(files / "Trees.pdf", ["First", None, "Water rises"])
+    _as_read_before(library, biology, path, ["First", "Water rises"])
+    reads = []
+
+    def parse_once(snapshot, *, read):
+        reads.append(snapshot.name)
+        return parse.parse_file(snapshot, read=read)
+
+    reads_here(parse=parse_once)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.reads_differently_now
+    assert reads == ["Trees.pdf"]
+
+
+@pytest.fixture
+def read_before(library, biology, files, reads_here, monkeypatch):
+    """A file an ordinary import added while Fathom still read less of it."""
+    import gct.library.importer as importer
+
+    def first_page_only(snapshot, *, read):
+        return parse.parse_file(snapshot, read=read)[:1]
+
+    path = write_pdf(files / "Trees.pdf", ["First", None, "Water rises"])
+    reader = importer._reader
+    reads_here(parse=first_page_only)
+    added = import_file(library, biology, path)
+    monkeypatch.setattr(importer, "_reader", reader)
+    assert isinstance(added, Imported) and not added.already_in_class
+
+    def never(*_given, **_named):
+        raise AssertionError("a file already in the class is never saved again")
+
+    monkeypatch.setattr(Library, "save_document", never)
+    return path, added.document
+
+
+def test_a_file_an_ordinary_import_added_says_when_it_would_be_read_differently(
+    library, biology, read_before
+):
+    path, kept = read_before
+
+    again = import_file(library, biology, path)
+
+    assert again == Imported(kept, already_in_class=True, reads_differently_now=True)
+    assert library.list_documents(biology) == [kept]
+
+
+@pytest.mark.parametrize("ends", ["stopped", "slow", "too much", "damaged", "a fault"])
+def test_a_file_that_cannot_be_compared_is_only_already_in_the_class(
+    library, biology, read_before, reads_here, monkeypatch, ends
+):
+    import gct.library.importer as importer
+
+    path, kept = read_before
+    stopped = []
+
+    def parse_file(snapshot, *, read):
+        if ends == "too much":
+            raise ReadingStoppedError("Reading this file was stopped.")
+        if ends == "damaged":
+            raise parse.ParseError("unparseable", "damaged")
+        if ends == "a fault":
+            raise RuntimeError("a fault")
+        if ends == "stopped":
+            stopped.append(True)
+        return parse.parse_file(snapshot, read=read)
+
+    def stop():
+        if stopped:
+            raise StopHereError
+
+    reads_here(parse=parse_file)
+    if ends == "slow":
+        monkeypatch.setattr(importer, "COMPARE_SECONDS", -1.0)
+
+    again = import_file(library, biology, path, read=lambda *_: stop(), stop=stop)
+
+    assert again == Imported(kept, already_in_class=True)
+    assert library.list_documents(biology) == [kept]
+
+
+def test_a_long_file_is_compared_only_until_the_time_for_it_is_over(
+    library, biology, read_before, reads_here, monkeypatch
+):
+    path, kept = read_before
+    now, told = [0.0], []
+
+    def hundred_quick_pages(snapshot, *, read):
+        for page in range(1, 101):
+            now[0] += 1.0
+            read(page, 100)
+        return parse.parse_file(snapshot, read=lambda *_: None)
+
+    monkeypatch.setattr(importer.time, "monotonic", lambda: now[0])
+    reads_here(parse=hundred_quick_pages)
+
+    again = import_file(library, biology, path, read=lambda page, _: told.append(page))
+
+    assert again == Imported(kept, already_in_class=True)
+    assert told == list(range(1, int(importer.COMPARE_SECONDS) + 1))
+
+
+def test_a_file_deleted_while_it_is_compared_does_not_come_back(
+    library, biology, read_before, reads_here
+):
+    path, kept = read_before
+
+    def parse_file(snapshot, *, read):
+        library.delete_document(biology, kept.id)
+        return parse.parse_file(snapshot, read=read)
+
+    reads_here(parse=parse_file)
+
+    again = import_file(library, biology, path)
+
+    assert again == Imported(kept, already_in_class=True)
+    assert library.list_documents(biology) == []
+
+
 def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     library, biology, files
 ):
@@ -497,14 +1252,39 @@ def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     results = [import_file(library, biology, path) for path in paths]
 
     assert [result.message for result in results] == [
-        "Imported Lecture 5.pdf (1 page).",
-        "Imported Lecture 5 (2).pdf (2 pages).",
-        "Imported LECTURE 5 (3).PDF (1 page).",
-        "Imported Cells.pdf (1 page).",
+        "Added Lecture 5.pdf (1 page).",
+        "Added Lecture 5 (2).pdf (2 pages).",
+        "Added LECTURE 5 (3).PDF (1 page).",
+        "Added Cells.pdf (1 page).",
         "Lecture 5 (2).pdf is already in this class, so nothing was added.",
     ]
     assert len(library.list_documents(biology)) == 4
     assert library.check() == []
+
+
+def test_names_that_read_the_same_get_a_number_however_their_accents_are_stored(
+    library, biology, files
+):
+    names = ["R\u00e9sum\u00e9.pdf", "Re\u0301sume\u0301.pdf", "R\u00c9SUM\u00c9.pdf"]
+    folders = [files / str(each) for each in range(3)]
+    for folder in folders:
+        folder.mkdir()
+
+    read_apart = {"CO\u2082.pdf", "CO2.pdf"}
+    for name in read_apart:
+        import_file(library, biology, write_pdf(files / name, [f"Page about {name}"]))
+    assert {each.filename for each in library.list_documents(biology)} == read_apart
+
+    results = [
+        import_file(library, biology, write_pdf(folder / name, [f"Page about {name}"]))
+        for folder, name in zip(folders, names, strict=True)
+    ]
+
+    assert [result.document.filename for result in results] == [
+        "R\u00e9sum\u00e9.pdf",
+        "Re\u0301sume\u0301 (2).pdf",
+        "R\u00c9SUM\u00c9 (3).pdf",
+    ]
 
 
 def test_the_same_file_can_go_into_two_classes(library, biology, files):
@@ -522,10 +1302,11 @@ def test_the_same_file_can_go_into_two_classes(library, biology, files):
 @pytest.mark.parametrize(("name", "write"), [("Cells.pdf", write_pdf), ("Week 3.pptx", write_pptx)])
 @pytest.mark.parametrize("stop", [False, True])
 def test_import_leaves_no_named_copy_to_survive_a_quit_while_reading(
-    library, biology, files, tmp_path, monkeypatch, name, write, stop
+    library, biology, files, tmp_path, monkeypatch, reads_here, name, write, stop
 ):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
+    reads_here()
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     path = write(files / name, ["Osmosis", "Mitochondria"])
     pages = []
@@ -547,17 +1328,28 @@ def test_import_leaves_no_named_copy_to_survive_a_quit_while_reading(
     assert list(scratch.iterdir()) == []
 
 
-def test_the_working_copy_is_removed(library, biology, files, tmp_path, monkeypatch):
+def test_reading_a_file_and_drawing_its_pages_leaves_no_copy_of_it(
+    library, biology, files, seen_apart, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    write_pptx(files / "Tissues.pptx", ["Osmosis"])
     write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
+    write_part_scanned_pdf(files / "Reader.pdf", ["Mitochondria make ATP", SCAN, SCAN])
     write_pdf(files / "Broken.pdf", ["Mitochondria make ATP", "More"])
     cut_in_half(files / "Broken.pdf")
 
-    assert isinstance(import_file(library, biology, files / "Cells.pdf"), Imported)
+    for name in ("Cells.pdf", "Tissues.pptx", "Reader.pdf"):
+        added = import_file(library, biology, files / name)
+        assert isinstance(added, Imported)
+        assert library.picture_state(added.document.id) == "drawn"
+    assert added.unsearchable == 2
     assert isinstance(import_file(library, biology, files / "Broken.pdf"), Refused)
 
+    seen = seen_apart()
+    assert [path for path in seen.files if path.is_file()] == []
+    assert seen.programs == []
     assert list(scratch.iterdir()) == []
 
 
@@ -578,6 +1370,11 @@ def _word_file_renamed(path: Path) -> Path:
     return path
 
 
+def _pipe(path: Path) -> Path:
+    os.mkfifo(path)
+    return path
+
+
 def _folder(path: Path) -> Path:
     path.mkdir()
     return path
@@ -589,20 +1386,20 @@ REFUSALS = {
         write_encrypted_pdf,
         RefusalReason.PROTECTED,
         "Exam.pdf is password-protected. Open it, save a copy without the password, "
-        "and import that copy.",
+        "and add that copy.",
     ),
     "password-protected PowerPoint": (
         "Exam.pptx",
         lambda path: path.write_bytes(OLE_SIGNATURE + b"\x00" * 512) and path,
         RefusalReason.PROTECTED,
         "Exam.pptx is password-protected. Open it, save a copy without the password, "
-        "and import that copy.",
+        "and add that copy.",
     ),
     "scanned PDF with no text": (
         "Scan.pdf",
         lambda path: write_scanned_pdf(path, 3),
         RefusalReason.EMPTY,
-        "Scan.pdf has no text the tutor can search; it is probably a scan or made only of "
+        "Scan.pdf has no text Fathom can search; it is probably a scan or made only of "
         "pictures. Use a version with text you can select, or run text recognition (OCR) on it "
         "first.",
     ),
@@ -610,7 +1407,7 @@ REFUSALS = {
         "Photos.pptx",
         lambda path: write_pptx(path, [None, None]),
         RefusalReason.EMPTY,
-        "Photos.pptx has no text the tutor can search; it is probably a scan or made only of "
+        "Photos.pptx has no text Fathom can search; it is probably a scan or made only of "
         "pictures. Use a version with text you can select, or run text recognition (OCR) on it "
         "first.",
     ),
@@ -619,86 +1416,93 @@ REFUSALS = {
         lambda path: cut_in_half(write_pdf(path, [f"Page {n} text" for n in range(20)])),
         RefusalReason.UNPARSEABLE,
         "Half.pdf could not be read. It may be damaged, only partly downloaded, or not really "
-        "a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "PowerPoint cut off halfway": (
         "Half.pptx",
         lambda path: cut_in_half(write_pptx(path, [f"Slide {n}" for n in range(20)])),
         RefusalReason.UNPARSEABLE,
         "Half.pptx could not be read. It may be damaged, only partly downloaded, or not really "
-        "a PowerPoint file. Download it again, or open it and save a fresh copy, then import "
-        "that.",
+        "a PowerPoint file. Download it again, or open it and save a fresh copy, then add "
+        "that copy.",
     ),
     "web page saved as a PDF": (
         "Lecture.pdf",
         _html_saved_as_pdf,
         RefusalReason.UNPARSEABLE,
         "Lecture.pdf could not be read. It may be damaged, only partly downloaded, or not "
-        "really a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "Word file renamed to PDF": (
         "Essay.pdf",
         _word_file_renamed,
         RefusalReason.UNPARSEABLE,
         "Essay.pdf could not be read. It may be damaged, only partly downloaded, or not "
-        "really a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
+    ),
+    "PDF whose only page cannot be read": (
+        "Lecture.pdf",
+        lambda path: break_page(write_pdf(path, ["Osmosis"]), 1),
+        RefusalReason.UNPARSEABLE,
+        "Lecture.pdf could not be read. It may be damaged, only partly downloaded, or not "
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "PDF renamed to PowerPoint": (
         "Deck.pptx",
         lambda path: write_pdf(path, ["Not a deck"]),
         RefusalReason.UNPARSEABLE,
         "Deck.pptx could not be read. It may be damaged, only partly downloaded, or not really "
-        "a PowerPoint file. Download it again, or open it and save a fresh copy, then import "
-        "that.",
+        "a PowerPoint file. Download it again, or open it and save a fresh copy, then add "
+        "that copy.",
     ),
     "empty file": (
         "Empty.pdf",
         lambda path: path.write_bytes(b"") or path,
         RefusalReason.UNPARSEABLE,
         "Empty.pdf could not be read. It may be damaged, only partly downloaded, or not "
-        "really a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "file over the size limit": (
         "Textbook.pdf",
         _over_size,
         RefusalReason.TOO_BIG,
-        "Textbook.pdf is 251 MB, and the tutor takes files up to 250 MB. Split it into smaller "
-        "files, or save a copy with smaller pictures, and import those.",
+        "Textbook.pdf is 251 MB, and Fathom takes files up to 250 MB. Split it into smaller "
+        "files, or save a copy with smaller pictures, and add those.",
     ),
     "PDF over the page limit": (
         "Reader.pdf",
         lambda path: write_pdf(path, [f"Page {n}" for n in range(MAX_PDF_PAGES + 1)]),
         RefusalReason.TOO_MANY_PAGES,
-        "Reader.pdf has 2,001 pages, and the tutor takes up to 2,000 pages per file. "
-        "Split it into smaller PDFs and import each one.",
+        "Reader.pdf has 2,001 pages, and Fathom takes up to 2,000 pages per file. "
+        "Split it into smaller PDFs and add each one.",
     ),
     "PowerPoint over the slide limit": (
         "Course.pptx",
         lambda path: write_pptx(path, ["Only the first slide has text"] + [None] * MAX_SLIDES),
         RefusalReason.TOO_MANY_PAGES,
-        "Course.pptx has 501 slides, and the tutor takes up to 500 slides per file. "
-        "Split it into smaller decks and import each one.",
+        "Course.pptx has 501 slides, and Fathom takes up to 500 slides per file. "
+        "Split it into smaller decks and add each one.",
     ),
     "Word document": (
         "Essay.docx",
         _word_file_renamed,
         RefusalReason.UNSUPPORTED,
         "Essay.docx is not a PDF or PowerPoint (.pptx) file. "
-        "Save or export it as a PDF, then import that.",
+        "Save or export it as a PDF, then add that copy.",
     ),
     "old PowerPoint format": (
         "Old.ppt",
         lambda path: path.write_bytes(OLE_SIGNATURE + b"\x00" * 512) and path,
         RefusalReason.UNSUPPORTED,
         "Old.ppt is not a PDF or PowerPoint (.pptx) file. "
-        "Save or export it as a PDF, then import that.",
+        "Save or export it as a PDF, then add that copy.",
     ),
     "PDF with no ending on its name": (
         "Reading",
         lambda path: write_pdf(path, ["A real PDF"]),
         RefusalReason.UNSUPPORTED,
-        "Reading has no .pdf or .pptx at the end of its name, so the tutor cannot tell what "
-        "kind of file it is. Add the right ending to the name and import it again.",
+        "Reading has no .pdf or .pptx at the end of its name, so Fathom cannot tell what "
+        "kind of file it is. Add the right ending to the name and add it again.",
     ),
     "file that has gone": (
         "Moved.pdf",
@@ -706,6 +1510,13 @@ REFUSALS = {
         RefusalReason.MISSING,
         "Moved.pdf is not there any more. Check that it has not been moved, renamed or "
         "deleted, then try again.",
+    ),
+    "pipe named like a PDF": (
+        "Pipe.pdf",
+        _pipe,
+        RefusalReason.UNREADABLE,
+        "Pipe.pdf could not be opened. Check that it is downloaded to this Mac and that you "
+        "have permission to open it, then try again.",
     ),
     "folder named like a PDF": (
         "Notes.pdf",
@@ -740,7 +1551,7 @@ def test_a_file_that_cannot_be_used_is_refused_and_changes_nothing(
 
 @pytest.mark.parametrize(("name", "write"), [("Cells.pdf", write_pdf), ("Week 3.pptx", write_pptx)])
 def test_a_file_over_the_page_limit_is_refused_without_being_read_through(
-    library, biology, files, monkeypatch, name, write
+    library, biology, files, monkeypatch, reads_here, name, write
 ):
     import gct.library.importer as importer
 
@@ -756,7 +1567,7 @@ def test_a_file_over_the_page_limit_is_refused_without_being_read_through(
 
         return parse.parse_file(path, read=each)
 
-    monkeypatch.setattr(importer, "parse_file", watched)
+    reads_here(parse=watched)
 
     def import_pages(count):
         path = write(files / name, [f"Osmosis {n}" for n in range(count)])
@@ -775,10 +1586,8 @@ def test_a_file_over_the_page_limit_is_refused_without_being_read_through(
 
 @pytest.mark.parametrize(("name", "write"), [("Cells.pdf", write_pdf), ("Week 3.pptx", write_pptx)])
 def test_import_reads_the_same_bytes_it_saves_even_if_the_source_disappears_before_parsing(
-    library, biology, files, monkeypatch, name, write, raw_connection
+    library, biology, files, reads_here, name, write, raw_connection
 ):
-    import gct.library.importer as importer
-
     path = write(files / name, [None, "Osmosis", None])
     original = path.read_bytes()
 
@@ -786,7 +1595,7 @@ def test_import_reads_the_same_bytes_it_saves_even_if_the_source_disappears_befo
         path.unlink()
         return parse.parse_file(snapshot, read=read)
 
-    monkeypatch.setattr(importer, "parse_file", remove_then_read)
+    reads_here(parse=remove_then_read)
 
     result = import_file(library, biology, path)
 
@@ -837,28 +1646,32 @@ class _DiskFillsAfter:
 
 @pytest.mark.parametrize("room", [0, 2_000, 20_000])
 def test_a_full_disk_during_the_powerpoint_copy_is_a_plain_refusal(
-    library, biology, files, library_with_a_document, monkeypatch, room
+    library, biology, files, library_with_a_document, monkeypatch, reads_here, room
 ):
     path = write_pptx(files / "Week 3.pptx", [f"Slide {n} " + "osmosis " * 200 for n in range(30)])
+    reads_here()
     monkeypatch.setattr(parse.tempfile, "TemporaryFile", lambda: _DiskFillsAfter(room))
 
     result = import_file(library, biology, path)
 
     assert result == Refused(
         RefusalReason.DISK_FULL,
-        "There is not enough disk space to import Week 3.pptx. "
+        "There is not enough disk space to add Week 3.pptx. "
         "Free some space on this Mac, then try again.",
     )
     assert library.list_documents(biology) == library_with_a_document
     assert library.check() == []
 
 
-def test_a_pdf_import_needs_no_disk_space_for_a_second_copy(library, biology, files, monkeypatch):
+def test_a_pdf_import_needs_no_disk_space_for_a_second_copy(
+    library, biology, files, monkeypatch, reads_here
+):
     path = write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
 
     def full(*_args, **_kwargs):
         raise OSError(errno.ENOSPC, "No space left on device")
 
+    reads_here()
     monkeypatch.setattr(Path, "write_bytes", full)
     monkeypatch.setattr(tempfile, "mkdtemp", full)
     monkeypatch.setattr(tempfile, "TemporaryFile", full)
@@ -866,13 +1679,14 @@ def test_a_pdf_import_needs_no_disk_space_for_a_second_copy(library, biology, fi
 
 
 def test_a_full_disk_before_the_powerpoint_copy_exists_is_a_plain_refusal(
-    library, biology, files, monkeypatch
+    library, biology, files, monkeypatch, reads_here
 ):
     path = write_pptx(files / "Cells.pptx", ["Mitochondria make ATP"])
 
     def full(*_args, **_kwargs):
         raise OSError(errno.ENOSPC, "No space left on device")
 
+    reads_here()
     monkeypatch.setattr(tempfile, "TemporaryFile", full)
     result = import_file(library, biology, path)
 
@@ -881,9 +1695,7 @@ def test_a_full_disk_before_the_powerpoint_copy_exists_is_a_plain_refusal(
     assert library.list_documents(biology) == []
 
 
-def test_text_that_cannot_be_stored_is_a_plain_refusal(library, biology, files, monkeypatch):
-    import gct.library.importer as importer
-
+def test_text_that_cannot_be_stored_is_a_plain_refusal(library, biology, files, reads_here):
     path = write_pdf(files / "Garbled.pdf", ["Mitochondria make ATP"])
     garbled = [parse.ParsedUnit(text="broken \ud800 font", file="Garbled.pdf", page_or_slide=1)]
 
@@ -891,45 +1703,49 @@ def test_text_that_cannot_be_stored_is_a_plain_refusal(library, biology, files, 
         read(1, 1)
         return garbled
 
-    monkeypatch.setattr(importer, "parse_file", garbled_file)
+    reads_here(parse=garbled_file)
 
     result = import_file(library, biology, path)
 
     assert result == Refused(
         RefusalReason.UNPARSEABLE,
-        "Garbled.pdf has text the tutor cannot store, which usually means the file is damaged. "
-        "Open it and save a fresh copy, then import that.",
+        "Garbled.pdf has text Fathom cannot store, which usually means the file is damaged. "
+        "Open it and save a fresh copy, then add that copy.",
     )
     assert library.list_documents(biology) == []
 
 
 def test_another_disk_failure_during_the_copy_is_a_plain_refusal(
-    library, biology, files, monkeypatch
+    library, biology, files, monkeypatch, reads_here
 ):
     path = write_pptx(files / "Week 3.pptx", ["Osmosis"])
 
     def broken():
         raise OSError(errno.EIO, "Input/output error")
 
+    reads_here()
     monkeypatch.setattr(parse.tempfile, "TemporaryFile", broken)
     result = import_file(library, biology, path)
 
     assert result == Refused(
         RefusalReason.NO_WORKING_COPY,
-        "The tutor could not make a working copy of Week 3.pptx on this Mac. "
+        "Fathom could not make a working copy of Week 3.pptx on this Mac. "
         "Try again; if it keeps happening, restart the Mac.",
     )
 
 
 def test_too_long_names_the_parser_limits_and_never_mentions_words(
-    library, biology, files, monkeypatch
+    library, biology, files, monkeypatch, reads_here
 ):
     assert parse._PDF_STREAM_MAX_BYTES == 16 * 1024 * 1024
     assert parse._PPTX_MAX_TOTAL_BYTES == 1024 * 1024 * 1024
     assert parse._PPTX_MAX_PART_BYTES == 512 * 1024 * 1024
+    assert parse._PPTX_MAX_XML_BYTES == 32 * 1024 * 1024
+    assert parse._PPTX_MAX_ALL_XML_BYTES == 128 * 1024 * 1024
     assert parse._PPTX_MAX_PARTS == 10_000
     pdf = write_pdf(files / "Map.pdf", ["A detailed map " * 40])
     deck = write_pptx(files / "Video.pptx", ["A lecture with a video " * 40])
+    reads_here()
     monkeypatch.setattr(parse, "_PDF_STREAM_MAX_BYTES", 64)
     monkeypatch.setattr(parse, "_PPTX_MAX_TOTAL_BYTES", 1024)
 
@@ -938,15 +1754,16 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
 
     assert from_pdf == Refused(
         RefusalReason.TOO_LONG,
-        "Map.pdf has a page too detailed for the tutor to read: it unpacks to more than 16 MB. "
+        "Map.pdf has a page too detailed for Fathom to read: it unpacks to more than 16 MB. "
         "Make a fresh copy with File > Print > Save as PDF, or split off the pages you need, "
-        "and import that.",
+        "and add that one.",
     )
     assert from_deck == Refused(
         RefusalReason.TOO_LONG,
-        "Video.pptx is too big for the tutor once unpacked: the limits are 1 GB in all, "
-        "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
-        "Remove large videos or pictures, or split the deck, and import it again.",
+        "Video.pptx is too big for Fathom once unpacked: the limits are 1 GB in all, "
+        "512 MB for any one picture or video, 32 MB for the text and charts of any one slide, "
+        "128 MB for those of all slides, and 10,000 slides, pictures and other pieces. "
+        "Remove large videos, pictures or charts, or split the deck, and add it again.",
     )
     assert "word" not in (from_pdf.message + from_deck.message).lower()
     assert library.list_documents(biology) == []
@@ -963,7 +1780,9 @@ def test_a_class_that_has_gone_is_a_plain_refusal(library, biology, files):
     result = import_file(library, biology, path)
 
     assert result == Refused(
-        RefusalReason.CLASS_MISSING, "That class is not in this library; refresh the list."
+        RefusalReason.CLASS_MISSING,
+        "That class is no longer in your library. If you still see it, quit Fathom and open it "
+        "again.",
     )
     assert library.check() == []
 
@@ -995,3 +1814,39 @@ def test_a_refusal_has_no_document_to_use_by_mistake(library, biology, files):
     assert isinstance(result, Refused)
     with pytest.raises(AttributeError):
         result.document  # noqa: B018
+
+
+def test_a_page_after_one_that_cannot_be_found_has_one_number_for_its_words_picture_and_marks(
+    library, biology, files
+):
+    texts = ["First", "Second", "Water rises in a stem"]
+    whole = import_file(library, biology, write_pdf(files / "Whole.pdf", texts))
+    path = write_pdf(files / "Damaged.pdf", texts)
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].insert(2, NullObject())
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
+    counted = []
+
+    damaged = import_file(library, biology, path, read=lambda *page: counted.append(page))
+
+    assert isinstance(whole, Imported) and isinstance(damaged, Imported)
+    assert counted == [(1, 4), (2, 4), (4, 4)]
+    found = library.passages_to_place(damaged.document.id, [1, 2, 3, 4])
+    words = {each.page_or_slide: each for each in found}
+    assert [(number, words[number].text.strip()) for number in words] == [
+        (1, "First"),
+        (2, "Second"),
+        (4, "Water rises in a stem"),
+    ]
+    assert library.page_picture(damaged.document.id, 3) is None
+    drawn = library.page_picture(damaged.document.id, 4)
+    as_whole = library.page_picture(whole.document.id, 3)
+    assert drawn is not None and as_whole is not None
+    assert drawn.image == as_whole.image
+    marks = [
+        library.marks_in_document(damaged.document.id, passage)
+        for passage in search(library, biology, "stem")
+    ]
+    assert any(marks)
