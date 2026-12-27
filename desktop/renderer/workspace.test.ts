@@ -14674,3 +14674,139 @@ test("ready elsewhere: an unread answer that was not saved goes along when its c
 	assert.deepEqual(back.workspace.unsavedAway, []);
 	assert.deepEqual(back.requests.flatMap((each) => (each.call === "showConversation" ? [each.conversation] : [])), [1], "the chat is read from the library, with what was asked since");
 });
+
+const whatIsBaseFlow = "What is base flow?";
+const explainedReply = { ...given.grounded, question: whatIsBaseFlow };
+const explanationIn = (reply: SavedReply, conversation = 1): Message => ({ kind: "asked", view: { shown: "answered", className: given.hydrology, conversation, notice: null, reply } });
+const guidedWithWords = (from: Workspace): Workspace => run(twoSteps(run(from, typing("And quick flow?"), { kind: "guideStart", question: whatIsBaseFlow }).workspace), { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "Slow water" }, typing("It seeps")).workspace;
+const explanationEnds: Record<string, Message> = {
+	"Claude is busy": askFailed,
+	"signed out": { kind: "asked", view: { shown: "problem", message: "Claude isn’t signed in.", signedOut: true } },
+	"the helper stopped": { kind: "asked", view: { shown: "stopped", message: "Fathom stopped working." } },
+	"Stop": { kind: "asked", view: { shown: "cancelled" } },
+};
+
+const openedGuide = (now: Workspace): Workspace => {
+	const { workspace } = pick(now, given.hydrology);
+	return guideHere(workspace, given.hydrology) !== undefined ? workspace : workspace.guides[0]?.conversation === null ? run(workspace, clicked(guidedRow(workspace))).workspace : shownAgain(run(workspace, { kind: "chat", className: given.hydrology, conversation: 1 }), 1);
+};
+
+test("Explain it to me (issue 990): when the explanation fails or is stopped, the guide is back at its last step with its tries and typed words and says why, and there is no second card for the question", () => {
+	for (const [from, start] of Object.entries({ "a new chat": inHydrology, "a saved chat": inConversation1() })) {
+		const guiding = guidedWithWords(start);
+		const asking = run(guiding, { kind: "explain" }).workspace;
+		assert.equal(withClass(view(asking), "guide-card").length, 0);
+		assert.equal(inBox(asking), "And quick flow?\nSlow water\nIt seeps");
+		for (const [way, ends] of Object.entries(explanationEnds)) {
+			const back = run(asking, ends).workspace;
+			const why = ends.kind === "asked" && "message" in ends.view ? ends.view.message : undefined;
+			const guide = guideHere(back, given.hydrology);
+			const [before] = guiding.guides;
+			assert.deepEqual({ ...guide, failed: undefined, unseen: undefined }, { ...before, unseen: undefined }, `${way}, ${from}`);
+			assert.equal(guide?.failed, why);
+			assert.deepEqual(withClass(guideCard(back), "trouble").map(texts), why?.split("\n\n") ?? []);
+			assert.equal(inBox(back), "It seeps");
+			assert.deepEqual([back.drafts, back.failedAsks, back.asking, questionsToKeep(back)], [guiding.drafts, [], undefined, null]);
+			assert.deepEqual(run(back, { kind: "explain" }).requests.map((each) => each.call), ["ask"], "it can be asked for again");
+		}
+		assert.deepEqual(toastWords(run(asking, { kind: "asked", view: { shown: "cancelled" } }).workspace), ["Stopped. The guide is where it was."]);
+		const answered = run(asking, explanationIn(explainedReply)).workspace;
+		assert.deepEqual(answered.guides, []);
+		assert.equal(inBox(answered), "And quick flow?\nSlow water\nIt seeps");
+	}
+});
+
+test("Explain it to me (issue 990): words changed while the explanation was written are in the box when the guide is back, and stay in the class's box when another chat is open", () => {
+	const asking = run(guidedWithWords(inConversation1()), { kind: "explain" }).workspace;
+	const changed = run(asking, typing("Something else"), askFailed).workspace;
+	assert.deepEqual([inBox(changed), changed.drafts], ["Something else", {}]);
+	const away = run(newChatFrom(asking), typing("Something else"), askFailed).workspace;
+	assert.equal(inBox(away), "Something else");
+	const same = run(twoSteps(started().workspace), typing(whatIsBaseFlow), { kind: "explain" }).workspace;
+	assert.equal(inBox(same), "");
+	assert.equal(inBox(run(same, askFailed).workspace), whatIsBaseFlow);
+	const next = run(asking, typing("And in winter?"), { kind: "send", question: "And in winter?" }).workspace;
+	assert.equal(next.next?.question, "And in winter?");
+	assert.deepEqual(run(next, { kind: "notYet" }, askFailed).workspace.drafts, {});
+});
+
+test("Explain it to me (issue 990): a question that waits behind the explanation is sent when that is refused, unchecked, not found yet or stopped, as it says, and never becomes a try", () => {
+	const notYet: Message = { kind: "asked", view: { shown: "problem", message: "Some files are still being added.", notYet: true } };
+	for (const start of [inHydrology, inConversation1()]) {
+		const asking = run(guidedWithWords(start), { kind: "explain" }).workspace;
+		const waiting = typeAndSend(asking, "And in summer?").workspace;
+		for (const ends of [explanationIn(explainedReply), explanationIn({ ...lateRefusal, question: whatIsBaseFlow }), explanationIn({ ...given.flagged, question: whatIsBaseFlow }), notYet, explanationEnds["Stop"] ?? askFailed]) {
+			const sent = thenNext(waiting, ends);
+			assert.deepEqual(sent.requests.flatMap((each) => (each.call === "ask" ? [each.question] : [])), ["And in summer?"]);
+			assert.deepEqual([sent.workspace.guides, inBox(sent.workspace)], [[], ""]);
+			assert.doesNotMatch(sent.told, /no longer waits|not sent/);
+		}
+		for (const ends of [askFailed, explanationEnds["the helper stopped"] ?? askFailed]) {
+			const back = thenNext(waiting, ends);
+			assert.deepEqual([back.requests.filter((each) => each.call === "ask"), inBox(back.workspace), guideHere(back.workspace, given.hydrology)?.shown.length], [[], "", 1]);
+			const words = "Your next question was not sent. It is in the message box again when the guide is over.";
+			assert.deepEqual(toastWords(back.workspace), [words]);
+			assert.ok(back.told.endsWith(words));
+			assert.equal(inBox(run(back.workspace, { kind: "stopGuide" }).workspace), "And in summer?");
+		}
+	}
+	const elsewhere = typeAndSend(newChatFrom(run(guidedWithWords(inConversation1()), { kind: "explain" }).workspace), "And quick flow?\nSlow water\nIt seeps").workspace;
+	const sent = thenNext(elsewhere, explanationIn({ ...lateRefusal, question: whatIsBaseFlow }));
+	assert.equal(sent.requests.filter((each) => each.call === "ask").length, 1);
+	assert.equal(sent.workspace.guides.length, 1);
+});
+
+test("Explain it to me (issue 990): with another chat, class or Home open meanwhile, the guide comes back to its own chat, which the notice points to, and its class can be renamed or its chat deleted", () => {
+	for (const start of [inHydrology, inConversation1()]) {
+		const asking = run(twoSteps(run(start, { kind: "guideStart", question: whatIsBaseFlow }).workspace), { kind: "explain" }).workspace;
+		for (const leave of [{ kind: "fresh" }, { kind: "pick", className: given.cellBiology }, { kind: "home" }] satisfies Message[]) {
+			const left = run(asking, leave).workspace;
+			assert.equal(nodes(view(left), (each) => String(each.attrs["aria-label"]).includes("Guide me, not finished")).length, 0);
+			const back: Workspace = run(left, askFailed).workspace;
+			assert.deepEqual(toastWords(back), ["Your question in Hydrology was not answered. Go back to it to try again."]);
+			const seen = openedGuide(back);
+			assert.equal(guideHere(seen, given.hydrology)?.failed, given.askProblem.shown === "problem" ? given.askProblem.message : "");
+			assert.deepEqual([seen.failedAsks, seen.guides.length], [[], 1]);
+			assert.deepEqual(run(left, explanationIn(explainedReply)).workspace.guides, []);
+		}
+		const renamed: Workspace = run(asking, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }, askFailed).workspace;
+		assert.equal(guideHere(renamed, "Rivers")?.shown.length, 1);
+	}
+	const asking = run(twoSteps(run(inConversation1(), { kind: "guideStart", question: whatIsBaseFlow }).workspace), { kind: "explain" }, { kind: "home" }).workspace;
+	const gone = run({ ...asking, pending: [{ id: 999, target: { kind: "class", name: given.hydrology }, committing: true }] }, { kind: "removed", id: 999, view: { shown: "done" } }).workspace;
+	assert.deepEqual([gone.guides, run(gone, askFailed).workspace.guides], [[], []]);
+});
+
+test("Explain it to me (issue 990): an explanation that is refused or could not be checked is shown and the guide goes on under it, and one that could not be saved ends the guide", () => {
+	for (const start of [inHydrology, inConversation1()]) {
+		const guiding = guidedWithWords(start);
+		const asking = run(guiding, { kind: "explain" }).workspace;
+		for (const reply of [{ ...lateRefusal, question: whatIsBaseFlow }, { ...given.flagged, question: whatIsBaseFlow }]) {
+			for (const leave of [[], [{ kind: "fresh" }]] satisfies Message[][]) {
+				const back = run(asking, ...leave, explanationIn(reply)).workspace;
+				assert.deepEqual(back.guides.map((each) => [each.conversation, each.newChat, each.shown.length]), [[1, undefined, 1]]);
+			}
+			const back = run(asking, explanationIn(reply)).workspace;
+			assert.equal(talkOf(back, given.hydrology).replies.at(-1)?.reply.state, reply.state);
+			assert.match(texts(guideCard(back)), /There is no explanation to show\. The reply above says why/);
+			assert.equal(inBox(back), "It seeps");
+			assert.equal(guideHere(run(back, { kind: "anotherHint" }).workspace, given.hydrology)?.failed, undefined);
+		}
+		const notSaved: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: explainedReply, message: "Not saved." } };
+		assert.deepEqual(run(asking, notSaved).workspace.guides, []);
+	}
+});
+
+test("Explain it to me (issue 990): after a quit while the explanation is written the guide is back in its chat with its words, and the question is not kept beside it", () => {
+	for (const start of [inHydrology, inConversation1()]) {
+		const guiding = guidedWithWords(start);
+		const asking = run(guiding, { kind: "explain" }).workspace;
+		assert.deepEqual(draftsToKeep(asking), { ...draftsToKeep(guiding), [given.hydrology]: "And quick flow?" });
+		assert.equal(questionsToKeep(asking), null);
+		assert.deepEqual(guidesKept(newChatFrom(asking)).map((each) => each.conversation), [guiding.guides[0]?.conversation]);
+		const opened = openedGuide(startedAgain(asking).workspace);
+		assert.equal(texts(guideCard(opened)), texts(guideCard(guiding)));
+		assert.equal(inBox(opened), "It seeps");
+		assert.deepEqual(guidesKept(run(asking, explanationIn(explainedReply)).workspace), []);
+	}
+});
