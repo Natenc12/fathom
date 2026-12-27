@@ -3283,9 +3283,9 @@ function targetLabel(now: Workspace, target: Target): string {
 	}
 }
 
-function busyWith(now: Workspace, className: string): boolean {
+function busyWith(now: Workspace, className: string, itself = false): boolean {
 	const checking = Object.entries(now.worked).some(([key, each]) => key.startsWith(`${className}\u0000`) && each.attempt !== undefined && each.attempt.view === undefined);
-	return askingIn(now, className) || checking || changing(now, className) || (unfinished(now) && now.importing?.className === className) || now.choosing?.className === className;
+	return askingIn(now, className) || checking || changing(now, className) || (itself && ((unfinished(now) && now.importing?.className === className) || now.choosing?.className === className));
 }
 
 function commitRequest(held: Pending): Request {
@@ -3704,7 +3704,7 @@ function stopped(now: Workspace): Step {
 
 function removing(now: Workspace, target: Target): Step {
 	const className = owner(target);
-	if (busyWith(now, className)) {
+	if (busyWith(now, className, target.kind === "class")) {
 		return waitForClass(now, className);
 	}
 	const id = now.ticket + 1;
@@ -5291,7 +5291,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.menu === undefined ? { workspace: now } : { workspace: { ...now, menu: { ...now.menu, moving: true } } };
 		case "rename-start": {
 			const { target } = message;
-			if (busyWith(now, owner(target))) {
+			if (busyWith(now, owner(target), target.kind === "class")) {
 				return waitForClass(now, owner(target));
 			}
 			const named: Workspace = { ...now, menu: undefined, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded };
@@ -5314,7 +5314,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (target.kind === "class" && renaming.sendable !== true) {
 				return { workspace: now };
 			}
-			if (busyWith(now, owner(target))) {
+			if (busyWith(now, owner(target), target.kind === "class")) {
 				return waitForClass(now, owner(target));
 			}
 			if (target.kind === "class") {

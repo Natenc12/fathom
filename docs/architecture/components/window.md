@@ -227,6 +227,10 @@ it needs and draws what comes back.
   "Hint ready" or "Not answered". It goes there, with the cursor on the answer when pressed from the
   keyboard, and goes away once the answer is in sight or the next question is sent. A page that only changed
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
+- **Files being added hold up only the class itself.** While they go in, renaming or deleting the class says to
+  wait. Its chats and its files can be renamed, deleted and moved meanwhile, as the helper takes those past an
+  import. While the class answers a question or checks an answer, all of them say to wait.
+  (`desktop/renderer/workspace.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
   for seven seconds after both have left. Every delete and chat move has a notice of its own, with its

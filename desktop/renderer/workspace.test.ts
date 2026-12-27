@@ -8397,15 +8397,17 @@ test("a class cannot be renamed or deleted while an example's answer is being ch
 
 const waitForClass = "Wait for Hydrology to finish what it is doing, then try again.";
 
-test("while files are being added to a class, Rename on it, its chats and its files closes the menu and says to wait, the words Delete uses", () => {
+const oneOfEach: Target[] = [
+	{ kind: "class", name: given.hydrology },
+	{ kind: "chat", className: given.hydrology, conversation: 2 },
+	{ kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" },
+];
+
+test("while a class is answering a question, Rename on it, its chats and its files closes the menu and says to wait, the words Delete uses; while files are being added to it only the class itself waits", () => {
+	const answering = ask(inHydrology, "What is base flow?").workspace;
 	const adding = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
-	const targets: Target[] = [
-		{ kind: "class", name: given.hydrology },
-		{ kind: "chat", className: given.hydrology, conversation: 2 },
-		{ kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" },
-	];
-	for (const target of targets) {
-		const menu = run(adding, { kind: "menu", target, x: 10, y: 10 }).workspace;
+	for (const [busy, target] of [...oneOfEach.map((each) => [answering, each] as const), [adding, oneOfEach[0] ?? assert.fail()] as const]) {
+		const menu = run(busy, { kind: "menu", target, x: 10, y: 10 }).workspace;
 		for (const words of ["Rename", "Delete"]) {
 			const refused = run(menu, clicked(only(withClass(view(menu), "menu-item").filter((each) => texts(each) === words)))).workspace;
 			assert.equal(refused.toast?.text, waitForClass, `${words} on a busy ${target.kind}`);
@@ -8413,6 +8415,23 @@ test("while files are being added to a class, Rename on it, its chats and its fi
 			assert.equal(refused.renaming, undefined);
 		}
 	}
+});
+
+test("chats and files of a class that files are being added to can be renamed, deleted and moved meanwhile, as the helper does, and the class once they are in (issue 1039)", () => {
+	const adding = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }, { kind: "progress", progress: { batch: 1, step: "started", file: "/a/notes.pdf" } }).workspace;
+	const [itself, ...others] = oneOfEach;
+	for (const target of others) {
+		const renamed = run(adding, { kind: "rename-start", target }, { kind: "rename", name: "Storms" });
+		assert.deepEqual([renamed.workspace.toast, renamed.requests.map((each) => each.call)], [undefined, [target.kind === "chat" ? "renameConversation" : "renameFile"]]);
+		const removed = run(adding, { kind: "remove", target }).workspace;
+		assert.match(removed.toast?.text ?? "", /^Deleted /);
+		assert.deepEqual(run(removed, { kind: "expired", id: removed.ticket }).requests.map((each) => each.call), [target.kind === "chat" ? "deleteConversation" : "deleteFile"]);
+	}
+	for (const [className, to] of [[given.hydrology, given.cellBiology], [given.cellBiology, given.hydrology]] as const) {
+		assert.deepEqual(run(adding, { kind: "move-chat", className, conversation: 1, to }).requests, [{ call: "moveConversation", className, conversation: 1, to, undoing: false }]);
+	}
+	const added = run(adding, endOf(given.hydrology, ["/a/notes.pdf"])).workspace;
+	assert.notEqual(run(added, { kind: "rename-start", target: itself ?? assert.fail() }).workspace.renaming, undefined);
 });
 
 test("a chat is not moved out of a class that is answering a question, or into one, and the window says to wait", () => {

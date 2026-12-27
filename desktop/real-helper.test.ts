@@ -250,6 +250,25 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
 });
 
+test("real helper: a file of the lot being read can be deleted before the rest are in, and it stays out", async () => {
+	as(await calls.addClass("Lot"), "made");
+	const ended: string[] = [];
+	let deleting: Promise<unknown> = Promise.resolve();
+	const importing = calls.importFiles("Lot", [course("notes.pdf"), course("rivers.pdf")], (step) => {
+		if (step.step === "finished" && ended.push(step.file) === 1) {
+			deleting = fileId("Lot").then((id) => calls.deleteFile("Lot", id)).then((view) => {
+				assert.deepEqual(view, { shown: "done" });
+			});
+		}
+	});
+	as(await importing, "done");
+	await deleting;
+	assert.equal(ended.length, 2);
+	const { classes } = as(await calls.listClasses(), "classes");
+	assert.deepEqual(present(classes.find((each) => each.name === "Lot")).files.map((each) => each.filename), ["rivers.pdf"]);
+	assert.deepEqual(await calls.deleteClass("Lot"), { shown: "done" });
+});
+
 test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
 	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
 	const asking = calls.ask("Stopped", "What is base flow?", null);
