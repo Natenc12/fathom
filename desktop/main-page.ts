@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
-import { isDrafts, isKeptQuestion, type Keeping } from "./kept-question.ts";
-import type { KeepingImports } from "./kept-import.ts";
+import { isDrafts, isGuideTurns, isKeptQuestions, type Keeping } from "./kept-question.ts";
+import { isRefusedFiles, type KeepingImports } from "./kept-import.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
@@ -11,7 +11,6 @@ import {
 	type AskStage,
 	type Frame,
 	type GuideMove,
-	type GuideTurn,
 	type ImportProgress,
 	type LookChoice,
 	type LookView,
@@ -77,7 +76,7 @@ export interface PageEvent {
 
 export type PageCall = (event: PageEvent, ...args: unknown[]) => Promise<unknown>;
 
-type Library = Omit<LibraryCalls, "fillPictures" | "showLibrary">;
+type Library = Omit<LibraryCalls, "fillPictures" | "doQuietWork" | "showLibrary">;
 
 export interface Appearance {
 	look: () => LookView;
@@ -117,19 +116,6 @@ function isWaitingFiles(value: unknown): value is WaitingFiles[] {
 
 function isGuideMove(value: unknown): value is GuideMove {
 	return value === "next" || value === "hint";
-}
-
-function isGuideTurns(value: unknown): value is GuideTurn[] {
-	return (
-		Array.isArray(value) &&
-		value.every((each: unknown) => {
-			if (typeof each !== "object" || each === null) {
-				return false;
-			}
-			const { hint, question, said } = each as Record<string, unknown>;
-			return isText(hint) && isText(question) && (said === null || isText(said));
-		})
-	);
 }
 
 function isConversation(value: unknown): value is number {
@@ -183,7 +169,18 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
-			isText(name) ? library.addClass(name) : refused("A new class needs its name as text."),
+			isText(name)
+				? library.addClass(name).then((view) => {
+						if (view.shown === "made" && view.newLibrary === true) {
+							questions.libraryStarted();
+							imports.libraryStarted();
+						} else if (view.shown === "made") {
+							questions.classGone(view.name);
+							imports.classGone(view.name);
+						}
+						return view;
+					})
+				: refused("A new class needs its name as text."),
 		[channels.chooseFiles]: () => chooseFiles(),
 		[channels.importFiles]: (event, className, paths, batch) => {
 			if (!isText(className) || !isTextList(paths) || typeof batch !== "number") {
@@ -209,6 +206,13 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				return refused("Noting the files that wait needs a class name and a list of paths for each.");
 			}
 			imports.waiting(waiting);
+			return Promise.resolve();
+		},
+		[channels.noteRefused]: (_event, files) => {
+			if (!isRefusedFiles(files)) {
+				return refused("Noting the files that were not added needs a class name and, for each file, its name and the reason.");
+			}
+			imports.refused(files);
 			return Promise.resolve();
 		},
 		[channels.stopImport]: () => {
@@ -259,15 +263,20 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(conversation) && isText(name)
 				? library.renameConversation(className, conversation, name)
 				: refused("Renaming a chat needs a class name, its number and the new name."),
-		[channels.deleteConversation]: (_event, className, conversation) =>
-			isText(className) && isConversation(conversation)
-				? library.deleteConversation(className, conversation).then((view) => {
-						if (view.shown === "done") {
-							questions.wordsGone(chatWords(className, conversation));
-						}
-						return view;
-					})
-				: refused("Deleting a chat needs a class name and its number."),
+		[channels.deleteConversation]: (_event, className, conversation) => {
+			if (!isText(className) || !isConversation(conversation)) {
+				return refused("Deleting a chat needs a class name and its number.");
+			}
+			const stays = questions.chatLeaving(chatWords(className, conversation));
+			return library.deleteConversation(className, conversation).then((view) => {
+				if (view.shown === "done") {
+					questions.wordsGone(chatWords(className, conversation));
+				} else if (view.shown === "problem") {
+					stays();
+				}
+				return view;
+			});
+		},
 		[channels.moveConversation]: (_event, className, conversation, to, want) =>
 			isText(className) && isConversation(conversation) && isText(to) && (want === undefined || isConversation(want))
 				? library.moveConversation(className, conversation, to, want).then((view) => {
@@ -282,6 +291,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.listConversations(className)
 				: refused("Listing chats needs a class name."),
 		[channels.askedQuestions]: () => library.askedQuestions(),
+		[channels.findPages]: (_event, query, className, without) =>
+			isText(query) && (className === null || isText(className)) && Array.isArray(without) && without.every(isText)
+				? library.findPages(query, className ?? undefined, without)
+				: refused("Finding pages needs the words typed, the open class or null, and the files to leave out."),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&
@@ -299,11 +312,16 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						},
 						mode ?? undefined,
 						files,
-					)
+					).then((view) => {
+						if (conversation === null && view.shown === "answered") {
+							questions.chatMade(chatWords(view.className, view.conversation));
+						}
+						return view;
+					})
 				: refused("A question needs a class name, the question, a chat number or null, and optionally the mode example or practice and a list of file IDs."),
 		[channels.stopAsk]: () => library.stopAsk(),
 		[channels.keepQuestion]: (_event, question) => {
-			if (question !== null && !isKeptQuestion(question)) {
+			if (question !== null && !isKeptQuestions(question)) {
 				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
 			}
 			return savedQuestion(() => {
@@ -314,6 +332,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.keepDrafts]: (_event, drafts) =>
 			isDrafts(drafts) ? savedQuestion(() => questions.keepDrafts(drafts)) : refused("Keeping what is typed needs the text for each class."),
 		[channels.keptDrafts]: () => savedQuestion(() => questions.drafts()),
+		[channels.heldWords]: () => savedQuestion(() => questions.heldWords(library)),
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)

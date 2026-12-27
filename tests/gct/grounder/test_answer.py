@@ -30,6 +30,7 @@ from gct.grounder.answer import (
     Failed,
     Grounded,
     GrounderState,
+    IntegrityFlagged,
     Refusal,
     _build_labeled_context,
     _parse,
@@ -746,7 +747,7 @@ class TestProviderErrors:
     def test_persistent_transient_error_is_an_error_not_a_refusal(self, chunks, scripted):
         """The invariant the trust promise rests on: an outage is not a corpus judgment.
 
-        Reporting "your materials don't cover this" because OpenAI returned a 503 would be a
+        Reporting "your materials don't cover this" because the provider returned a 503 would be a
         dishonest conflation - and it would also poison the N3 refusal metric with events that
         have nothing to do with grounding.
         """
@@ -762,8 +763,7 @@ class TestProviderErrors:
 
     def test_terminal_provider_error_ends_the_ask_without_burning_the_retry(self, chunks, scripted):
         """A bad key or malformed request will fail identically on a second call, so retrying it
-        only adds latency - the same reasoning the OpenAI adapter uses when it declines to
-        classify terminal errors as transient. It still becomes an ERROR, not an exception
+        only adds latency. It still becomes an ERROR, not an exception
         escaping into `ask()`."""
         generator = scripted(RuntimeError("invalid api key"), GOOD_REPLY)
 
@@ -837,3 +837,16 @@ class TestStages:
         answer("q", [], "owner-1", generator=generator, on_stage=lambda s, c: seen.append(s))
 
         assert (seen, generator.call_count) == ([], 0)
+
+
+def test_after_two_unsound_replies_the_reason_given_is_the_last_ones(chunks, scripted):
+    out_of_range = "Base flow is fed by groundwater [S9].\nCOVERAGE: complete"
+    unmarked = "Base flow is fed by groundwater [S1]."
+
+    first = answer("q", chunks(1), "owner", generator=scripted(out_of_range, unmarked))
+    second = answer("q", chunks(1), "owner", generator=scripted(unmarked, out_of_range))
+
+    assert isinstance(first, IntegrityFlagged)
+    assert isinstance(second, IntegrityFlagged)
+    assert "S9" not in " ".join(first.integrity.reasons)
+    assert "S9" in " ".join(second.integrity.reasons)

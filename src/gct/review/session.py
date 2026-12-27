@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from gct.library import Library, Passage, ReviewQuestion, ReviewScope
+from gct.library import Library, Passage, ReviewOverview, ReviewQuestion, ReviewScope
 from gct.providers.base import Generation, TransientGenerationError
 from gct.review.check import Outcome, Unchecked, check
 from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered
@@ -67,6 +67,20 @@ def size(
 ) -> int:
     left = library.passages_left_to_ask_about(class_id, daily, declined, scope)
     return min(daily, due + left)
+
+
+def files_left(
+    library: Library, overview: ReviewOverview, declined: set[str], daily: int = DAILY_QUESTIONS
+) -> dict[str, int]:
+    return {
+        topic.document_id: library.passages_left_to_ask_about(
+            overview.class_id,
+            daily,
+            declined,
+            ReviewScope(topic.file, 1, topic.pages, topic.document_id),
+        )
+        for topic in overview.topics
+    }
 
 
 def _write_one(
@@ -176,6 +190,11 @@ def add(
     return Added(saved, created, None)
 
 
+def _saved(answered: ReviewQuestion) -> Result:
+    outcome: Outcome = "remembered" if answered.streak else "missed"
+    return Result(outcome, answered.reference, answered.streak, answered.due_on)
+
+
 def answer(
     library: Library,
     class_id: str,
@@ -184,24 +203,34 @@ def answer(
     generator: Generation,
     now: datetime,
 ) -> Result | Unchecked:
+    last = library.last_review_attempt(question_id)
     asked = library.review_question(class_id, question_id)
+    today = now.astimezone().date()
+    if last is not None and asked.due_on > today and (asked.streak or last.given == given.strip()):
+        return _saved(asked)
     passage = library.passage(class_id, asked.passage_id)
     verdict = check(passage.text, asked.question, asked.reference, given, generator)
     if isinstance(verdict, Unchecked):
         return verdict
-    today = now.astimezone().date()
-    streak, due_on = (
-        after_remembered(asked.streak, today)
-        if verdict.outcome == "remembered"
-        else after_missed(today)
-    )
-    library.record_review(
-        class_id,
-        question_id,
-        outcome=verdict.outcome,
-        given=given.strip(),
-        answered_at=now,
-        streak=streak,
-        due_on=due_on,
-    )
-    return Result(verdict.outcome, verdict.quote, streak, due_on)
+    while True:
+        streak, due_on = (
+            after_remembered(asked.streak, today)
+            if verdict.outcome == "remembered"
+            else after_missed(today)
+        )
+        counted = library.record_review(
+            class_id,
+            question_id,
+            after=last,
+            outcome=verdict.outcome,
+            given=given.strip(),
+            answered_at=now,
+            streak=streak,
+            due_on=due_on,
+        )
+        if counted:
+            return Result(verdict.outcome, verdict.quote, streak, due_on)
+        last = library.last_review_attempt(question_id)
+        asked = library.review_question(class_id, question_id)
+        if asked.streak or last is None or last.given == given.strip():
+            return _saved(asked)
