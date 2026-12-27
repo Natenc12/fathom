@@ -1667,9 +1667,10 @@ function otherWordsLeft(now: Workspace, { className, question, mode, edited }: K
 	return typed !== "" && (mode === "practice" || typed !== question) && edited !== true;
 }
 
-function withOwnFiles(now: Workspace, { className }: KeptQuestion): boolean {
-	const files = namedIn(now.aimed, className) ?? [];
-	return filesOf(now, className).some((file) => files.includes(file.id));
+function withOtherFiles(now: Workspace, { className, files }: KeptQuestion): boolean {
+	const picked = namedIn(now.aimed, className) ?? [];
+	const held = filesOf(now, className);
+	return held.some((file) => picked.includes(file.id)) && held.some((file) => picked.includes(file.id) !== files.includes(file.filename));
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
@@ -1690,13 +1691,13 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 			: asCard(now, kept);
 	}
 	const otherWords = otherWordsLeft(now, kept);
-	if (otherWords && withOwnFiles(now, kept)) {
+	if (otherWords && withOtherFiles(now, kept)) {
 		const opened = apply(now, { kind: "fresh", className });
 		return joined(opened, asCard(opened.workspace, kept));
 	}
 	const opened = apply(now, conversation === null ? { kind: "fresh", className } : { kind: "chat", className, conversation });
 	const back: Workspace = {
-		...withPicks(chatBecomes(opened.workspace, className, newConversation, { conversation }), className, otherWords ? [] : (namedIn(now.aimed, className) ?? files)),
+		...withPicks(chatBecomes(opened.workspace, className, newConversation, { conversation }), className, namedIn(now.aimed, className) ?? (otherWords ? [] : files)),
 		making: now.making,
 		leftByQuit: recoveryNotice(now, kept),
 	};
@@ -1735,7 +1736,7 @@ function severalBroughtBack(now: Workspace, latest: KeptQuestion, others: KeptQu
 	if (cards.length === 0) {
 		return first;
 	}
-	if (listed && !openedElsewhere(start) && otherWordsLeft(start, question) && withOwnFiles(start, question)) {
+	if (listed && !openedElsewhere(start) && otherWordsLeft(start, question) && withOtherFiles(start, question)) {
 		const opened = apply(start, { kind: "fresh", className: question.className });
 		return joined(opened, broughtBackAsCards(opened.workspace, [...cards, latest]));
 	}

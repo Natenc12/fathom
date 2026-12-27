@@ -10071,6 +10071,22 @@ test("quit while Claude worked, with other words not sent (issue 966): with thei
 	}
 });
 
+test("quit while Claude worked, with other words that have the same files (issue 966): the question's own chat opens with its card, and the words and files are in the box", () => {
+	for (const [mode, conversation] of [["answer", 1], ["practice", 1], ["answer", null]] as const) {
+		const kept: KeptQuestion = { ...leftByQuit, conversation, mode, files: ["watershed-notes.pdf", "old.pdf"] };
+		const typed = { ...loaded, drafts: { [given.hydrology]: "And why four?" } };
+		const start = broughtBack(kept, { ...typed, aimed: { [given.hydrology]: [notesId] } });
+		const itsChat = conversation === null ? start.workspace : shownAgain(start, conversation);
+		assert.deepEqual([talkOf(itsChat, given.hydrology).conversation, inBox(itsChat), picksShown(itsChat), toastWords(itsChat)], [conversation, "And why four?", ["watershed-notes.pdf"], []]);
+		assert.deepEqual(failedHere(itsChat, given.hydrology).map((each) => [each.question, each.picked]), [["What is base flow?", kept.files]]);
+		const asked = ask(itsChat, "And why four?").requests.find((each) => each.call === "ask");
+		assert.deepEqual([asked?.conversation, asked?.files], [conversation, [notesId]]);
+		assert.deepEqual(picksShown(newChatIn(itsChat)), [], "the files are on that chat only");
+		const more = broughtBack(kept, { ...typed, aimed: { [given.hydrology]: [notesId, slidesId] } }).workspace;
+		assert.deepEqual([failedHere(more, given.hydrology), picksShown(more).length], [[], 2], "one file more is not the same files");
+	}
+});
+
 test("quit while Claude worked, with other words and files not sent (issue 966): the notice of the unanswered one follows its chat or class, and goes once its chat is opened or deleted", () => {
 	const waiting = { ...loaded, drafts: { [given.hydrology]: "And then?" }, aimed: { [given.hydrology]: [notesId] } };
 	for (const [mode, inClass] of [
