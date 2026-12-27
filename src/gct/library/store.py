@@ -14,7 +14,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache
@@ -30,7 +30,7 @@ from gct.library import schema
 from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
-from gct.text_forms import comparable
+from gct.text_forms import as_read, comparable, storable
 
 
 class LibraryError(Exception):
@@ -253,6 +253,14 @@ class ConversationSummary:
 
 
 @dataclass(frozen=True)
+class AskedQuestion:
+    class_name: str
+    conversation: int
+    reply: int
+    question: str
+
+
+@dataclass(frozen=True)
 class ReviewQuestion:
     id: int
     class_id: str
@@ -267,6 +275,13 @@ class ReviewQuestion:
     streak: int
     part: Part | None = None
     document_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ReviewAttempt:
+    id: int
+    outcome: str
+    given: str
 
 
 @dataclass(frozen=True)
@@ -521,9 +536,19 @@ def _save_copy(
     return copy, True
 
 
+_NAMES_THE_WINDOW_CANNOT_SHOW = frozenset(
+    "constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf "
+    "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__".split()
+)
+
+
 def _checked_name(name: object) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ClassNameError("Give the class a name with at least one visible character.")
+    if name.strip() in _NAMES_THE_WINDOW_CANNOT_SHOW:
+        raise ClassNameError(
+            f"Fathom cannot use {name.strip()!r} as a class name; add another word to it."
+        )
     try:
         name.encode("utf-8")
     except UnicodeEncodeError:
@@ -961,6 +986,7 @@ class Library:
 
     def delete_class(self, class_id: str) -> None:
         def work() -> None:
+            self._keep_last_names("documents.class_id = ?", (class_id,))
             cursor = self._connection.execute("DELETE FROM classes WHERE id = ?", (class_id,))
             if cursor.rowcount == 0:
                 raise UnknownClassError(CLASS_GONE)
@@ -991,6 +1017,17 @@ class Library:
             raise UnknownDocumentError(FILE_GONE)
         return Document(*row)
 
+    def _free_filename(self, class_id: str, filename: str) -> str:
+        names = self._connection.execute(
+            "SELECT filename FROM documents WHERE class_id = ?", (class_id,)
+        )
+        taken = {as_read(name) for (name,) in names}
+        path, free, number = Path(filename), filename, 2
+        while as_read(free) in taken:
+            free = f"{path.stem} ({number}){path.suffix}"
+            number += 1
+        return free
+
     def save_document(
         self,
         class_id: str,
@@ -998,6 +1035,8 @@ class Library:
         original: bytes,
         page_count: int,
         units: Sequence[ParsedUnit],
+        *,
+        number_a_taken_name: bool = False,
     ) -> SavedDocument:
         if not isinstance(filename, str) or not filename.strip():
             raise DocumentContentError("A document needs a filename.")
@@ -1047,10 +1086,12 @@ class Library:
             ).fetchone()
             if existing is not None:
                 return SavedDocument(self._document(class_id, existing[0]), already_in_class=True)
+            if number_a_taken_name:
+                saved = replace(saved, filename=self._free_filename(class_id, filename))
             self._connection.execute(
                 "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (saved.id, class_id, filename, sha256, page_count, original),
+                (saved.id, class_id, saved.filename, sha256, page_count, original),
             )
             self._connection.execute(
                 "INSERT INTO document_added (document_id, added_at) VALUES (?, ?)",
@@ -1112,63 +1153,27 @@ class Library:
                 )
         return covers
 
-    def document_added(self, class_id: str) -> dict[str, datetime]:
-        with self._reading("The dates the files were added could not be read"):
-            self._refuse_unknown_class(class_id)
-            rows = self._connection.execute(
-                "SELECT document_added.document_id, document_added.added_at "
-                "FROM document_added JOIN documents ON documents.id = document_added.document_id "
-                "WHERE documents.class_id = ?",
-                (class_id,),
-            ).fetchall()
-        return {row[0]: datetime.fromisoformat(row[1]) for row in rows}
-
-    def first_page_text(self, class_id: str, document_id: str) -> str:
-        with self._reading("The first page could not be read"):
-            row = self._connection.execute(
-                "SELECT pages.text FROM documents JOIN pages ON pages.document_id = documents.id "
-                "WHERE documents.id = ? AND documents.class_id = ? AND pages.page_or_slide = 1",
-                (document_id, class_id),
-            ).fetchone()
-        if row is None:
-            raise UnknownDocumentError(FILE_GONE)
-        return str(row[0])
-
-    def _counted_pages(
-        self,
-        files: Mapping[str, Sequence[Document | DocumentCover]],
-        *,
-        only: str | None = None,
-    ) -> Iterator[tuple[str, str, int, int]]:
+    def cited_page_counts(self, covers: Mapping[str, Sequence[DocumentCover]]) -> Counter[str]:
         last_page: dict[tuple[str, str], int] = {}
-        for class_id, documents in files.items():
+        for class_id, documents in covers.items():
             for document in documents:
                 key = class_id, document.filename
                 last_page[key] = max(last_page.get(key, 0), document.page_count)
 
-        citations = _CHECKED_CITATIONS if only is None else _CLASS_CITATIONS
+        counts: Counter[str] = Counter()
         with self._reading("The cited pages could not be read"):
             rows = self._connection.execute(
                 "SELECT class_id, filename, page, count(document_id) FROM ("
                 "SELECT DISTINCT conversations.class_id, "
                 "coalesce(cited.filename, citations.file) AS filename, "
-                f"citations.page_or_slide AS page, cited.id AS document_id {citations}"
+                f"citations.page_or_slide AS page, cited.id AS document_id {_CHECKED_CITATIONS}"
                 ") GROUP BY class_id, filename, page",
-                {"class": only, **_CHECKED_ANSWERS},
+                _CHECKED_ANSWERS,
             )
             for class_id, filename, page, documents_cited in rows:
                 if page <= last_page.get((class_id, filename), 0):
-                    yield class_id, filename, page, max(1, documents_cited)
-
-    def cited_page_counts(self, covers: Mapping[str, Sequence[DocumentCover]]) -> Counter[str]:
-        counts: Counter[str] = Counter()
-        for class_id, _, _, count in self._counted_pages(covers):
-            counts[class_id] += count
+                    counts[class_id] += max(1, documents_cited)
         return counts
-
-    def pages_cited_once(self, class_id: str) -> set[tuple[str, int]]:
-        files = {class_id: self.list_documents(class_id)}
-        return {(name, page) for _, name, page, _ in self._counted_pages(files, only=class_id)}
 
     def read_page(self, class_id: str, document_id: str, number: int) -> DocumentPage:
         with self._reading("The page could not be read"):
@@ -1215,12 +1220,11 @@ class Library:
                     f"Give the file a name before its ending, {ending.lower()}, with more than "
                     "dots and spaces."
                 )
-            clash = self._connection.execute(
-                "SELECT 1 FROM documents WHERE class_id = ? AND id <> ? "
-                "AND lower(filename) = lower(?)",
-                (class_id, document_id, wanted),
-            ).fetchone()
-            if clash is not None:
+            others = self._connection.execute(
+                "SELECT filename FROM documents WHERE class_id = ? AND id <> ?",
+                (class_id, document_id),
+            ).fetchall()
+            if as_read(wanted) in {as_read(name) for (name,) in others}:
                 raise DocumentNameError(
                     f"A file called {wanted!r} is already in this class; choose another name."
                 )
@@ -1268,10 +1272,6 @@ class Library:
             )
             yield from rows
 
-    def cited_pages(self, class_id: str) -> list[tuple[str, int, int]]:
-        pages = ((name, page, message) for name, page, message, _ in self._page_citations(class_id))
-        return list(dict.fromkeys(pages))
-
     def cited_document_pages(
         self, class_id: str, documents: Sequence[Document]
     ) -> set[tuple[str, int, int]]:
@@ -1289,8 +1289,26 @@ class Library:
             found.add((document_id, page, message))
         return found
 
+    def _keep_last_names(self, going: str, values: tuple[str, ...]) -> None:
+        self._connection.execute(
+            "UPDATE citations SET file = documents.filename "
+            "FROM passages JOIN documents ON documents.id = passages.document_id "
+            "WHERE passages.stable_id = citations.passage_id "
+            f"AND citations.file <> documents.filename AND {going}",
+            values,
+        )
+        self._connection.execute(
+            "UPDATE message_files SET filename = documents.filename FROM documents "
+            "WHERE documents.id = message_files.document_id "
+            f"AND message_files.filename <> documents.filename AND {going}",
+            values,
+        )
+
     def delete_document(self, class_id: str, document_id: str) -> None:
         def work() -> None:
+            self._keep_last_names(
+                "documents.id = ? AND documents.class_id = ?", (document_id, class_id)
+            )
             cursor = self._connection.execute(
                 "DELETE FROM documents WHERE id = ? AND class_id = ?", (document_id, class_id)
             )
@@ -1418,6 +1436,13 @@ class Library:
             ).fetchall()
         return [WantedPassage(*row) for row in rows]
 
+    def words_of_pages(self, document_id: str) -> dict[int, str]:
+        with self._reading("The words of the pages could not be read"):
+            rows = self._connection.execute(
+                "SELECT page_or_slide, text FROM pages WHERE document_id = ?", (document_id,)
+            ).fetchall()
+        return dict(rows)
+
     def save_pictures(
         self,
         document_id: str,
@@ -1491,18 +1516,6 @@ class Library:
                 "WHERE passages.stable_id = ? AND passages.document_id = ? "
                 "ORDER BY passage_marks.position",
                 (passage_id, document_id),
-            ).fetchall()
-        return [Box(*row) for row in rows]
-
-    def passage_marks(self, class_id: str, passage_id: str) -> list[Box]:
-        with self._reading("The passage's place could not be read"):
-            rows = self._connection.execute(
-                "SELECT passage_marks.x0, passage_marks.y0, passage_marks.x1, passage_marks.y1 "
-                "FROM passage_marks JOIN passages ON passages.id = passage_marks.passage_id "
-                "JOIN documents ON documents.id = passages.document_id "
-                "WHERE passages.stable_id = ? AND documents.class_id = ? "
-                "ORDER BY passage_marks.position",
-                (passage_id, class_id),
             ).fetchall()
         return [Box(*row) for row in rows]
 
@@ -1595,9 +1608,9 @@ class Library:
                 {
                     "conversation": conversation_id,
                     "asked_at": exchange.asked_at.astimezone(UTC).isoformat(timespec="seconds"),
-                    "question": exchange.question,
+                    "question": storable(exchange.question),
                     "state": exchange.state.value,
-                    "answer": exchange.answer,
+                    "answer": None if exchange.answer is None else storable(exchange.answer),
                     "nothing_matched": int(exchange.nothing_matched),
                     "gaps": json.dumps(list(exchange.gaps)),
                     "unchecked_because": json.dumps(list(exchange.unchecked_because)),
@@ -1623,7 +1636,7 @@ class Library:
             if exchange.understood_as is not None:
                 self._connection.execute(
                     "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
-                    (message_id, exchange.understood_as),
+                    (message_id, storable(exchange.understood_as)),
                 )
             if exchange.picked:
                 self._connection.executemany(
@@ -1748,6 +1761,18 @@ class Library:
             for row in rows
         ]
 
+    def asked_questions(self) -> list[AskedQuestion]:
+        with self._reading("The questions could not be read"):
+            rows = self._connection.execute(
+                "SELECT name, number, reply, question FROM ("
+                "SELECT classes.name, conversations.number, messages.question, messages.state, "
+                "row_number() OVER (PARTITION BY conversation_id ORDER BY position) AS reply "
+                "FROM messages JOIN conversations ON conversations.id = conversation_id "
+                "JOIN classes ON classes.id = conversations.class_id) "
+                "WHERE state <> 'MADE_UP' ORDER BY name, number, reply"
+            ).fetchall()
+        return [AskedQuestion(*row) for row in rows]
+
     def conversation(self, class_id: str, number: int) -> list[Exchange]:
         with self._reading("The chat could not be read"):
             self._refuse_unknown_class(class_id)
@@ -1851,8 +1876,8 @@ class Library:
                 (
                     class_id,
                     passage,
-                    question,
-                    reference,
+                    storable(question),
+                    storable(reference),
                     written_by,
                     source,
                     today.isoformat(),
@@ -1964,18 +1989,30 @@ class Library:
             ).fetchone()
         return int(left)
 
+    def last_review_attempt(self, question_id: int) -> ReviewAttempt | None:
+        with self._reading("The review question could not be read"):
+            row = self._connection.execute(
+                "SELECT id, outcome, given FROM review_attempts WHERE question_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (question_id,),
+            ).fetchone()
+        return None if row is None else ReviewAttempt(*row)
+
     def record_review(
         self,
         class_id: str,
         question_id: int,
         *,
+        after: ReviewAttempt | None,
         outcome: str,
         given: str,
         answered_at: datetime,
         streak: int,
         due_on: date,
-    ) -> None:
+    ) -> bool:
         with self._transaction("The result was not saved"):
+            if self.last_review_attempt(question_id) != after:
+                return False
             cursor = self._connection.execute(
                 "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
                 (streak, due_on.isoformat(), question_id, class_id),
@@ -1991,9 +2028,10 @@ class Library:
                     question_id,
                     answered_at.astimezone(UTC).isoformat(timespec="seconds"),
                     outcome,
-                    given,
+                    storable(given),
                 ),
             )
+        return True
 
     def review_overviews(self, today: date) -> list[ReviewOverview]:
         with self._reading("The review could not be read"):

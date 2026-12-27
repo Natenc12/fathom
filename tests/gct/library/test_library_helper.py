@@ -26,6 +26,8 @@ from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -373,6 +375,25 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
     ]
 
 
+def test_a_file_added_under_a_new_name_is_reported_with_that_name(start, tmp_path: Path):
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    files = []
+    for folder, pages in (("last year", 1), ("this year", 2)):
+        (tmp_path / folder).mkdir()
+        texts = [f"{folder} page {number}: base flow." for number in range(pages)]
+        files.append(write_pdf(tmp_path / folder / "Week 1.pdf", texts))
+
+    progress, reply = helper.request("import", **HYDROLOGY, files=[str(each) for each in files])
+
+    messages = ["Imported Week 1.pdf (1 page).", "Imported Week 1 (2).pdf (2 pages)."]
+    assert [each["message"] for each in progress if each["step"] == "finished"] == messages
+    assert result(reply)["files"] == [
+        {"file": str(file), "imported": True, "message": message}
+        for file, message in zip(files, messages, strict=True)
+    ]
+
+
 def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tmp_path: Path):
     before, broken, after = (
         write_pdf(tmp_path / f"{name}.pdf", [f"{name} the storm, base flow rises."])
@@ -545,6 +566,32 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]
     assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
+
+
+def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):
+    path = tmp_path / "reader.pdf"
+    page = canvas.Canvas(str(path))
+    for number in range(1, 9):
+        page.drawString(72, 700, f"Reading {number}")
+        page.showPage()
+    page.save()
+    writer = PdfWriter(clone_from=path)
+    packed = DecodedStreamObject()
+    packed.set_data(b"words")
+    packed[NameObject("/Filter")] = NameObject("/Unknown")
+    writer.pages[4][NameObject("/Contents")] = writer._add_object(packed)
+    writer.write(path)
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request("import", **HYDROLOGY, files=[str(path)])
+
+    [finished] = [each for each in progress if each["step"] == "finished"]
+    [listed] = result(helper.request("list")[1])["classes"]
+    assert finished["partly_read"] == listed["files"][0]["id"]
+    assert finished["message"] == (
+        "Imported reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
+    )
 
 
 UNREADABLE = {

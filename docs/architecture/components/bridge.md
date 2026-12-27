@@ -79,16 +79,21 @@ closed on.
   never opens in a loop. (`desktop/main-crash.ts`)
 - **Files that were not added when Fathom closed are named at the next start.** `import.json` sits
   beside `question.json`, private in the same way, with an entry for each library. While files are
-  being added it holds the class and the names of those still to come, without their folders. Stop,
-  and an import that ends while Fathom is open, delete the entry; quitting, a crash or a helper that
-  died leaves it. The next start deletes it, leaves out a file that went in after all, and says the
-  rest once.
+  being added it holds the class and the names of those still to come, and of those the window has
+  waiting behind them for this or other classes, without their folders. Stop,
+  and an import that ends while Fathom is open with none waiting, delete the entry; quitting, a crash or a helper that
+  died leaves it. A Stop that does not get through brings it back for the lot that goes on. It also
+  holds which files the class had when the lot began, asked of the helper just before the lot is sent,
+  so a file that went in after all is known without comparing times. The next start deletes the entry,
+  leaves out such a file, and says the rest once, also when other files were dropped before that.
   (`desktop/kept-import.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
-  with the words for each of its classes. The page hands them over as they change; Fathom writes them
+  with the words for each of its classes and the files picked for them. The page hands them over as they change; Fathom writes them
   once typing pauses for half a second, and at once when it closes. A save that failed is tried again
   when Fathom closes. The page asks for them before it
-  first draws. Words of a class the library no longer lists are dropped. (`desktop/kept-question.ts`)
+  first draws. Words of a class the library no longer lists are dropped. Files are kept by their id, so
+  a renamed one stays picked and a deleted one is left out. Words kept by an earlier version, without
+  files, still open. (`desktop/kept-question.ts`)
 - **Both files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question and typed words itself, whatever the page remembers, so a new class
   with an old name never gets them. (`desktop/main-page.ts`, `desktop/kept-question.ts`)
@@ -118,8 +123,8 @@ closed on.
   anything else, or 10 minutes, means it did not finish. The bridge reads none of the program's
   output, so no sign-in code or token passes through it. (`desktop/main-sign-in.ts`)
 - **Claude being signed out is a kind of failure, not only words.** The helper marks such a
-  failure, and the bridge turns it into the window's own sentence with a flag the window uses to
-  offer Sign in, whatever the helper's text says.
+  failure, and the bridge turns it into the window's own sentence, which says what was not done, with
+  a flag the window uses to offer Sign in, whatever the helper's text says.
 
 ## Code files
 
