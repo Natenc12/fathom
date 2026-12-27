@@ -74,6 +74,12 @@ question or the files Fathom was closed on.
   written. A width outside its limits is refused, and one that is missing or wrong in the file is read as
   the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
+- **A disk that cannot be written does not leave the app without a window.** At launch the app needs
+  `preload.js` in its data folder. It is written only when it does not already hold this version's
+  text, under another name first and then renamed, so a full disk never leaves half of it. If that
+  fails, a message says what is wrong and the app quits. The window's position, look and sidebars
+  are written the same way, and when they cannot be saved the student is told nothing.
+  (`desktop/saved-files.ts`, `desktop/opening.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder. Each library has its own entry: the latest question,
   and under `others` the earlier ones still on a card that were stopped, or that failed and the person has not seen yet. A damaged one
@@ -196,9 +202,11 @@ question or the files Fathom was closed on.
   widths.
 - `desktop/library-before.ts`: tells whether there was a usual library before.
 - `desktop/left-over.ts`: removes half-written files at the start.
+- `desktop/saved-files.ts`: writes a small file whole or not at all.
+- `desktop/opening.ts`: says in plain words why the app cannot open.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
-  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,
-  `desktop/kept-import.test.ts`.
+  `desktop/window-state.test.ts`, `desktop/saved-files.test.ts`, `desktop/opening.test.ts`,
+  `desktop/kept-question.test.ts`, `desktop/kept-import.test.ts`.

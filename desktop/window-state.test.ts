@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
@@ -115,6 +115,17 @@ test("a window whose place cannot be saved stays open without an error", (t) => 
 
 	assert.equal(said.mock.callCount(), 1);
 	assert.equal(readState(folder, [laptop, external]), undefined);
+});
+
+test("a window's place, look and sidebars that cannot be saved are let go quietly, so moving or closing the window still works", (t) => {
+	const folder = scratchFolder(t, "window-unsaved-");
+	mkdirSync(stateFile(folder));
+	writeState(folder, saved);
+	writeLook(folder, "dark");
+	writeFrame(folder, { sidebar: 300, panel: 420 });
+	assert.deepEqual(readdirSync(folder), [path.basename(stateFile(folder))]);
+	assert.equal(readLook(folder), undefined);
+	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
 });
 
 test("a burst of moves writes once, 500 ms after the last, and closing writes at once", () => {
