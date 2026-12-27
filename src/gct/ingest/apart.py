@@ -27,8 +27,8 @@ STUCK_SECONDS = 120.0
 READ_PAGE_SECONDS = 60.0
 READ_STUCK_SECONDS = 240.0
 MARK_SECONDS = 5.0
-MARK_PAGE_SECONDS = 0.02
-MOST_MARK_SECONDS = 15.0
+MARK_PAGE_SECONDS = 0.05
+MOST_MARK_SECONDS = 60.0
 MARK_STUCK_TIMES = 4
 MOST_MEMORY = 3 * 1024**3
 MOST_MARK_MEMORY = 512 * 1024**2
@@ -59,6 +59,10 @@ class _AskedToRead(TypedDict):
 class _AskedToMark(TypedDict):
     mark: list[int]
     typed: list[tuple[int, ...]]
+
+
+class _Marked(TypedDict, total=False):
+    marked: int
 
 
 class _Read(TypedDict, total=False):
@@ -224,6 +228,7 @@ class Reader(_Apart):
                 each.typed_lines if isinstance(each, FormUnit) else () for each in asked.values()
             ],
         }
+        marked: dict[int, str] = {}
         with self._alone:
             for reused in (self._process is not None, False):
                 begun = finished = False
@@ -231,12 +236,18 @@ class Reader(_Apart):
                     replies = self._replies(note, texts + snapshot.data, stop)
                     next(replies)
                     begun = True
-                    marked = dict(zip(pages, json.loads(next(replies)[1]), strict=True))
-                    finished = True
+                    for text, data in replies:
+                        told: _Marked = json.loads(text)
+                        if "marked" not in told:
+                            finished = True
+                            break
+                        marked[told["marked"]] = data.decode()
+                        if stop is not None:
+                            stop()
                     break
                 except _Ended, ValueError, NotStartedError:
                     if begun or not reused:
-                        return units
+                        break
                 except Interrupted as interrupted:
                     assert interrupted.__cause__ is not None
                     raise interrupted.__cause__ from None
@@ -422,25 +433,33 @@ def _keep_marking_within(memory: int, marked: threading.Event) -> None:
             os._exit(1)
 
 
+def seconds_to_mark(pages: int) -> float:
+    return min(MARK_SECONDS + MARK_PAGE_SECONDS * pages, MOST_MARK_SECONDS)
+
+
 def _mark(replies: int, asked: _AskedToMark, data: bytes) -> None:
     from gct.ingest.pdf_text import with_raised_numbers
 
     _send(replies, {})
     size, *numbers = asked["mark"]
     pages = dict(zip(numbers, json.loads(data[:size]), strict=True))
-    seconds = min(MARK_SECONDS + MARK_PAGE_SECONDS * len(pages), MOST_MARK_SECONDS)
+    seconds = seconds_to_mark(len(pages))
     marked = threading.Event()
     limit = _memory_now() + MOST_MARK_MEMORY
     threading.Thread(target=_keep_marking_within, args=(limit, marked), daemon=True).start()
     _allow(seconds, MARK_STUCK_TIMES * seconds)
     try:
         typed = dict(zip(numbers, asked["typed"], strict=True))
-        pages = with_raised_numbers(data[size:], pages, typed)
+        for number, text in with_raised_numbers(data[size:], pages, typed):
+            if text != pages[number]:
+                _send(replies, {"marked": number}, text.encode())
+    except _Ended, BrokenPipeError:
+        raise
     except Exception:
-        pages = dict(pages)
+        pass
     marked.set()
     _allow(0)
-    _send(replies, {}, json.dumps(list(pages.values())).encode())
+    _send(replies, {})
 
 
 def _allow(seconds: float, stuck_seconds: float = 0) -> None:

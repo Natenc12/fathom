@@ -463,6 +463,83 @@ def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     assert due_now(course) == []
 
 
+@pytest.fixture(params=["check-answer", "review-add"])
+def small_work(request: pytest.FixtureRequest, course: Course) -> tuple[str, dict[str, object]]:
+    """A check of a worked example's answer, or a question for Review, each one call to Claude."""
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        library.save_exchange(
+            hydrology.id,
+            Exchange(
+                asked_at=datetime(2026, 12, 17, tzinfo=UTC),
+                question="How much is lost?",
+                state=GrounderState.GROUNDED,
+                answer="",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(),
+                answered_by="a test model",
+                example=json.dumps(
+                    {"problem": {"text": "What is lost?"}, "answer": {"text": "2 million"}}
+                ),
+            ),
+            conversation=1,
+        )
+    fields: dict[str, dict[str, object]] = {
+        "check-answer": {"conversation": 1, "reply": 2, "answer": "3 million"},
+        "review-add": {"passage": course.passage},
+    }
+    return request.param, {**HYDROLOGY, **fields[request.param]}
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+def test_stopping_a_check_or_a_question_for_review_saves_nothing_and_lets_the_next_request_run(
+    failure: Exception,
+    course: Course,
+    small_work: tuple[str, dict[str, object]],
+    serve: Callable[..., Served],
+):
+    op, fields = small_work
+    model = EndableModel(failure)
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+
+    served.send("stop-ask", target=op)
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
+    assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
+    assert replies["ask"]["ok"] is True
+    assert due_now(course) == []
+
+
+def test_a_check_or_a_question_for_review_that_was_finished_when_stop_came_is_kept(
+    course: Course, small_work: tuple[str, dict[str, object]], serve: Callable[..., Served]
+):
+    op, fields = small_work
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    acknowledged = served.next()
+    model.release.set()
+    [finished] = served.rest()
+
+    assert acknowledged["result"] == {"target": op, "stopping": True}
+    assert finished["ok"] is True, finished
+    assert len(due_now(course)) == (1 if op == "review-add" else 0)
+
+
 @pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
 def test_a_reply_that_was_finished_when_stop_came_is_shown_and_saved(
     op: str, fields: dict[str, object], course: Course, serve: Callable[..., Served]
