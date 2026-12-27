@@ -5,7 +5,7 @@ code on the owner's Mac, which keeps files between jobs, so each job names a sta
 runner instead, a fresh machine for each job. `check`, `desktop-lint` and a pull request's
 `desktop-windows` run on Linux, `ubuntu-26.04`, and `desktop-parts` on Intel Macs,
 `macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs waiting for one were cancelled
-after 15 minutes with no machine. A run on main has `desktop-windows` on those Macs too.
+after 15 minutes with no machine. A run on main has a share of `desktop-windows` on those Macs too.
 `desktop-parts` stays on Macs for the layout, which is measured with the Mac's own fonts, for the
 speech helper, and for the Python tests that only run on one: tests/gct/library/test_library_open.py
 checks two macOS ways of writing the owner's home folder, other capitals and the firmlink, and skips
@@ -16,6 +16,7 @@ requires, so both jobs have to stay.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -36,10 +37,11 @@ HOSTED_RUNNERS = {
     "desktop-parts": "macos-26-intel",
     "desktop": "ubuntu-26.04",
 }
-WINDOW_RUNNERS = (
-    """${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-26.04", "macos-26-intel"]'"""
-    """ || '["ubuntu-26.04"]') }}"""
-)
+WINDOW_PARTS_ON_LINUX = {"redraw-1": "ubuntu-26.04", "redraw-2": "ubuntu-26.04"}
+WINDOW_PARTS_ON_MAIN = WINDOW_PARTS_ON_LINUX | {
+    "others-1": "macos-26-intel",
+    "others-2": "macos-26-intel",
+}
 REQUIRED_CHECKS = {"check", "desktop"}
 
 # What `uv sync` on the desktop job's runner matches a wheel and a dependency marker against:
@@ -123,7 +125,17 @@ def test_ci_runs_every_job_on_its_github_hosted_runner():
     assert REQUIRED_CHECKS <= {check for check, _ in jobs.values()}
     assert {key: runner for key, (_, runner) in jobs.items()} == HOSTED_RUNNERS
     windows = job_texts("ci.yml")["desktop-windows"]
-    assert re.findall(r"^        runner: (.+)$", windows, re.MULTILINE) == [WINDOW_RUNNERS]
+    [(on_main, on_a_pull_request)] = re.findall(
+        r"^        include: \$\{\{ fromJSON\(github\.event_name != 'pull_request'"
+        r" && '(.+)' \|\| '(.+)'\) \}\}$",
+        windows,
+        re.MULTILINE,
+    )
+    for parts, wanted in (
+        (on_main, WINDOW_PARTS_ON_MAIN),
+        (on_a_pull_request, WINDOW_PARTS_ON_LINUX),
+    ):
+        assert {each["part"]: each["runner"] for each in json.loads(parts)} == wanted
 
 
 def test_every_job_checks_its_runner_before_the_code_is_on_the_machine():
@@ -216,8 +228,12 @@ def test_no_job_behind_desktop_can_be_left_without_its_work():
     assert not re.search(r"^\s+if:", lint + windows, re.MULTILINE)
     assert "- run: npx tsc --noEmit\n" in lint
     assert "- run: npx eslint . --max-warnings 0 --flag" in lint
+    assert not re.search(r"^\s+(exclude|include):", parts, re.MULTILINE)
+    assert re.findall(r"^    strategy:\n(?: {6}.+\n)+", windows, re.MULTILINE) == [
+        "    strategy:\n      fail-fast: false\n      matrix:\n"
+        + "".join(re.findall(r"^        include: .+\n", windows, re.MULTILINE))
+    ], "the parts are the list above and nothing takes one away"
     for job in (windows, parts):
-        assert not re.search(r"^\s+(exclude|include):", job, re.MULTILINE)
         tests = job.split("- run: node checks/run-tests.ts --part ${{ matrix.part }}\n", 1)[1]
         step = tests.split("\n\n", 1)[0]
         assert "if:" not in step

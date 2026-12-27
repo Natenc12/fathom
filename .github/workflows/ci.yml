@@ -203,14 +203,14 @@ jobs:
       - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
         timeout-minutes: 3
 
-  # On a pull request these run on Linux only; a run on main has them all on Macs as well.
+  # On a pull request these run on Linux only. A run on main also has, on Macs, the `others`: those
+  # that `desktop-parts` leaves out, so that each check runs once on a Mac there and none twice.
   desktop-windows:
     name: desktop windows (${{ matrix.part }}, ${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        part: [redraw-1, redraw-2]
-        runner: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
+        include: ${{ fromJSON(github.event_name != 'pull_request' && '[{"part":"redraw-1","runner":"ubuntu-26.04"},{"part":"redraw-2","runner":"ubuntu-26.04"},{"part":"others-1","runner":"macos-26-intel"},{"part":"others-2","runner":"macos-26-intel"}]' || '[{"part":"redraw-1","runner":"ubuntu-26.04"},{"part":"redraw-2","runner":"ubuntu-26.04"}]') }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
