@@ -218,6 +218,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.renameClass(className, name).then((view) => {
 						if (view.shown === "renamed") {
 							questions.classGone(className, view.name);
+							imports.classGone(className, view.name);
 						}
 						return view;
 					})
@@ -227,6 +228,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.deleteClass(className).then((view) => {
 						if (view.shown === "done") {
 							questions.classGone(className);
+							imports.classGone(className);
 						}
 						return view;
 					})
@@ -350,7 +352,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(question) && (answer === null || isText(answer))
 				? library.checkReview(className, question, answer)
 				: refused("Checking an answer needs a class name, a question number and the answer or null."),
-		[channels.stopCheck]: (_event, className) => (isText(className) ? library.stopCheck(className) : refused("Stopping a check needs a class name.")),
+		[channels.stopReview]: (_event, className, work) =>
+			isText(className) && (work === "start" || work === "more" || work === "check")
+				? library.stopReview(className, work)
+				: refused("Stopping a review needs a class name and what to stop."),
 		[channels.stopCheckAnswer]: (_event, className, conversation, reply) =>
 			isText(className) && isConversation(conversation) && isConversation(reply)
 				? library.stopCheckAnswer(className, conversation, reply)

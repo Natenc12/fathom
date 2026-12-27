@@ -83,7 +83,7 @@ const reviewOverview: Channels["reviewOverview"] = "tutor:review-overview";
 const startReview: Channels["startReview"] = "tutor:start-review";
 const moreReview: Channels["moreReview"] = "tutor:more-review";
 const checkReview: Channels["checkReview"] = "tutor:check-review";
-const stopCheck: Channels["stopCheck"] = "tutor:stop-check";
+const stopReview: Channels["stopReview"] = "tutor:stop-review";
 const stopCheckAnswer: Channels["stopCheckAnswer"] = "tutor:stop-check-answer";
 const stopAddReview: Channels["stopAddReview"] = "tutor:stop-add-review";
 const addReview: Channels["addReview"] = "tutor:add-review";
@@ -179,7 +179,7 @@ const bridge: TutorBridge = {
 	moreReview: (className, scope) => ipcRenderer.invoke(moreReview, className, scope) as Promise<ReviewMoreView>,
 	checkReview: (className, question, answer) =>
 		ipcRenderer.invoke(checkReview, className, question, answer) as Promise<ReviewResultView>,
-	stopCheck: (className) => ipcRenderer.invoke(stopCheck, className) as Promise<void>,
+	stopReview: (className, work) => ipcRenderer.invoke(stopReview, className, work) as Promise<void>,
 	stopCheckAnswer: (className, conversation, reply) => ipcRenderer.invoke(stopCheckAnswer, className, conversation, reply) as Promise<void>,
 	stopAddReview: (className, passageId) => ipcRenderer.invoke(stopAddReview, className, passageId) as Promise<void>,
 	addReview: (className, passageId) => ipcRenderer.invoke(addReview, className, passageId) as Promise<ReviewAddView>,

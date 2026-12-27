@@ -5,15 +5,15 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The window is the screen the person uses. It shows the classes, the imported files, the Ask box,
-the answers with their citations, the study guide, review questions, the course map and the voice
-button. It holds no course data and makes no decisions about answers: it asks the bridge for what
+the answers with their citations, Guide me, review questions, the course map and the voice button.
+It holds no course data and makes no decisions about answers: it asks the bridge for what
 it needs and draws what comes back.
 
 ## How it connects
 
-- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
-  The type of that object is written out in the renderer, so a call that the bridge does not
-  provide fails at build time.
+- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise,
+  except adding a listener and reading the paths of dropped files. The type of that object is
+  written out in the renderer, so a call that the bridge does not provide fails at build time.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
@@ -87,13 +87,19 @@ it needs and draws what comes back.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
-  A turned page starts at its top in both readers. In the source reader a page whose top is already
-  in view does not move, so the page arrow stays under the pointer. Pressing a source's number
-  again, or Show the page in Review, goes back to the cited words.
+  The page box and the arrows stand in the header of both readers, so they stay under the pointer
+  while pages turn, and the header names the page that is shown. A turned page starts at its top,
+  with its words under its picture. In the source reader the cited quote goes with the cited page.
+  Pressing a source's number again, or Show the page in Review, goes back to both.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
   the next time it is opened or turned to.
+- **A control says what it is by name alone.** The mode button is "Mode: Guide me", the message box
+  is "Your try" while a guide's step waits for one, a topic on the Map says whether it was asked
+  about, and Where this sits says that it goes to the Map. Opening a source or a file puts the
+  cursor on its close button, which a screen reader describes with the file's name and page. A page's
+  picture is called by its page and file. (`desktop/renderer/view.ts`)
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
@@ -259,7 +265,8 @@ it needs and draws what comes back.
   file of the same name from another folder takes it off once it is in the class, one for one among files added
   together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
   count of files added is that of the latest lots in the class. Closing Fathom drops the ones
-  waiting; the window tells the bridge which wait each time that changes, so the next start can name them.
+  waiting; the window tells the bridge which wait each time that changes, so the next start can name them with those
+  that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
@@ -487,8 +494,11 @@ it needs and draws what comes back.
   it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
   checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
   it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
-  the review, and stops a check that is still running. If the grade was already saved, a notice says
-  what it was and when the question comes back, and no other review in that class asks it again.
+  the review, and stops what Claude is still doing for it: checking an answer or writing the next
+  question. If the grade was already saved, a notice says what it was and when the question comes
+  back, and no other review in that class asks it again. While the first questions are being written,
+  Stop writing goes back to the start of Review. If that stop is refused, the writing is shown again
+  with its Stop writing, and a notice says so.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
   item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and

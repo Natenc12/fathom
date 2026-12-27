@@ -55,7 +55,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { addingLine, busy, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
+import { addingLine, busy, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview, writingAgain } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
@@ -142,6 +142,7 @@ export type Request =
 	| { call: "thumbnails"; className: string; file: string; pages: number[]; documentId?: string }
 	| { call: "copy"; text: string; reply: number }
 	| { call: "drawPage"; className: string; passageId: string; page: number }
+	| { call: "readTurned"; className: string; passageId: string; fileId: string; page: number }
 	| { call: "openInPreview"; className: string; passageId: string; page: number }
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
@@ -210,6 +211,7 @@ export type Message =
 	| { kind: "stepPage"; by: 1 | -1 }
 	| { kind: "goToPage"; page: number }
 	| { kind: "drew"; className: string; passageId: string; page: number; view: PictureView }
+	| { kind: "turnedText"; className: string; passageId: string; page: number; view: PageView }
 	| { kind: "copyQuote" }
 	| { kind: "preview" }
 	| { kind: "previewed"; className: string; passageId: string; page: number; view: DoneView }
@@ -494,7 +496,7 @@ export interface Workspace {
 	queue: readonly Batch[];
 	imported: readonly Importing[];
 	addedFrom: ({ batch: number } & RefusalInChat) | undefined;
-	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
+	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; texts: Readonly<Record<number, PageView>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	namesSent: string[];
@@ -527,7 +529,7 @@ export interface Workspace {
 	announcedNotice: number | undefined;
 }
 
-export type StopRequest = Extract<Request, { call: "stopAsk" | "stopCheck" | "stopCheckAnswer" | "stopImport" | "stopAddReview" }>;
+export type StopRequest = Extract<Request, { call: "stopAsk" | "stopReview" | "stopCheckAnswer" | "stopImport" | "stopAddReview" }>;
 
 export interface Step {
 	workspace: Workspace;
@@ -1487,11 +1489,12 @@ function nextImport(step: Step): Step {
 }
 
 function notingWaiting(before: Workspace, step: Step): Step {
-	const { queue } = step.workspace;
+	const { queue, importing } = step.workspace;
 	if (queue === before.queue || (queue.length === 0 && before.queue.length === 0)) {
 		return step;
 	}
-	const waiting = queue.map(({ className, paths }) => ({ className, paths }));
+	const beginning = importing !== undefined && before.queue.some((each) => each.batch === importing.batch) ? [importing] : [];
+	const waiting = [...beginning, ...queue].map(({ className, paths }) => ({ className, paths }));
 	return { ...step, requests: [{ call: "noteWaiting", waiting }, ...(step.requests ?? [])] };
 }
 
@@ -1764,9 +1767,33 @@ export function aimedFiles(now: Workspace, className: string): ShownFile[] {
 	return filesOf(now, className).filter((file) => wanted.includes(file.id));
 }
 
-export function mapOf(now: Workspace, className: string): { files: MapFile[]; links: MapLink[] } | undefined {
+interface CourseMap {
+	files: MapFile[];
+	links: MapLink[];
+}
+
+const lastTrimmed = new WeakMap<MapFile[], { gone: string; map: CourseMap }>();
+
+function mapWithout({ files, links }: CourseMap, gone: readonly string[]): CourseMap {
+	const left = files.filter((file) => file.documentId === undefined || !gone.includes(file.documentId));
+	if (left.length === files.length) {
+		return { files, links };
+	}
+	const key = gone.join("\u0000");
+	const last = lastTrimmed.get(files);
+	if (last?.gone === key) {
+		return last.map;
+	}
+	const topics = new Set(left.flatMap((file) => file.topics.map((topic) => topic.id)));
+	const map = { files: left, links: links.filter((link) => topics.has(link.from) && topics.has(link.to)) };
+	lastTrimmed.set(files, { gone: key, map });
+	return map;
+}
+
+export function mapOf(now: Workspace, className: string): CourseMap | undefined {
 	const view = now.maps[className]?.view;
-	return view?.shown === "map" ? { files: view.files, links: view.links } : undefined;
+	const gone = now.pending.flatMap(({ target }) => (target.kind === "file" && target.className === className ? [target.id] : []));
+	return view?.shown === "map" ? mapWithout(view, gone) : undefined;
 }
 
 export interface Placed {
@@ -1896,6 +1923,12 @@ function wantedThumbnails(now: Workspace, className: string, placed: Placed | un
 		.map((each) => each.page)
 		.filter((page) => now.thumbs[thumbKey(className, placed.file.filename, page, placed.file.documentId)] === undefined);
 	return pages.length === 0 ? [] : [{ call: "thumbnails", className, ...mapDocument(placed.file), pages }];
+}
+
+function withTopicPages(step: Step): Step {
+	const { workspace } = step;
+	const { chosen, tab } = workspace;
+	return chosen === undefined || tab !== "map" ? step : { ...step, requests: [...(step.requests ?? []), ...wantedThumbnails(workspace, chosen, chosenTopic(workspace, chosen))] };
 }
 
 function selectionAfterMap(now: Workspace, className: string, view: MapView): Workspace["topics"] {
@@ -2353,7 +2386,7 @@ function undone(now: Workspace, toast: Toast): Step {
 	const restored = { ...cleared, pending: now.pending.filter((held) => held.id !== toast.id || held.committing) };
 	const inside = target !== undefined && target.kind !== "class" ? restored.pending.find((held) => same(held.target, { kind: "class", name: owner(target) })) : undefined;
 	if (target === undefined || inside === undefined) {
-		return { workspace: restored };
+		return withTopicPages({ workspace: restored });
 	}
 	const label = target.kind === "file" ? apart(target.filename) : (toast.name ?? toast.text).replace("Deleted this", "This").replace("Deleted ", "");
 	return heldLonger(withNotices(restored, noticesOf(restored).map((each) => (each.id === inside.id ? saidBeside(each, `${label} comes back with it.`) : each))), (each) => each.id === inside.id);
@@ -2403,6 +2436,13 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 		const words = `Fathom could not stop adding to Review${awayFrom(now, request.className)}. Press Stop adding to Review to try again.`;
 		return toldIn({ ...now, review: { ...now.review, adding: { ...now.review.adding, [request.passageId]: { ...under, stopping: undefined, stopRefused: words } } } }, words);
 	}
+	if (request.call === "stopReview" && request.work === "start") {
+		const className = now.review.stopped.find((each) => each.stopping === request)?.className;
+		const place = className === undefined || (now.chosen === className && now.tab === "review") ? "" : ` in ${apart(className)}`;
+		const words = `Fathom could not stop writing questions${place}. Press Stop writing to try again.`;
+		const review = writingAgain(now.review, request, words);
+		return review === undefined ? { workspace: now } : toldIn({ ...now, review }, words);
+	}
 	const checking = [now.review.session, ...now.review.aside].find((each) => each?.phase === "checking" && each.stopping === request);
 	if (checking === undefined) {
 		return { workspace: now };
@@ -2414,7 +2454,7 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 }
 
 function refusedStops(now: Workspace): string[] {
-	const checks = [now.review.session, ...now.review.aside].filter((each) => each?.phase === "checking");
+	const checks = [now.review.session, ...now.review.aside].filter((each) => each?.phase === "checking" || each?.phase === "starting");
 	const tries = Object.values(now.worked).map((each) => each.attempt);
 	return [now.asking, unfinished(now) ? now : undefined, ...checks, ...tries, ...Object.values(now.review.adding)].flatMap((work) => (work?.stopping === undefined ? (work?.stopRefused ?? []) : []));
 }
@@ -2626,6 +2666,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 			overviews: named(review.overviews),
 			session: review.session?.className === className ? undefined : review.session,
 			aside: review.aside.filter((each) => each.className !== className),
+			stopped: review.stopped.filter((each) => each.className !== className),
 		},
 		importing: now.importing?.className === className ? undefined : now.importing,
 		queue: now.queue.filter((each) => each.className !== className),
@@ -2664,8 +2705,10 @@ function without(now: Workspace, target: Target): Workspace {
 	}
 	if (target.kind === "file") {
 		const left = withoutPages(now, target.className, target.filename, target.id);
+		const map = now.maps[target.className];
 		return {
 			...left,
+			maps: map?.view?.shown === "map" ? { ...now.maps, [target.className]: { ...map, view: { ...map.view, ...mapWithout(map.view, [target.id]) } } } : now.maps,
 			classes:
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
@@ -3368,7 +3411,7 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const now = sidebarRenameClosed(before);
 	const kept = now.peeks[peekKey(className, citation.passageId)];
 	const source = reply === -1 && kept?.picture === null ? undefined : kept;
-	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], opened: undefined };
+	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], texts: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
 		requests: lookupFor(reading),
@@ -3382,11 +3425,16 @@ function lookupFor({ className, citation, source }: NonNullable<Workspace["readi
 }
 
 function drawing(now: Workspace, reading: NonNullable<Workspace["reading"]>): Step {
-	const { className, citation, page, source, drawn } = reading;
-	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined || reading.drawing.includes(page)) {
+	const { className, citation, page, source, drawn, texts } = reading;
+	if (source?.shown !== "source" || page === source.pageOrSlide) {
 		return { workspace: { ...now, reading } };
 	}
-	return { workspace: { ...now, reading: { ...reading, drawing: [...reading.drawing, page] } }, requests: [{ call: "drawPage", className, passageId: citation.passageId, page }] };
+	const at = { className, passageId: citation.passageId, page };
+	const words: Request[] = source.documentId === undefined || texts[page] !== undefined ? [] : [{ call: "readTurned", ...at, fileId: source.documentId }];
+	if (drawn[page] !== undefined || reading.drawing.includes(page)) {
+		return { workspace: { ...now, reading }, requests: words };
+	}
+	return { workspace: { ...now, reading: { ...reading, drawing: [...reading.drawing, page] } }, requests: [...words, { call: "drawPage", ...at }] };
 }
 
 function turnedTo(now: Workspace, wanted: (from: number) => number): Step {
@@ -3953,6 +4001,16 @@ function stepFor(now: Workspace, message: Message): Step {
 			const drawn = { ...reading.drawn, [message.page]: view.shown === "picture" ? view.picture : view.message };
 			return { workspace: { ...now, reading: { ...reading, drawn, drawing } } };
 		}
+		case "turnedText": {
+			const { reading } = now;
+			const { view } = message;
+			if (view.shown === "stopped") {
+				return { workspace: { ...now, trouble: view.message } };
+			}
+			return reading?.className === message.className && reading.citation.passageId === message.passageId
+				? { workspace: { ...now, reading: { ...reading, texts: { ...reading.texts, [message.page]: view } } } }
+				: { workspace: now };
+		}
 		case "copyQuote": {
 			const { reading } = now;
 			return reading?.source?.shown === "source" ? { workspace: now, requests: [{ call: "copy", text: citedWords(reading.source.marked), reply: -1 }] } : { workspace: now };
@@ -4441,10 +4499,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const rest = { ...now, pending: now.pending.filter((each) => each !== held) };
 			if (message.view.shown === "stopped") {
-				return { workspace: { ...rest, trouble: message.view.message } };
+				return withTopicPages({ workspace: { ...rest, trouble: message.view.message } });
 			}
 			if (message.view.shown === "problem") {
-				return toasted(rest, message.view.message);
+				return withTopicPages(toasted(rest, message.view.message));
 			}
 			const gone = without(rest, held.target);
 			if (held.target.kind === "chat") {
@@ -4674,6 +4732,9 @@ function reviewWords(before: Workspace, message: ReviewMessage, now: Workspace):
 	if (session.phase === "graded" && session.graded !== undefined) {
 		const { graded } = session;
 		return `${gradeLine(graded).replace(" \u00b7 ", ", ")}. Your notes say: \u201c${graded.quote}\u201d From ${graded.file}, ${where({ ...graded, number: 0 })}.`;
+	}
+	if (session.again === true) {
+		return session.message;
 	}
 	if (session.phase === "done") {
 		const bannerSaysWhy = session.message !== noMoreLine && (saysSignedOut(now) || session.message === now.trouble);

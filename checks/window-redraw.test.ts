@@ -475,7 +475,7 @@ test("Files, Map and Review come back where they were left, while Where this sit
 		await goTab(page, "Map");
 		await page.evaluate(`${q(pageScroll)}.scrollTop = 1e6`);
 		await goTab(page, "Ask");
-		await page.click(q('.replies > li:last-child [aria-label="Where this sits"]'));
+		await page.click(q('.replies > li:last-child [aria-label="Where this sits on the Map"]'));
 		assert.equal(await page.evaluate<boolean>(`(() => { const [row, list] = [${q(".topic-row[aria-current]")}, ${q(pageScroll)}].map((each) => each.getBoundingClientRect()); return row.top >= list.top && row.bottom <= list.bottom; })()`), true, "the answer's topic is in view, not the place the Map was left at");
 
 		await goTab(page, "Ask");
@@ -990,7 +990,7 @@ test("Guide me: after an answer, a choice, a hint, a try that fails, Stop guidin
 			tutor.guide = (className, question, move, turns) => new Promise((done) => { window.__reply = () => done(window.__fails ? { shown: "problem", message: "Claude is busy." } : hint(className, turns.length + 1)); });
 		})()`);
 		await openChat(page, 2);
-		const appearsLastAndMovesTheButtonsAfterIt = q("[aria-label='Where this sits']");
+		const appearsLastAndMovesTheButtonsAfterIt = q("[aria-label='Where this sits on the Map']");
 		await page.waitFor(appearsLastAndMovesTheButtonsAfterIt);
 
 		await step(() => page.click(q("[aria-label='Guide me through this']")));
@@ -2054,10 +2054,10 @@ test("coming back to a half-typed answer to a worked example (issue 872), or to 
 	);
 });
 
-test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
+test("Stop checking puts the cursor back in the answer with its words, and Stop writing puts it on Start review", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
-		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopCheck = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
+		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopReview = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
 		await page.click(byText(".q-card .big-button", "Check"));
 		await page.waitFor(byText(".q-card .quiet-button", "Stop checking"));
 		await page.key("Tab", "Tab", 9);
@@ -2070,11 +2070,30 @@ test("Stop checking puts the cursor back in the answer with its words", { skip }
 		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
 		await page.type(" and more");
 		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
+
+		await page.evaluate("tutor.startReview = () => new Promise(() => undefined)");
+		await page.click(q('[aria-label="End review"]'));
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(q(".stop-writing"));
+		const comesIn = (selector: string): Promise<unknown> => page.evaluate(`(({ animationName, animationDelay }) => [animationName, parseFloat(animationDelay) > 0])(getComputedStyle(${q(selector)}))`);
+		assert.deepEqual(await comesIn(".q-actions"), await comesIn(".waiting"), "Stop writing comes in with its words");
+		assert.deepEqual(await comesIn(".q-actions"), ["fade", true]);
+		await page.click(q(".stop-writing"));
+		await page.waitFor(cursorOn(byText(".review-screen .big-button", "Start review")));
+
+		await page.evaluate("tutor.stopReview = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); })");
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(q(".stop-writing"));
+		await page.click(q(".stop-writing"));
+		await page.waitFor(cursorOn(byText(".review-screen .big-button", "Start review")));
+		await page.evaluate("__refuse()");
+		await page.waitFor(cursorOn(q(".stop-writing")));
+		assert.equal(await page.evaluate(`${q(".toast-text")}.textContent`), "Fathom could not stop writing questions. Press Stop writing to try again.");
 	}),
 );
 
 test("a Stop that is refused comes back with a word, for an answer, a check, a question for Review and adding files, and the cursor is never lost", { skip }, async (t: TestContext) => {
-	const refuses = "for (const each of ['stopAsk', 'stopCheck', 'stopCheckAnswer', 'stopAddReview', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
+	const refuses = "for (const each of ['stopAsk', 'stopReview', 'stopCheckAnswer', 'stopAddReview', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
 	const refusedStop = async (page: WindowPage, stop: string, cursor: string): Promise<void> => {
 		await page.evaluate(refuses);
 		await page.waitFor(stop);
@@ -2602,7 +2621,7 @@ test("while a guide runs the mode menu says by keyboard why it is locked, and St
 		await openChat(page, 2);
 		await page.evaluate(`${guideMeThrough}.click()`);
 		await page.waitFor(onStep(1));
-		assert.deepEqual(await page.evaluate(`[${button}.textContent, ${button}.getAttribute("aria-label")]`), ["Guide me", "Guide me, locked while you are being guided"]);
+		assert.deepEqual(await page.evaluate(`[${button}.textContent, ${button}.getAttribute("aria-label")]`), ["Guide me", "Mode: Guide me, locked while you are being guided"]);
 
 		await page.click(button);
 		await page.waitFor(menu);
@@ -2624,7 +2643,7 @@ test("while a guide runs the mode menu says by keyboard why it is locked, and St
 		assert.equal(await page.evaluate<string>("document.activeElement.textContent"), "Stop guidingThe mode is locked while you are being guided");
 		await enter();
 		await page.waitFor(`${q(".guide-card")} === null`);
-		assert.deepEqual(await page.evaluate(`({ menu: ${menu} !== null, mode: ${button}.textContent, locked: ${button}.hasAttribute("aria-label"), cursor: ${cursorOn(questionBox)} })`), { menu: false, mode: "Answer now", locked: false, cursor: true });
+		assert.deepEqual(await page.evaluate(`({ menu: ${menu} !== null, mode: ${button}.textContent, locked: ${button}.getAttribute("aria-label").includes("locked"), cursor: ${cursorOn(questionBox)} })`), { menu: false, mode: "Answer now", locked: false, cursor: true });
 	}),
 );
 
@@ -2763,7 +2782,7 @@ test("the cursor stays near what was done from the keyboard: a renamed row, the 
 		await undo();
 		await page.waitFor(cursorWithin(".class-row", "Cell Biology"));
 
-		const sits = q("[aria-label='Where this sits']");
+		const sits = q("[aria-label='Where this sits on the Map']");
 		await page.waitFor(sits);
 		await page.evaluate(`${sits}.focus()`);
 		await enter();
@@ -4038,7 +4057,7 @@ test("source reader: each press on Next turns one more slide and leaves the arro
 		async (page) => {
 			await openChat(page, 1);
 			const cite = q(".replies > li .cite");
-			const next = q(".pager button[aria-label='Next slide']");
+			const next = q(".source-head button[aria-label='Next slide']");
 			const arrow = `(() => { const r = ${next}.getBoundingClientRect(); return { left: r.left, top: r.top, focused: document.activeElement === ${next}, note: ${q(".source-body")}.innerText.includes('carries no mark') }; })()`;
 			for (const scrolled of ["just to the arrows", "to its end"]) {
 				await page.waitFor(settledUnderPointer(cite));
@@ -4051,7 +4070,7 @@ test("source reader: each press on Next turns one more slide and leaves the arro
 				assert.equal(before.note, true, "the cited slide says why its picture carries no mark");
 				for (const slide of [3, 4]) {
 					await page.pressAt(x, y);
-					await page.waitFor(`document.querySelector('.pager .counter').textContent === '${String(slide)} / 5' && ${q(".source-body .page-picture img")} !== null`);
+					await page.waitFor(`document.querySelector('#beside-page').textContent === 'Slide ${String(slide)} of 5' && ${q(".source-body .page-picture img")} !== null`);
 					assert.deepEqual(await page.evaluate(arrow), { ...before, focused: true, note: false }, `panel scrolled ${scrolled}: on slide ${String(slide)} the arrow is where it was, with the cursor on it, and the line about the cited slide's picture is not shown`);
 				}
 				await page.key("Escape", "Escape", 27);
@@ -5158,6 +5177,40 @@ const focusedInTree = async (page: WindowPage): Promise<{ role: unknown; name: u
 	const found = nodes.findLast((each) => each.properties?.some(({ name, value }) => name === "focused" && value.value === true));
 	return found && { role: found.role?.value, name: found.name?.value, description: found.description?.value };
 };
+
+test("screen reader: in Chrome's accessibility tree the mode button, Where this sits on the Map, a topic, and the button a source or a file opens on say what they are", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&pictures=1", async (page) => {
+		const focus = async (selector: string): Promise<string[]> => {
+			await page.evaluate(`${selector}.focus()`);
+			return heard();
+		};
+		const heard = async (): Promise<string[]> => {
+			const { name, description } = (await focusedInTree(page)) ?? assert.fail("the cursor is on nothing");
+			return [name, description].map((each) => (typeof each === "string" ? each : ""));
+		};
+		await openChat(page, 1);
+		assert.deepEqual(await focus(q(".mode-button")), ["Mode: Answer now", ""]);
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor("document.querySelector('.page-picture img') !== null");
+		const [close, about = ""] = await heard();
+		assert.equal(close, "Close source");
+		assert.match(about, /^hydrology-week-\d+\.\w+ (Page|Slide) \d+ of \d+$/);
+		await page.key("Escape", "Escape", 27);
+		const sits = q('[aria-label="Where this sits on the Map"]');
+		await page.waitFor(sits);
+		assert.deepEqual(await focus(sits), ["Where this sits on the Map", ""]);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(q(".topic-row"));
+		const [topic = ""] = await focus(q(".topic-row"));
+		assert.match(topic, /, (page|slide)s? \d+(\u2013\d+)?, (asked about|not asked yet)(, linked to another file)?$/);
+		await openFiles(page);
+		await page.click(q(".file-card"));
+		await page.waitFor(q(".source-panel .source-body"));
+		assert.deepEqual(await heard(), ["Close file", "hydrology-week-01.pdf Page 1 of 12"]);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor("document.querySelector('.source-panel') === null");
+	}),
+);
 
 test("screen reader: in Chrome's accessibility tree the cursor lands in a box that carries the question, and the result, the end, a step and a notice are each said once", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
