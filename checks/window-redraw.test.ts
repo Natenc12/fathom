@@ -4339,6 +4339,26 @@ async function scrollsDown(t: TestContext, page: WindowPage, area: string, spare
 	}
 }
 
+test("a source's number pressed again after turning pages puts its page back in the page box, whose number was typed over before", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		const box = q(".source-panel [name=page]");
+		const cite = q(".replies > li .cite");
+		await openChat(page, 3);
+		await page.click(cite);
+		await page.waitFor(`${q(".page-picture")} !== null && ${sidebarsRest}`);
+		const cited = Number(await page.evaluate<string>(`${box}.value`));
+		await page.click(box);
+		await page.type("7");
+		for (const by of [1, 2]) {
+			await page.click(q(".source-panel [aria-label='Next page']"));
+			await page.waitFor(`${box}.value === ${JSON.stringify(String(cited + by))}`);
+		}
+		await page.click(cite);
+		await page.waitFor(`${q("#beside-page")}.textContent.includes(${JSON.stringify(` ${String(cited)} of`)})`);
+		assert.equal(await page.evaluate(`${box}.value`), String(cited));
+	}),
+);
+
 test("page keys and scrolling work together in the file and source readers: after a click on the page, and after a page arrow goes off under the cursor, where Enter does not turn back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		const area = q(".source-panel .source-scroll");
@@ -5463,6 +5483,23 @@ test("screen reader: in Chrome's accessibility tree the mode button, Where this 
 		await page.click(q(".file-card"));
 		await page.waitFor(q(".source-panel .source-body"));
 		assert.deepEqual(await heard(), ["Close file", "hydrology-week-01.pdf Page 1 of 12"]);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor("document.querySelector('.source-panel') === null");
+	}),
+);
+
+test("a citation opened with Return keeps the cursor on Close source when its page comes, so the next Return closes it and turns no page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&pictures=1", async (page) => {
+		await page.evaluate("(() => { const { openSource, peekSource } = tutor; const held = new Promise((come) => { window.pageComes = come; }); tutor.openSource = async (...given) => { await held; return openSource(...given); }; tutor.peekSource = async (...given) => { await held; return peekSource(...given); }; })()");
+		await openChat(page, 1);
+		await page.evaluate(`${q(".replies > li .cite")}.focus()`);
+		await press(page, "Enter", "Enter", "\r");
+		const close = q(".source-panel [aria-label='Close source']");
+		await page.waitFor(`${close} !== null && ${cursorOn(close)}`);
+		assert.equal(await page.evaluate(`${q(".source-panel [aria-label^='Previous']")} === null`), true, "the page has not come yet");
+		await page.evaluate("window.pageComes()");
+		await page.waitFor("document.querySelector('.page-picture img') !== null");
+		assert.equal(await page.evaluate(cursorOn(close)), true, `the cursor is on ${await cursorWords(page)}`);
 		await press(page, "Enter", "Enter", "\r");
 		await page.waitFor("document.querySelector('.source-panel') === null");
 	}),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { apart, blocksOf, direction, inPieces } from "./prose.ts";
+import { apart, blocksOf, direction, inPieces, quoteParts } from "./prose.ts";
 import type { Block } from "./prose.ts";
 
 type Drawn = string | { code: string } | { bullets: Drawn[][] } | { numbered: [number, ...Drawn[]][] };
@@ -204,4 +204,26 @@ test("the script with more words gives a text its direction, however long the wo
 test("a name kept apart comes back as a piece of its own, with its direction and without the marks", () => {
 	assert.deepEqual(inPieces(`Ask ${apart("מים")}: “${apart("pH הוא מדד")}”`), ["Ask ", { name: "מים", dir: "rtl" }, ": “", { name: "pH הוא מדד", dir: "rtl" }, "”"]);
 	assert.deepEqual(inPieces("Ask Hydrology"), ["Ask Hydrology"]);
+});
+
+test("the cited words keep a slide's own lines, and a page's title and list items, while lines a page only wrapped are joined", () => {
+	const slide = "Osmosis\nWater moves\tto a low water potential.\n\nA plant cell becomes plasmolysed";
+	assert.deepEqual(quoteParts(slide, "slide"), ["Osmosis", "Water moves to a low water potential.", "A plant cell becomes plasmolysed"]);
+	const page = "Active transport\nActive transport moves solutes against their gradient and needs\nATP. The pump moves three sodium ions out for each ATP used, and\ntwo in.\n1. Name the ions that the sodium-potassium pump moves out of a cell\n2. Name the ions it moves in";
+	assert.deepEqual(quoteParts(page, "page"), [
+		"Active transport",
+		"Active transport moves solutes against their gradient and needs ATP. The pump moves three sodium ions out for each ATP used, and two in.",
+		"1. Name the ions that the sodium-potassium pump moves out of a cell",
+		"2. Name the ions it moves in",
+	]);
+	assert.deepEqual(quoteParts("Sodium,\npotassium,\ncalcium", "slide"), ["Sodium,", "potassium,", "calcium"]);
+	assert.deepEqual(quoteParts("The river never ran dry,\nbecause groundwater fed it.\nShow the record.", "notes"), ["The river never ran dry, because groundwater fed it.", "Show the record."]);
+	const columns = "Department of Physiology, University of Edrin, 12 Harbour Street, Edrin, and the Varrow Institute\nActive transport needs energy,\nusually supplied by the hy\u2010\ndrolysis of ATP. The best\nknown example is the pump in\nthe membrane of the cell.";
+	assert.equal(quoteParts(columns, "page").length, 1);
+	assert.deepEqual(quoteParts("the cell and\nin. This keeps the inside of the cell negative and ready to fire again.\n\nThe pump", "page"), ["the cell and in. This keeps the inside of the cell negative and ready to fire again.", "The pump"]);
+	assert.deepEqual(quoteParts("Types\n\u2022Diffusion needs no energy\n\uf0b7 Active transport does", "page"), ["Types", "\u2022Diffusion needs no energy", "\uf0b7 Active transport does"]);
+	for (const list of [["Ions", "\u2022 Sodium,", "\u2022 potassium,", "\u2022 calcium"], ["Which organelle makes ATP in cells?", "A. Nucleus", "B. Mitochondrion", "C. Ribosome"], ["Question 4", "a) Name the ions that move out", "b) Name the ions that move in"]]) {
+		assert.deepEqual(quoteParts(list.join("\n"), "page"), list);
+	}
+	assert.deepEqual(quoteParts(" \n", "page"), []);
 });
