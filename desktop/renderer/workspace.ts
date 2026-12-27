@@ -541,6 +541,7 @@ export interface Workspace {
 	lists: Readonly<Record<string, Listing>>;
 	maps: Readonly<Record<string, Mapping>>;
 	topics: Readonly<Record<string, string>>;
+	mapStart: string | undefined;
 	topicShut: Readonly<Record<string, boolean>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
@@ -644,6 +645,7 @@ export const opening: Workspace = {
 	lists: {},
 	maps: {},
 	topics: {},
+	mapStart: undefined,
 	topicShut: {},
 	thumbs: {},
 	ticket: 0,
@@ -1573,7 +1575,7 @@ function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean,
 	const gone = kept.files.filter((name) => !filesOf(now, kept.className).some((file) => file.filename === name));
 	return [
 		kept.mode === "practice"
-			? `Fathom closed before this practice problem was ready. ${hasFiles ? "Press" : "Once this class has a file, press"} ${inBox ? "Practice problem" : "Ask again"} to ask for it again.`
+			? `${kept.notYet === true ? `Nothing for this practice problem was found in the files that were in ${apart(kept.className)} when you asked.` : "Fathom closed before this practice problem was ready."} ${hasFiles ? "Press" : "Once this class has a file, press"} ${inBox ? "Practice problem" : "Ask again"} to ask for it again.`
 			: `${kept.stopped === true ? "You stopped this question." : kept.notYet === true ? `This was not found in the files that were in ${apart(kept.className)} when you asked.` : "Fathom closed before this was answered."} ${!inBox ? (hasFiles ? "Press Ask again to send it." : "Once this class has a file, press Ask again to send it.") : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
 		kept.mode === "guide" ? "Guide me starts again from the first step." : "",
 		kept.chatGone === true ? "The chat it was asked in could not be opened, so this is a new one." : "",
@@ -1782,12 +1784,12 @@ function beingWritten({ asking }: Workspace): string | undefined {
 
 function underWay(now: Workspace): Sent[] {
 	const checks = Object.entries(now.worked).flatMap(([key, { attempt }]): Sent[] => (attempt !== undefined && attempt.view === undefined ? [{ what: "check", key }] : []));
-	const reviews = [now.review.session, ...now.review.aside].flatMap((session): Sent[] => {
+	const reviews = [now.review.session, ...now.review.aside, ...now.review.stopped].flatMap((session): Sent[] => {
 		if (session === undefined) {
 			return [];
 		}
 		const works = [...(busy(session) ? [session.phase] : []), ...(session.fetching || session.phase === "writing" ? ["fetching"] : [])];
-		return works.map((work) => ({ what: "review", key: `${String(session.ticket)} ${work}` }));
+		return works.map((work) => ({ what: "review", key: workKey(session, work) }));
 	});
 	const kept = Object.keys(now.review.adding).map((key): Sent => ({ what: "review", key: `add ${key}` }));
 	return [...checks, ...reviews, ...kept, ...(now.asking === undefined ? [] : [{ what: "question", key: "" } as const]), ...(unfinished(now) ? [{ what: "files", key: String(now.importing?.batch) } as const] : [])];
@@ -1804,6 +1806,10 @@ function inOrderSent(before: Workspace, step: Step): Step {
 	return same ? step : { ...step, workspace: { ...now, sentToClaude } };
 }
 
+function workKey({ ticket }: ReviewSession, work: string): string {
+	return `${String(ticket)} ${work}`;
+}
+
 function sentBefore(now: Workspace, own: Sent["what"]): string | undefined {
 	const at = now.sentToClaude.findIndex(({ what }) => what === own);
 	const first = now.sentToClaude.slice(0, at === -1 ? undefined : at).find(({ what }) => what === "check" || what === "review");
@@ -1817,13 +1823,24 @@ export function filesWaitFor(now: Workspace): string | undefined {
 	return beingWritten(now) ?? sentBefore(now, "files");
 }
 
-export function reviewWaitsFor(now: Workspace): string | undefined {
-	const written = beingWritten(now) ?? sentBefore(now, "review");
+export function reviewWaitsFor(now: Workspace, session: ReviewSession): string | undefined {
+	const own = workKey(session, busy(session) ? session.phase : "fetching");
+	const at = now.sentToClaude.findIndex(({ key }) => key === own);
+	const first = now.sentToClaude.slice(0, Math.max(at, 0)).find(({ what }) => what === "check" || what === "review");
+	const written = beingWritten(now) ?? (first === undefined ? undefined : first.what === "check" ? "a check" : reviewWork(now, session, first.key));
 	return written === undefined ? undefined : `${written} to finish`;
 }
 
-export function reviewLine(now: Workspace, writing: string): string {
-	const waits = reviewWaitsFor(now);
+function reviewWork(now: Workspace, { ticket, className }: ReviewSession, key: string): string | undefined {
+	if (key.startsWith("add ")) {
+		return "adding to Review";
+	}
+	const other = [now.review.session, ...now.review.aside, ...now.review.stopped].find((each) => each !== undefined && key.startsWith(workKey(each, "")));
+	return other === undefined || other.ticket === ticket ? undefined : other.className === className ? "another review" : `the review in ${apart(other.className)}`;
+}
+
+export function reviewLine(now: Workspace, session: ReviewSession, writing: string): string {
+	const waits = reviewWaitsFor(now, session);
 	return waits === undefined ? writing : `Waiting for ${waits}\u2026`;
 }
 
@@ -2553,7 +2570,7 @@ function topicAt(now: Workspace, className: string, citation: Citation): Placed 
 
 export function chosenTopic(now: Workspace, className: string): Placed | undefined {
 	const all = topicsOf(now, className);
-	return topicNamed(now, className, now.topics[className]) ?? all.find((each) => each.topic.questions > 0) ?? all[0];
+	return topicNamed(now, className, now.topics[className]) ?? topicNamed(now, className, now.mapStart) ?? all.find((each) => each.topic.questions > 0) ?? all[0];
 }
 
 export type Beside = "source" | "file" | "topic";
@@ -2654,13 +2671,21 @@ function withTopicPages(step: Step): Step {
 }
 
 function selectionAfterMap(now: Workspace, className: string, view: MapView): Workspace["topics"] {
-	const selected = topicNamed(now, className, now.topics[className]);
-	if (view.shown !== "map" || selected?.file.documentId === undefined) {
-		return now.topics;
+	const id = idAfterMap(now, className, now.topics[className], view);
+	return id === undefined || id === now.topics[className] ? now.topics : { ...now.topics, [className]: id };
+}
+
+function idAfterMap(now: Workspace, className: string, id: string | undefined, view: MapView): string | undefined {
+	const was = topicNamed(now, className, id);
+	if (view.shown !== "map" || was?.file.documentId === undefined) {
+		return id;
 	}
-	const file = view.files.find((each) => each.documentId === selected.file.documentId);
-	const topic = file?.topics.find((each) => each.firstPage === selected.topic.firstPage && each.lastPage === selected.topic.lastPage);
-	return topic === undefined || topic.id === selected.topic.id ? now.topics : { ...now.topics, [className]: topic.id };
+	const file = view.files.find((each) => each.documentId === was.file.documentId);
+	return file?.topics.find((each) => each.firstPage === was.topic.firstPage && each.lastPage === was.topic.lastPage)?.id ?? id;
+}
+
+function mapStarted(now: Workspace, className: string): Workspace {
+	return now.tab === "map" && now.chosen === className ? { ...now, mapStart: chosenTopic(now, className)?.topic.id } : now;
 }
 
 function mapping(now: Workspace, className: string): Step {
@@ -3271,9 +3296,10 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 		return toldIn({ ...now, review: { ...now.review, adding: { ...now.review.adding, [request.passageId]: { ...under, stopping: undefined, stopRefused: words } } } }, words);
 	}
 	if (request.call === "stopReview" && request.work === "start") {
-		const className = now.review.stopped.find((each) => each.stopping === request)?.className;
+		const stopped = now.review.stopped.find((each) => each.stopping === request);
+		const className = stopped?.className;
 		const place = className === undefined || (now.chosen === className && now.tab === "review") ? "" : ` in ${apart(className)}`;
-		const words = `Fathom could not stop ${reviewWaitsFor(now) === undefined ? `writing questions${place}. Press Stop writing to try again.` : `the review${place}. Try again.`}`;
+		const words = `Fathom could not stop ${stopped === undefined || reviewWaitsFor(now, stopped) === undefined ? `writing questions${place}. Press Stop writing to try again.` : `the review${place}. Try again.`}`;
 		const review = writingAgain(now.review, request, words);
 		return review === undefined ? { workspace: now } : toldIn({ ...now, review }, words);
 	}
@@ -4638,8 +4664,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (message.tab !== "map") {
 				return { workspace: moved };
 			}
-			const reloaded = mapping(moved, chosen);
-			return { workspace: reloaded.workspace, requests: [...(reloaded.requests ?? []), ...wantedThumbnails(moved, chosen, chosenTopic(moved, chosen))] };
+			const started = mapStarted(now.tab === "map" ? moved : { ...moved, mapStart: undefined }, chosen);
+			const reloaded = mapping(started, chosen);
+			return { workspace: reloaded.workspace, requests: [...(reloaded.requests ?? []), ...wantedThumbnails(started, chosen, chosenTopic(started, chosen))] };
 		}
 		case "reviewTab": {
 			const into = picked(now, message.className);
@@ -5396,7 +5423,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (view.shown !== "map" && now.maps[className].view?.shown === "map") {
 				return troubled(now, view);
 			}
-			const loaded = { ...now, topics: selectionAfterMap(now, className, view), maps: { ...now.maps, [className]: { newest: ticket, view } } };
+			const loaded = mapStarted({ ...now, topics: selectionAfterMap(now, className, view), mapStart: idAfterMap(now, className, now.mapStart, view), maps: { ...now.maps, [className]: { newest: ticket, view } } }, className);
 			return { workspace: loaded, requests: loaded.tab === "map" && loaded.chosen === className ? wantedThumbnails(loaded, className, chosenTopic(loaded, className)) : [] };
 		}
 		case "thumbed": {

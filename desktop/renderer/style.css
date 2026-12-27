@@ -4378,6 +4378,10 @@ mark {
 	min-height: 0;
 }
 
+.map-screen .scroll {
+	overflow-anchor: none;
+}
+
 .outline {
 	display: flex;
 	flex-direction: column;

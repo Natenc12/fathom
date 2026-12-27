@@ -5,7 +5,7 @@ import type { CheckView, ClassesView, ConversationSummary, ConversationsView, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, withWords } from "./workspace.ts";
+import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, openBeside, withWords } from "./workspace.ts";
 import { followed } from "./words.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
@@ -1850,6 +1850,60 @@ test("what waits for Claude: the next question, sent once the first is answered,
 	const answered = run(checked, { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: { ...given.grounded, citations: [] } } }, { kind: "sendNext" }).workspace;
 	assert.equal(answered.asking?.question, "And in summer?");
 	assert.equal(waitingLine(answered), "Waiting for a check to finish\u2026");
+});
+
+test("the Map read again while files go in keeps the topic it showed first, with none chosen, and opening the Map anew starts from the first one asked about", () => {
+	const map = given.hydrologyMap;
+	const [first, second] = map.shown === "map" ? map.files.map((file, at) => ({ ...file, documentId: `d-${String(at)}` })) : [];
+	assert.ok(map.shown === "map" && first !== undefined && second !== undefined);
+	const drawn = (now: Workspace, ...files: (typeof map.files)[number][]): Workspace => run(now, { kind: "mapped", className: given.hydrology, ticket: now.maps[given.hydrology]?.newest ?? 0, view: { ...map, files, links: [] } }).workspace;
+	const title = (now: Workspace): string | undefined => chosenTopic(now, given.hydrology)?.topic.title;
+	const toMap: Message = { kind: "tab", tab: "map" };
+	const before = drawn(run(inHydrology, toMap).workspace, second);
+	const grown = drawn(run(before, toMap).workspace, first, second);
+	assert.equal(title(grown), title(before));
+	const renamed = { ...second, filename: "Renamed.pptx", topics: second.topics.map((topic) => ({ ...topic, id: `Renamed.pptx#${String(topic.firstPage)}` })) };
+	assert.equal(title(drawn(run(grown, toMap).workspace, first, renamed)), title(before));
+	assert.equal(openBeside({ ...grown, tight: true }), undefined, "a small window still opens no topic by itself");
+	const anew = run(grown, { kind: "tab", tab: "ask" }, toMap).workspace;
+	assert.notEqual(title(anew), title(before));
+	assert.equal(title(drawn(anew, first, second)), title(anew));
+});
+
+test("a review waits for whatever of Review was sent before it, in words that say which", () => {
+	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
+	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology } };
+	const add: Message = { kind: "review", message: { kind: "add", className: given.hydrology, passageId: "p-a1" } };
+	const check: Message = { kind: "check", reply: 0, answer: "3" };
+	const added: Message = { kind: "review", message: { kind: "added", passageId: "p-a1", view: { shown: "cancelled" } } };
+	const solved = afterAnswers(given.solvedExample);
+	const toReview: Message = { kind: "tab", tab: "review" };
+
+	const behindBoth = run(solved, add, check, toReview, begin).workspace;
+	assert.equal(waitingLine(behindBoth), "Waiting for adding to Review to finish\u2026");
+	assert.equal(texts(only(withClass(view(behindBoth), "stop-writing"))), "Cancel");
+	assert.equal(waitingLine(run(behindBoth, added).workspace), "Waiting for a check to finish\u2026");
+	assert.equal(waitingLine(run(solved, add, toReview, begin, added).workspace), "Writing questions from your pages\u2026");
+	assert.equal(waitingLine(run(solved, toReview, begin, add).workspace), "Writing questions from your pages\u2026");
+
+	const inTrade: Message = { kind: "review", message: { kind: "begin", className: "Medieval Trade" } };
+	const other = run(solved, toReview, begin, { kind: "reviewTab", className: "Medieval Trade" }, inTrade).workspace;
+	assert.equal(waitingLine(other), "Waiting for the review in Hydrology to finish\u2026");
+});
+
+test("a review whose stop is refused does not say that it waits for a check sent after it", () => {
+	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
+	const solved = afterAnswers(given.solvedExample);
+	const stopped = run(solved, { kind: "tab", tab: "review" }, { kind: "review", message: { kind: "begin", className: given.hydrology } }, { kind: "tab", tab: "ask" }, { kind: "check", reply: 0, answer: "3" }, { kind: "tab", tab: "review" }, { kind: "review", message: { kind: "end" } });
+	const request = stopped.requests.find((each) => each.call === "stopReview") ?? assert.fail();
+	const refused = run(stopped.workspace, { kind: "stopRefused", request }).workspace;
+	assert.equal(waitingLine(refused), "Writing questions from your pages\u2026");
+	assert.match(refused.toast?.text ?? "", /could not stop writing questions/);
+});
+
+test("a practice problem not found while files were being added says after a quit that nothing for it was found in the files that were in", () => {
+	const kept: KeptQuestion = { ...leftByQuit, mode: "practice", notYet: true };
+	assert.equal(leftWords(broughtBack(kept).workspace), "Nothing for this practice problem was found in the files that were in Hydrology when you asked. Press Practice problem to ask for it again.");
 });
 
 test("ask: a question sent while Review, a check or an adding to Review is under way says it waits for that until the tutor starts it, in each way of asking and from another class; files being added hold it up in none (issue 1039)", () => {

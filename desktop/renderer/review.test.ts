@@ -1098,11 +1098,12 @@ test("Start review in a second class starts it while the first class's questions
 	const there = toCellBiology(writing);
 	const begun = run(there, clicked(button(view(there), "Start review")));
 	assert.deepEqual(begun.requests, [{ call: "startReview", className: given.cellBiology, ticket: 2 }]);
-	assert.equal(texts(only(withClass(view(begun.workspace), "waiting"))), "Writing questions from your pages…");
+	assert.equal(texts(only(withClass(view(begun.workspace), "waiting"))), "Waiting for the review in Hydrology to finish…");
 	assert.deepEqual(run(begun.workspace, { kind: "review", message: { kind: "begin", className: given.cellBiology } }).requests, []);
 
 	const late = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 2, trouble: null } } });
 	assert.equal(late.workspace.review.session, begun.workspace.review.session);
+	assert.equal(texts(only(withClass(view(late.workspace), "waiting"))), "Writing questions from your pages…");
 	const asking = run(late.workspace, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.cellBiology, cards: [second], total: 1, trouble: null } } }).workspace;
 	assert.equal(asking.review.session?.className, given.cellBiology);
 	assert.equal(texts(only(nodes(view(asking), (each) => each.tag === "h3"))), second.question);

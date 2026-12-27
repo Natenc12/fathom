@@ -96,6 +96,33 @@ test("the Map's first visit shows its marked topic as soon as the topics arrive,
 	}),
 );
 
+test("a Map read again with files that come in above keeps the row the cursor is on, its place on screen and the topic beside it", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		await page.evaluate(`window.__from = 6; void (tutor.courseMap = ((drawn) => async (className) => {
+			const map = await drawn(className);
+			return { ...map, files: map.files.slice(window.__from), links: [] };
+		})(tutor.courseMap))`);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Map]"));
+		await page.waitFor(q(".topic-row"));
+		const place = "(() => { const row = document.activeElement; return { row: row.textContent, top: Math.round(row.getBoundingClientRect().top), marked: document.querySelector('.topic-row[aria-current]').textContent, beside: document.querySelector('.topic-panel h2').textContent }; })()";
+		const grown = async (from: number): Promise<void> => {
+			const files = await page.evaluate<number>("document.querySelectorAll('.outline-file').length");
+			await page.evaluate(`window.__from = ${String(from)}; ${q("[role=tab][aria-label=Map]")}.click()`);
+			await page.waitFor(`document.querySelectorAll('.outline-file').length > ${String(files)}`);
+			await page.tick();
+			await page.tick();
+		};
+		for (const [from, scrolled] of [[4, 0], [2, 700], [0, 1500]] as const) {
+			await page.evaluate(`${q(".map-screen .scroll")}.scrollTop = ${String(scrolled)}`);
+			await page.evaluate(`(() => { const top = ${q(".map-screen .scroll")}.getBoundingClientRect().top; [...document.querySelectorAll('.topic-row')].filter((row) => row.getBoundingClientRect().top > top + 100)[1].focus({ preventScroll: true }); })()`);
+			const before = await page.evaluate(place);
+			await grown(from);
+			assert.deepEqual(await page.evaluate(place), before, `with the list scrolled by ${String(scrolled)}`);
+		}
+	}),
+);
+
 const fadeHeight = 24;
 const atChatTop = (selector: string): string => `Math.abs(${q(selector)}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top - ${String(fadeHeight)}) < 1`;
 

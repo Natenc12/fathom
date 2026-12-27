@@ -1507,7 +1507,7 @@ function linkedTopics(now: Workspace, className: string, id: string): { out: { p
 
 function topicRow(file: MapFile, topic: MapTopic, selected: "data-return" | "aria-current" | undefined, linkMark: boolean): Node {
 	const done = topicProgress(topic);
-	return h(
+	return keyed(`topic-${String(topic.firstPage)}`, h(
 		"li",
 		{},
 		press(
@@ -1520,7 +1520,7 @@ function topicRow(file: MapFile, topic: MapTopic, selected: "data-return" | "ari
 			h("small", { class: "span" }, pagesOf(file, topic)),
 			h("span", { class: "mini-bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(done * 100))}%` })),
 		),
-	);
+	));
 }
 
 const ringSize = 72;
@@ -1734,12 +1734,12 @@ function mapScreen(now: Workspace, className: string): Node {
 						"ol",
 						{ class: "outline", "aria-label": "Course outline" },
 						...map.files.map((file) =>
-							h(
+							keyed(`outline-${file.documentId ?? file.filename}`, h(
 								"li",
 								{ class: "outline-file" },
 								h("div", { class: "outline-head" }, ring(fileProgress(file), 20), h("span", { class: `cover ${file.unit === "slide" ? "slides" : "pages"}`, "aria-hidden": "true" }, file.unit === "slide" ? "PPT" : "PDF"), h("span", { class: "file-text" }, h("span", { class: "name", ...headingAt(3), dir: direction(file.filename) }, file.filename), h("span", { class: "muted" }, `${String(file.topics.filter((topic) => topic.questions > 0).length)} of ${String(file.topics.length)} topics asked about`))),
 								h("ul", { class: "topics", "aria-label": `Topics in ${file.filename}` }, ...file.topics.map((topic) => topicRow(file, topic, topic.id === chosen ? selected : undefined, linked.has(topic.id)))),
-							),
+							)),
 						),
 					),
 			),
@@ -1843,7 +1843,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 			))
 		: false;
 	const actions = phase === "writing"
-		? h("div", { class: "q-actions" }, h("p", { class: "waiting", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, reviewLine(now, "Writing the next question…")))
+		? h("div", { class: "q-actions" }, h("p", { class: "waiting", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, reviewLine(now, session, "Writing the next question…")))
 		: graded_
 		? h(
 				"div",
@@ -1903,12 +1903,12 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 
 function sessionView(now: Workspace, session: ReviewSession): Node {
 	if (session.phase === "starting") {
-		const waits = reviewWaitsFor(now);
+		const waits = reviewWaitsFor(now, session);
 		const [label, ...mark]: [string, ...Child[]] = waits === undefined ? ["Stop writing", icon("stop", 14)] : ["Cancel"];
 		return h(
 			"div",
 			{ class: "review-session" },
-			h("p", { class: "waiting", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, h("span", {}, reviewLine(now, "Writing questions from your pages…"))),
+			h("p", { class: "waiting", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, h("span", {}, reviewLine(now, session, "Writing questions from your pages…"))),
 			keyed("stop-writing", h("div", { class: "q-actions", "data-enter": `stop-writing-${String(session.ticket)}`, "data-enter-delay": "200" }, press(label, { kind: "review", message: { kind: "end" } }, { class: "quiet-button stop-writing" }, ...mark, label))),
 		);
 	}

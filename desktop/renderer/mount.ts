@@ -1018,9 +1018,26 @@ function showInList(root: PageRoot, row: string | undefined, renamed: string | u
 	}
 }
 
+function topRowOfMap(root: PageRoot): (() => void) | undefined {
+	const list = root.querySelector(".map-screen .scroll");
+	const below = (row: PageElement): number => (row.getBoundingClientRect?.().top ?? 0) - (list?.getBoundingClientRect?.().top ?? 0);
+	const row = [...root.querySelectorAll(".topic-row")].find((each) => below(each) >= 0);
+	if (list === null || row === undefined) {
+		return undefined;
+	}
+	const was = below(row);
+	return () => {
+		const is = row.isConnected === true ? below(row) : was;
+		if (is !== was) {
+			list.scrollTop = (list.scrollTop ?? 0) + is - was;
+		}
+	};
+}
+
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
 	const mapDrawn = root.querySelector(".topic-row") !== null;
+	const mapStays = mapDrawn ? topRowOfMap(root) : undefined;
 	const atOnce = message === undefined || message.kind === "narrow" || message.kind === "tight" || (message.kind === "command" && message.command !== "toggle-sidebar");
 	root.querySelector(".app")?.setAttribute("data-slides", String(!atOnce));
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
@@ -1036,6 +1053,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 	followMessageBox(root);
 	startEntrances(root, message?.kind === "command");
+	mapStays?.();
 	if (!mapDrawn || message?.kind === "topic") {
 		root.querySelector(".topic-row[aria-current], .topic-row[data-return]")?.scrollIntoView({ block: message?.kind === "sits" ? "center" : "nearest" });
 	}

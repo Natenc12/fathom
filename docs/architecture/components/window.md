@@ -235,7 +235,7 @@ it needs and draws what comes back.
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
 - **Each file can be used as soon as it is in.** After every file that goes in while more are to come, the
   window asks for the class list again, one reading at a time and once more if files went in meanwhile, so
-  the file opens, can be picked and is searched from then on. The Map is read again with it while it is on screen. An answer
+  the file opens, can be picked and is searched from then on. The Map is read again with it while it is on screen: the rows in view, the cursor and the topic beside them stay as they are. An answer
   keeps which files its class listed when it was asked, so a part it did not cover offers Ask again as soon as another file is in.
   What the helper says about an answer, such as that files were still being added, stands under that answer, also when it came
   while another chat was open, until Fathom is closed. A refusal or a guide that files are being added under changes its
@@ -319,7 +319,7 @@ it needs and draws what comes back.
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   What asks Claude does not wait for files being added, but files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
-  and for what, and Stop is there. A review that is starting says the same of an answer it waits for, but not of files, since it starts while they are added. A question that
+  and for what, and Stop is there. A review that is starting says the same of an answer, a check, another review or an adding to Review that was sent before it, but not of files, since it starts while they are added. A question that
   has not begun says in the same way that it waits for a check or for Review. Each names only work sent before it, the first of it,
   since the helper asks Claude in the order things were sent. The review's one
   button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
