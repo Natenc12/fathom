@@ -1254,6 +1254,29 @@ test("question box (goal): a question typed in the Ask box is still there, with 
 	assert.equal(questionField(open.root)?.value, "");
 });
 
+test("question box: letters typed are kept without working out the whole page again, also while notices show", () => {
+	const { dispatch, root, sent } = started();
+	let drawings = 0;
+	Object.defineProperty(root, "childNodes", {
+		get() {
+			drawings += 1;
+			return root.children;
+		},
+	});
+	const drawingsWhenTyped = (text: string): number => {
+		const before = drawings;
+		typeQuestion(root, text);
+		assert.equal(drafts(sent).at(-1)?.[given.hydrology], text);
+		return drawings - before;
+	};
+	assert.deepEqual(["W", "Wh"].map(drawingsWhenTyped), [0, 0]);
+	for (const conversation of [1, 2]) {
+		dispatch({ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation } });
+	}
+	assert.ok(drawings > 0, "a deleted chat is taken off the page, and that is counted");
+	assert.deepEqual(["Why", "Why?"].map(drawingsWhenTyped), [0, 0]);
+});
+
 test("question box (goal): a question sent from the box does not come back after another tab and back, in Answer now and in Guide me", () => {
 	for (const mode of ["answer", "guide"] as const) {
 		const open = started();

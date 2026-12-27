@@ -3243,8 +3243,9 @@ function checkStopped(where: string): string {
 }
 
 function withoutTakenBack(before: Workspace, message: Message, now: Workspace): Workspace {
-	const old = takenBack(before, message, now);
-	return old.length === 0 ? now : withNotices(now, withoutWords(noticesOf(now), old));
+	const notices = noticesOf(now);
+	const left = withoutWords(notices, takenBack(before, message, now));
+	return left.length === notices.length && left.every((each, at) => each === notices[at]) ? now : withNotices(now, left);
 }
 
 function withoutWords(notices: Toast[], old: string[]): Toast[] {
