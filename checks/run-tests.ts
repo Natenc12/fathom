@@ -91,8 +91,9 @@ const runFolder = startRun();
 
 const files = asked.flatMap((file) => {
 	const real = path.resolve(askedFrom, file);
-	const shares = eachFileInItsOwnProcess ? sharesSideBySide(inRepository(file), processors, part?.share) : [];
-	if (shares.length < 2) {
+	const share = part?.shareOf(inRepository(file)) ?? "1/1";
+	const shares = eachFileInItsOwnProcess ? sharesSideBySide(inRepository(file), processors, share) : [share];
+	if (shares.every((each) => each === "1/1")) {
 		return [file];
 	}
 	return shares.map((share, before) => {
@@ -113,7 +114,7 @@ const reporters = limitSeconds === 0 || asked.some((each) => each.startsWith("--
 const tests = spawn(process.execPath, ["--test", ...reporters, ...atOnce, ...files], {
 	cwd: askedFrom,
 	stdio: "inherit",
-	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: part?.share ?? "1/1" },
+	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: "1/1" },
 });
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
