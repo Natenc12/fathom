@@ -38,3 +38,11 @@ test("removing one file says that a chat which used it keeps its name and quotes
 	const { detail = "" } = howToRemove(folder, undefined);
 	assert.ok(detail.includes("keeps the file\u2019s name and the words it quoted until you delete that chat too"));
 });
+
+test("removing everything names the questions earlier versions left in the Claude program's history, and only Fathom's folders there", () => {
+	for (const library of [undefined, "/Users/ana/study.sqlite3"]) {
+		const { detail = "" } = howToRemove(folder, library);
+		assert.ok(detail.includes("Go > Go to Folder and type ~/.claude/projects"));
+		assert.ok(detail.includes("only the folders with \u201cgct-claude-\u201d in their name"));
+	}
+});

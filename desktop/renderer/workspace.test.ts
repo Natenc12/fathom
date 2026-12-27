@@ -5,7 +5,7 @@ import type { AskView, CheckView, ClassesView, ConversationSummary, Conversation
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { modeOf, questionReturned, foundNothing, lookingInFiles, aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, withWords, unsavedElsewhere, openBeside } from "./workspace.ts";
+import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, openBeside, withWords, foundNothing, lookingInFiles, modeOf, questionReturned, unsavedElsewhere } from "./workspace.ts";
 import { followed } from "./words.ts";
 import type { Message, Mode, Request, Target, Workspace } from "./workspace.ts";
 
@@ -7170,6 +7170,8 @@ test("a class renamed to the name of one waiting to be deleted, in the same or o
 		]);
 		assert.deepEqual(noticesOf(step.workspace), []);
 	}
+	const accented = run(inHydrology, { kind: "remove", target: classTarget("Ge\u0301ologie") }, { kind: "rename-start", target: classTarget(given.hydrology) }, { kind: "rename", name: "G\u00e9ologie" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteClass", "renameClass"], "accents stored another way read the same");
 	const other = renamedTo("Rivers");
 	assert.deepEqual(sentDeletes(other.requests), []);
 	assert.equal(offered(other.workspace).length, 1);
@@ -7754,6 +7756,9 @@ test("a class deleted and then made again under the same name, in the same or ot
 		]);
 		assert.equal(again.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
 	}
+
+	const accented = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Ge\u0301ologie" } }, { kind: "make", name: "G\u00e9ologie" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteClass", "addClass"], "accents stored another way read the same");
 
 	const other = run(removed, { kind: "make", name: "Geology" });
 	assert.deepEqual(other.requests, [{ call: "addClass", name: "Geology" }]);

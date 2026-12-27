@@ -74,7 +74,7 @@ from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import meaning, model, pages
-from gct.text_forms import storable
+from gct.text_forms import class_as_read, storable
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -315,7 +315,7 @@ class _Request:
 
 
 def _class_name(given: object) -> str:
-    return given.strip().casefold() if isinstance(given, str) else ""
+    return class_as_read(given) if isinstance(given, str) else ""
 
 
 def _next(coming: ReviewsComing, today: date) -> Message | None:
@@ -337,10 +337,6 @@ def _next_label(day: date, today: date) -> str:
     if ahead <= 6:
         return day.strftime("%A")
     return f"in {ahead} days"
-
-
-def _alike(name: object) -> str:
-    return name.strip().casefold() if isinstance(name, str) else ""
 
 
 @dataclass
@@ -536,7 +532,7 @@ class Helper:
                         if op in ASKS:
                             self._asks[parsed.id] = _Asked()
                         if op == "import":
-                            self._imports[parsed.id] = _alike(parsed.fields.get("class"))
+                            self._imports[parsed.id] = _class_name(parsed.fields.get("class"))
                         if op == "delete-file":
                             self._sent_during[parsed.id] = frozenset(self._imports)
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
@@ -837,7 +833,7 @@ class Helper:
                 continue
             done = self._done(line)
             if op == "move-conversation" and not done:
-                still_with_a_chat |= named - {_class_name(request.fields.get("to"))}
+                still_with_a_chat.add(_class_name(request.fields.get("class")))
             elif op == "rename-class" and named & still_with_a_chat:
                 still_with_a_chat |= named
 
@@ -1195,7 +1191,7 @@ class Helper:
 
     def _searched(self, library: Library, target: LibraryClass, request: _Request) -> _Searched:
         with self._stopping:
-            adding_here = _alike(target.name) in self._imports.values()
+            adding_here = _class_name(target.name) in self._imports.values()
         held = {each.id for each in library.list_documents(target.id)}
         unfinished = adding.unfinished()
         picked = request.optional_texts("files")
@@ -1667,7 +1663,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             others = [each for each in library.list_classes() if each.id != target.id]
-            cli._refuse_capitals_clash(others, name.strip())
+            cli._refuse_a_name_that_reads_the_same(others, name.strip())
             renamed = library.rename_class(target.id, name)
         return _Reply(result={"class": renamed.name})
 
