@@ -8,7 +8,6 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
-from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -906,10 +905,9 @@ def _plots(chart):
     area = chart._chartSpace.chart.plotArea
     if not any(each.tag in _READ_AS for each in area.iter_xCharts()):
         return chart.plots
-    known = deepcopy(area)
-    for each in known.iter_xCharts():
+    for each in area.iter_xCharts():
         each.tag = _READ_AS.get(each.tag, each.tag)
-    return [PlotFactory(each, chart) for each in parse_xml(etree.tostring(known)).iter_xCharts()]
+    return [PlotFactory(each, chart) for each in parse_xml(etree.tostring(area)).iter_xCharts()]
 
 
 def _series_values(series) -> list[float | None]:

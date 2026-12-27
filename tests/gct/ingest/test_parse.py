@@ -904,6 +904,43 @@ class TestPptxGraphicFrames:
 
         assert unit.text.splitlines() == ["Categories: Mon, Tue", "Rain: 3, 5.5"]
 
+    def test_a_line_drawn_over_3d_columns_is_read_too_and_damaged_categories_cost_only_themselves(
+        self, tmp_path
+    ):
+        from pptx import Presentation as PresentationBuilder
+
+        chart_xml = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes).chart
+        columns = chart.plots[0]._element
+        line = etree.fromstring(
+            etree.tostring(columns)
+            .replace(b"c:barChart", b"c:lineChart")
+            .replace(b"Myths collected", b"Tellers")
+        )
+        for setting in ("barDir", "gapWidth", "overlap"):
+            for each in line.findall(f"{chart_xml}{setting}"):
+                line.remove(each)
+        [count] = columns.sers[0].find(f"{chart_xml}cat").iter(f"{chart_xml}ptCount")
+        count.set("val", "many")
+        columns.addnext(line)
+        path = tmp_path / "both.pptx"
+        deck.save(str(path))
+        with zipfile.ZipFile(path) as saved:
+            flat = saved.read("ppt/charts/chart1.xml")
+
+        [unit] = parse_file(
+            _replace_part(
+                path, "ppt/charts/chart1.xml", flat.replace(b"c:barChart", b"c:bar3DChart")
+            )
+        )
+
+        assert unit.text.splitlines() == [
+            "Myths collected: 12, 30.5",
+            "Categories: Africa, Asia",
+            "Tellers: 12, 30.5",
+        ]
+
     @pytest.mark.parametrize(
         ("damaged", "words"),
         [
