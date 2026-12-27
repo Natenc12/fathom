@@ -30,7 +30,7 @@ const removerPollMs = 500;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
 const keepThePageShownWhileTheDisplaySleeps = "--disable-backgrounding-occluded-windows";
-const drawInSoftwareAtOnce = onMac ? ["--disable-gpu"] : [];
+const keepOffTheMacsKeychain = "--use-mock-keychain";
 const mostOfACallShown = 200;
 const run = promisify(execFile);
 
@@ -407,7 +407,7 @@ async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: 
 	const errorFile = path.join(profile, "chrome-errors.txt");
 	const chrome = startChromeThatQuitsWithThisProcess(
 		program,
-		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, ...drawInSoftwareAtOnce, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
+		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, keepOffTheMacsKeychain, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
 		profile,
 		errorFile,
 	);
