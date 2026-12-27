@@ -6,17 +6,27 @@ import re
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Callable, Iterator, Sequence
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
     from pypdf import PageObject, PdfReader
-    from pypdf.generic import DictionaryObject, PdfObject, StreamObject
+    from pypdf.generic import DictionaryObject, IndirectObject, PdfObject, StreamObject
 
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
+from gct.ingest.right_to_left import (
+    STRETCH,
+    Reading,
+    changes_a_formula,
+    has_the_same_words,
+    in_reading_order,
+    reads_the_same,
+)
 from gct.ingest.scripts import Piece, joined, written
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long", "too_much_text")
@@ -35,6 +45,14 @@ _PDF_STREAM_LIMITS = (
     "run_length_maximum_output_length",
     "zlib_maximum_output_length",
 )
+
+_STATED_LENGTH = re.compile(r"Declared stream length of (\d+) ")
+_ONLY_DAMAGE = re.compile(
+    r"Detected |Declared size|CID width range|/ToUnicode|brotli is required"
+    r"|maximum allowed length of \d{1,4}\.$"
+)
+
+_MOST_PAGES_MISSING = 2_000
 
 _MOST_FIELD_PARENTS = 32
 _PASSWORD_FIELD = 1 << 13
@@ -191,31 +209,87 @@ def _opens_without_password(reader: PdfReader) -> bool:
         return False
 
 
-def _page_numbers(reader: PdfReader) -> list[int]:
+def _reader(source: BinaryIO) -> PdfReader:
+    from pypdf import PdfReader
+    from pypdf.generic import DictionaryObject
+
+    class Reader(PdfReader):
+        _starts: Sequence[int] = ()
+
+        def get_object(self, indirect_reference: int | IndirectObject) -> PdfObject | None:
+            if isinstance(indirect_reference, int):
+                return super().get_object(indirect_reference)
+            key = indirect_reference.generation, indirect_reference.idnum
+            if key in self.resolved_objects:
+                return super().get_object(indirect_reference)
+            found = super().get_object(indirect_reference)
+            if self._is_lost(*key):
+                found = DictionaryObject()
+                self.resolved_objects[key] = found
+            return found
+
+        def _is_lost(self, generation: int, number: int) -> bool:
+            start = self.xref.get(generation, {}).get(number)
+            if start is None or (generation == 0 and number in self.xref_objStm):
+                return False
+            self.stream.seek(start)
+            try:
+                if self.read_object_header(self.stream) == (number, generation):
+                    return False
+            except Exception:
+                pass
+            ends = self.stream.tell()
+            starts = self._all_starts()
+            after = bisect_right(starts, start)
+            return after < len(starts) and starts[after] < ends
+
+        def _all_starts(self) -> Sequence[int]:
+            if not self._starts:
+                self._starts = sorted(at for each in self.xref.values() for at in each.values())
+            return self._starts
+
+    return Reader(source)
+
+
+def _page_numbers(reader: PdfReader) -> tuple[list[int], list[int]]:
     from pypdf.generic import ArrayObject, DictionaryObject
 
     given = len(reader.pages)
     number = 0
     found: list[int] = []
-    levels = [iter([reader.root_object["/Pages"]])]
+    missing: list[int] = []
+    pages = reader.root_object["/Pages"]
+    if not pages:
+        raise ValueError("the list of pages is missing")
+    levels = [iter([pages])]
     while levels:
         entry = next(levels[-1], None)
         if entry is None:
             levels.pop()
             continue
         node = entry.get_object()
-        if not isinstance(node, DictionaryObject) or not node:
-            number += 1
-            continue
-        kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
-        if kind == "/Pages" and "/Kids" in node:
-            kids = node["/Kids"]
-            levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
-            continue
+        kind = None
+        if isinstance(node, DictionaryObject) and node:
+            kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
+            if kind == "/Pages" and "/Kids" in node:
+                kids = node["/Kids"]
+                levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
+                continue
         number += 1
         if kind == "/Page":
             found.append(number)
-    return found if len(found) == given else list(range(1, given + 1))
+        elif kind != "/Pages" and len(missing) < _MOST_PAGES_MISSING:
+            missing.append(number)
+    if len(found) != given:
+        return list(range(1, given + 1)), []
+    if not missing:
+        return found, []
+    listed = pages.get("/Count") if isinstance(pages, DictionaryObject) else None
+    if not isinstance(listed, int) or listed > _MOST_PAGES_MISSING:
+        listed = number
+    last = max([*found, listed])
+    missing = [each for each in missing if each <= last]
+    return found, [*missing, *range(number + 1, listed + 1)]
 
 
 @dataclass(frozen=True)
@@ -379,16 +453,22 @@ def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str, t
         parts.append(text)
 
     text = page.extract_text(visitor_text=seen) or ""
-    if (
-        "".join(parts) != text
-        or page.get("/Rotate", 0) != 0
-        or len(typed) > MOST_BOXES_PLACED
-        or len(words) > _MOST_WORDS_PLACED
-    ):
+    is_placed = "".join(parts) == text and page.get("/Rotate", 0) == 0
+    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
+    return _with_typed(text, parts, words if is_placed else None, typed, boxes)
+
+
+def _with_typed(
+    text: str,
+    parts: list[str],
+    words: list[Words] | None,
+    typed: list[_Typed],
+    boxes: list[Edges],
+) -> tuple[str, str, tuple[int, ...]]:
+    if words is None or len(typed) > MOST_BOXES_PLACED or len(words) > _MOST_WORDS_PLACED:
         first = text.count("\n") + 1
         added = tuple(range(first, first + len(typed)))
         return "\n".join([text, *(each.text for each in typed)]), text, added
-    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
     after: dict[int, list[str]] = {}
     for each, box in zip(typed, boxes, strict=True):
         place = place_after(box, boxes, words)
@@ -525,34 +605,55 @@ def _is_damaged(page: PageObject) -> bool:
         return True
 
 
+def _is_only_damage(exc: Exception, size: int) -> bool:
+    stated = _STATED_LENGTH.match(str(exc))
+    if stated:
+        return int(stated[1]) > size
+    return _ONLY_DAMAGE.search(str(exc)) is not None
+
+
+def _from_the_right(
+    reading: Reading, page: PageObject, typed: list[_Typed]
+) -> tuple[str, str, tuple[int, ...]]:
+    text = reading.text
+    if not typed:
+        return text, text, ()
+    starts = [0, *(run.end for run in reading.runs)]
+    parts = [text[start:end] for start, end in pairwise([*starts[:-1], len(text)])]
+    words = [Words(at, -run.right, -run.left, run.y) for at, run in enumerate(reading.runs)]
+    boxes = [(-each.right, each.bottom, -each.left, each.top) for each in typed]
+    is_upright = page.get("/Rotate", 0) == 0
+    return _with_typed(text, parts, words if is_upright else None, typed, boxes)
+
+
+def _length(text: str) -> int:
+    return len("".join(text.replace(STRETCH, "").split()))
+
+
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
-    from pypdf import PdfReader, apply_configuration, get_configuration
+    from pypdf import apply_configuration, get_configuration
     from pypdf.errors import DependencyError, LimitReachedError
 
+    size = source.seek(0, io.SEEK_END)
+    source.seek(0)
     try:
-        size = source.seek(0, io.SEEK_END)
-        source.seek(0)
         repair_limit = max(get_configuration().maximum_declared_stream_length, size)
         with apply_configuration(maximum_declared_stream_length=repair_limit):
-            reader = PdfReader(source)
+            reader = _reader(source)
             if reader.is_encrypted and not _opens_without_password(reader):
                 raise ParseError("protected", f"{path.name} is password-protected")
-            numbers = _page_numbers(reader)
+            numbers, missing = _page_numbers(reader)
             has_form = "/AcroForm" in reader.root_object
-    except (
-        ParseError,
-        LimitReachedError,
-        DependencyError,
-        OSError,
-        MemoryError,
-    ):
+    except ParseError, OSError, MemoryError:
         raise
     except Exception as exc:
+        if isinstance(exc, (LimitReachedError, DependencyError)) and not _is_only_damage(exc, size):
+            raise
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
     total = max(numbers, default=0)
-    units: list[ParsedUnit] = []
-    failures: list[Exception] = []
+    units = [ParsedUnit(text="", file=path.name, page_or_slide=i) for i in missing]
+    failures: list[Exception] = [ValueError(f"page {i} is missing") for i in missing]
     room = _Room(path.name)
     for at, i in enumerate(numbers):
         try:
@@ -566,10 +667,15 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             damaged = _is_damaged(page)
             if damaged and not text.strip():
                 raise ValueError(f"page {i} is damaged")
-        except LimitReachedError, DependencyError, MemoryError:
+        except MemoryError:
             raise
         except Exception as exc:
-            failures.append(exc)
+            if isinstance(exc, (LimitReachedError, DependencyError)) and not _is_only_damage(
+                exc, size
+            ):
+                raise
+            exc.__cause__ = exc.__context__ = None
+            failures.append(exc.with_traceback(None))
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
             text, damaged = "", False
         room.take(text)
@@ -582,11 +688,58 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
                 if typed
                 else ParsedUnit(text=text, file=path.name, page_or_slide=i)
             )
-    if failures and len(failures) == len(numbers):
+    if failures and len(failures) == len(numbers) + len(missing):
         raise ParseError(
             "unparseable", f"could not extract text from any page of {path.name}: {failures[0]}"
         ) from failures[0]
-    return units
+    return sorted(units, key=lambda unit: unit.page_or_slide)
+
+
+def with_right_to_left(snapshot: FileSnapshot, units: Iterable[ParsedUnit]) -> Iterator[ParsedUnit]:
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(snapshot.data)
+    try:
+        for unit in units:
+            printed = unit.printed if isinstance(unit, FormUnit) else unit.text
+            try:
+                page = document[unit.page_or_slide - 1]
+                try:
+                    text_page = page.get_textpage()
+                    try:
+                        reading = in_reading_order(text_page, printed)
+                    finally:
+                        text_page.close()
+                finally:
+                    page.close()
+                if (
+                    reading is None
+                    or 4 * _length(reading.text) < 3 * _length(printed)
+                    or not has_the_same_words(printed, reading.text)
+                    or reads_the_same(printed, reading.text)
+                    or changes_a_formula(printed, reading.text)
+                ):
+                    yield unit
+                elif isinstance(unit, FormUnit):
+                    yield _form_from_the_right(snapshot, unit, reading)
+                else:
+                    yield replace(unit, text=reading.text)
+            except MemoryError:
+                raise
+            except Exception:
+                yield unit
+    finally:
+        document.close()
+
+
+def _form_from_the_right(snapshot: FileSnapshot, unit: FormUnit, reading: Reading) -> FormUnit:
+    reader = _reader(io.BytesIO(snapshot.data))
+    if reader.is_encrypted:
+        _opens_without_password(reader)
+    numbers, _ = _page_numbers(reader)
+    page = reader.pages[numbers.index(unit.page_or_slide)]
+    text, printed, typed_lines = _from_the_right(reading, page, _typed_on(page))
+    return replace(unit, text=text, printed=printed, typed_lines=typed_lines)
 
 
 NOTES_HEADING = "Speaker notes:"
