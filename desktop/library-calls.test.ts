@@ -985,11 +985,14 @@ test("an ask passes on each stage the helper reports, the checking stage with it
 	sent.progress({ ...progress, stage: "checking", citations: 2 });
 	sent.progress({ ...progress, stage: "checking", citations: "two" });
 	sent.progress({ ...progress, stage: "daydreaming", citations: null });
+	for (const sign of ["thinking", "writing", "busy", "unreached", "retrying", "bored"]) {
+		sent.progress({ id: 1, type: "progress", step: "claude", sign });
+	}
 	sent.progress({ id: 1, type: "progress", step: "started", file: "/a.pdf" });
 	helper.answer(0, false, {}, "ERROR: no answer.");
 	await asked;
 
-	assert.deepEqual(stages, [{ stage: "reading" }, { stage: "searching" }, { stage: "writing" }, { stage: "checking", citations: 2 }]);
+	assert.deepEqual(stages, [{ stage: "reading" }, { stage: "searching" }, { stage: "writing" }, { stage: "checking", citations: 2 }, ...(["thinking", "writing", "busy", "unreached", "retrying"] as const).map((sign) => ({ stage: "claude", sign }) as const)]);
 });
 
 test("an answered ask comes back with its class, conversation, notice and numbered citations with passage IDs", async () => {
