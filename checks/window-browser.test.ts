@@ -95,7 +95,10 @@ const hangingChrome = (silentFrom: SilentFrom): string => `
 		const accepted = createHash("sha1").update(headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
 		socket.write(["HTTP/1.1 101 Switching Protocols", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Accept: " + accepted, "", ""].join("\\r\\n"));
 	});
-	server.listen(0, "127.0.0.1", () => { writeFileSync("DevToolsActivePort", server.address().port + "\\n/devtools/browser/made-up"); });
+	server.listen(0, "127.0.0.1", () => {
+		writeFileSync("DevToolsActivePort", "");
+		setTimeout(() => { writeFileSync("DevToolsActivePort", server.address().port + "\\n/devtools/browser/made-up"); }, 300);
+	});
 `;
 
 function madeUpChrome(t: TestContext, hangs: "once" | "always", silentFrom: SilentFrom): { program: string; hung: string } {
