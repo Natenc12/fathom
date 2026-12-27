@@ -1830,12 +1830,12 @@ test("a Review result that came while a source, Search or Ask was open is in sig
 					await pressByKey(page, byText(".q-card .big-button", "Check"));
 					await leave(page);
 					await page.waitFor(there);
-					await page.wait(400);
+					await onceNothingSlides(page, 400);
 					await page.evaluate("__grade()");
 					await page.wait(100);
 					await back(page);
 					await page.waitFor(result);
-					await page.wait(500);
+					await onceNothingSlides(page, 500);
 					const inSight = await page.evaluate<boolean>(`(() => { const [place, cursor, area] = [${result}, document.activeElement, document.querySelector(".review-screen .scroll")].map((each) => each.getBoundingClientRect()); return place.top >= area.top - 1 && place.top < area.bottom && cursor.top < area.bottom && (cursor.bottom <= area.bottom + 1 || document.activeElement === ${result}); })()`);
 					assert.equal(inSight, true, "the start of the result and the cursor are in sight");
 					assert.equal(await page.evaluate(cursorOn(long ? result : next)), true, await page.evaluate("document.activeElement.outerHTML"));
@@ -1855,6 +1855,10 @@ const longResult = async (page: WindowPage, sentences: number, [width, height]: 
 	await pressByKey(page, byText(".q-card .big-button", "Check"));
 };
 const reviewPage = q(".review-screen .scroll");
+const onceNothingSlides = async (page: WindowPage, ms: number): Promise<void> => {
+	await page.wait(ms);
+	await page.waitFor(sidebarsRest);
+};
 
 test("a Review result that comes while a notice stands is in sight above it (issue 887): Return goes on only when the whole result and Next question are", { skip }, async (t: TestContext) => {
 	const [small, large] = [[600, 400], [1200, 800]] as const;
@@ -1887,7 +1891,7 @@ test("a long Review result that came beside an open source stays where it was re
 		await longResult(page, 60, [1200, 800]);
 		await pressByKey(page, byText(".q-card .quiet-button", "Show the page"));
 		await page.waitFor(cursorOn(q(".source-panel .back")));
-		await page.wait(400);
+		await onceNothingSlides(page, 400);
 		await page.evaluate("__grade()");
 		await page.waitFor(q(".feedback"));
 		await page.evaluate(`(${q(".q-card .big-button")}.focus({ preventScroll: true }), ${reviewPage}.scrollTop = 99999)`);
@@ -1896,7 +1900,7 @@ test("a long Review result that came beside an open source stays where it was re
 		await page.waitFor(q("input[name=query]"));
 		await page.key("Escape", "Escape", 27);
 		await page.waitFor(`${q("input[name=query]")} === null`);
-		await page.wait(400);
+		await onceNothingSlides(page, 400);
 		assert.equal(await page.evaluate(`${reviewPage}.scrollTop`), was);
 		assert.equal(await page.evaluate(cursorOn(q(".q-card .big-button"))), true, await page.evaluate("document.activeElement.outerHTML"));
 	}),
@@ -1910,10 +1914,10 @@ test("a Review result put back after the window got smaller meanwhile has the co
 		await sendCommand(page, "search");
 		await page.waitFor(q("input[name=query]"));
 		await page.send("Emulation.setDeviceMetricsOverride", { width: 600, height: 400, deviceScaleFactor: 1, mobile: false });
-		await page.wait(400);
+		await onceNothingSlides(page, 400);
 		await page.key("Escape", "Escape", 27);
 		await page.waitFor(cursorOn(q(".q-card .big-button")));
-		await page.wait(400);
+		await onceNothingSlides(page, 400);
 		const [bottom, button] = await page.evaluate<[number, number]>(`[${reviewPage}.getBoundingClientRect().bottom, ${q(".q-card .big-button")}.getBoundingClientRect().bottom]`);
 		assert.ok(button <= bottom, `the button ends at ${String(button)}, the page at ${String(bottom)}`);
 	}),
@@ -1924,14 +1928,14 @@ test("a long Review result that comes beside an open source with the cursor in i
 		await longResult(page, 60, [1200, 800]);
 		await pressByKey(page, byText(".q-card .quiet-button", "Show the page"));
 		await page.waitFor(cursorOn(q(".source-panel .back")));
-		await page.wait(400);
+		await onceNothingSlides(page, 400);
 		await page.evaluate("__grade()");
 		await page.waitFor(q(".feedback"));
 		await page.evaluate(`${q(".source-panel .back")}.focus()`);
 		await sendCommand(page, "toggle-sidebar");
-		await page.wait(400);
+		await onceNothingSlides(page, 400);
 		await pressByKey(page, q(".source-panel .back"));
-		await page.wait(400);
+		await onceNothingSlides(page, 400);
 		assert.equal(await page.evaluate(cursorOn(q(".feedback"))), true, await page.evaluate("document.activeElement.outerHTML"));
 	}),
 );
@@ -1959,10 +1963,10 @@ test("a Review result that was seen is where it was, with the cursor where it wa
 						const was = await page.evaluate<number>(`${reviewPage}.scrollTop`);
 						await leave(page);
 						await page.waitFor(there);
-						await page.wait(400);
+						await onceNothingSlides(page, 400);
 						await back(page);
 						await page.waitFor(`${there} === null && ${q(".feedback")} !== null`);
-						await page.wait(500);
+						await onceNothingSlides(page, 500);
 						assert.equal(await page.evaluate(`${reviewPage}.scrollTop`), was, `left at ${String(place)}`);
 						assert.equal(await page.evaluate(cursorOn(cursor)), true, await page.evaluate("document.activeElement.outerHTML"));
 					}
@@ -3112,7 +3116,7 @@ test("the Undo notice goes once the cursor on it goes nowhere, as after a click 
 	}),
 );
 
-test("a notice that goes from under the cursor leaves it on what Undo brought back, or in the message box or on the page's heading when that is out of sight, also with the class list hidden", { skip }, (t: TestContext) =>
+test("a notice that goes from under the cursor, with Undo or without, leaves it on what Undo brought back, or in the message box or on the page's heading when that is out of sight, also with the class list hidden", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
 		await holdNoticeClock(page);
@@ -3151,6 +3155,14 @@ test("a notice that goes from under the cursor leaves it on what Undo brought ba
 		await hideList();
 		await pressByKey(page, undoButton);
 		assert.equal(await page.evaluate(cursorOn(files)), true, "Undo on Files with the class list hidden");
+
+		await chooseByKey(page, q(".file-card .more"), "Delete");
+		await page.evaluate(`${undoButton}.focus()`);
+		await page.evaluate("__harness.chosen = ['/fictional/new-a.pdf']");
+		await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('add-files'); })");
+		await page.waitFor(`${undoButton} === null`);
+		assert.deepEqual(await deletesSent(page), ["deleteFile"]);
+		assert.equal(await page.evaluate(cursorOn(files)), true, "adding files sends the delete, and its notice goes from under the cursor");
 	}),
 );
 

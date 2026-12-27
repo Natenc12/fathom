@@ -8,26 +8,24 @@ from typing import Literal
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import (
     _EMPH,
-    ERROR_KIND_PROVIDER_TERMINAL,
-    ERROR_KIND_PROVIDER_TRANSIENT,
-    MAX_GENERATION_ATTEMPTS,
     Citation,
     Coverage,
     Failed,
-    GrounderError,
     Integrity,
     IntegrityFlagged,
     Refusal,
     ReportStage,
     _build_labeled_context,
     _empty_retrieval_refusal,
-    _ignored,
     _labels,
     _labels_of_no_source,
     _parse_coverage,
     _resolve,
+    first_sound_reply,
+    ignored,
+    says_nothing,
 )
-from gct.providers.base import GUIDE_PROMPT_START, Generation, Message, TransientGenerationError
+from gct.providers.base import GUIDE_PROMPT_START, Generation, Message
 
 type Move = Literal["next", "hint"]
 
@@ -195,6 +193,8 @@ def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
     reasons.extend(_labels_of_no_source(*everywhere, n_sources))
     if parsed.hint and not any(_labels(parsed.hint)):
         reasons.append("the hint carries no citation label")
+    elif parsed.hint and says_nothing(parsed.hint):
+        reasons.append("the hint has citation labels but no words")
     marks = sum(parsed.question.count(mark) for mark in QUESTION_MARKS)
     if not parsed.question.endswith(QUESTION_MARKS):
         reasons.append("the step needs one question ending in a question mark")
@@ -225,47 +225,29 @@ def guide(
     turns: Sequence[Turn] = (),
     on_stage: ReportStage | None = None,
 ) -> GuideResult:
-    report = on_stage or _ignored
+    report = on_stage or ignored
     if not retrieved:
         return _empty_retrieval_refusal()
 
     context, sources = _build_labeled_context(retrieved)
-    messages = build_messages(question, context, move, turns)
 
-    last: tuple[_Parsed, list[str]] | None = None
-    last_transient: str | None = None
-    for _attempt in range(MAX_GENERATION_ATTEMPTS):
-        report("writing", None)
-        try:
-            raw = generator.generate(messages)
-        except TransientGenerationError as err:
-            last_transient, last = str(err), None
-            continue
-        except Exception as err:
-            return Failed(
-                GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
-            )
+    def read(raw: str) -> GuideHint | Refusal | IntegrityFlagged:
         parsed = _parse(raw)
-        report("checking", len(set(_labels(parsed.hint)[0])))
+        ordinals, _oversized = _labels(parsed.hint)
+        report("checking", len(set(ordinals)))
         reasons = _validate(parsed, len(sources))
-        if not reasons:
-            assert parsed.coverage is not None
-            if not parsed.hint:
-                return Refusal(coverage=parsed.coverage)
-            return GuideHint(
-                hint=parsed.hint,
-                citations=_resolve(_labels(parsed.hint)[0], sources),
-                question=parsed.question,
-                choices=parsed.choices,
-                coverage=parsed.coverage,
-            )
-        last, last_transient = (parsed, reasons), None
-
-    if last is None:
-        return Failed(
-            GrounderError(
-                ERROR_KIND_PROVIDER_TRANSIENT,
-                f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {last_transient}",
-            )
+        if reasons or parsed.coverage is None:
+            return _flagged(parsed, reasons)
+        if not parsed.hint:
+            return Refusal(coverage=parsed.coverage)
+        return GuideHint(
+            hint=parsed.hint,
+            citations=_resolve(ordinals, sources),
+            question=parsed.question,
+            choices=parsed.choices,
+            coverage=parsed.coverage,
         )
-    return _flagged(*last)
+
+    return first_sound_reply(
+        build_messages(question, context, move, turns), generator, report, read
+    )

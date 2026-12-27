@@ -5,7 +5,7 @@ import type { AskView, CheckView, ClassesView, ConversationSummary, Conversation
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { modeOf, questionReturned, foundNothing, lookingInFiles, aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, withWords, unsavedElsewhere, openBeside } from "./workspace.ts";
+import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, openBeside, withWords, foundNothing, lookingInFiles, modeOf, questionReturned, unsavedElsewhere } from "./workspace.ts";
 import { followed } from "./words.ts";
 import type { Message, Mode, Request, Target, Workspace } from "./workspace.ts";
 
@@ -7170,6 +7170,8 @@ test("a class renamed to the name of one waiting to be deleted, in the same or o
 		]);
 		assert.deepEqual(noticesOf(step.workspace), []);
 	}
+	const accented = run(inHydrology, { kind: "remove", target: classTarget("Ge\u0301ologie") }, { kind: "rename-start", target: classTarget(given.hydrology) }, { kind: "rename", name: "G\u00e9ologie" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteClass", "renameClass"], "accents stored another way read the same");
 	const other = renamedTo("Rivers");
 	assert.deepEqual(sentDeletes(other.requests), []);
 	assert.equal(offered(other.workspace).length, 1);
@@ -7754,6 +7756,9 @@ test("a class deleted and then made again under the same name, in the same or ot
 		]);
 		assert.equal(again.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
 	}
+
+	const accented = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Ge\u0301ologie" } }, { kind: "make", name: "G\u00e9ologie" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteClass", "addClass"], "accents stored another way read the same");
 
 	const other = run(removed, { kind: "make", name: "Geology" });
 	assert.deepEqual(other.requests, [{ call: "addClass", name: "Geology" }]);
@@ -9512,6 +9517,69 @@ test("next question: one typed under an answer that could not be saved goes to t
 	assert.deepEqual([asksOf(gone), talkOf(gone.workspace, given.hydrology).conversation, gone.workspace.asking?.away?.replies.length], [[["ask", "And then?", [notesId]]], 2, 1]);
 	const itsChat = run(left, { kind: "notYet" }).workspace;
 	assert.deepEqual([talkOf(itsChat, given.hydrology).replies.length, inBox(itsChat), picksShown(itsChat)], [1, "And then?", ["watershed-notes.pdf"]]);
+});
+
+function savable(kept: string): AskView {
+	assert.ok(given.notSaved.shown === "unsaved");
+	return { ...given.notSaved, kept };
+}
+
+test("next question: a chat left while its first answer came back unsaved is held once, whatever goes next and however the first one ended, and no unsaved answer is lost (issue 1124)", () => {
+	const modes = ["answer", "example", "guide"] as const;
+	const firsts = ["answer", "example", "practice"] as const;
+	const canBeKept = savable("kept-1");
+	const ends = {
+		saved: given.answered(given.grounded, 1),
+		unsaved: given.notSaved,
+		"unsaved, can be saved": canBeKept,
+		failed: given.askProblem,
+	};
+	const starts: Record<string, Workspace> = {
+		"a new chat": inHydrology,
+		"a saved chat": inConversation1(),
+		"a chat with an unsaved answer": run(ask(inHydrology, "What is a wetland?").workspace, { kind: "asked", view: savable("kept-0") }).workspace,
+	};
+	const heldOnce = (now: Workspace, which: string): void => {
+		const chats = now.unsavedAway.map(({ className, talk }) => `${className} ${String(talk.conversation)} ${String(talk.newChat)}`);
+		assert.deepEqual(chats, [...new Set(chats)], which);
+	};
+	for (const [from, start] of Object.entries(starts)) {
+		for (const first of firsts) {
+			const solved = talkOf(start, given.hydrology).replies.findIndex((each) => each.reply.example !== null);
+			if (first === "practice" && solved < 0) {
+				continue;
+			}
+			const asked = first === "practice" ? run(start, { kind: "practice", reply: solved }).workspace : ask(run(start, { kind: "mode", mode: first }).workspace, "Why?").workspace;
+			for (const [end, view] of Object.entries(ends)) {
+				for (const mode of modes) {
+					const which = `${from}, ${first}, ${end}, then ${mode}`;
+					const waits = typeAndSend(run(asked, { kind: "mode", mode }).workspace, "And then?").workspace;
+					assert.equal(waits.next?.mode, mode, which);
+					const before = run(openedAgain(waits, 2), { kind: "asked", view }).workspace;
+					heldOnce(before, which);
+					if (end === "failed") {
+						assert.equal(before.next, undefined, which);
+						continue;
+					}
+					const unsaved = before.next?.away?.replies.filter((each) => each.unsaved !== null).length ?? 0;
+					const gone = run(before, { kind: "sendNext" });
+					assert.equal(gone.requests.filter(({ call }) => call === "ask" || call === "guide").length, 1, which);
+					heldOnce(gone.workspace, which);
+					const ended = run(gone.workspace, mode === "guide" ? { kind: "guided", view: { shown: "problem", message: "Claude is busy." } } : { kind: "asked", view: canBeKept }).workspace;
+					heldOnce(ended, which);
+					const held = ended.unsavedAway.flatMap(({ talk }) => talk.replies).filter((each) => each.unsaved !== null);
+					assert.equal(held.length, unsaved + (mode === "guide" ? 0 : 1), which);
+				}
+			}
+		}
+	}
+});
+
+test("next question: once the unsaved answer of a chat left for another one is saved, no older copy of that chat stays behind (issue 1124)", () => {
+	const waits = typeAndSend(run(ask(inConversation1(), "Why?").workspace, { kind: "mode", mode: "guide" }).workspace, "And then?").workspace;
+	const gone = run(openedAgain(waits, 2), { kind: "asked", view: savable("kept-1") }, { kind: "sendNext" }).workspace;
+	const saved = run(gone, { kind: "answerSaved", answer: "kept-1", view: { shown: "saved", className: given.hydrology, conversation: 1 } }).workspace;
+	assert.deepEqual(saved.unsavedAway, []);
 });
 
 test("next question: its own chat clicked again and left before it has loaded does not hold it up, and nobody is led back to a chat that never loads", () => {

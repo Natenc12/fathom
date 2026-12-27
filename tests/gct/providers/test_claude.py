@@ -663,8 +663,10 @@ def test_stopping_from_another_thread_ends_the_running_call_and_sends_none_after
     assert isinstance(failure, ClaudeError)
     assert str(failure) == claude.STOPPED
     assert stub.closed and stub.folder_existed_at_close
+    again = time.monotonic()
     with pytest.raises(ClaudeError, match=claude.STOPPED):
         model.generate(MESSAGES)
+    assert time.monotonic() - again < HANG_HARD_STOP_SECONDS / 2
 
 
 def test_a_stop_before_the_call_starts_ends_it_at_once(fake):
