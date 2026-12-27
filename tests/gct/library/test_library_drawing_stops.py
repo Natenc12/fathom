@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -9,13 +11,18 @@ from pathlib import Path
 
 import pytest
 from pptx import Presentation
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, NameObject
+from reportlab.pdfgen import canvas
 
+from gct.ingest import apart
 from gct.ingest.apart import Drawer
 from gct.library import Library, importer, pictures
 
 NEVER_ENDS = "while True: pass"
 TAKES_MUCH_MEMORY = "kept = [bytearray(b'.') * 20_000_000 for _ in range(50)]; time.sleep(20)"
 CRASHES = "os.abort()"
+WAITS_FOR_NOTHING = "time.sleep(60)"
 
 SLIDES = 5
 
@@ -28,6 +35,7 @@ def drawer(
     idle: float = 20,
     seconds: float = 1,
     step: float = 3,
+    stuck: float = 60,
 ) -> Drawer:
     """The real drawing process, with low limits and slides that go wrong once drawing begins."""
     return Drawer(
@@ -51,6 +59,7 @@ def draw_each(original, suffix, pages, passages):
 
 pictures.draw_each = draw_each
 apart.PAGE_SECONDS = {seconds}
+apart.STUCK_SECONDS = {stuck}
 apart.MOST_MEMORY = 500_000_000
 apart.IDLE_SECONDS = {idle}
 apart.STEP_SECONDS = {step}
@@ -220,6 +229,32 @@ apart._memory = lambda: apart.MOST_MEMORY + 1
     used.stop()
 
 
+GIVES_BACK = """
+import mmap, sys
+from gct.ingest import apart
+apart._memory_now()
+before = apart._memory_now()
+block = mmap.mmap(-1, int(sys.argv[1]))
+for at in range(0, len(block), 4096):
+    block[at] = 1
+held = apart._memory_now()
+block.close()
+print(before, held, apart._memory_now())
+"""
+
+
+def test_memory_that_was_given_back_is_not_counted_against_the_file_kept_open():
+    """Counting the most ever held, the drawing process would open every file again at each step
+    after one big one."""
+    big = 200 * 1024**2
+    said = subprocess.run(
+        [sys.executable, "-c", GIVES_BACK, str(big)], capture_output=True, text=True, check=True
+    )
+    before, held, after = map(int, said.stdout.split())
+    assert held - before > 0.9 * big
+    assert after - before < 0.1 * big
+
+
 @pytest.mark.parametrize(("above", "times"), [("512 * 1024**2", 1), ("0", 3)])
 def test_a_deck_is_opened_once_and_let_go_when_it_holds_much_memory_or_another_comes(
     library: Library,
@@ -265,6 +300,76 @@ def test_a_file_that_keeps_stopping_the_drawing_is_left_without_the_rest_of_its_
     assert drawn(library, document_id) == [1]
     assert library.picture_state(document_id) == "unavailable"
     assert pictures.fill_some(library) == 0
+
+
+def test_a_slide_that_hangs_without_working_is_stopped_too(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The limit on working time never comes for it, so there is one on the time itself."""
+    used = drawer(stops_at=(3,), how=WAITS_FOR_NOTHING, stuck=4)
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 4, 5]
+    used.stop()
+
+
+DRAWN = {"finished": 1, "width": 1, "height": 1, "marks": []}
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        json.dumps({**DRAWN, "more": "x" * 100}),
+        json.dumps({**DRAWN, "finished": 7}),
+        json.dumps({"finished": 1}),
+        json.dumps({**DRAWN, "width": None}),
+        "{]}",
+        "{}",
+        "[]",
+    ],
+    ids=[
+        "a note too long",
+        "a page not begun",
+        "no size",
+        "a size of nothing",
+        "no JSON",
+        "nothing known",
+        "a list",
+    ],
+)
+def test_a_drawing_process_that_says_something_wrong_is_ended_and_costs_one_page(
+    monkeypatch: pytest.MonkeyPatch, said: str
+):
+    monkeypatch.setattr(apart, "_LONGEST_NOTE", 100)
+    assert one_reply(said, b"x") == ([], [1], 1)
+
+
+def test_a_picture_bigger_than_the_limit_is_not_taken(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(apart, "_MOST_DATA", 10)
+    assert one_reply(json.dumps(DRAWN), b"x" * 11) == ([], [1], 1)
+    assert one_reply(json.dumps(DRAWN), b"x" * 10) == ([b"x" * 10], [1], None)
+
+
+def one_reply(said: str, picture: bytes) -> tuple[list[bytes], list[int], int | None]:
+    """What is made of a process that begins page 1, says this, and ends."""
+    used = Drawer(
+        [
+            sys.executable,
+            "-c",
+            f"""
+import os
+from gct.ingest.apart import _SIZES
+os.read(0, 1)
+for note, data in [(b'{{"page": 1}}', b""), ({said.encode()!r}, {picture!r})]:
+    os.write(1, _SIZES.pack(len(note), len(data)) + note + data)
+""",
+        ]
+    )
+    attempt = used.draw("deck", lambda: b"", ".pptx", [1, 2])
+    assert used._process is None
+    return [each.image for each in attempt.drawn.pictures], attempt.tried, attempt.stopped_at
 
 
 def test_a_process_that_ends_between_two_slides_costs_no_slide_its_picture(
@@ -394,4 +499,67 @@ def test_a_file_that_will_not_open_never_lends_its_pages_to_another(tmp_path: Pa
     assert [each.image for each in after.drawn.pictures] == [
         each.image for each in before.drawn.pictures
     ]
+    used.stop()
+
+
+def add_disordered(library: Library, class_id: str, folder: Path) -> str:
+    """Five pages that PDFium finds in another order than pypdf, as in a damaged file."""
+    pages = [[f"river{page}bed", f"lake{page}side and hill{page}top"] for page in range(1, 6)]
+    file = folder / "notes.pdf"
+    pdf = canvas.Canvas(str(file))
+    for lines in pages:
+        for at, line in enumerate(lines):
+            pdf.drawString(50, 700 - 20 * at, line)
+        pdf.showPage()
+    pdf.save()
+    writer = PdfWriter(clone_from=PdfReader(file))
+    writer.pages[1][NameObject("/Kids")] = ArrayObject()
+    writer.write(file)
+    imported = importer.import_file(library, class_id, file)
+    assert isinstance(imported, importer.Imported)
+    return imported.document.id
+
+
+def marked(library: Library) -> list[int]:
+    return [
+        page
+        for (page,) in library._connection.execute(
+            "SELECT DISTINCT page_or_slide FROM passage_marks "
+            "JOIN passages ON passages.id = passage_id ORDER BY page_or_slide"
+        )
+    ]
+
+
+def test_a_damaged_file_shows_and_marks_the_pages_its_words_came_from(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = Drawer()
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_disordered(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == marked(library) == [1, 3, 4, 5]
+    assert library.picture_state(document_id) == "drawn"
+    used.stop()
+
+
+@pytest.mark.parametrize("how", [CRASHES, NEVER_ENDS, TAKES_MUCH_MEMORY])
+def test_comparing_the_pages_costs_no_picture_when_it_stops_the_drawing(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+):
+    used = drawer_where(f"""
+from gct.ingest import own_page
+
+def find_places(document, stored):
+    {how}
+
+apart.MOST_MEMORY = 500_000_000
+own_page._find_places = find_places
+""")
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_disordered(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 3, 4], "the four pages that PDFium finds"
+    assert library.picture_state(document_id) == "drawn"
     used.stop()
