@@ -2164,6 +2164,27 @@ test("sending the first question slides the message box to the bottom, the same 
 	}),
 );
 
+test("the page on a file's card moves up under the pointer, and with less motion nothing on the card moves, nor does an arrow turn", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		const places = `[".file-card", ".file-card .cover-page"].map((each) => document.querySelector(each).getBoundingClientRect().top)`;
+		const settled = `${q(".file-card")}.getAnimations({ subtree: true }).length === 0`;
+		for (const moves of [true, false]) {
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: moves ? "no-preference" : "reduce" }] });
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+			await page.waitUntil(settled);
+			const rest = await page.evaluate<number[]>(places);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await page.centreOf(q(".file-card .cover-page"))) });
+			await page.waitFor(`${q(".file-card")}.matches(":hover")`);
+			await page.waitUntil(settled);
+			const hovered = await page.evaluate<number[]>(places);
+			assert.deepEqual(hovered.map((top, i) => top < (rest[i] ?? 0)), [moves, moves]);
+		}
+		await openChat(page, 4);
+		assert.equal(await page.evaluate(`getComputedStyle(${q(".sources-line .icon")}).transitionProperty`), "none");
+	}),
+);
+
 test("a question and an answer in Hebrew run from right to left with their marks and numbers in place, and English beside them and the layout stay as they are", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
 		const asked = "מהי זרימת בסיס (base flow)? הסבר בקצרה, ומה קורה לה בשנה יבשה במיוחד לעומת שנה רגילה.";
