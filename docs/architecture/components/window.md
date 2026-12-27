@@ -248,6 +248,31 @@ it needs and draws what comes back.
   another page or class is moved, and the name being typed for a new class stays. A class whose files
   were all deleted still opens its old chats, where the box shows but stays off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
+- **Files added while others are read wait their turn.** The window holds them, each with the class
+  they were added to, and sends the next lot when the one before has ended, so a drop or Add files is
+  never refused because of an import. Their class's Files screen shows them as waiting, and so does
+  its Ask page while it has no files. A file already on its way to the class is not added twice. They
+  follow a renamed class, wait while the class's delete, or that of one of its files, can still be
+  undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
+  stopping does, and what was not added then says why. What was not added stays listed in its class until
+  that file is added again or Fathom closes, whatever is added to this or another class meanwhile. A
+  file of the same name from another folder takes it off once it is in the class, one for one among files added
+  together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
+  count of files added is that of the latest lots in the class. Closing Fathom drops the ones
+  waiting; the window tells the bridge which wait each time that changes, so the next start can name them.
+  (`desktop/renderer/workspace.ts`)
+- **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
+  under the top bar while the list is hidden, names the class, how far it is and how many wait. The
+  class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
+  Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
+  goes once files are added again. When
+  that Stop does not get through, the lot being read goes on, the waiting files stay out and the notice
+  says so. In a narrow window the line stays above an open source. A
+  screen reader hears each lot begin and how many wait, that files wait, Stop and how each lot ended, once each and
+  in the hidden line, not each page. A lot that begins behind another is said with how that one ended. Under an
+  unanswered question the files are followed only in the chat they were added in. A class made meanwhile waits in the helper for the
+  lot being read, so it stands in the list at once, marked as waiting.
+  (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
   hold and the message box are together a little above the middle, and a class with no files is laid
   out the same way without the box. The box grows downward, so the lines above it stay put. Its
@@ -351,7 +376,8 @@ it needs and draws what comes back.
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
 - **A refused file is not passed over.** If an import ends while its list of files is not on screen,
-  a notice names what was not added and to which class. Cancelling the file picker keeps the list of
+  a notice names what was not added and to which class. A screen reader hears it with
+  how many were added, once the class lists them. Cancelling the file picker keeps the list of
   the last import. (`desktop/renderer/workspace.ts`)
 - **A library that is busy at the start can be tried again.** Home says why it could not be opened and
   offers Try again, and coming back to the window tries again too. So does New class, which
@@ -522,7 +548,7 @@ it needs and draws what comes back.
 - **One hidden line tells a screen reader how things ended.** A line that arrives with its words
   already in it is often not read out. So one status line, which nobody sees, is always in the page,
   and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
-  shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
+  shown, a try checked, files being added, waiting, stopped or in, a Review result with its quote and page, the end of a review, or
   why any of these failed. It names the class when that is not the one on screen, and is
   emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
