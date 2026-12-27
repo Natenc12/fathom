@@ -34,7 +34,7 @@ In the app you can:
 - ask in one of three modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), or Worked example (a step-by-step solved problem from your files). Guide me started inside a chat remembers the questions before it;
 - under a worked example, press Practice problem for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
 - open the page or slide a citation number points to, with the passage marked;
-- see each class's saved chats in the sidebar, newest first, and start a new one with + beside the class;
+- see each class's saved chats in the sidebar, the one with the latest question first, and start a new one with + beside the class;
 - copy an answer with its sources, using the Copy icon under it;
 - press Cmd-K to search classes, files, chats and actions, or to ask a typed question;
 - switch between the light and dark look from Cmd-K, or follow the Mac's setting;

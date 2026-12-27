@@ -2546,6 +2546,23 @@ def test_a_change_refused_as_the_app_quits_waits_for_the_import_and_the_answer(
     assert replies == [("ask", True), ("rename-class", True)]
 
 
+def test_a_review_begins_while_files_are_added(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    """The window says a review is being written then, and not that it waits for the files."""
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "Base flow feeds springs.")
+
+    served.send("review-start", **HYDROLOGY)
+    begun = served.next()
+
+    assert not importing.release.is_set()
+    importing.release.set()
+    assert (begun["id"], begun["ok"]) == ("review-start", True)
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    assert len(due_now(course)) == 1
+
+
 def test_an_answer_check_begins_and_can_be_stopped_while_files_are_added(
     course: Course, due: int, serve: Serve, importing: Held, tmp_path: Path
 ):

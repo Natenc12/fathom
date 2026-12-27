@@ -5,7 +5,7 @@ import type { CheckView, ClassesView, ConversationSummary, ConversationsView, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, withWords } from "./workspace.ts";
+import { foundNothing, lookingInFiles, aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, withWords } from "./workspace.ts";
 import { followed } from "./words.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
@@ -1000,8 +1000,57 @@ test("search: that nothing was found is said once, and not before the files were
 	assert.equal(liveIn(run(more, pagesFor("zzzzqqq")).workspace), "Nothing matches");
 	const found = run(more, pagesFor("zzzzqqq", pageOf(firstFile(waits, given.hydrology).id, 1, [], "zzzzqqq"))).workspace;
 	assert.equal(liveIn(found), "");
-	const failed = run(now, { kind: "pagesFound", query: "zzzzqq", look: 0, view: { shown: "problem", message: "The class could not be searched." } }).workspace;
-	assert.deepEqual([liveIn(failed), failed.toast], ["Nothing matches", undefined]);
+});
+
+test("search: files that could not be searched are said to be, once, under the names that are found all the same", () => {
+	const failedFor = (query: string, shown: "problem" | "stopped" = "problem"): Message => ({ kind: "pagesFound", query, look: 0, view: { shown, message: "The class could not be searched." } });
+	const inList = (now: Workspace): string => texts(only(nodes(view(now), (each) => each.attrs["id"] === "palette-results")));
+	const failed = run(typedIn(askingInConversation1(), "zzzzqq"), failedFor("zzzzqq")).workspace;
+	assert.deepEqual([liveIn(failed), inList(failed), failed.toast], ["Your files could not be searched.", "Your files could not be searched.", undefined]);
+	const named = typedIn(listedHydrology, "hydrology");
+	const rows = paletteResults(named);
+	const some = run(named, failedFor("hydrology")).workspace;
+	assert.deepEqual([paletteResults(some), paletteSelected(some)], [rows, paletteSelected(named)]);
+	assert.match(inList(some), /Your files could not be searched\.$/);
+	const more = run(some, { kind: "typed", query: "hydrology 1" }).workspace;
+	assert.equal(liveIn(more), "Your files could not be searched.", "it stays as it was, so it is not said again");
+	assert.equal(liveIn(run(more, failedFor("hydrology 1")).workspace), "Your files could not be searched.");
+	const works = run(more, pagesFor("hydrology 1")).workspace;
+	assert.doesNotMatch(liveIn(works) + inList(works), /could not/);
+	const gone = run(named, failedFor("hydrology", "stopped")).workspace;
+	assert.deepEqual([gone.trouble, liveIn(gone)], ["The class could not be searched.", ""], "the notice above the window says it");
+	assert.match(inList(gone), /could not be searched\.$/);
+});
+
+test("search: a found page of a file that has just come in asks for the class list once, waits for it and leaves the highlight where it is", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const finished: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/Rocks.pdf", imported: true, message: "", length: "3 pages" } };
+	const adding = run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["/a/Rocks.pdf", "/a/Tides.pdf"] }, finished).workspace;
+	const lists = ({ requests }: { requests: Request[] }): Request[] => requests.filter((each) => each.call === "listClasses");
+	const fresh = pageOf("new file", 1, ["", "Zzkrebs"]);
+	const known = pageOf(file.id, 2, ["", "Zzkrebs"]);
+	assert.ok(given.library.shown === "classes");
+	const withNew: Message = { kind: "classes", view: { ...given.library, classes: given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, { ...file, id: "new file", filename: "Rocks.pdf" }] } : each)) } };
+
+	const both = run(typedIn(adding, "zzkrebs"), pagesFor("zzkrebs", fresh, known));
+	assert.equal(lists(both).length, 1);
+	const row = (now: Workspace): Message | undefined => paletteResults(now)[paletteSelected(now)]?.message;
+	const before = row(both.workspace);
+	assert.ok(before);
+	const came = run(both.workspace, withNew);
+	assert.equal(pagesShown(came.workspace).length, 2);
+	assert.deepEqual(row(came.workspace), before);
+	const again = run(came.workspace, { ...pagesFor("zzkrebs", fresh, known), look: 1 } as Message);
+	assert.deepEqual([lists(again), pagesShown(again.workspace).length, row(again.workspace)], [[], 2, before]);
+
+	const alone = run(typedIn(adding, "zzkrebs"), pagesFor("zzkrebs", fresh));
+	assert.equal(lists(alone).length, 1);
+	assert.equal(foundNothing(alone.workspace), false, "it still waits for the list");
+	const unknown = run(alone.workspace, { kind: "classes", view: given.library });
+	assert.deepEqual([lists(unknown), lookingInFiles(unknown.workspace)], [[], false], "a list without the file is not asked for again");
+
+	assert.deepEqual(lists(run(typedIn(adding, "zzkrebs"), pagesFor("zzkrebs", known))), []);
+	assert.deepEqual(lists(run(typedIn(listedHydrology, "zzkrebs"), pagesFor("zzkrebs", fresh))), [], "nothing is being added");
 });
 
 test("search: files whose delete waits for its Undo are left out of what is asked for, and an open Search looks again when files come or go", () => {
@@ -3027,6 +3076,28 @@ test("source reader (AS-14, whole-file Preview): Copy sends the cited words alon
 	assert.deepEqual(slides.requests, [{ call: "openInPreview", className: "Hydrology", passageId: "p-c20e44", page: 7 }]);
 	const slideOpened = run(slides.workspace, { kind: "previewed", className: given.hydrology, passageId: "p-c20e44", page: 7, view: { shown: "done" } }).workspace;
 	assert.deepEqual(hintOf(slideOpened), ["Opened. Go to slide 7."]);
+});
+
+test("source reader: Copied is said only at the source whose words were copied, not at another one opened straight after, and an answer that was copied still says so", () => {
+	const reading = readingPictured().workspace;
+	const tip = (now: Workspace): string | undefined => labelled(only(withClass(view(now), "source-panel")), "Copy quote").attrs["data-tip"];
+	const other = "p-c20e44";
+	assert.ok(given.page3.shown === "source");
+	const openOther = [
+		{ kind: "open", reply: 0, citation: { ...given.notesPage3, number: 2, passageId: other } },
+		{ kind: "source", view: { ...given.page3, passageId: other } },
+	] satisfies Message[];
+
+	const quote = run(reading, { kind: "copied", reply: -1, ok: true }).workspace;
+	assert.equal(tip(quote), "Copied");
+	const next = run(quote, ...openOther).workspace;
+	assert.equal(next.reading?.citation.passageId, other);
+	assert.equal(tip(next), "Copy quote");
+	assert.equal(tip(run(next, { kind: "copied", reply: -1, ok: true }).workspace), "Copied");
+
+	const answer = run(reading, { kind: "copied", reply: 0, ok: true }, ...openOther).workspace;
+	assert.equal(tip(answer), "Copy quote");
+	assert.equal(answer.copied?.reply, 0);
 });
 
 test("source reader (AS-09, AS-10): the header carries the real source number as a grey tag, from an answer or a Guide me hint, and no tag when the page was opened from Review or the Map with no number", () => {
