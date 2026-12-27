@@ -42,8 +42,8 @@ Two front doors to the same library code.
   the words that some files were still being added. A picked file that is still being added isn't listed with
   the saved answer. From the moment an import is sent, its class counts as having files being added.
 - Saving a very large file can keep the library locked for a while, so whatever is asked for
-  while files are being added waits up to a minute for it. At other times only what asks Claude does,
-  and everything else waits five seconds.
+  while files are being added waits up to a minute for it. At other times what asks Claude, the review
+  overview and the drawing of the pages that are left still wait that long, and everything else waits five seconds.
 - Requests that only look something up, such as a chat, a source, the list of files or the pages for Search, have a
   second worker, so they are answered while an import or an answer is still running. A lookup sent
   after a change, such as a new class or a rename, waits for it. Each lookup also keeps its place in
@@ -95,7 +95,8 @@ Two front doors to the same library code.
   name is refused: the window gets the general "not finished" words, and the helper's error output
   lists the names in that table.
 - **The status says whether Claude is signed in.** Its reply holds `search_problem` and `claude`:
-  `null` when Claude is not the chosen model, or `{"state": "ready", "email", "plan"}`,
+  `null` when Claude is not the chosen model, or `{"state": "ready", "email", "plan"}`
+  (with `address` when questions go through another address),
   `{"state": "signed-out"}` or `{"state": "unknown"}` from the check on the
   [Claude link](claude-link.md) page. The window checks at start and whenever it regains focus.
   The helper reads the search model once and keeps the answer, because reading it hashes about

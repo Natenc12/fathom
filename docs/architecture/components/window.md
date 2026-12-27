@@ -299,9 +299,9 @@ it needs and draws what comes back.
   bar gives reading the first half of a file and making it ready to search the second, so it only grows
   within one batch. The next batch that waits starts it again from the left. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
-  The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
-  wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
-  and for what, and Stop is there. A review that is starting says the same of an answer or files it waits for. Its one
+  Files sent while an answer, a hint, a check or Review is under way wait for it, though a question does not wait
+  for files. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
+  and for what, and Stop is there. A review that is starting says the same of an answer it waits for. Its one
   button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When
@@ -434,8 +434,8 @@ it needs and draws what comes back.
   mode and picked files. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
-  box, with the question in it, comes with the first file. One question
-  is kept at most, and the one being asked comes first. A Guide me question whose first step had not come starts again from it. If other words were typed in
+  box, with the question in it, comes with the first file. That is the question being asked, or else the
+  latest one kept. Earlier ones that were stopped, or that failed and the person has not seen yet, come back on their cards. A Guide me question whose first step had not come starts again from it. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed. If the person has already opened a class when the question comes
   back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
@@ -681,8 +681,7 @@ it needs and draws what comes back.
   the chat last open there. The name of the class you are in goes to its new chat page, or to the
   question on its way there. Under it stands the chat used last first; new chats whose first
   question failed stand above it. A chat goes first when a question is sent in it, not when the
-  answer comes: the cursor is at the message box then, and the class's chats cannot be pressed until
-  the answer is there, so no row moves under the pointer. If the question fails or is stopped, the chat stays
+  answer comes: the hand is at the message box then, so rows seldom move under the pointer. The other chats can be opened meanwhile. If the question fails or is stopped, the chat stays
   first until Fathom is quit; after that its last saved question counts. Opening, renaming or moving
   a chat, or being guided in it, does not change its place in the order. A double click on a class or a chat counts as one
   click, because the first click changes what lies under the second. Only the arrow after the name
