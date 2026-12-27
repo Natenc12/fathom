@@ -60,6 +60,14 @@ closed on.
   another. With no library there, a message says so. The bridge looks for itself only to tell whether
   someone is new: neither usual place holds anything and no setting names a file.
   `tests/desktop/test_usual_library.py` holds it to the helper's two places.
+- **A library that has gone is said to be gone.** With nothing in either usual place, Home does not ask
+  for a first class if there was a library before. It says the library Fathom used last isn't there any
+  more, where Fathom looked, and that making a class starts a new, empty one. Fathom makes and moves
+  nothing by itself, and until a class is made it keeps what was kept for the old library's classes. The
+  bridge knows there was a library from a note in the window's own file, `window.json`, made the first
+  time the usual library opens. Without that note it goes by what else was kept for the usual library:
+  unsent words, a waiting question, files still to be added, or a copy from before an upgrade. Having
+  opened Fathom before is not enough, since no class may have been made. (`desktop/library-before.ts`)
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
   change, and a window on a display that is no longer there is brought back on screen. The look, the
   sidebars' widths and whether the class list is hidden are in the same file, each kept when another is
@@ -156,6 +164,7 @@ closed on.
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
+- `desktop/library-before.ts`: tells whether there was a usual library before.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
