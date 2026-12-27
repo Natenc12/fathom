@@ -435,6 +435,7 @@ export interface KeptQuestion {
 	files: string[];
 	stopped?: true;
 	notYet?: true;
+	failed?: true;
 	chatGone?: true;
 	edited?: true;
 	newChat?: number;

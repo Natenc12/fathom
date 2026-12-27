@@ -1091,9 +1091,7 @@ def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == (
-        f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
-    )
+    assert failed["error"] == (f"{WINDOW_NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}")
     assert out.strip() == (
         f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING} To turn search by "
         "meaning on, run: uv run python -m gct.search.model"
@@ -1109,7 +1107,7 @@ def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}"
+    assert failed["error"] == WINDOW_NOT_SIGNED_IN
     assert out.strip() == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
     assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
 
@@ -1871,8 +1869,24 @@ def test_a_guide_question_that_cannot_be_made_full_fails_in_an_asks_words_before
     guided = request("guide", **fields, move="next", turns=[])
 
     assert (guided["ok"], guided["result"], searched) == (False, {}, [])
-    assert asked["error"] == f"ERROR: no answer.\n\n{guided['error']}"
+    assert asked["error"] == guided["error"]
     assert guided.get("error_kind") == asked.get("error_kind")
+
+
+def test_an_unclear_follow_up_says_in_the_window_what_to_do_and_not_what_the_model_replied(
+    course: tuple[Path, Path], tmp_path: Path
+):
+    place = cli._place(str(imported(course, tmp_path)))
+    chat = result(in_process(place, StandInGeneration)("ask", **HYDROLOGY, question="Base flow?"))
+    fields = {**HYDROLOGY, "question": "How is it measured?", "conversation": chat["conversation"]}
+    request = in_process(place, lambda: Saying("One line.\nAnother line."))
+
+    for mode in ("answer", "example"):
+        assert request("ask", **fields, mode=mode)["error"] == (
+            "Fathom could not tell what this follow-up is about, so nothing was searched or saved. "
+            "Ask it as a full question by itself, without words like \u201cit\u201d or "
+            "\u201cthat\u201d."
+        )
 
 
 @pytest.mark.parametrize(
