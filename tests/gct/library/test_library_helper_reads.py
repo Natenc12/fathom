@@ -559,6 +559,7 @@ def test_stopping_a_question_that_is_not_there_changes_nothing(
 
 def test_a_question_stopped_as_it_begins_never_reaches_the_model(serve: Callable[..., Served]):
     choosing, model = Held(), EndableModel(RuntimeError("asked"))
+    model.release.set()
 
     def generator() -> Generation:
         choosing.wait()
