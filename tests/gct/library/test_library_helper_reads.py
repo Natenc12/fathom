@@ -1345,10 +1345,50 @@ def test_every_change_held_back_as_the_app_quits_is_saved_when_the_app_is_alread
         assert library.list_documents(water.id) == []
 
 
+def test_a_class_is_deleted_after_its_chat_has_moved_out_when_the_app_is_already_gone(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    with Library(course.path) as library:
+        library.create_class("Geology")
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask", **HYDROLOGY)
+    assert held.started.wait(WAIT)
+    served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
+    served.send("delete-class", **HYDROLOGY)
+
+    def gone(message: dict[str, object]) -> None:
+        raise BrokenPipeError
+
+    monkeypatch.setattr(served.helper, "_send", gone)
+    refusals = iter([LibraryError("The library is busy.")])
+    moved = threading.Event()
+    move = Library.move_conversation
+
+    def move_conversation(*given):
+        for refusal in refusals:
+            raise refusal
+        done = move(*given)
+        moved.set()
+        return done
+
+    monkeypatch.setattr(Library, "move_conversation", move_conversation)
+    served.send("quit")
+    assert moved.wait(WAIT)
+    held.release.set()
+
+    assert served.rest() == []
+    with Library(course.path) as library:
+        [geology] = library.list_classes()
+        assert geology.name == "Geology"
+        assert len(library.list_conversations(geology.id)) == 1
+
+
 def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_its_classes(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
     """A class deleted before its chat has moved out takes the chat with it."""
+    monkeypatch.setattr(helper, "SLOW_WORK_SECONDS_AT_QUIT", WAIT)
     with Library(course.path) as library:
         library.create_class("Geology")
         library.create_class("Physics")
@@ -1388,6 +1428,150 @@ def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_
         [left] = library.list_classes()
         assert left.name == "Rocks"
         assert [each.title for each in library.list_conversations(left.id)] == ["Rivers"]
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+def test_a_class_is_not_deleted_at_the_quit_while_a_chat_could_not_move_out_of_it(
+    renamed: bool,
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    with Library(course.path) as library:
+        library.create_class("Geology")
+        library.create_class("Physics")
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask")
+    assert held.started.wait(WAIT)
+
+    def move_conversation(*_given):
+        raise LibraryError("The library is busy.")
+
+    monkeypatch.setattr(Library, "move_conversation", move_conversation)
+    served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
+    if renamed:
+        served.send("rename-class", **HYDROLOGY, name="Rivers")
+    left_behind = "Rivers" if renamed else "Hydrology"
+    served.send("delete-class", **{"class": left_behind})
+    served.send("delete-class", **{"class": "Geology"})
+    served.send("quit")
+    try:
+        early = [served.replies.get(timeout=10) for _ in range(4 if renamed else 3)]
+    finally:
+        held.release.set()
+
+    assert [each["ok"] for each in early if each["id"] == "delete-class"] == [False, True]
+    assert [each["id"] for each in served.rest()] == ["ask"]
+    with Library(course.path) as library:
+        kept = {each.name: each.id for each in library.list_classes()}
+        assert set(kept) == {left_behind, "Physics"}
+        assert len(library.list_conversations(kept[left_behind])) == 1
+
+
+def _quit_with_a_refused_rename_and_a_delete(served: Served) -> None:
+    served.send("rename-class", **HYDROLOGY, name="Geology")
+    served.send("delete-conversation", **HYDROLOGY, number=1)
+    served.send("quit")
+
+
+@pytest.fixture
+def geology(course: Course) -> None:
+    with Library(course.path) as library:
+        library.create_class("Geology")
+
+
+def _hydrology_chats(course: Course) -> list[str]:
+    with Library(course.path) as library:
+        hydrology = next(each for each in library.list_classes() if each.name == "Hydrology")
+        return [each.first_question for each in library.list_conversations(hydrology.id)]
+
+
+@pytest.mark.usefixtures("geology")
+@pytest.mark.parametrize("running", ["ask", "guide", "review-start", "import"])
+def test_a_delete_behind_a_refused_change_does_not_wait_for_slow_work_at_the_quit(
+    running: str, course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, running)
+    served.send(running)
+    assert held.started.wait(WAIT)
+    _quit_with_a_refused_rename_and_a_delete(served)
+    try:
+        early = [served.replies.get(timeout=10) for _ in range(2)]
+        assert _hydrology_chats(course) == []
+    finally:
+        held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in early] == [
+        ("rename-class", False),
+        ("delete-conversation", True),
+    ]
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [(running, True)]
+
+
+@pytest.mark.usefixtures("geology")
+def test_an_answer_that_ends_after_a_refused_change_was_tried_again_is_still_saved(
+    course: Course, serve: Callable[..., Served]
+):
+    class Answers(EndableModel):
+        def generate(self, messages: Sequence[Message]) -> str:
+            self.wait()
+            return StandInGeneration().generate(messages)
+
+    model = Answers(RuntimeError("never raised"))
+    served = serve(lambda: model)
+    served.send("ask", **HYDROLOGY, question="What slows the recharge?")
+    assert model.started.wait(WAIT)
+    served.send("rename-class", **HYDROLOGY, name="Geology")
+    served.send("quit")
+    model.release.wait(2.5)
+    model.release.set()
+
+    assert not model.ended
+    replies = {each["id"]: each["ok"] for each in served.rest()}
+    assert replies == {"rename-class": False, "ask": True}
+    assert "What slows the recharge?" in _hydrology_chats(course)
+
+
+@pytest.mark.usefixtures("geology")
+def test_an_answer_that_ends_soon_after_the_quit_is_saved_before_the_changes_behind_it(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(helper, "SLOW_WORK_SECONDS_AT_QUIT", WAIT)
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **HYDROLOGY, question="What slows the recharge?")
+    assert model.started.wait(WAIT)
+    _quit_with_a_refused_rename_and_a_delete(served)
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    model.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [
+        ("ask", True),
+        ("rename-class", False),
+        ("delete-conversation", True),
+    ]
+    assert _hydrology_chats(course) == ["What slows the recharge?"]
+
+
+def test_quitting_does_not_stop_an_answer_that_no_change_waits_for(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(helper, "SLOW_WORK_SECONDS_AT_QUIT", 0.0)
+    model = EndableModel(RuntimeError("ended"))
+    served = serve(lambda: model)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert model.started.wait(WAIT)
+    served.send("add-class", name="Geology")
+    served.send("quit")
+    assert served.next()["id"] == "add-class"
+    stopped = model.release.wait(0.5)
+    model.release.set()
+    served.rest()
+
+    assert not stopped
 
 
 @pytest.mark.parametrize("move_comes_first", [False, True])
@@ -2038,6 +2222,7 @@ def test_quitting_ends_the_helper_with_an_import_an_answer_and_a_waiting_questio
 def test_a_change_refused_as_the_app_quits_waits_for_the_import_and_the_answer(
     course: Course, serve: Serve, monkeypatch: pytest.MonkeyPatch
 ):
+    monkeypatch.setattr(helper, "SLOW_WORK_SECONDS_AT_QUIT", WAIT)
     model = HeldModel()
     served = serve(lambda: model)
     adding_files = hold(monkeypatch, "import")
