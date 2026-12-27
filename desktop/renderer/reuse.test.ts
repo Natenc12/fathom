@@ -27,11 +27,13 @@ function every(node: Node, found: Node[] = []): Node[] {
 	return found;
 }
 
-const answersAmong = (nodes: Node[]): Node[] => nodes.filter((each) => each.key?.startsWith("reply-"));
+const isAnswer = ({ key }: Node): boolean => key?.startsWith("reply-") === true;
+const keptAmong = (nodes: Node[]): Node[] => nodes.filter((each) => isAnswer(each) || each.key?.startsWith("outline-"));
 
-function withNewReplies(now: Workspace): Workspace {
+function withNothingDrawn(now: Workspace): Workspace {
 	const talk = now.talks[now.chosen ?? ""];
-	return talk === undefined || now.chosen === undefined ? now : { ...now, talks: { ...now.talks, [now.chosen]: { ...talk, replies: talk.replies.map((said) => ({ ...said })) } } };
+	const anew = { ...now, maps: structuredClone(now.maps) };
+	return talk === undefined || now.chosen === undefined ? anew : { ...anew, talks: { ...now.talks, [now.chosen]: { ...talk, replies: talk.replies.map((said) => ({ ...said })) } } };
 }
 
 function randomly(seed: number): <Item>(from: readonly Item[]) => Item {
@@ -261,6 +263,13 @@ const scripted: Next[][] = [
 		{ kind: "addHere", reply: 9, question: notInPicked.question },
 		{ kind: "chose", paths: ["/files/d.pdf"] },
 	],
+	[
+		{ kind: "workOut", reply: practice },
+		{ kind: "check", reply: practice, answer: "2" },
+		{ kind: "addHere", reply: 4, question: given.refusal.question },
+		{ kind: "chose", paths: ["/files/c.pdf"] },
+		{ kind: "checked", className: given.hydrology, conversation: 1, reply: practice, view: { shown: "checked", verdict: "correct", feedback: "Yes." } },
+	],
 	[{ kind: "heldWords", words: { [`${given.hydrology}\u00001\u0000${String(solved)}`]: "0.2 million" } }],
 	[
 		{ kind: "fresh" },
@@ -283,6 +292,7 @@ const looks: Record<string, RegExp> = {
 	"nothing can be asked": /"aria-label":"Guide me through this"[^}]*"disabled"/,
 	"files being chosen for it": /Choose PDF or PowerPoint/,
 	"files being added for it": /Adding files: |Waiting for other files/,
+	"files waiting for a check": /Waiting for a check to finish/,
 	"asked just now": /"Just now"/,
 	"asked minutes ago": /minutes ago/,
 	"asked hours ago": /hours ago/,
@@ -298,9 +308,9 @@ const looks: Record<string, RegExp> = {
 	"a passage peeked at": /preview-text/,
 };
 
-test("an answer reused from the last redraw is the answer a new drawing would give, whatever is pressed and whatever arrives in between", (t) => {
+test("an answer or a file on the Map reused from the last redraw is what a new drawing would give, whatever is pressed and whatever arrives in between", (t) => {
 	t.mock.timers.enable({ apis: ["Date"], now: Date.parse(given.grounded.askedAt) });
-	let reused = 0;
+	const reused = { answers: 0, mapFiles: 0 };
 	const met = new Set<string>();
 	const unseen = new Set(Object.keys(looks));
 	for (let seed = 1; seed <= sessions; seed++) {
@@ -314,30 +324,30 @@ test("an answer reused from the last redraw is the answer a new drawing would gi
 			const page = view(now);
 			t.mock.timers.tick(3_600_000);
 			const nodes = every(page);
-			const drawn = answersAmong(nodes);
-			const anew = drawn.some((each) => known.has(each)) ? answersAmong(every(rebuilt(withNewReplies(now)))) : drawn;
+			const drawn = keptAmong(nodes);
+			const anew = drawn.some((each) => known.has(each)) ? keptAmong(every(rebuilt(withNothingDrawn(now)))) : drawn;
 			assert.equal(drawn.length, anew.length);
-			for (const [index, answer] of drawn.entries()) {
+			for (const [index, kept] of drawn.entries()) {
 				const again = anew[index];
 				assert.ok(again);
-				const looked = known.get(answer);
+				const looked = known.get(kept);
 				if (looked === undefined) {
-					const shown = words(answer);
+					const shown = words(kept);
 					for (const look of [...unseen]) {
-						if (looks[look]?.test(shown) === true) {
+						if (isAnswer(kept) && looks[look]?.test(shown) === true) {
 							unseen.delete(look);
 						}
 					}
-					known.set(answer, shown);
+					known.set(kept, shown);
 				} else {
-					reused += 1;
+					reused[isAnswer(kept) ? "answers" : "mapFiles"] += 1;
 					const after = `session ${String(seed)} after ${done.slice(-6).join(", ")}`;
 					assert.equal(looked, words(again), after);
-					assert.equal(looked, words(answer), `${after}: the kept answer was changed`);
+					assert.equal(looked, words(kept), `${after}: what was kept was changed`);
 				}
 			}
 			const buttons = nodes.flatMap(presses);
-			const inReplies = drawn.flatMap((each) => every(each)).flatMap(({ click }) => (click === undefined ? [] : [click]));
+			const inReplies = drawn.filter(isAnswer).flatMap((each) => every(each)).flatMap(({ click }) => (click === undefined ? [] : [click]));
 			const opens = now.ready.map(({ id }): Message => ({ kind: "openReady", id }));
 			const waits = arriving.length > 0 && (step < 6 || (script.length === 0 && one([true, true, false])));
 			const message = waits ? arriving.shift() : script.length > 0 ? scriptedNow(script.shift(), now) : scriptedNow(one(one<Next[]>([buttons, inReplies.length > 0 ? inReplies : buttons, unasked, changesToWhatItCites, ...(opens.length > 0 ? [opens] : [])])), now);
@@ -351,7 +361,8 @@ test("an answer reused from the last redraw is the answer a new drawing would gi
 			}
 		}
 	}
-	assert.ok(reused > sessions * steps, `answers were reused ${String(reused)} times`);
+	assert.ok(reused.answers > sessions * steps, `answers were reused ${String(reused.answers)} times`);
+	assert.ok(reused.mapFiles > 0, "files on the Map were reused");
 	const mustMeet = ["asked", "peeked", "open", "copied", "renamed-file", "renamed-class", "removed", "undo", "moved", "checked", "imported", "stopTry", "stopRefused", "openReady", "clock", "status", "signInEnded", "sendNext", "move-chat", "guided", "heard"];
 	assert.deepEqual(mustMeet.filter((kind) => !met.has(kind)), [], "the sessions met everything that changes how an answer looks");
 	assert.deepEqual([...unseen], [], "the sessions drew an answer in every state");
