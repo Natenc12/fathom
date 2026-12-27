@@ -504,8 +504,14 @@ def _only_for_me(path: str, flags: int) -> int:
     return file
 
 
-def _keep_private(library: Path) -> None:
-    copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}"
+def _made_private(path: Path) -> None:
+    if str(path) != ":memory:":
+        with suppress(OSError):
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+
+def keep_private(library: Path) -> None:
+    copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}*"
     for path in (library, *library.parent.glob(copies)):
         with suppress(OSError):
             mode = (path.stat() if path == library else path.lstat()).st_mode
@@ -823,6 +829,8 @@ class Library:
         refusal = library_refusal(self.path)
         if refusal is not None:
             raise OutsideSandboxError(refusal)
+        if create:
+            _made_private(self.path)
         try:
             self._connection = sqlite3.connect(
                 self.path if create else f"{self.path.absolute().as_uri()}?mode=rw",
@@ -886,7 +894,7 @@ class Library:
             raise NewerLibraryError(
                 f"{self.path} was made by a newer version of Fathom; update Fathom to open it."
             )
-        _keep_private(self.path)
+        keep_private(self.path)
         if version < schema.VERSION and all(
             step in schema.UPGRADES for step in range(version, schema.VERSION)
         ):

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
-import { developerSwitchesOn, turnOffDeveloperSwitches } from "./harden.ts";
+import { developerSwitchesOn, openToEveryoneButChangedByNone, turnOffDeveloperSwitches } from "./harden.ts";
 
 const marker = "dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX";
 
@@ -23,6 +23,29 @@ test("the build turns off Electron's developer switches and changes nothing else
 
 	assert.deepEqual(readFileSync(file), program("00000011", "00000011"));
 	assert.deepEqual(developerSwitchesOn(readFileSync(file)), []);
+});
+
+test("every account on the Mac can open the finished app and only its owner can change it", (t) => {
+	const app = path.join(scratchFolder(t, "harden-"), "Fathom.app");
+	const outside = path.join(path.dirname(app), "outside");
+	writeFileSync(outside, "");
+	chmodSync(outside, 0o600);
+	const folder = path.join(app, "Contents", "Resources");
+	mkdirSync(folder, { recursive: true });
+	chmodSync(folder, 0o700);
+	const modes = { "model.onnx": 0o600, ".lock": 0o666, python: 0o700, plain: 0o644 };
+	for (const [name, mode] of Object.entries(modes)) {
+		writeFileSync(path.join(folder, name), "");
+		chmodSync(path.join(folder, name), mode);
+	}
+	symlinkSync(outside, path.join(folder, "link"));
+
+	openToEveryoneButChangedByNone(app);
+
+	const mode = (file: string): number => statSync(file).mode & 0o777;
+	assert.equal(mode(folder), 0o755);
+	assert.deepEqual(Object.keys(modes).map((name) => mode(path.join(folder, name))), [0o644, 0o644, 0o755, 0o644]);
+	assert.equal(mode(outside), 0o600, "what a link leads to is left alone");
 });
 
 for (const [what, contents] of [
