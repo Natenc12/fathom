@@ -32,8 +32,8 @@ Two front doors to the same library code.
   import or a pack. Any other change goes ahead, so tidying up one class while Claude answers in another
   holds nothing up. Changes keep the order they were sent in, so one that waits also holds up those
   sent after it. A review overview that is still waiting its turn there holds no change up.
-- A file that is still being added is left out of answers, new review questions and what Review counts until it is
-  completely in, because Stop can still take it out again. If a class, or the picked files, hold
+- A file that is still being added is left out of answers, new review questions, what Review counts and the Map
+  until it is completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.
   (`src/gct/library/adding.py`)
 - While files are being added to the class, "not found" is never saved, because the answer may be in a
