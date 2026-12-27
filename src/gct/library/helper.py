@@ -64,10 +64,12 @@ from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import meaning, model, pages
+from gct.text_forms import storable
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
+NOT_FOUND_YET = "not-found-yet"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
 ASKS = (
     "ask",
@@ -325,6 +327,10 @@ class _Change:
     done: threading.Event = field(default_factory=threading.Event)
 
 
+class _NotFoundYet(cli._Stop):
+    pass
+
+
 @dataclass(frozen=True)
 class _Searched:
     class_name: str
@@ -333,7 +339,7 @@ class _Searched:
 
     def refuse_unfinished(self, result: object) -> None:
         if self.some_still_being_added and isinstance(result, Refusal):
-            raise cli._Stop(
+            raise _NotFoundYet(
                 f"Not found in the files that are already in {self.class_name}. "
                 "Some files are still being added, so ask again once they are in."
             )
@@ -891,6 +897,8 @@ class Helper:
             )
         try:
             return run(request, notices)
+        except _NotFoundYet as exc:
+            return _Reply(ok=False, error=exc.window, error_kind=NOT_FOUND_YET)
         except cli._Stop as exc:
             return _Reply(ok=False, error=exc.window)
         except LibraryError as exc:
@@ -1123,7 +1131,7 @@ class Helper:
         unfinished = adding.unfinished()
         picked = request.optional_texts("files")
         if picked is None:
-            files, waiting = None, adding_here
+            files, waiting = None, adding_here or request.fields.get("files_waiting") is True
             nothing_yet = held <= unfinished
         else:
             files = [each for each in picked if each not in unfinished]
@@ -1253,7 +1261,7 @@ class Helper:
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         conversation = request.number_or_none("conversation")
         mode = request.mode()
         if mode != "answer":
@@ -1370,7 +1378,7 @@ class Helper:
         class_name = request.text("class")
         number = request.number("conversation")
         position = request.number("reply")
-        given = request.text("answer").strip()
+        given = storable(request.text("answer")).strip()
         if not given:
             raise cli._Stop("Type your answer before checking it.")
         with self._beside_an_import(notices) as library:
@@ -1397,7 +1405,7 @@ class Helper:
 
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
         conversation = request.number_or_none("conversation")
@@ -1673,6 +1681,7 @@ class Helper:
     def _source(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         passage_id = request.text("passage")
+        words_only = request.fields.get("words_only") is True
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -1683,14 +1692,16 @@ class Helper:
                     result={"class": target.name, "passage": passage_id, "missing": True},
                     error=str(exc),
                 )
-            try:
-                earlier = library.is_earlier_picture(passage.document_id, passage.page_or_slide)
-                picture = pictures.ensure_page(
-                    library, passage.document_id, passage.filename, passage.page_or_slide
-                )
-                marks = library.marks_in_document(passage.document_id, passage_id)
-            except Exception:
-                picture, marks, earlier = None, [], False
+            picture, marks, earlier = None, [], False
+            if not words_only:
+                try:
+                    earlier = library.is_earlier_picture(passage.document_id, passage.page_or_slide)
+                    picture = pictures.ensure_page(
+                        library, passage.document_id, passage.filename, passage.page_or_slide
+                    )
+                    marks = library.marks_in_document(passage.document_id, passage_id)
+                except Exception:
+                    picture, marks, earlier = None, [], False
         start, end = _marked(page.text, passage)
         return _Reply(
             result={
@@ -1712,6 +1723,7 @@ class Helper:
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
                     "earlier": earlier,
                 },
+                **({"words_only": True} if words_only else {}),
             }
         )
 

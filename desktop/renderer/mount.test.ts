@@ -2668,6 +2668,26 @@ test("a long chat's sources are drawn together, not with one redraw each", () =>
 	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "sources that another redraw already drew are not drawn again");
 });
 
+test("the slower the last redraw was, the longer the next sources are gathered, up to two seconds", () => {
+	const root = new FakeElement(new FakeDocument(), "div");
+	const timers: { ms: number; run: () => void }[] = [];
+	let time = 0;
+	let costs = 0;
+	const now = (): number => (time += costs);
+	const dispatch = mount(root as unknown as PageRoot, () => undefined, { later: (ms, run) => timers.push({ ms, run }), now });
+	dispatch({ kind: "classes", view: given.library });
+	dispatch({ kind: "pick", className: given.hydrology });
+	const waits = [1, 80, 900, 1].map((cost, at) => {
+		dispatch(sourceArrives(`first-${String(at)}`));
+		const waiting = timers.at(-1);
+		costs = cost;
+		waiting?.run();
+		return waiting?.ms;
+	});
+	dispatch(sourceArrives("last"));
+	assert.deepEqual([...waits, timers.at(-1)?.ms], [gatherFor, gatherFor, 800, 2000, gatherFor]);
+});
+
 test("the pages of files being added are drawn together, so typing does not wait behind them, while a file's last page and its end show at once", () => {
 	const { dispatch, root, timers } = started();
 	dispatch({ kind: "drop", paths: ["/files/big.pdf"] });

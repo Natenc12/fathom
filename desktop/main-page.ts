@@ -312,6 +312,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						},
 						mode ?? undefined,
 						files,
+						imports.waitsFor(className),
 					).then((view) => {
 						if (conversation === null && view.shown === "answered") {
 							questions.chatMade(chatWords(view.className, view.conversation));
@@ -356,16 +357,17 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						},
 						files ?? undefined,
 						conversation,
+						imports.waitsFor(className),
 					)
 				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs and a chat number."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)
 				: refused("Showing a chat needs a class name and its number."),
-		[channels.openSource]: (_event, className, passageId) =>
-			isText(className) && isText(passageId)
-				? library.openSource(className, passageId)
-				: refused("Opening a source needs a class name and a passage ID."),
+		[channels.openSource]: (_event, className, passageId, wordsOnly) =>
+			isText(className) && isText(passageId) && (wordsOnly === undefined || wordsOnly === true)
+				? library.openSource(className, passageId, ...(wordsOnly === true ? [true] : []))
+				: refused("Opening a source needs a class name and a passage ID, and can ask for its words only."),
 		[channels.pagePicture]: (_event, className, passageId, page) =>
 			isText(className) && isText(passageId) && isPageNumber(page)
 				? library.pagePicture(className, passageId, page)
