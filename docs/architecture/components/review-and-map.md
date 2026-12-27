@@ -21,6 +21,9 @@ Two study aids built from one class's files.
 - The course map is built by the helper's map operation from the library's passages and headings.
   The helper keeps the topics and links of the last class asked for until that class's files
   change; which pages are cited is counted anew each time.
+  Links go to the window as numbers, three for each: the place in the map of the topic that names the
+  other, the place of the topic it names, and the page. With both names written out, the links of a
+  class of 18 files took 0.9 MB, and the next answer waited behind them.
 - The window shows the review screen and the map panel. It asks again what is due after every
   checked answer and every new question, so the class list is right when a review is left halfway.
   When the day changes while the window is open, it asks again too and closes a finished review. A

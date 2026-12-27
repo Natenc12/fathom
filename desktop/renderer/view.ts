@@ -1,9 +1,10 @@
-import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, ReviewTopic, SavedReply, ShownFile, SourcePicture, SourceView, Unit, MapLink } from "./contract.ts";
+import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, ReviewTopic, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, gradeLine, needsSignIn, halfTyped, wholeFile } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths, canWait, nextWaits, changesWait, newlyAdded } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
-import { apart, blocksOf, direction, hasRightToLeft, inPieces, quoteParts, sourceRows } from "./prose.ts";
+import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows, quoteParts } from "./prose.ts";
+import { linksIn } from "./workspace.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
@@ -1540,21 +1541,14 @@ function linkedTopics(now: Workspace, className: string, id: string): { out: { p
 	if (links.length === 0) {
 		return { out: [], into: [] };
 	}
-	const byId = new Map<string, Placed>();
-	for (const placed of topicsOf(now, className)) {
-		if (!byId.has(placed.topic.id)) {
-			byId.set(placed.topic.id, placed);
-		}
-	}
-	const collect = (own: "from" | "to"): { placed: Placed; page: number }[] =>
-		links.flatMap((link) => {
-			if (link[own] !== id) {
-				return [];
-			}
-			const other = byId.get(own === "from" ? link.to : link.from);
-			return other === undefined ? [] : [{ placed: other, page: link.page }];
-		});
-	return { out: collect("from"), into: collect("to") };
+	const topics = topicsOf(now, className);
+	const own = topics.findIndex(({ topic }) => topic.id === id);
+	const other = (place: number, page: number): { placed: Placed; page: number }[] => {
+		const placed = topics[place];
+		return placed === undefined ? [] : [{ placed, page }];
+	};
+	const all = linksIn(links);
+	return { out: all.flatMap(({ from, to, page }) => (from === own ? other(to, page) : [])), into: all.flatMap(({ from, to, page }) => (to === own ? other(from, page) : [])) };
 }
 
 function topicRow(file: MapFile, topic: MapTopic, selected: "data-return" | "aria-current" | undefined, linkMark: boolean): Node {
@@ -1759,12 +1753,17 @@ function topicDetail(now: Workspace, className: string): Node | false {
 	);
 }
 
-const noLinks: MapLink[] = [];
-const linkedOnce = new WeakMap<MapLink[], ReadonlySet<string>>();
+const noneLinked: ReadonlySet<string> = new Set();
+const linkedOnce = new WeakMap<number[], { readonly files: MapFile[]; readonly made: ReadonlySet<string> }>();
 
-function linkedIn(links: MapLink[]): ReadonlySet<string> {
-	const made = linkedOnce.get(links) ?? new Set(links.flatMap(({ from, to }) => [from, to]));
-	linkedOnce.set(links, made);
+function linkedIn({ files, links }: { files: MapFile[]; links: number[] }): ReadonlySet<string> {
+	const known = linkedOnce.get(links);
+	if (known?.files === files) {
+		return known.made;
+	}
+	const places = files.flatMap((file) => file.topics);
+	const made = new Set([...new Set(linksIn(links).flatMap(({ from, to }) => [from, to]))].flatMap((place) => places[place]?.id ?? []));
+	linkedOnce.set(links, { files, made });
 	return made;
 }
 
@@ -1800,7 +1799,7 @@ function mapScreen(now: Workspace, className: string): Node {
 	const topics = topicsOf(now, className);
 	const chosen = chosenTopic(now, className)?.topic.id;
 	const selected = now.topicShut[className] === true ? "data-return" : "aria-current";
-	const linked = linkedIn(map?.links ?? noLinks);
+	const linked = map === undefined ? noneLinked : linkedIn(map);
 	return h(
 		"section",
 		{ class: "map-screen", id: "map", "aria-label": "Map" },
