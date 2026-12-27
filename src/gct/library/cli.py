@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import itertools
-import logging
 import os
 import re
 import shlex
@@ -29,7 +28,13 @@ from gct.grounder.answer import (
 from gct.ingest.parse import Read
 from gct.library import usual
 from gct.library.ask import ask, exchange
-from gct.library.importer import Imported, RefusalReason, Refused, import_file
+from gct.library.importer import (
+    Imported,
+    RefusalReason,
+    Refused,
+    import_file,
+    unless_stopped,
+)
 from gct.library.store import (
     Exchange,
     Library,
@@ -38,6 +43,9 @@ from gct.library.store import (
     MadeUp,
     SavedCitation,
     SavedState,
+    barred,
+    folder_missing,
+    no_permission,
 )
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message, Stoppable
@@ -184,17 +192,17 @@ def provider() -> str:
             else f"use {PROVIDERS_ENV}={CLAUDE}"
         )
         raise _Stop(
-            f"{PROVIDERS_ENV} is set to {written!r}, which the tutor does not recognise. "
-            f"To get answers from Claude on this Mac's login, {to_claude}. To try the tutor free "
+            f"{PROVIDERS_ENV} is set to {written!r}, which Fathom does not recognise. "
+            f"To get answers from Claude on this Mac's login, {to_claude}. To try Fathom free "
             f"with the stand-in model, which does not really read, use {PROVIDERS_ENV}={STANDIN}."
         )
     unrequested = claude_unrequested() if choice == CLAUDE else None
     if unrequested is not None:
         raise _Stop(
-            f"This tutor runs from the git worktree {unrequested}, so it calls Claude only when "
-            f"asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use the free "
-            f"stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on "
-            "purpose."
+            f"This copy of Fathom runs from the git worktree {unrequested}, so it calls Claude "
+            f"only when asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use "
+            f"the free stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's "
+            "login on purpose."
         )
     return choice
 
@@ -249,8 +257,7 @@ def main(
         print(f"Library: {arguments.library.path}", file=out, flush=True)
         if (second := arguments.library.second_library) is not None:
             print(second, file=out, flush=True)
-        with _pdf_reader_quiet():
-            return arguments.command(arguments, generator, out)
+        return arguments.command(arguments, generator, out)
     except (_Stop, LibraryError) as exc:
         print(exc, file=err)
         return 1
@@ -399,17 +406,6 @@ def _number(text: str) -> int:
     return int(text)
 
 
-@contextmanager
-def _pdf_reader_quiet() -> Iterator[None]:
-    reader_log = logging.getLogger("pypdf")
-    level = reader_log.level
-    reader_log.setLevel(logging.CRITICAL + 1)
-    try:
-        yield
-    finally:
-        reader_log.setLevel(level)
-
-
 def _refuse_the_place_it_left(place: _Place) -> None:
     if usual.moved_away(place.path):
         gone = f"There is no library at {place.path}. Fathom keeps yours at {usual.new_place()}."
@@ -430,6 +426,19 @@ def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Librar
         yield library
 
 
+def _no_library(place: _Place) -> str:
+    refused = barred(place.path)
+    if refused is not None:
+        return no_permission(refused)
+    gone = f"There is no library at {place.path}"
+    if (place.chosen is not None or place.path.is_symlink()) and folder_missing(place.path):
+        return (
+            f"{gone}, because its folder is missing. If it is on another disk, connect the disk, "
+            "then quit Fathom and open it again."
+        )
+    return f"{gone}. Make a class to start a new one."
+
+
 @contextmanager
 def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
     if not place.path.exists():
@@ -437,7 +446,7 @@ def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
         raise _Stop(
             f"There is no library at {place.path}. Check the path, or make a new library with:\n"
             f"  {_command('add-class', place, 'CLASS')}",
-            window=f"There is no library at {place.path}. Make a class to start a new one.",
+            window=_no_library(place),
         )
     with _opened(place, out) as library:
         yield library
@@ -561,17 +570,17 @@ def _import_one(
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
+    ready: Callable[[float], None] | None = None,
 ) -> tuple[bool, str, str | None]:
-    if file.is_dir():
+    if unless_stopped(file.is_dir, stop):
         return (
             False,
-            f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it "
-            "instead.",
+            f"{file} is a folder, not a file. Add the PDF or PowerPoint files inside it instead.",
             None,
         )
-    if not file.exists():
+    if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop)
+    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
@@ -581,7 +590,8 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
-    if outcome.unsearchable and partly_read is not None:
+    partly = outcome.unsearchable or outcome.unreadable or outcome.cut_short
+    if partly and partly_read is not None:
         partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 
