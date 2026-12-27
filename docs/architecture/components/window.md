@@ -515,7 +515,9 @@ it needs and draws what comes back.
   Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
   is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
-  too long for the list ends in "…" and shows whole on hover.
+  too long for the list ends in "…" and shows whole on hover. When Claude's own settings on this Mac
+  send questions through another address, for example a school's, Fathom follows them, and the foot
+  names it under the email.
   Review does the same when questions could not be made or an answer could not be checked for that
   reason, says which of the two it was, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
   while the sign-in runs, and then to Ask again, Try again or the message box, unless the student has

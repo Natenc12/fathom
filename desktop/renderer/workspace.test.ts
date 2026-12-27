@@ -9046,6 +9046,10 @@ test("sign-in to Claude (issue #418's plan): the sidebar foot and banner say whe
 	assert.equal(only(withClass(view(ready), "who")).attrs["title"], "you@example.com", "an address too long for the class list can be read on hover");
 	assert.deepEqual(claudeBannerOf(ready), []);
 
+	const through = checkedAs(loaded, { state: "ready", email: "you@example.com", plan: "max", address: "claude.school.example" });
+	assert.equal(footOf(through), "Claude readyyou@example.comthrough claude.school.example");
+	assert.equal(withClass(view(through), "who")[1]?.attrs["title"], "Claude’s own settings on this Mac send your questions through claude.school.example.");
+
 	const signedOut = checkedAs(loaded, { state: "signed-out" });
 	assert.equal(footOf(signedOut), "Not signed inSign in");
 	assert.equal(texts(only(claudeBannerOf(signedOut))), "Fathom can’t answer yet: Claude isn’t signed in on this Mac.Sign in to Claude");

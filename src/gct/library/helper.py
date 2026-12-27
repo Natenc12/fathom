@@ -1854,7 +1854,8 @@ def _claude(found: SignInState | None) -> Message | None:
     if found is None:
         return None
     if found.state == "ready":
-        return {"state": "ready", "email": found.email, "plan": found.plan}
+        named = {} if found.address is None else {"address": found.address}
+        return {"state": "ready", "email": found.email, "plan": found.plan, **named}
     return {"state": found.state}
 
 

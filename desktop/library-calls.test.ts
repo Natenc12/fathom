@@ -187,6 +187,8 @@ test("sign-in to Claude (issue #418's plan): the status call passes on Claude's 
 
 	assert.deepEqual(await said({ state: "ready", email: "you@example.com", plan: "max" }), { state: "ready", email: "you@example.com", plan: "max" });
 	assert.deepEqual(await said({ state: "ready", email: null, plan: null }), { state: "ready", email: null, plan: null });
+	assert.deepEqual(await said({ state: "ready", email: null, plan: null, address: "claude.school.example" }), { state: "ready", email: null, plan: null, address: "claude.school.example" });
+	assert.deepEqual(await said({ state: "ready", email: null, plan: null, address: 5 }), { state: "ready", email: null, plan: null });
 	assert.deepEqual(await said({ state: "signed-out" }), { state: "signed-out" });
 	assert.deepEqual(await said({ state: "unknown" }), { state: "unknown" });
 	assert.deepEqual(await said({ state: "logged-in" }), { state: "unknown" });
