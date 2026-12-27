@@ -7,7 +7,7 @@ import * as given from "./fixtures/study.ts";
 import type { Node } from "./view.ts";
 import { opening, update, type Message, type Request, type Target, type Workspace } from "./workspace.ts";
 
-const sessions = 32;
+const sessions = 33;
 const steps = 45;
 
 const { view } = await import("./view.ts");
@@ -226,6 +226,7 @@ const scripted: Next[][] = [
 	[{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } }, { kind: "review", message: { kind: "stopAdd", passageId: given.notesPage3.passageId, reply: 0 } }],
 	[{ kind: "send", question: "And in winter?" }, { kind: "chat", className: given.hydrology, conversation: 2 }, { kind: "draft", question: "And in spring?" }, { kind: "send", question: "And in spring?" }],
 	[{ kind: "send", question: "And in winter?" }, { kind: "stopAsk" }],
+	[{ kind: "classes", view: withLaterFile }, { kind: "send", question: "And in winter?" }, { kind: "sources", reply: 0 }],
 	[
 		{ kind: "send", question: "And in winter?" },
 		{ kind: "pick", className: given.cellBiology },
