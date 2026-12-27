@@ -120,8 +120,8 @@ closed on.
   anything else, or 10 minutes, means it did not finish. The bridge reads none of the program's
   output, so no sign-in code or token passes through it. (`desktop/main-sign-in.ts`)
 - **Claude being signed out is a kind of failure, not only words.** The helper marks such a
-  failure, and the bridge turns it into the window's own sentence with a flag the window uses to
-  offer Sign in, whatever the helper's text says.
+  failure, and the bridge turns it into the window's own sentence, which says what was not done, with
+  a flag the window uses to offer Sign in, whatever the helper's text says.
 
 ## Code files
 

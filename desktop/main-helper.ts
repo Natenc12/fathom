@@ -71,7 +71,8 @@ export const stoppedWorking =
 export const unfinished =
 	"Something went wrong and this was not finished. Try again, and if it keeps happening, quit Fathom and open it again.";
 
-export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
+const signedOutWhy = "Claude isn’t signed in on this Mac, or its sign-in has expired.";
+export const claudeSignedOut = `Fathom couldn’t answer: ${signedOutWhy}`;
 
 export const noLibraryYet = "There is no library yet. Fathom makes one when you make your first class.";
 
@@ -348,6 +349,11 @@ function failed(outcome: Outcome): Trouble {
 	return outcome.reply.signedOut === true
 		? { shown: "problem", message: claudeSignedOut, signedOut: true }
 		: { shown: "problem", message: outcome.reply.error ?? unfinished };
+}
+
+function notDone(outcome: Outcome, what: string): Trouble {
+	const trouble = failed(outcome);
+	return "signedOut" in trouble ? { ...trouble, message: `${what}: ${signedOutWhy} Sign in to Claude, then try again.` } : trouble;
 }
 
 function wasCancelled(outcome: Outcome): boolean {
@@ -719,7 +725,7 @@ function reviewStartView(outcome: Outcome): ReviewStartView {
 	const trouble = result?.["trouble"];
 	return isText(className) && cards !== undefined && isWholeNumber(total) && isTextOrNull(trouble)
 		? { shown: "started", className, cards, total, trouble }
-		: failed(outcome);
+		: notDone(outcome, "Review did not start");
 }
 
 function reviewMoreView(outcome: Outcome): ReviewMoreView {
@@ -730,7 +736,7 @@ function reviewMoreView(outcome: Outcome): ReviewMoreView {
 	const trouble = result?.["trouble"];
 	return isText(className) && card !== undefined && isTextOrNull(trouble)
 		? { shown: "more", className, card, trouble }
-		: failed(outcome);
+		: notDone(outcome, "No more questions were written");
 }
 
 function reviewResultView(outcome: Outcome): ReviewResultView {
@@ -739,7 +745,7 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 	}
 	const result = answered(outcome);
 	if (result === undefined) {
-		return failed(outcome);
+		return notDone(outcome, "Your answer was not checked");
 	}
 	const { class: className, question, outcome: verdict, quote, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part, days } = result;
 	return isText(className) &&
@@ -752,7 +758,7 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 		isText(passageId) &&
 		isWholeNumber(days)
 		? { shown: "result", className, question, outcome: verdict, quote, file, unit, pageOrSlide, passageId, ...partOf(part), days }
-		: failed(outcome);
+		: notDone(outcome, "Your answer was not checked");
 }
 
 function reviewAddView(outcome: Outcome): ReviewAddView {
@@ -762,7 +768,7 @@ function reviewAddView(outcome: Outcome): ReviewAddView {
 	const result = answered(outcome);
 	const className = result?.["class"];
 	const added = result?.["added"];
-	return isText(className) && typeof added === "boolean" ? { shown: "added", className, added } : failed(outcome);
+	return isText(className) && typeof added === "boolean" ? { shown: "added", className, added } : notDone(outcome, "Nothing was added to Review");
 }
 
 function askStage(progress: Progress): AskStage | undefined {
@@ -1034,7 +1040,7 @@ export class LibraryCalls {
 		const result = answered(outcome);
 		const verdict = result?.["verdict"];
 		const feedback = result?.["feedback"];
-		return (verdict === "correct" || verdict === "not yet") && isText(feedback) ? { shown: "checked", verdict, feedback } : failed(outcome);
+		return (verdict === "correct" || verdict === "not yet") && isText(feedback) ? { shown: "checked", verdict, feedback } : notDone(outcome, "Your answer was not checked");
 	}
 
 	async guide(

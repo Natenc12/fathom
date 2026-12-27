@@ -1251,6 +1251,20 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function startAtPageTop(root: PageRoot, { reading: was }: Workspace, { reading: is }: Workspace, message: Message | undefined): void {
+	if (message?.kind === "open" || message?.kind === "showPage") {
+		root.querySelector(".source-body")?.scrollIntoView({ block: "start" });
+		return;
+	}
+	const label = root.querySelector(".source-body .reader-label");
+	const area = root.querySelector(".source-scroll");
+	const topOf = (each: PageElement): number => each.getBoundingClientRect?.().top ?? 0;
+	const turned = was?.source !== undefined && was.source === is?.source && was.page !== is.page;
+	if (turned && label !== null && area !== null && topOf(label) < topOf(area)) {
+		label.scrollIntoView({ block: "start" });
+	}
+}
+
 function halfTypedInSight(root: PageRoot, name: string): PageElement | null {
 	const top = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
 	const bottom = root.querySelector(".composer")?.getBoundingClientRect?.().top ?? 0;
@@ -1672,6 +1686,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
 			keepPickedInSight(root, before, now);
+			startAtPageTop(root, before, now, message);
 		};
 		paint();
 	};

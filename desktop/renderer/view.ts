@@ -1456,7 +1456,8 @@ function reviewRing(outcomes: (ReviewOutcome | undefined)[], total: number, cent
 
 function sessionLength(now: Workspace, info: ReviewClass): string {
 	const [questions, minutes] = now.claude?.state === "signed-out" ? [Math.min(info.due, info.daily), info.minutes] : [info.total, info.totalMinutes];
-	return `${plural(questions, "question")} · about ${plural(minutes, "minute")}`;
+	const which = questions < info.due ? `${String(questions)} of the ${String(info.due)} questions due` : questions > info.due ? `${String(info.due)} due and ${plural(questions - info.due, "new question")}` : plural(questions, "question");
+	return `${which} · about ${plural(minutes, "minute")}`;
 }
 
 function beginButton(className: string, label: string, disabled: boolean, topic?: QuizTopic): Node {
@@ -1864,7 +1865,7 @@ function homeDue(now: Workspace): Node | false {
 		"div",
 		{ class: "due-today" },
 		h("p", {}, `${plural(total, "question")} due today`),
-		press(`Review ${String(total)}`, { kind: "reviewTab", className: first }, { class: "quiet-button", "aria-label": `Review ${String(total)} due ${total === 1 ? "question" : "questions"}${lines.length > 1 ? `, starting with ${first}` : ` in ${first}`}` }),
+		press("Review", { kind: "reviewTab", className: first }, { class: "quiet-button", "aria-label": `Review the questions due${lines.length > 1 ? `, starting with ${first}` : ` in ${first}`}` }),
 	);
 }
 
@@ -1913,7 +1914,7 @@ function classCard(now: Workspace, name: string): Node {
 				{ kind: "pick", className: name },
 				{ class: "card-open", "aria-label": `Open ${name}` },
 				h("span", { class: "card-cover", style: `--swatch: ${colour}`, "aria-hidden": "true" }, h("svg", { viewBox: "0 0 200 60", preserveAspectRatio: "none" }, h("path", { d: "M0 38 C30 20 60 52 100 34 S170 18 200 36 V60 H0Z" }))),
-				h("span", { class: "card-body" }, h("b", { class: "card-name", dir: direction(name) }, name), h("small", {}, `${counted(files.length, "file")} \u00b7 ${counted(pages, "page")}${due > 0 ? ` \u00b7 ${String(due)} due` : ""}`), h("span", { class: "bar", role: "img", "aria-label": `${String(share)}% of this class's pages used in your answers`, "data-tip": "Pages your answers have drawn on" }, h("span", { class: "fill", style: `width: ${String(share)}%` }))),
+				h("span", { class: "card-body" }, h("b", { class: "card-name", dir: direction(name) }, name), h("small", {}, `${holding(files)}${due > 0 ? ` \u00b7 ${String(due)} due` : ""}`), h("span", { class: "bar", role: "img", "aria-label": `${String(share)}% of this class's pages used in your answers`, "data-tip": "Pages your answers have drawn on" }, h("span", { class: "fill", style: `width: ${String(share)}%` }))),
 			),
 			moreButton(`More for ${name}`, target),
 		),
