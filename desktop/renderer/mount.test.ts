@@ -247,7 +247,7 @@ test("search: Tab and Shift+Tab move the selected row and leave the cursor in th
 
 test("motion (brief): a page opened by a click animates from its start, and one opened by a keyboard command is already settled", () => {
 	const delay = (root: FakeElement): number => Number(root.querySelector('[data-enter="review-start-Hydrology"]')?.style.animationDelay.replace("ms", ""));
-	const known: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 6, daily: 6, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null }] } } };
+	const known: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 6, daily: 6, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null, minutesFor: [] }] } } };
 	const clicked = started();
 	clicked.dispatch(known);
 	clicked.dispatch({ kind: "tab", tab: "review" });

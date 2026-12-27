@@ -293,21 +293,45 @@ class ReviewScope:
 
 
 @dataclass(frozen=True)
+class ReviewsComing:
+    due: int
+    week: tuple[tuple[date, int], ...]
+    next_on: date | None
+    next_count: int
+
+
+@dataclass(frozen=True)
 class ReviewTopic:
+    document_id: str
     file: str
+    pages: int
     questions: int
     strength: int
+    coming: ReviewsComing
 
 
 @dataclass(frozen=True)
 class ReviewOverview:
     class_id: str
     class_name: str
-    due: int
-    week: tuple[tuple[date, int], ...]
-    next_on: date | None
-    next_count: int
+    coming: ReviewsComing
     topics: tuple[ReviewTopic, ...]
+
+    @property
+    def due(self) -> int:
+        return self.coming.due
+
+    @property
+    def week(self) -> tuple[tuple[date, int], ...]:
+        return self.coming.week
+
+    @property
+    def next_on(self) -> date | None:
+        return self.coming.next_on
+
+    @property
+    def next_count(self) -> int:
+        return self.coming.next_count
 
 
 class UnknownReviewQuestionError(LibraryError):
@@ -773,6 +797,13 @@ def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
     for offset in range(1, 7):
         day = today + timedelta(days=offset)
         yield day, sum(1 for each in due_days if each == day)
+
+
+def _coming(due_days: Sequence[date], today: date) -> ReviewsComing:
+    week = tuple(_week(due_days, today))
+    next_on = min((day for day in due_days if day > today), default=None)
+    next_count = 0 if next_on is None else due_days.count(next_on)
+    return ReviewsComing(week[0][1], week, next_on, next_count)
 
 
 @contextmanager
@@ -2062,10 +2093,10 @@ class Library:
         with self._reading("The review could not be read"):
             overviews = []
             for found in self.list_classes():
-                due_days = [
-                    date.fromisoformat(row[0])
-                    for row in self._connection.execute(
-                        "SELECT review_questions.due_on FROM review_questions "
+                asked = [
+                    (document_id, date.fromisoformat(due_on))
+                    for document_id, due_on in self._connection.execute(
+                        "SELECT documents.id, review_questions.due_on FROM review_questions "
                         "JOIN passages ON passages.id = review_questions.passage_id "
                         "JOIN documents ON documents.id = passages.document_id "
                         "AND documents.class_id = review_questions.class_id "
@@ -2073,15 +2104,19 @@ class Library:
                         (found.id,),
                     )
                 ]
-                week = tuple(_week(due_days, today))
-                later = sorted(day for day in due_days if day > today + timedelta(days=6))
-                coming = [day for day, count in week[1:] if count]
-                next_on = coming[0] if coming else (later[0] if later else None)
                 topics = tuple(
-                    ReviewTopic(file, questions, round(strength or 0))
-                    for file, questions, strength in self._connection.execute(
-                        "SELECT documents.filename, count(review_questions.id), "
-                        "avg(min(review_questions.streak, 5)) FROM documents "
+                    ReviewTopic(
+                        document_id,
+                        file,
+                        pages,
+                        questions,
+                        round(strength or 0),
+                        _coming([day for owner, day in asked if owner == document_id], today),
+                    )
+                    for document_id, file, pages, questions, strength in self._connection.execute(
+                        "SELECT documents.id, documents.filename, documents.page_count, "
+                        "count(review_questions.id), avg(min(review_questions.streak, 5)) "
+                        "FROM documents "
                         "LEFT JOIN passages ON passages.document_id = documents.id "
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
                         "AND review_questions.class_id = documents.class_id "
@@ -2094,10 +2129,7 @@ class Library:
                     ReviewOverview(
                         class_id=found.id,
                         class_name=found.name,
-                        due=week[0][1],
-                        week=week,
-                        next_on=next_on,
-                        next_count=0 if next_on is None else due_days.count(next_on),
+                        coming=_coming([day for _, day in asked], today),
                         topics=topics,
                     )
                 )

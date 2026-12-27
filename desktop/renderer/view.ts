@@ -1,5 +1,5 @@
-import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
+import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, ReviewTopic, SavedReply, ShownFile, SourcePicture, SourceView, Unit, MapLink } from "./contract.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, gradeLine, needsSignIn, halfTyped, wholeFile } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths, canWait, nextWaits, changesWait, newlyAdded } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -7,8 +7,8 @@ import { apart, blocksOf, direction, hasRightToLeft, inPieces, quoteParts, sourc
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { dropTarget, isCaughtUp, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
-import type { FailedAsk, GuideHow, Guided, Message, Mode, Pick as Found, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing } from "./workspace.ts";
+import { anotherRound, dropTarget, dueIn, filesCovered, hasQuestions, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
+import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing, Pick as Found } from "./workspace.ts";
 
 export interface Point {
 	x: number;
@@ -208,7 +208,7 @@ function classRow(now: Workspace, name: string, hasChats: boolean): Node {
 	const here = name === now.chosen;
 	const asking = answerComing(now, name);
 	const open = now.expanded[name] === true;
-	const due = here ? 0 : dueIn(now.review, name);
+	const due = here ? 0 : dueIn(now, name);
 	const ready = readyShown(now).filter((each) => each.className === name);
 	const marks = [...(ready.length > 0 ? ["New"] : []), ...(due > 0 ? [`${String(due)} due`] : [])].join(" \u00b7 ");
 	const says = [...(due > 0 ? [`${String(due)} due`] : []), ...newWords(ready)];
@@ -446,7 +446,7 @@ function header(now: Workspace): Node {
 					"div",
 					{ class: "tabs", role: "tablist", "aria-label": "Views" },
 					...tabs.map(({ tab, label, shortcut, glyph }) => {
-						const due = tab === "review" ? dueIn(now.review, chosen) : 0;
+						const due = tab === "review" ? dueIn(now, chosen) : 0;
 						const says = (between: string): string => (due === 0 ? label : `${label}${between}${String(due)} due`);
 						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "data-one-click": "true", "aria-selected": String(tab === now.tab), tabindex: tab === now.tab ? "0" : "-1", "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
 					}),
@@ -1671,25 +1671,38 @@ function linkedRows(here: Placed, rows: { placed: Placed; page: number; outgoing
 	);
 }
 
-function topicRows(info: ReviewClass): Node | false {
+function topicState(topic: ReviewTopic): string {
+	if (topic.questions === 0) {
+		return topic.left > 0 ? "No questions yet" : "Nothing to ask about";
+	}
+	return `${plural(topic.questions, "question")}${topic.due > 0 ? `, ${String(topic.due)} due` : topic.left > 0 ? "" : ", nothing left today"}`;
+}
+
+function reviewFileRow(className: string, topic: ReviewTopic): Node {
+	const parts = [
+		h("span", { class: "topic-name", dir: direction(topic.file) }, topic.file),
+		h("span", { class: "pips", role: "img", "aria-label": `Strength ${String(topic.strength)} of 5` }, ...[0, 1, 2, 3, 4].map((at) => h("i", at < topic.strength ? { class: "on" } : {}))),
+		h("small", {}, topicState(topic)),
+	];
+	if (topic.due === 0 && topic.left === 0) {
+		return h("li", { class: "topic" }, ...parts);
+	}
+	const label = `Review ${topic.file}, ${topicState(topic).replace(/^N/, "n")}${topic.questions === 0 ? "" : `, strength ${String(topic.strength)} of 5`}`;
+	const begin: Message = { kind: "review", message: { kind: "begin", className, topic: wholeFile(topic.file, topic.documentId, topic.pages) } };
+	return h("li", {}, press(topic.file, begin, { class: "topic", "aria-label": label, "data-tip": "Review this file", "data-review": topic.documentId }, ...parts, icon("go", 14)));
+}
+
+function reviewFileRows(className: string, { topics }: ReviewClass): Node | false {
 	return (
-		info.topics.length > 0 &&
+		topics.length > 0 &&
 		h(
 			"section",
 			{ class: "rv-panel" },
-			h("h4", {}, "By topic"),
+			h("h4", {}, "Review one file"),
 			h(
 				"ul",
 				{ class: "rv-topics" },
-				...info.topics.map((topic) =>
-					h(
-						"li",
-						{ class: "topic" },
-						h("span", { class: "topic-name", dir: direction(topic.file) }, topic.file),
-						h("span", { class: "pips", role: "img", "aria-label": `Strength ${String(topic.strength)} of 5` }, ...[0, 1, 2, 3, 4].map((at) => h("i", at < topic.strength ? { class: "on" } : {}))),
-						h("small", {}, topic.questions === 0 ? "No questions yet" : plural(topic.questions, "question")),
-					),
-				),
+				...topics.map((topic) => reviewFileRow(className, topic)),
 			),
 		)
 	);
@@ -1816,17 +1829,21 @@ function reviewStart(now: Workspace, className: string): Node {
 	if (info === undefined) {
 		return h("div", { class: "column wide" }, now.review.overviewProblem === undefined ? status("working", "Opening Review…") : status("trouble", now.review.overviewProblem));
 	}
-	const caughtUp = isCaughtUp(info);
-	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : "Review";
+	const covered = hasQuestions(info) ? filesCovered(info) : undefined;
+	const nothingLeft = files > 0 && info.due === 0 && info.topics.length > 0 && info.topics.every((topic) => topic.left === 0);
+	const caughtUp = nothingLeft && hasQuestions(info);
+	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : nothingLeft ? "Nothing to review yet" : covered === undefined ? "Review" : "Nothing due today";
 	const line =
 		files === 0
 			? "Add files to this class to start reviewing."
 			: info.due > 0
-				? sessionLength(now, info)
-				: caughtUp
-					? nextLine(info)
-					: "Fathom writes questions from your pages and brings each one back just before you would forget it.";
-	const label = info.due > 0 ? "Start review" : caughtUp ? "Go again" : "Start review";
+				? [sessionLength(now, info), ...(covered === undefined ? [] : [covered])].join(". ")
+				: covered !== undefined || caughtUp
+					? `${covered ?? "There is nothing left to write questions from."} ${nextLine(info)}`
+					: nothingLeft
+						? "Fathom found nothing in this class\u2019s files to write questions from."
+						: "Fathom writes questions from your pages and brings each one back just before you would forget it.";
+	const label = info.due > 0 || covered === undefined ? "Start review" : "New questions";
 	return h(
 		"div",
 		{ class: "column wide", "data-enter": `review-start-${className}` },
@@ -1834,9 +1851,9 @@ function reviewStart(now: Workspace, className: string): Node {
 			"div",
 			{ class: "rv-head" },
 			reviewRing([], Math.min(info.due, info.daily), [h("b", {}, String(info.due)), h("small", {}, "due")]),
-			h("div", { class: "rv-text" }, h("h2", {}, heading), h("p", { class: "muted" }, line), beginButton(className, label, files === 0)),
+			h("div", { class: "rv-text" }, h("h2", {}, heading), h("p", { class: "muted" }, line), !nothingLeft && beginButton(className, label, files === 0)),
 		),
-		files > 0 && h("div", { class: "rv-grid" }, weekBars(info), topicRows(info)),
+		files > 0 && h("div", { class: "rv-grid" }, weekBars(info), reviewFileRows(className, info)),
 	);
 }
 
@@ -1935,11 +1952,13 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 function doneCard(now: Workspace, session: ReviewSession): Node {
 	const total = session.cards.length;
 	const { heading, summary } = reviewEnd(now, session);
+	const round = needsSignIn(session) ? undefined : anotherRound(now, session);
 	const buttons = h(
 		"div",
 		{ class: "q-actions center" },
 		needsSignIn(session) && againButton(now, session),
 		press("Back to Ask", { kind: "tab", tab: "ask" }, needsSignIn(session) ? { class: "quiet-button" } : { class: "big-button", "data-autofocus": "true" }),
+		round !== undefined && keyed("another-round", press("Another round on this file", { kind: "review", message: { kind: "begin", className: session.className, topic: round } }, { class: "quiet-button" })),
 		press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 	);
 	return h(
@@ -2004,12 +2023,12 @@ function reviewScreen(now: Workspace, className: string): Node {
 }
 
 function homeDue(now: Workspace): Node | false {
-	const lines = classNamed(now).filter((name) => dueIn(now.review, name) > 0);
-	const [first] = [...lines].sort((a, b) => dueIn(now.review, b) - dueIn(now.review, a));
+	const lines = classNamed(now).filter((name) => dueIn(now, name) > 0);
+	const [first] = [...lines].sort((a, b) => dueIn(now, b) - dueIn(now, a));
 	if (first === undefined) {
 		return false;
 	}
-	const total = lines.reduce((sum, name) => sum + dueIn(now.review, name), 0);
+	const total = lines.reduce((sum, name) => sum + dueIn(now, name), 0);
 	return h(
 		"div",
 		{ class: "due-today" },
@@ -2051,7 +2070,7 @@ function classCard(now: Workspace, name: string): Node {
 	const pages = files.reduce((sum, file) => sum + file.pageCount, 0);
 	const used = Math.min(pagesCitedIn(now, name), pages);
 	const share = pages === 0 ? 0 : Math.round((used / pages) * 100);
-	const due = dueIn(now.review, name);
+	const due = dueIn(now, name);
 	const target: Target = { kind: "class", name };
 	const colour = colourOf(now, name);
 	return keyed(`card-${name}`, withBehaviour(
@@ -2425,7 +2444,7 @@ function menuItems(now: Workspace, menu: NonNullable<Workspace["menu"]>): Node[]
 		case "class":
 			return [item("Rename", "pencil", { kind: "rename-start", target }, { "data-autofocus": "true" }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 		case "file":
-			return [item("Open", "page", { kind: "open-file", id: target.id }, { "data-autofocus": "true" }), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
+			return [item("Open", "page", { kind: "open-file", id: target.id }, { "data-autofocus": "true" }), item("Review this file", "redo", { kind: "reviewFile", id: target.id }, busy(now.review.session) ? { disabled: "" } : {}), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 	}
 }
 

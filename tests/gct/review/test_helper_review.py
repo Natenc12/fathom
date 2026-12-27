@@ -121,9 +121,10 @@ def test_a_library_with_no_questions_shows_nothing_due_and_each_file_as_an_empty
     found = overview(start_helper(), "Hydrology")
 
     assert (found["due"], found["daily"], found["minutes"], found["next"]) == (0, 6, 0, None)
-    assert found["topics"] == [
-        {"file": "HYD210 Syllabus.pdf", "questions": 0, "strength": 0},
-        {"file": "Lecture 07 Groundwater.pdf", "questions": 0, "strength": 0},
+    empty = {"questions": 0, "strength": 0, "due": 0, "week": [0] * 7, "next": None}
+    assert [{key: topic[key] for key in ("file", *empty)} for topic in found["topics"]] == [  # type: ignore[attr-defined]
+        {"file": "HYD210 Syllabus.pdf", **empty},
+        {"file": "Lecture 07 Groundwater.pdf", **empty},
     ]
     assert [day["label"] for day in found["week"]] == [  # type: ignore[attr-defined, union-attr]
         "Fri",
@@ -215,6 +216,25 @@ def test_pages_that_gave_no_question_are_left_out_of_the_size(
 
     assert (refused["question"], found["due"], found["total"]) == (None, 1, after)
     assert started["total"] == after
+    assert [topic["left"] for topic in found["topics"]] == [after - 1]  # type: ignore[attr-defined]
+
+
+def test_a_files_next_review_is_told_when_it_is_more_than_a_week_away(
+    start_helper, hydrology_path, clock
+):
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+    word = hidden_word(hydrology_path, card["id"])
+    for days in (3, 7, 14):
+        checked = result(request("review-check", **HYDROLOGY, question=card["id"], answer=word))
+        assert checked["days"] == days
+        found = overview(request, "Hydrology")
+        clock.now += timedelta(days=days)
+
+    [topic] = [each for each in found["topics"] if each["questions"] == 1]  # type: ignore[attr-defined]
+    due_on = clock.now.date().isoformat()
+    assert topic["next"] == {"date": due_on, "label": "in 14 days", "count": 1}
+    assert (topic["next"], topic["week"]) == (found["next"], [0] * 7)
 
 
 def test_new_and_due_questions_identify_the_document_even_after_a_rename(
@@ -244,6 +264,53 @@ def test_new_and_due_questions_identify_the_document_even_after_a_rename(
     }
 
 
+def test_a_review_of_one_file_asks_its_due_questions_then_new_ones_and_says_when_none_are_left(
+    start_helper, hydrology_path, clock
+):
+    geology_pages(hydrology_path, 9)
+    with Library(hydrology_path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        text = "Sandstone forms from grains of sand that collect along a quiet, shallow shoreline."
+        page = ParsedUnit(file="Rocks.pdf", page_or_slide=1, text=text)
+        library.save_document(geology, "Rocks.pdf", b"sandstone", 1, [page])
+    request = start_helper()
+
+    def of(pages: int) -> dict[str, object]:
+        topics = overview(request, "Geology")["topics"]
+        [found] = [each for each in topics if each["pages"] == pages]  # type: ignore[attr-defined]
+        return found
+
+    def scope(pages: int) -> dict[str, object]:
+        topic = of(pages)
+        return {
+            **GEOLOGY,
+            "document_id": topic["document_id"],
+            "file": topic["file"],
+            "first_page": 1,
+            "last_page": topic["pages"],
+        }
+
+    assert overview(request, "Geology")["minutes_for"] == [0, 1, 2, 2, 3, 4, 5]
+    [only] = result(request("review-start", **scope(1)))["questions"]  # type: ignore[misc]
+    assert only["document_id"] == of(1)["document_id"]
+    assert (of(1)["due"], of(1)["left"], of(9)["due"], of(9)["left"]) == (1, 0, 0, 6)
+    result(request("review-check", **GEOLOGY, question=only["id"], answer=None))
+    assert (of(1)["due"], of(1)["left"]) == (0, 0)
+    tomorrow = {"date": "2026-12-19", "label": "tomorrow", "count": 1}
+    assert (of(1)["week"], of(1)["next"]) == ([0, 1, 0, 0, 0, 0, 0], tomorrow)
+    assert (of(9)["week"], of(9)["next"]) == ([0] * 7, None)
+    nothing = result(request("review-start", **scope(1)))
+    assert (nothing["questions"], nothing["again"]) == ([], False)
+
+    first = result(request("review-start", **scope(9)))
+    assert (len(first["questions"]), first["total"]) == (1, 6)  # type: ignore[arg-type]
+    clock.now = START + timedelta(days=1)
+    second = result(request("review-start", **scope(9)))
+    assert (second["questions"], second["total"]) == (first["questions"], 6)
+    more = result(request("review-more", **scope(9)))["question"]
+    assert more["document_id"] == of(9)["document_id"]  # type: ignore[index]
+
+
 def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_helper, clock):
     request = start_helper()
 
@@ -269,7 +336,10 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert missed["passage_id"] == first["passage_id"]
     assert first["part"] is None and missed["part"] is None
     found = overview(request, "Hydrology")
-    assert (found["due"], found["next"]) == (4, {"label": "tomorrow", "count": 2})
+    assert (found["due"], found["next"]) == (
+        4,
+        {"date": "2026-12-19", "label": "tomorrow", "count": 2},
+    )
 
     clock.now = START + timedelta(days=1)
     assert overview(request, "Hydrology")["due"] == 6
