@@ -53,7 +53,13 @@ it needs and draws what comes back.
   shows, unless that leaves out every file added since. Then a question that searched the whole class
   searches the whole class again, and the picked files are taken off; one limited to picked files
   takes the added files along, if the box still has the ones the refusal names that are left in the
-  class. Red marks that nothing was answered; the words and the button keep it calm and
+  class. When the question was limited to picked files, "Ask all 36 files" stands there too, with the
+  class's own number. It asks the same question of the whole class, in the mode it was asked in, and
+  takes the picked files off that chat. The box of a partly answered reply and a guide that the picked
+  files did not cover have it as well. It is offered only while the class has a file that was not
+  searched. A renamed file counts as searched. In a chat opened again, a name the class does not have may
+  be a renamed file, so it is offered only if more files are left than such names. It reads "Ask your other file" when that is the only file left. In a
+  chat opened again it stands instead of "Ask again", unless a file was added since. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
@@ -173,13 +179,38 @@ it needs and draws what comes back.
 - **Clicking the chat already open keeps what is only in the window.** An answer that could not be
   saved and the steps of Guide me are not in the library, so a chat that holds one is shown as it is,
   also when it is clicked from Home, another class or another page. Any other chat is loaded again. (`desktop/renderer/workspace.ts`)
-- **A new chat searches all files.** Files picked in the message box limit the questions of that class
-  until their × is pressed or a new chat takes the place of the open one: with New chat, or because the
-  open chat is deleted or moved away. A new chat that has no question yet keeps the files picked for it.
-  A first question that failed counts as a question. Undoing the move or the delete does not bring the
-  picks back.
-  Files picked for words not sent yet come back with the words after a quit.
+- **Picked files belong to one chat, the one they were picked in.** The files named in the box are the
+  ones Return and the buttons on that chat's answers search. They stay until their × is pressed. The
+  chat that is not made yet has its own too: New chat leads back to them until its first question is
+  asked. Then they go with that question's chat, also when it fails, and the next new chat searches all
+  files. If that question is taken off again, they are back on the new chat. "Ask all" takes them off.
+  "Ask again" on a refusal after files were added may add those files or take the picks off, as told
+  above, in that chat only. Stop puts a question back in the box with the files it was sent with. They
+  follow a renamed class. One that is deleted, also while files are added to its class, leaves the box at once,
+  and Undo brings it back. A chat moved to another class loses them, because the files stay behind, and
+  the notice says so. Undoing the move or the delete of a chat brings them back.
+  Words not sent yet show in every chat of the class; the picks do not go with them. The words of a
+  question that waits for another chat are the exception: the box shows that question's files with them,
+  without a ×, until it has gone. A quit keeps the words with the files the box names, and both come back,
+  on the new chat the class opens on if nothing else was left. A question or practice problem Fathom was closed on besides them is
+  then on a card in its own chat, with its own files and none of those. Words without files, or
+  with the same files as that question, come back in that chat, below its card.
+  Picks without words are not kept, but a guide keeps the files it is on.
+  A question asked from Search, or asked or guided from the Map, searches all files and leaves the picks
+  alone. Search's row says "about all files" when the open chat has some. If such a question is stopped
+  while the box names other files, it goes on a card.
+  A question limited to picked files says so in a small line under it, "Asked only about" and their
+  names, also in a chat opened again: the library keeps the names with the answer.
   (`desktop/renderer/workspace.ts`)
+- **The list of files to pick can be searched.** "Ask about specific files" has a "Find a file" field on
+  top once the class has more than six files, and the cursor starts in it. With fewer, the field comes
+  when a letter is typed. It matches as Search does (`rank` in `desktop/renderer/palette.ts`), the best
+  match first, and Return ticks that one and selects the words, so the next name can be typed at once.
+  The arrows go from the field to the files and back, and Space ticks the file the cursor is on. A
+  letter typed there starts a new search instead. Ticked files that do not match stand under the
+  matches as "Picked". Escape clears the words first and then closes the list. A long list keeps its
+  height, so the field stays put. How many files match is said once the typing pauses.
+  (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
 - **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
   reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
   `scores[1]`. So the helper also sends `plain_brackets`: the places, counted from 0 among the
@@ -429,19 +460,27 @@ it needs and draws what comes back.
   when they name no class, once another class or Home is opened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
-  Every question on such a card is kept over a quit, and so is every failure not yet seen. At the next
+  Every question on such a card is kept over a quit, and so is every failure not yet seen and every
+  question that was not sent. At the next
   start the latest is ready to send again and the others are on cards in their own chats. Those that
   shared an unsaved new chat share one again. None is sent by itself. One notice names the classes of
-  those that are not on screen. If a class was already open, or an answer is on its way, all of them are
+  those that are not on screen. It has Open if it is about one question, and none if it is about several. If a class was already open, or an answer is on its way, all of them are
   on cards.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **One question can wait its turn.** Return or Send next, pressed while an answer is being written there or
   elsewhere, leaves the words in the box and says "Sends when this answer is ready". The question goes by itself to
   its own chat once Fathom has answered, refused or stopped, also from another page, which stays as it
   is. The answer that came stays in sight, with the next question below it. It goes only as it was left:
-  a change to its words, mode or picked files, Don't send yet, another chat, a chat or class deleted or moved, or an
-  answer that failed takes it back, which is said once, and the words stay in the box. One not found while files are being added keeps its card, and the next goes on. A renamed class keeps it. A quit
-  keeps the words, unsent. While a file deleted in its class can still be brought back, it waits on, so
+  a change to its words, mode or picked files, Don't send yet, its chat or class deleted or moved, or an
+  answer that failed takes it back, which is said once, and the words stay in the box. One not found while files are being added keeps its card, and the next goes on. Looking at another chat does
+  not: the box there says "Sends in its own chat when …" and names the question's files, and that chat stays on show when it goes.
+  Don't send yet there, another mode or any change to its words, typed, pasted over, erased or spoken, opens the
+  question's own chat, with the words, the mode and the files in the box and the cursor where it was. A mode changed in another
+  class opens that chat in its own class only, for when the student goes back. If the answer fails or a picked file is deleted
+  meanwhile, the chat on show stays, the question is on a card in its own chat with Ask again, and the notice says so.
+  That chat then opens with the card in sight.
+  A renamed class keeps it. A quit keeps the words, unsent, and such a card
+  too, whether it was seen or not. While a file deleted in its class can still be brought back, it waits on, so
   that Undo stays, and goes once the file is gone or back. Meanwhile Search says of another question to open the chat and send it there. When it goes,
   the other pages say that the next question is being answered, the notice that an answer is
   ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in
@@ -482,9 +521,12 @@ it needs and draws what comes back.
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. That is the question being asked, or else the
-  latest one kept. Earlier ones that were stopped, or that failed and the person has not seen yet, come back on their cards. A Guide me question whose first step had not come starts again from it. If other words were typed in
-  that class's box while it was being answered, they stay there, and the question is on its own card
-  with Ask again, as one that failed. If the person has already opened a class when the question comes
+  latest one kept. Earlier ones that were stopped, or that failed and the person has not seen yet, come back on their cards. A Guide me question whose first step had not come starts again from it. If other words were left in
+  that class's box, the question or practice problem is on a card with Ask again, as one that failed. Its
+  chat opens with the card in sight and the words in the box. If the words have other picked files than the question,
+  the class opens on a new chat with both instead, and the card waits in its own chat. A notice then names
+  the class and has Open, which leads to the card. It follows the chat or class when that is moved or
+  renamed, stays beside a notice with Undo, and goes once the chat is opened. If the person has already opened a class when the question comes
   back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out. One
@@ -499,7 +541,7 @@ it needs and draws what comes back.
   last time is asked for once, when the classes are first shown, and a class just made does not keep
   it away. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
-  box. The reminder says which button to press. If the chat fails to open at startup, Fathom
+  box. When other words are there, it is on a card as told above; otherwise its chat opens with a reminder. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure
   leaves the reminder for the next start. It follows a moved chat and survives Undo. It clears
   when the chat opens on Ask, the person chooses a different chat in that class or the library
