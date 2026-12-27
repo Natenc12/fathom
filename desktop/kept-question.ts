@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion, KeptQuestions } from "./preload-bridge.ts";
+import { writePrivate } from "./private-file.ts";
 import { chatOf, chatWords, followed, typedSince, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
@@ -187,22 +187,6 @@ function draftsSaved(file: string): Record<string, KeptDrafts> {
 	const whole = (drafts: Record<string, FoundDraft>): KeptDrafts =>
 		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || (isDraft(draft) && !lacksSource(draft)) ? draft : draft.words]));
 	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
-}
-
-export function writePrivate(file: string, text: string): void {
-	const temporary = `${file}.${randomUUID()}.tmp`;
-	const handle = fs.openSync(temporary, "wx", 0o600);
-	try {
-		try {
-			fs.writeFileSync(handle, text, { flush: true });
-		} finally {
-			fs.closeSync(handle);
-		}
-		fs.renameSync(temporary, file);
-	} catch (error) {
-		rmSync(temporary, { force: true });
-		throw error;
-	}
 }
 
 function replace(file: string, all: [string, object][]): void {

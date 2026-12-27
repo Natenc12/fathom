@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writePrivate } from "./private-file.ts";
 import type { Frame } from "./renderer/contract.ts";
 import { firstFrame, fits } from "./renderer/frame.ts";
 
@@ -87,7 +88,7 @@ export function writeState(folder: string, state: WindowState): void {
 
 function write(folder: string, saved: object): void {
 	mkdirSync(folder, { recursive: true });
-	writeFileSync(stateFile(folder), JSON.stringify(saved));
+	writePrivate(stateFile(folder), JSON.stringify(saved));
 }
 
 export type Look = "light" | "dark";

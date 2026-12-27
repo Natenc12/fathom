@@ -5,7 +5,7 @@ import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
 import { keepingImportsIn } from "./kept-import.ts";
 import { keepingIn } from "./kept-question.ts";
-import { removeLeftOver } from "./left-over.ts";
+import { removeLeftOver, removeLeftOverLater } from "./left-over.ts";
 import { usedBeforeIn } from "./library-before.ts";
 import { restartAfterCrash } from "./main-crash.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
@@ -211,8 +211,10 @@ function start(setup: Setup): void {
 		ipcMain.handle(channel, call);
 	}
 	void libraryCalls.doQuietWork();
+	const dropSecondLook = removeLeftOverLater(app.getPath("userData"));
 
 	stopOnceWindowsClose(app, () => {
+		dropSecondLook();
 		questions.saveDrafts();
 		imports.closing();
 		return Promise.all([helper.stop(), listening.stop(), signIn.stop()]);
