@@ -449,6 +449,7 @@ class Helper:
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
         self._imports: dict[str | int, str] = {}
+        self._goes_to: dict[str | int, tuple[Future[LibraryClass], io.StringIO]] = {}
         self._sent_during: dict[str | int, frozenset[str | int]] = {}
         self._deleted: dict[str, dict[str, tuple[Document, frozenset[str | int]]]] = {}
         self._ending = False
@@ -526,7 +527,10 @@ class Helper:
                     changes.append(change)
                     sent = worker.submit(self._change, change)
                 elif parsed is not None and op in LONG_WORK:
-                    sent = self._after_what_was_sent(worker, adder, line)
+                    if op == "import" and reads_wait_for is not None:
+                        sent = self._import_after_what_was_sent(worker, adder, line, parsed)
+                    else:
+                        sent = self._after_what_was_sent(worker, adder, line)
                     if op == "import":
                         imports.append((sent, parsed))
                     if reads_wait_for is None:
@@ -660,8 +664,41 @@ class Helper:
     ) -> Future[None]:
         return adder.submit(self._long_work, worker.submit(_its_turn), self._answering, line)
 
-    def _long_work(self, turn: Future[None], answers: Sequence[Future[None]], line: bytes) -> None:
-        turn.result()
+    def _import_after_what_was_sent(
+        self, worker: ThreadPoolExecutor, adder: ThreadPoolExecutor, line: bytes, request: _Request
+    ) -> Future[None]:
+        notices = io.StringIO()
+        found = worker.submit(self._class_named, request, notices)
+        with self._stopping:
+            self._goes_to[request.id] = found, notices
+        return adder.submit(self._long_work, found, self._answering, line)
+
+    def _class_named(self, request: _Request, notices: io.StringIO) -> LibraryClass:
+        class_name = request.text("class")
+        with self._tidying:
+            pass
+        with self._existing(notices) as library:
+            return cli._class(library, self._place, class_name)
+
+    def _class_sent_to(
+        self, library: Library, request: _Request, notices: io.StringIO
+    ) -> LibraryClass:
+        with self._stopping:
+            sent = self._goes_to.get(request.id)
+        if sent is None:
+            return cli._class(library, self._place, request.text("class"))
+        found, said = sent
+        notices.write(said.getvalue())
+        target = found.result()
+        return next((each for each in library.list_classes() if each.id == target.id), target)
+
+    def _long_work(
+        self,
+        turn: Future[None] | Future[LibraryClass],
+        answers: Sequence[Future[None]],
+        line: bytes,
+    ) -> None:
+        turn.exception()
         _wait_even_if_cancelled(answers)
         if self._quitting:
             return
@@ -826,6 +863,7 @@ class Helper:
             self._asks.pop(request, None)
             self._sent_during.pop(request, None)
             self._imports.pop(request, None)
+            self._goes_to.pop(request, None)
             if not self._imports:
                 self._deleted = {}
 
@@ -1186,13 +1224,12 @@ class Helper:
         )
 
     def _import(self, request: _Request, notices: io.StringIO) -> _Reply:
-        class_name = request.text("class")
         files = request.texts("files")
         outcomes: list[Message] = []
         refused: list[str] = []
         stopped = False
         with self._existing(notices) as library:
-            target = cli._class(library, self._place, class_name)
+            target = self._class_sent_to(library, request, notices)
             for at, file in enumerate(files):
                 if self._quitting or self._stop_requested(request.id):
                     stopped = True
