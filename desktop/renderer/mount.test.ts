@@ -1783,6 +1783,80 @@ test("files that wait are told as they change: when they are added, still as the
 	assert.deepEqual(told().slice(5), [""]);
 });
 
+test("rename that has to wait: the letters meant for the new name and the Return after them go nowhere, and letters reach the message box again after Return, Esc, Tab, a press or a cursor that moved", () => {
+	const { dispatch, root, sent } = started();
+	const type = (key: string): { prevented: boolean; reachesBox: boolean } => {
+		let prevented = false;
+		root.ownerDocument.activeElement = null;
+		root.ownerDocument.keydowns.forEach((run) => {
+			run({ key, target: null, preventDefault: () => (prevented = true) });
+		});
+		return { prevented, reachesBox: focused(root) === questionField(root) };
+	};
+	typeQuestion(root, "Where does base flow come from?");
+	dispatch({ kind: "send", question: "Where does base flow come from?" });
+	const refused = (): void => {
+		dispatch({ kind: "rename-start", target: { kind: "class", name: given.hydrology } });
+		assert.equal(root.querySelector('[name="rename"]'), null);
+	};
+	refused();
+	assert.deepEqual(type(" "), { prevented: false, reachesBox: false }, "nothing is typed yet");
+	assert.deepEqual(["N", "e", "w"].map(type), Array(3).fill({ prevented: false, reachesBox: false }));
+	assert.deepEqual(type(" "), { prevented: true, reachesBox: false }, "a space in the name presses nothing");
+	assert.deepEqual(type("Enter"), { prevented: true, reachesBox: false }, "Return after the name presses nothing");
+	assert.equal(type("x").reachesBox, true, "the name is over");
+	refused();
+	assert.deepEqual(type("Enter"), { prevented: false, reachesBox: false }, "a Return with nothing typed is the row's own");
+	const others: [string, () => void][] = [
+		["Esc", () => type("Escape")],
+		["Tab", () => type("Tab")],
+		["a press", () => { root.fire("pointerdown", { target: null }); }],
+		["a cursor that moved", () => { root.fire("focusin", { target: root.querySelector(".mode-button") }); }],
+	];
+	for (const [what, act] of others) {
+		refused();
+		assert.equal(type("x").reachesBox, false, what);
+		act();
+		assert.equal(type("x").reachesBox, true, what);
+	}
+	assert.equal(askCalls(sent).length, 1);
+});
+
+test("rename that has to wait: a question typed later reaches the message box, once the class is free or the notice has gone, and after letters of a name once the notice has gone and the student paused", () => {
+	const target = { kind: "class", name: given.hydrology } as const;
+	const after = (steps: (page: { dispatch: (message: Message) => void; wait: (ms: number) => void; noticeGoes: () => void; type: () => boolean }) => void): boolean => {
+		const root = new FakeElement(new FakeDocument(), "div");
+		let at = 0;
+		const sent: Request[] = [];
+		const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests), { now: () => at });
+		const type = (): boolean => {
+			root.ownerDocument.activeElement = null;
+			root.ownerDocument.keydowns.forEach((run) => {
+				run({ key: "W", target: null, preventDefault: () => undefined });
+			});
+			return focused(root) === questionField(root);
+		};
+		dispatch({ kind: "classes", view: given.library });
+		dispatch({ kind: "pick", className: given.hydrology });
+		dispatch({ kind: "send", question: "Where does base flow come from?" });
+		dispatch({ kind: "rename-start", target });
+		const noticeGoes = (): void => {
+			const hold = sent.findLast((each) => each.call === "hold");
+			assert.ok(hold);
+			dispatch({ kind: "expired", id: hold.id });
+		};
+		steps({ dispatch, wait: (ms) => (at += ms), noticeGoes, type });
+		return type();
+	};
+	const answer: Message = { kind: "asked", view: given.answered(given.grounded) };
+	assert.equal(after(() => undefined), false);
+	assert.equal(after(({ dispatch }) => { dispatch(answer); }), true, "the class is free");
+	assert.equal(after(({ noticeGoes }) => { noticeGoes(); }), true, "the notice has gone");
+	assert.equal(after(({ type, dispatch }) => { type(); dispatch(answer); }), false, "in the middle of a name the class becomes free");
+	assert.equal(after(({ type, noticeGoes, wait }) => { type(); noticeGoes(); wait(2000); }), false, "in the middle of a name the notice goes");
+	assert.equal(after(({ type, noticeGoes, wait }) => { type(); noticeGoes(); wait(4000); }), true, "long after a name");
+});
+
 test("question box: each class has its own words, there after another class, chat, tab or Home, and Enter sends only the words of the class that is open", () => {
 	const { dispatch, root, sent } = started();
 	typeQuestion(root, "What is base fl");

@@ -4337,8 +4337,18 @@ function renameAnswered(now: Workspace, className: string): Workspace {
 	return { ...now, renamesSent: now.renamesSent.filter((_, index) => index !== at) };
 }
 
+const waitForClassWords = (className: string): string => `Wait for ${apart(className)} to finish what it is doing, then try again.`;
+
 function waitForClass(now: Workspace, className: string): Step {
-	return toasted({ ...now, menu: undefined }, `Wait for ${apart(className)} to finish what it is doing, then try again.`);
+	return toldIn({ ...now, menu: undefined }, waitForClassWords(className));
+}
+
+export function renameWaits(now: Workspace, target: Target): boolean {
+	return busyWith(now, owner(target), target.kind === "class");
+}
+
+export function saysToWait(now: Workspace, target: Target): boolean {
+	return noticesOf(now).some(({ text }) => text.includes(waitForClassWords(owner(target))));
 }
 
 function reviewingIn(now: Workspace, className: string): ReviewSession | undefined {
@@ -6010,7 +6020,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.menu === undefined ? { workspace: now } : { workspace: { ...now, menu: { ...now.menu, moving: true } } };
 		case "rename-start": {
 			const { target } = message;
-			if (busyWith(now, owner(target), target.kind === "class")) {
+			if (renameWaits(now, target)) {
 				return waitForClass(now, owner(target));
 			}
 			const named: Workspace = { ...now, menu: undefined, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded };
@@ -6033,7 +6043,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (target.kind === "class" && renaming.sendable !== true) {
 				return { workspace: now };
 			}
-			if (busyWith(now, owner(target), target.kind === "class")) {
+			if (renameWaits(now, target)) {
 				return waitForClass(now, owner(target));
 			}
 			if (target.kind === "class") {
@@ -6431,7 +6441,7 @@ const checkingWords = "Checking your answer. You can stop it.";
 const undoIsThere = "Undo is available.";
 
 function endsSomething(message: Message): boolean {
-	return message.kind === "asked" || message.kind === "guided" || message.kind === "checked" || message.kind === "stopRefused" || (message.kind === "review" && (message.message.kind === "graded" || message.message.kind === "added"));
+	return message.kind === "rename-start" || message.kind === "asked" || message.kind === "guided" || message.kind === "checked" || message.kind === "stopRefused" || (message.kind === "review" && (message.message.kind === "graded" || message.message.kind === "added"));
 }
 
 function noticeWords(was: Toast | undefined, is: Toast, ends: boolean, old: string[]): string | undefined {

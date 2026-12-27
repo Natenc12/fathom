@@ -4074,6 +4074,66 @@ test("the cursor goes with a chat moved to another class and back with Undo, and
 	}),
 );
 
+test("a name typed after a Rename that has to wait, by keyboard or mouse, on a chat, a class, another class or the chat's title, is neither put in the message box nor sent, and a letter reaches the box again once the cursor was moved or the notice has gone", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&askDelay=60000", async (page) => {
+		const waits = byText(".toast", "Wait for ");
+		const state = `[${questionBox}.value, window.__asked, document.querySelector(".popup, input[name=rename]") === null, ${q("[role=tab][aria-selected=true]")}.getAttribute("aria-label"), ${q(".chat-name")}?.textContent]`;
+		const name = async (): Promise<void> => {
+			for (const key of "New name") {
+				await press(page, key, "", key);
+			}
+			await enter(page);
+		};
+		const byMouse = async (row: string): Promise<void> => {
+			await page.evaluate(`${questionBox}.focus()`);
+			const { x, y } = await page.centreOf(row);
+			await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "right", clickCount: 1 });
+			await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "right", clickCount: 1 });
+			await page.waitFor(q(".popup"));
+			await page.click(byText(".popup .menu-item", "Rename"));
+		};
+		await openChat(page, 3);
+		await page.evaluate("(() => { const ask = tutor.ask; window.__asked = 0; tutor.ask = (...given) => { window.__asked++; return ask(...given); }; })()");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is an aquifer?");
+		await enter(page);
+		await page.waitFor(q(".stop-answer"));
+		await page.type("And why ");
+		const refusedOn = async (what: string, rename: () => Promise<void>): Promise<void> => {
+			const before = await page.evaluate(state);
+			await rename();
+			await page.waitFor(waits);
+			await name();
+			assert.deepEqual(await page.evaluate(state), before, what);
+			await rename();
+			await press(page, "x", "KeyX", "x");
+			assert.deepEqual(await page.evaluate(state), before, `${what}, a second time`);
+			await page.key("Tab", "Tab", 9);
+			await press(page, "y", "KeyY", "y");
+			assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${cursorOn(questionBox)}]`), ["And why y", true], `${what}: a letter after Tab`);
+			await page.key("Backspace", "Backspace", 8);
+		};
+		const classRow = q("[aria-label='More for Hydrology']");
+		await refusedOn("a chat", () => chooseByKey(page, chatMore, "Rename"));
+		await refusedOn("a chat by mouse", () => byMouse(q(".class[data-chosen] .chat-item .chat-row")));
+		await refusedOn("a class", () => chooseByKey(page, classRow, "Rename"));
+		await refusedOn("a class by mouse", () => byMouse(byText(".class-toggle", "Hydrology")));
+		await refusedOn("the title", () => chooseByKey(page, q(".chat-name"), "Rename"));
+		for (const more of [chatMore, q(".chat-name")]) {
+			await chooseByKey(page, more, "Rename");
+			await page.waitFor(waits);
+			await page.waitFor(`${waits} === undefined`);
+			await press(page, "z", "KeyZ", "z");
+			assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${cursorOn(questionBox)}]`), ["And why z", true], "a question typed once the notice has gone");
+			await page.key("Backspace", "Backspace", 8);
+		}
+		await openCellBiology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("And why ");
+		await refusedOn("another class", () => chooseByKey(page, classRow, "Rename"));
+	}),
+);
+
 test("the cursor goes back to what was to be renamed or moved when its class is busy or the move has to wait: a chat, a class, a file, a card on Home, and a chat's title with the class list hidden", { skip }, async (t: TestContext) => {
 	const shut = "document.querySelector('.popup') === null";
 	const lands = async (page: WindowPage, on: string, words: string, why: string): Promise<void> => {
