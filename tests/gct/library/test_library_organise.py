@@ -506,6 +506,7 @@ def test_words_that_hold_half_a_character_are_saved_with_a_replacement_mark_and_
     library.record_review(
         hydrology.id,
         card.id,
+        after=None,
         outcome="missed",
         given="Rain \ud83d",
         answered_at=FIRST,
