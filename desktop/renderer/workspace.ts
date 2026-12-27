@@ -3338,13 +3338,13 @@ function changing(now: Workspace, className: string): boolean {
 	return now.changing.some((each) => ("renamed" in each ? each.renamed === className : each.from === className || each.to === className));
 }
 
-function busyAnywhere(now: Workspace): boolean {
-	return now.asking !== undefined || unfinished(now) || reviewing(now) || checkingAnswer(now);
+export function changesWait(now: Workspace): boolean {
+	return now.asking !== undefined || reviewing(now) || checkingAnswer(now);
 }
 
 function changeSent(now: Workspace, change: Change, words: string): Step {
 	const sent = { ...now, changing: [...now.changing, change] };
-	if (!busyAnywhere(now)) {
+	if (!changesWait(now)) {
 		return { workspace: sent };
 	}
 	return toasted(sent, words);
@@ -3359,7 +3359,7 @@ function deleteWaits(now: Workspace, name: string): boolean {
 }
 
 function newClassWaits(now: Workspace): Step {
-	const waits = (busyAnywhere(now) && !unfinished(now)) || now.namesWaiting.some((name) => deleteWaits(now, name));
+	const waits = changesWait(now) || now.namesWaiting.some((name) => deleteWaits(now, name));
 	return waits ? toasted(now, newClassWaiting) : { workspace: now };
 }
 
@@ -3388,7 +3388,7 @@ function newClassSent(before: Workspace, step: Step, message: Message, name: str
 function newClassesSent(before: Workspace, step: Step, message: Message): Step {
 	const { workspace } = step;
 	const now = workspace.making || (!workspace.nameOpen && workspace.nameTyped === undefined) ? workspace : { ...workspace, nameOpen: false, nameTyped: undefined };
-	const held = busyAnywhere(now) && message.kind !== "closing" && nextLot(now) === undefined;
+	const held = changesWait(now) && message.kind !== "closing" && nextLot(now) === undefined;
 	return (held ? [] : now.namesWaiting).reduce((sofar, name) => newClassSent(before, sofar, message, name), { ...step, workspace: now });
 }
 
@@ -4995,7 +4995,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			if (target.kind === "class") {
 				const taken = (held: Pending): boolean => held.target.kind === "class" && held.target.name.toLowerCase() === next.toLowerCase();
-				const flushed = commitPending(now, (held) => taken(held) || (busyAnywhere(now) && owner(held.target) === target.name));
+				const flushed = commitPending(now, (held) => taken(held) || (changesWait(now) && owner(held.target) === target.name));
 				const sent = changeSent({ ...flushed.workspace, renaming: { target, refused: undefined } }, { renamed: target.name }, "The new name is saved as soon as Fathom finishes what it is doing.");
 				return joined(sent, { workspace: sent.workspace, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] });
 			}

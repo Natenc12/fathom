@@ -1401,13 +1401,15 @@ test("files added under an unanswered question while others are read say there t
 	assert.match(words(run(reading, finishedStep(2, "/a/flow.pdf"), endOf(given.hydrology, ["/a/flow.pdf"])).workspace), /1 of 1 file added\./);
 });
 
-test("a class with no files whose files are waiting says so on Ask, and a class made while files are read is in the list at once as waiting", () => {
+test("a class with no files whose files are waiting says so on Ask, and a class made while files are read is asked for at once and never shows as waiting", () => {
 	const adding = dropping(loaded, given.hydrology, "/a/one.pdf").workspace;
 	const waiting = dropping(adding, "Medieval Trade", "/a/towns.pdf").workspace;
 	assert.match(texts(only(withClass(view(waiting), "empty"))), /^Your files are waiting/);
-	const made = run(waiting, { kind: "making", open: true }, { kind: "make", name: "Soil Science" }, { kind: "making", open: false }).workspace;
-	assert.deepEqual(withClass(view(made), "coming").map(texts), ["Soil ScienceWaiting"]);
-	assert.deepEqual(withClass(view(run(loaded, { kind: "making", open: true }, { kind: "make", name: "Soil Science" }).workspace), "coming"), []);
+	for (const start of [waiting, loaded]) {
+		const made = run(start, { kind: "making", open: true }, { kind: "make", name: "Soil Science" }, { kind: "making", open: false });
+		assert.deepEqual(made.requests.filter((each) => each.call === "addClass"), [{ call: "addClass", name: "Soil Science" }]);
+		assert.deepEqual(withClass(view(made.workspace), "coming"), []);
+	}
 });
 
 test("an import that ended says so only in the class it was for: another class's Files tab shows no count and no error", () => {
@@ -1474,17 +1476,18 @@ test("ask: a question sent while files are being added says it waits until the t
 	assert.equal(waitingLine(choosing), "Looking through your 2 files…");
 });
 
-test("class creation while files are being added: the name field says when the class is made, and the class opens if the field is still open, but joins the list and leaves the student in the class they are in if it was closed", () => {
+test("class creation while files are being added: the class is made at once and opens if the field is still open, also when the files are in first, but joins the list and leaves the student in the class they are in if it was closed", () => {
 	const library = given.library.shown === "classes" ? given.library.classes : [];
 	const made: Message = { kind: "made", view: { shown: "made", name: "Soil Science", pair: 3, classes: { shown: "classes", classes: [...library, { name: "Soil Science", pair: 3, pagesCited: 0, files: [] }] } } };
 	const done: Message = { kind: "imported", view: given.mixedImportDone };
-	const words = (now: Workspace): string => texts(only(withClass(view(now), "make")));
 	const naming: Message[] = [{ kind: "making", open: true }, { kind: "make", name: "Soil Science" }];
-	assert.equal(words(run(inHydrology, ...naming).workspace), "");
-
-	const asked = run(addingToHydrology(inHydrology), ...naming).workspace;
-	assert.equal(words(asked), "The new class is made once your files are in.");
-	assert.equal(words(run(asked, done).workspace), "");
+	const sent = run(addingToHydrology(inHydrology), ...naming);
+	assert.deepEqual(sent.requests.filter((each) => each.call === "addClass"), [{ call: "addClass", name: "Soil Science" }]);
+	const asked = sent.workspace;
+	assert.equal(texts(only(withClass(view(asked), "make"))), "");
+	const early = run(asked, made).workspace;
+	assert.deepEqual([early.chosen, early.importing?.result, early.toast], ["Soil Science", undefined, undefined]);
+	assert.equal(run(early, done).workspace.chosen, "Soil Science");
 	const waited = run(asked, done, made).workspace;
 	assert.equal(waited.chosen, "Soil Science");
 	assert.deepEqual(withClass(view(waited), "make"), []);
@@ -6511,9 +6514,9 @@ test("until a chat move or a class rename is answered, nothing that would find t
 		{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } },
 	];
 	const moving = run(typed, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" });
-	assert.equal(moving.workspace.toast?.text, "This chat moves as soon as Fathom finishes what it is doing.");
+	assert.equal(moving.workspace.toast, undefined, "files being added hold no change up");
 	const renaming = run(typed, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Water" });
-	assert.equal(renaming.workspace.toast?.text, "The new name is saved as soon as Fathom finishes what it is doing.");
+	assert.equal(renaming.workspace.toast, undefined);
 	for (const [change, sent, call] of [["move", moving, "moveConversation"], ["rename", renaming, "renameClass"]] as const) {
 		assert.deepEqual(sent.requests.filter((each) => each.call !== "hold").map((each) => each.call), [call]);
 		for (const message of waits) {
@@ -6546,9 +6549,9 @@ test("a chat that moved leaves its old class at once, so its old number cannot b
 
 test("a waiting move is said beside an Undo and leaves it there, and Undo of a move and a rename behind Review say that they wait too", () => {
 	const elsewhere = { kind: "chat", className: given.cellBiology, conversation: 1 } as const;
-	const adding = run(pick(loaded, given.cellBiology).workspace, { kind: "drop", paths: ["/a/long.pdf"] }).workspace;
+	const checking = run(reviewing(1), answerCard).workspace;
 	const deleted = run(inHydrology, { kind: "remove", target: elsewhere }).workspace;
-	const both = { ...deleted, importing: adding.importing };
+	const both = { ...deleted, review: checking.review };
 	const moving = run(both, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace;
 	assert.deepEqual(moving.toast, { ...deleted.toast, holds: 2, name: deleted.toast?.text, text: `${deleted.toast?.text ?? ""}. This chat moves as soon as Fathom finishes what it is doing.` });
 	assert.deepEqual(run(moving, { kind: "undo" }).workspace.pending, []);
@@ -6558,11 +6561,10 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	assert.deepEqual([added.toast?.attended, added.toast?.holds], [true, 3], "the notice stays while it is read, and seven seconds more for the added words");
 
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
-	assert.equal(run({ ...done, importing: adding.importing }, { kind: "undo" }).workspace.toast?.text, "This chat moves back as soon as Fathom finishes what it is doing.");
+	assert.equal(run({ ...done, review: checking.review }, { kind: "undo" }).workspace.toast?.text, "This chat moves back as soon as Fathom finishes what it is doing.");
 	const failedSaid = { ...done, toast: done.toast && { ...done.toast, told: "Your question was not answered." }, changing: [{ renamed: given.hydrology }] };
 	assert.equal(spoken(run(failedSaid, { kind: "undo" }).workspace), "Wait for Hydrology to finish what it is doing, then press Undo again.", "why Undo waits is read aloud");
 
-	const checking = run(reviewing(1), answerCard).workspace;
 	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
 	assert.equal(renamed.workspace.toast?.text, "The new name is saved as soon as Fathom finishes what it is doing.");
 });
@@ -6662,9 +6664,8 @@ test("a new class named while an answer is written says that it waits (issue 873
 	const gone = run(beside, answered, made).workspace;
 	assert.deepEqual([gone.toast?.text, gone.toast?.undo === undefined], [deleted.toast?.text, false]);
 	assert.equal(run(listedHydrology, { kind: "making", open: true }, named).workspace.toast, undefined, "nothing to wait for");
-	const importing = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }, { kind: "making", open: true }, named).workspace;
-	assert.equal(importing.toast, undefined, "the field says it");
-	assert.match(texts(only(withClass(view(importing), "make"))), /The new class is made once your files are in\./);
+	const importing = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }, { kind: "making", open: true }, named);
+	assert.deepEqual([importing.workspace.toast, adds(importing.requests).length], [undefined, 1], "files being added hold no new class up");
 });
 
 test("a new class whose name is changed while it waits is made once, under the last name, when Fathom is free or closes (issue 894)", () => {
@@ -6674,7 +6675,7 @@ test("a new class whose name is changed while it waits is made once, under the l
 	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
 	const ends: [string, Workspace, Message][] = [
 		["an answer being written", askingInConversation1(), answered],
-		["files being added", addingToHydrology(inHydrology), { kind: "imported", view: given.mixedImportDone }],
+		["a review answer being checked", run(reviewing(1), answerCard).workspace, gradedNow],
 		["Fathom being closed", askingInConversation1(), { kind: "closing" }],
 	];
 	for (const [what, busy, free] of ends) {
@@ -6684,8 +6685,8 @@ test("a new class whose name is changed while it waits is made once, under the l
 		assert.deepEqual(adds(freed.requests), ["Geology"], what);
 		assert.deepEqual(adds(run(freed.workspace, make("Geology")).requests), [], `${what}: Return again while it is made`);
 	}
-	const adding = run(addingToHydrology(inHydrology), naming, make("Geolgy"), make("Geology")).workspace;
-	assert.deepEqual(withClass(view(adding), "coming").map(texts), ["GeologyWaiting"]);
+	const busy = run(askingInConversation1(), naming, make("Geolgy"), make("Geology")).workspace;
+	assert.deepEqual(withClass(view(busy), "coming").map(texts), ["GeologyWaiting"]);
 	const back = run(askingInConversation1(), naming, make("Geolgy"), make("Geology"), make("Geolgy")).workspace;
 	assert.deepEqual(adds(run(back, answered).requests), ["Geolgy"]);
 	const blank = run(askingInConversation1(), naming, make("Geology"), make("")).workspace;
@@ -6701,7 +6702,7 @@ test("new classes named one after the other, the form closed between them, all w
 	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
 	const ends: [string, Workspace, Message][] = [
 		["an answer being written", askingInConversation1(), answered],
-		["files being added", addingToHydrology(inHydrology), { kind: "imported", view: given.mixedImportDone }],
+		["a review answer being checked", run(reviewing(1), answerCard).workspace, gradedNow],
 	];
 	for (const [what, busy, free] of ends) {
 		const waiting: Workspace = run(busy, naming, make("Biology"), shut, naming, make("Chemisty"), make("Chemistry")).workspace;
