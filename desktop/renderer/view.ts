@@ -2290,8 +2290,10 @@ function searchPalette(now: Workspace): Node | false {
 	const selected = paletteSelected(now);
 	const blocked = whyNotAsked(now);
 	const readingQuestions = results.length === 0 && blocked === undefined && palette.questions === undefined ? "Looking through your questions…" : "";
-	const nothing = foundNothing(now) ? "Nothing matches" : "";
-	const none = readingQuestions || (results.length === 0 && blocked === undefined && lookingInFiles(now) ? "Looking through your files…" : nothing);
+	const failed = palette.pages?.failed;
+	const notSearched = failed === undefined ? "" : "Your files could not be searched.";
+	const nothing = failed === undefined && foundNothing(now) ? "Nothing matches" : "";
+	const none = notSearched || readingQuestions || (results.length === 0 && blocked === undefined && lookingInFiles(now) ? "Looking through your files…" : nothing);
 	const firstPage = results.findIndex((result) => result.page !== undefined);
 	const field = withBehaviour(
 		h("input", { name: "query", dir: "auto", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
@@ -2339,7 +2341,7 @@ function searchPalette(now: Workspace): Node | false {
 					]),
 					none !== "" && h("li", { class: "none", "aria-hidden": "true" }, none),
 				),
-				h("p", { class: "sr-only", "aria-live": "polite" }, readingQuestions || nothing),
+				h("p", { class: "sr-only", "aria-live": "polite" }, failed === "problem" ? notSearched : readingQuestions || nothing),
 			),
 		),
 		{ click: { kind: "search", open: false } },
