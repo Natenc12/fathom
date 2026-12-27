@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import re
 import unicodedata
 from bisect import bisect_left
-from collections.abc import Collection, Iterable, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from ctypes import addressof, c_double
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from itertools import chain, groupby
+from itertools import chain, groupby, pairwise
 from math import atan2, cos, hypot, pi, sin
 from typing import TYPE_CHECKING
 
@@ -18,7 +20,6 @@ if TYPE_CHECKING:
 
 MOST_CHARACTERS = 50_000
 MOST_ON_A_LINE = 1_000
-_LEAST_LETTERS = 3
 _SAME_BASELINE = 0.5
 _WORD_GAP = 0.2
 _DIGIT_GAP = 0.35
@@ -27,6 +28,12 @@ _TOUCHING = 0.1
 _WIDE_GAP = 1.5
 _FAR = 3.0
 _LINES_KEPT_OPEN = 3
+_MOST_LEVELS = 8
+_LETTERS_NEAR = 8
+_MOST_IN_A_NOTE = 12
+_STACKED = 0.3
+_ENOUGH_ALIKE = 0.8
+_WORD = re.compile(r"[^\W\d_]+")
 
 _OPENING = "([{«‹⟨"
 _CLOSING = ")]}»›⟩"
@@ -46,11 +53,22 @@ _UNITS = frozenset("%٪‰°")
 _YEHS_READ_AS_MARKS = frozenset("\u064b\u064c")
 _STRETCH = "\u0640"
 _HOLAM = "\u05b9"
-_ARABIC = "\u0600"
 _LATIN_SIGNS = frozenset("∞∅∂∇∆′″")
-_ROOTS_AND_BARS = frozenset("√∛∜|")
-_PARTS = frozenset(",;")
-_SUMS = frozenset("=+×÷")
+_BOUNDS = ("right", "wide")
+_OPENS = frozenset(_OPENING)
+_CLOSES_ONE = frozenset(_CLOSING)
+_LEFT_OUT = _OPENS | _CLOSES_ONE | {" "}
+_MONEY = "$€£¥₪"
+_AFTER_A_NUMBER = frozenset(f"%٪‰°|!^{_MONEY}")
+_BEFORE_A_NUMBER = frozenset(f"√∛∜|±#^{_MONEY}")
+_MAY_HAVE_PLUS = frozenset("+ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_PARTS = frozenset(",;\u060c\u061b")
+_SLASH = frozenset("/")
+_SUMS = frozenset("=+-\u2212\u2013×÷*/<>≤≥≠:^|√·∙→⇒")
+_DASHES = frozenset("-\u2010\u2011\u2212\u2013\u00ad")
+_HELD = ("\ufffc", -2)
+_LINES_NEAR = 4
+_LINE_END_HYPHENS = {2: "-"}
 
 type Letters = list[tuple[str, int]]
 
@@ -142,34 +160,55 @@ def _is_from_the_right(letter: str) -> bool:
 def reads_from_the_right(text: str) -> bool:
     if text.isascii():
         return False
-    found = 0
-    for letter in text:
-        if letter >= "\u0590" and _is_from_the_right(letter):
-            found += 1
-            if found == _LEAST_LETTERS:
-                return True
-    return False
+    letters = sum(letter.isalpha() for letter in text)
+    return 2 * sum(map(_is_from_the_right, text)) > letters
 
 
-def in_reading_order(text_page: pdfium.PdfTextPage) -> Reading | None:
+def reads_the_same(told: str, text: str) -> bool:
+    follows = set(pairwise(_words(told)))
+    pairs = [pair for line in text.split("\n") for pair in pairwise(_words(line))]
+    return bool(pairs) and sum(pair in follows for pair in pairs) >= _ENOUGH_ALIKE * len(pairs)
+
+
+def _words(text: str) -> list[str]:
+    plain = "".join(
+        letter
+        for letter in unicodedata.normalize("NFKC", text)
+        if not unicodedata.combining(letter) and letter != _STRETCH
+    )
+    return [
+        word
+        for word in _WORD.findall(plain)
+        if len(word) > 1 and any(map(_is_from_the_right, word))
+    ]
+
+
+def in_reading_order(text_page: pdfium.PdfTextPage, told: str) -> Reading | None:
     if not 0 < text_page.count_chars() <= MOST_CHARACTERS:
         return None
     cells = _cells(text_page)
     whole = "".join(cell.text for cell in cells)
     if not reads_from_the_right(whole):
         return None
-    counted = [unicodedata.bidirectional(letter) for letter in whole]
-    is_page = sum(each in ("R", "AL") for each in counted) >= counted.count("L")
-    found = _lines(cells)
-    if any(len(line.cells) > MOST_ON_A_LINE for line in found):
+    counted = Counter(map(unicodedata.bidirectional, whole))
+    whole_lines = _lines(cells)
+    if any(len(line.cells) > MOST_ON_A_LINE for line in whole_lines):
         return None
-    lines = [_visual(line.cells, is_page) for line in found]
-    spoken = [_spoken(tokens) if turned else _written(tokens) for tokens, turned in lines]
-    drawn_as_seen = _drawn_as_seen(spoken)
+    found = [part for line in whole_lines for part in _unstacked(line)]
+    lines = [_visual([*line.cells, *_beside(found, at)]) for at, line in enumerate(found)]
+    evidence = _Told(told, counted["AL"] > counted["R"])
+    is_as_written = _is_as_written([tokens for tokens, turned in lines if turned])
+    spoken = [
+        _spoken(_with_turned_brackets(tokens, is_as_written), evidence)
+        if turned
+        else _written(tokens)
+        for tokens, turned in lines
+    ]
     letters: Letters = []
     runs: list[Run] = []
     for tokens in spoken:
-        line = _tidy(_with_brackets(tokens, drawn_as_seen))
+        tokens = [token for token in tokens if token.letters[0] != _HELD]
+        line = _tidy(tokens if is_as_written else _with_mirrored(tokens))
         if line and letters:
             letters.append(("\n", -1))
         for is_gap, group in groupby(line, key=lambda token: token.kind == "wide"):
@@ -232,7 +271,7 @@ def _cells(text_page: pdfium.PdfTextPage) -> list[_Cell]:
 
 
 def _as_drawn(codes: Sequence[int]) -> list[str]:
-    letters = [chr(code) if code else "" for code in codes]
+    letters = [_LINE_END_HYPHENS.get(code, chr(code)) if code else "" for code in codes]
     pairs: dict[int, bool] = {}
     halves = [0xD800 <= code < 0xE000 for code in codes]
     letters = ["" if half else letter for letter, half in zip(letters, halves, strict=True)]
@@ -285,6 +324,97 @@ def _lines(cells: Iterable[_Cell]) -> list[_Line]:
     return lines
 
 
+def _unstacked(line: _Line) -> list[_Line]:
+    letters = sorted(
+        (cell for cell in line.cells if not cell.has_marks), key=lambda each: each.left
+    )
+    levels: list[list[_Cell]] = []
+    level_of: dict[int, int] = {}
+    for cell in letters:
+        near = range(max(0, len(levels) - _MOST_LEVELS), len(levels))
+        slack = _TOUCHING * cell.size
+        at = next((at for at in near if abs(levels[at][-1].y - cell.y) <= slack), len(levels))
+        if at == len(levels):
+            levels.append([])
+        levels[at].append(cell)
+        level_of[id(cell)] = at
+    if len(levels) < 2:
+        return [line]
+    main = max(range(len(levels)), key=lambda at: sum(cell.size for cell in levels[at]))
+    stacked = _stacked(letters, level_of)
+    out: set[int] = set()
+    parts: list[_Line] = []
+    for at, level in enumerate(levels):
+        if at == main:
+            continue
+        for group in _groups(level):
+            if any(id(cell) in stacked for cell in group):
+                out |= {id(cell) for cell in group}
+                parts.append(_line_of(group))
+    if not parts:
+        return [line]
+    rest = [cell for cell in line.cells if id(cell) not in out]
+    return [_line_of(rest), *sorted(parts, key=lambda each: -each.level.y)]
+
+
+def _beside(lines: Sequence[_Line], at: int) -> list[_Cell]:
+    line = lines[at]
+    own = sorted((cell.left, cell.right) for cell in line.cells if cell.text.strip())
+    held: list[_Cell] = []
+    for other in lines[max(0, at - _LINES_NEAR) : at + _LINES_NEAR + 1]:
+        level, first = line.level, other.level
+        if (
+            other is line
+            or abs(level.turn - first.turn) > 0.01
+            or not _TOUCHING * level.size < abs(level.y - first.y) < level.size
+            or not line.is_beside(replace(first, left=other.left, right=other.right))
+        ):
+            continue
+        after = bisect_left(own, (other.left, 0.0))
+        clear = _TOUCHING * level.size
+        if (not after or own[after - 1][1] <= other.left + clear) and (
+            after == len(own) or own[after][0] >= other.right - clear
+        ):
+            place = other.left, other.right
+            held.append(
+                replace(
+                    level, x=other.left, left=place[0], right=place[1], letters=[(*_HELD, *place)]
+                )
+            )
+    return held
+
+
+def _stacked(letters: Sequence[_Cell], level_of: Mapping[int, int]) -> set[int]:
+    stacked: set[int] = set()
+    open_to: dict[int, _Cell] = {}
+    for cell in letters:
+        for level, other in open_to.items():
+            shared = min(cell.right, other.right) - max(cell.left, other.left)
+            narrower = min(cell.right - cell.left, other.right - other.left)
+            if level != level_of[id(cell)] and shared > _STACKED * narrower > 0:
+                stacked |= {id(cell), id(other)}
+        own = open_to.get(level_of[id(cell)])
+        if own is None or cell.right > own.right:
+            open_to[level_of[id(cell)]] = cell
+    return stacked
+
+
+def _groups(level: Sequence[_Cell]) -> list[list[_Cell]]:
+    groups: list[list[_Cell]] = []
+    for cell in level:
+        if groups and cell.left - groups[-1][-1].right <= _SPLIT_GAP * cell.size:
+            groups[-1].append(cell)
+        else:
+            groups.append([cell])
+    return groups
+
+
+def _line_of(cells: Sequence[_Cell]) -> _Line:
+    level = next((cell for cell in cells if not cell.has_marks), cells[0])
+    left, right = min(cell.left for cell in cells), max(cell.right for cell in cells)
+    return _Line(level, left, right, list(cells))
+
+
 def _with_marks(
     cells: Sequence[_Cell],
 ) -> tuple[dict[int, tuple[_Cell, list[_Cell]]], list[_Cell]]:
@@ -297,7 +427,7 @@ def _with_marks(
             spaces.append(cell)
         elif all(map(unicodedata.combining, cell.text)):
             marks.append((cell, len(bases)))
-        elif cell.is_split and (twin := _twin(bases, cell)) is not None:
+        elif cell.is_split and (twin := _twin(bases[-_LETTERS_NEAR:], cell)) is not None:
             twin.x = min(twin.x, cell.x)
             twin.left, twin.right = min(twin.left, cell.left), max(twin.right, cell.right)
         else:
@@ -353,15 +483,10 @@ def _goes_left(cells: Sequence[_Cell], first: int, second: int) -> bool | None:
     return None
 
 
-def _visual(cells: list[_Cell], is_page: bool) -> tuple[list[_Token], bool]:
+def _visual(cells: Sequence[_Cell]) -> tuple[list[_Token], bool]:
     whole = "".join(cell.text for cell in cells)
     kinds = [unicodedata.bidirectional(letter) for letter in whole]
-    from_the_right, latin = sum(kind in ("R", "AL") for kind in kinds), kinds.count("L")
-    turned = (
-        from_the_right > 0 and (is_page or from_the_right >= latin)
-        if from_the_right or latin
-        else is_page and _SUMS.isdisjoint(whole)
-    )
+    turned = any(kind in ("R", "AL") for kind in kinds) or "L" not in kinds
     on, blanks = _with_marks(cells)
     spaces = sorted((blank.left + blank.right) / 2 for blank in blanks)
     bases = _from_the_left([base for base, _ in on.values()])
@@ -429,7 +554,7 @@ def _apart(one: _Cell, other: _Cell, spaces: Sequence[float]) -> bool:
     if nearest < len(spaces) and spaces[nearest] <= other.left + slack:
         return True
     if one.text.isdigit() and other.text.isdigit():
-        return gap > _DIGIT_GAP * size
+        return gap > (_DIGIT_GAP if one.word == other.word else _WORD_GAP) * size
     if one.is_split or other.is_split:
         return gap > (_SPLIT_GAP if one.word == other.word else _WORD_GAP) * size
     return gap > _WORD_GAP * size or (one.word != other.word and gap > 0.05 * size)
@@ -439,7 +564,7 @@ def _kind(text: str) -> str:
     kinds = {unicodedata.bidirectional(letter) for letter in text}
     if kinds & {"R", "AL"}:
         return "right"
-    if "L" in kinds or text in _LATIN_SIGNS:
+    if "L" in kinds or text in _LATIN_SIGNS or text == _HELD[0]:
         return "left"
     return "digit" if kinds & {"EN", "AN"} else "other"
 
@@ -449,7 +574,7 @@ def _letters_of(base: _Cell, marks: Sequence[_Cell]) -> Letters:
     ends = next(
         (at for at, (letter, _) in enumerate(first) if unicodedata.combining(letter)), len(first)
     )
-    letters = (
+    return (
         first[:ends]
         + sorted(
             [*first[ends:], *(each for mark in marks for each in _within(mark))],
@@ -458,15 +583,6 @@ def _letters_of(base: _Cell, marks: Sequence[_Cell]) -> Letters:
         if all(unicodedata.combining(letter) for letter, _ in first[ends:])
         else first + [each for mark in marks for each in _within(mark)]
     )
-    return [
-        (plain, at)
-        for letter, at in letters
-        for plain in (unicodedata.normalize("NFKC", letter) if _is_a_form(letter) else letter)
-    ]
-
-
-def _is_a_form(letter: str) -> bool:
-    return "\ufb1d" <= letter <= "\ufdfb" or "\ufe70" <= letter <= "\ufefc"
 
 
 def _within(cell: _Cell) -> Letters:
@@ -488,129 +604,238 @@ def _within(cell: _Cell) -> Letters:
     return read[ahead:] + read[:ahead]
 
 
-def _spoken(tokens: Sequence[_Token]) -> list[_Token]:
-    tokens = _with_units(tokens)
-    is_arabic = any(_ARABIC <= letter <= "\u08ff" for token in tokens for letter in token.text)
-    joining = _BETWEEN_DIGITS if is_arabic else _BETWEEN_DIGITS | _SIGNS
+def _spoken(tokens: Sequence[_Token], told: _Told) -> list[_Token]:
     spoken: list[_Token] = []
-    at = len(tokens) - 1
-    while at >= 0:
-        end = at
-        inside = at
-        while inside and tokens[inside].text in _PAIR:
-            inside -= 1
-        if inside < at and tokens[inside].kind in _FROM_THE_LEFT:
-            first = _start_of_run(tokens, inside, joining)
-            alike = [_PAIR.get(each.text) for each in tokens[first:at]]
-            end = at if alike.count(_PAIR[tokens[at].text]) % 2 else -1
-        elif tokens[at].kind in _FROM_THE_LEFT:
-            first = _start_of_run(tokens, at, joining)
+    end = len(tokens)
+    while end:
+        start = end - 1
+        if tokens[start].kind in _BOUNDS:
+            spoken.append(tokens[start])
         else:
-            end = -1
-        if end < 0:
-            spoken.append(tokens[at])
-            at -= 1
-        else:
-            spoken += _settled(tokens[first : end + 1])
-            at = first - 1
+            while start and tokens[start - 1].kind not in _BOUNDS:
+                start -= 1
+            beside = tokens[end].kind if end < len(tokens) else ""
+            for part in reversed(_parts(tokens[start:end])):
+                spoken += _island(part, told, beside)
+                beside = "other"
+        end = start
     return spoken
 
 
+def _parts(tokens: Sequence[_Token]) -> list[Sequence[_Token]]:
+    cuts = [0]
+    for at, token in enumerate(tokens[:-1]):
+        after = tokens[at + 1]
+        if token.is_note and not after.is_note:
+            cuts.append(at + 1)
+        elif (
+            at
+            and tokens[at - 1].kind == "space" != after.kind
+            and (token.text in _PARTS or (token.text in _STOPS and after.kind == "digit"))
+        ):
+            cuts.append(at)
+    return [tokens[start:end] for start, end in pairwise([*cuts, len(tokens)])]
+
+
+def _island(tokens: Sequence[_Token], told: _Told, beside: str) -> list[_Token]:
+    strong = [at for at, token in enumerate(tokens) if token.kind in _FROM_THE_LEFT]
+    if not strong:
+        return list(reversed(tokens))
+    first, last = _reach(tokens, strong[0], strong[-1], beside, told)
+    core = tokens[first : last + 1]
+    if all(token.kind != "left" for token in core):
+        ordered = _numbers(core, told)
+    else:
+        ordered = _settled(core)
+    return [*reversed(tokens[last + 1 :]), *ordered, *reversed(tokens[:first])]
+
+
+def _reach(
+    tokens: Sequence[_Token], first: int, last: int, beside: str, told: _Told
+) -> tuple[int, int]:
+    partner = _partners(tokens)
+    while True:
+        before = tokens[first - 1].text if first else ""
+        after = tokens[last + 1].text if last + 1 < len(tokens) else ""
+        if after in _CLOSING and first <= partner.get(last + 1, -1):
+            last += 1
+        elif before in _OPENING and -1 < partner.get(first - 1, -1) <= last + 1:
+            last = max(last, partner[first - 1])
+            first -= 1
+        elif after in _AFTER_A_NUMBER or (after == "+" and tokens[last].text in _MAY_HAVE_PLUS):
+            last += 1
+        elif before in _BEFORE_A_NUMBER or _is_a_sign(tokens, first, last, beside, told):
+            first -= 1
+        else:
+            break
+    if last + 1 < len(tokens) and tokens[last + 1].text in _STOPS:
+        nearest = tokens[last + 2].kind if last + 2 < len(tokens) else beside
+        last += nearest in ("", "space", "wide")
+    return first, last
+
+
+def _partners(tokens: Sequence[_Token]) -> dict[int, int]:
+    waiting: list[int] = []
+    partner: dict[int, int] = {}
+    for at, token in enumerate(tokens):
+        if token.text in _OPENS:
+            waiting.append(at)
+        elif token.text in _CLOSES_ONE and waiting:
+            partner[at] = waiting.pop()
+            partner[partner[at]] = at
+    return partner
+
+
+def _is_a_sign(tokens: Sequence[_Token], first: int, last: int, beside: str, told: _Told) -> bool:
+    if not first or tokens[first - 1].text not in _SIGNS:
+        return False
+    if tokens[first].kind != "digit" and tokens[first].text != "∞":
+        return False
+    before = tokens[first - 2] if first > 1 else None
+    if before is not None and before.kind != "space" and before.text not in _OPENS:
+        return False
+    if tokens[first - 1].text != "\u2212" and last == len(tokens) - 1 and beside in ("", "wide"):
+        number = tokens[first : last + 1]
+        return told.has([tokens[first - 1], *number]) and not told.has([*number, tokens[first - 1]])
+    return True
+
+
+def _numbers(core: Sequence[_Token], told: _Told) -> list[_Token]:
+    joining = _BETWEEN_DIGITS - _SLASH if told.is_arabic else _BETWEEN_DIGITS | _SIGNS
+    pieces = _pieces(core, joining)
+    if len(pieces) == 1:
+        return _settled(core)
+    marks = [token.text for token in core if token.kind == "other"]
+    turned = [token for piece in reversed(pieces) for token in piece]
+    is_drawn = (
+        set(marks) == _SLASH
+        or _is_grouped(pieces)
+        or not (told.is_arabic or _SUMS.isdisjoint(marks))
+    )
+    if any(
+        one.text in _PARTS and other.kind == "space" for one, other in pairwise(core)
+    ) or told.prefers(core, turned, is_drawn):
+        return _settled(core)
+    return turned
+
+
+def _pieces(core: Sequence[_Token], joining: Collection[str]) -> list[list[_Token]]:
+    pieces: list[list[_Token]] = []
+    for at, token in enumerate(core):
+        before = core[at - 1] if at else None
+        after = core[at + 1] if at + 1 < len(core) else None
+        is_joined = before is not None and (
+            (token.kind == "digit" and (before.kind == "digit" or len(pieces[-1]) > 1))
+            or (token.kind == before.kind == "digit")
+            or (
+                token.text in joining
+                and before.kind == "digit"
+                and after is not None
+                and after.kind == "digit"
+            )
+            or (token.text in _UNITS and before.kind == "digit")
+        )
+        if is_joined:
+            pieces[-1].append(token)
+        else:
+            pieces.append([token])
+    return [_settled(piece) if len(piece) > 1 else piece for piece in pieces]
+
+
+def _is_grouped(pieces: Sequence[Sequence[_Token]]) -> bool:
+    numbers = [len(piece) for piece in pieces if piece[0].kind != "space"]
+    return (
+        len(pieces) == 2 * len(numbers) - 1
+        and all(piece[0].kind == "digit" for piece in pieces[::2])
+        and numbers[0] <= 3
+        and set(numbers[1:]) == {3}
+    )
+
+
+class _Told:
+    def __init__(self, text: str, is_arabic: bool) -> None:
+        self.is_arabic = is_arabic
+        self._text = _plain(text)
+        self._known: dict[str, bool] = {}
+
+    def prefers(self, drawn: Sequence[_Token], turned: Sequence[_Token], otherwise: bool) -> bool:
+        has_drawn, has_turned = self.has(drawn), self.has(turned)
+        if has_drawn != has_turned:
+            return has_drawn
+        return otherwise
+
+    def has(self, tokens: Sequence[_Token]) -> bool:
+        piece = _plain("".join(token.text for token in tokens))
+        if piece not in self._known:
+            self._known[piece] = self._holds(piece)
+        return self._known[piece]
+
+    def _holds(self, piece: str) -> bool:
+        return re.search(rf"(?<!\d){re.escape(piece)}(?!\d)", self._text) is not None
+
+
+def _plain(text: str) -> str:
+    return "".join(
+        "-" if letter in _DASHES else letter
+        for letter in unicodedata.normalize("NFKC", text)
+        if letter == "\n" or (letter.isprintable() and letter not in _LEFT_OUT)
+    )
+
+
 def _written(tokens: Sequence[_Token]) -> list[_Token]:
-    written: list[_Token] = []
-    waiting: list[_Token] = []
-    for token in tokens:
-        if token.kind == "right" or (waiting and token.kind not in ("left", "wide")):
-            waiting.append(token)
-            continue
-        written += _from_right_to_left(waiting)
-        waiting = []
-        written.append(replace(token, is_settled=True))
-    written += _from_right_to_left(waiting)
+    marks = [token.text in _OPENS for token in tokens if token.text in _PAIR]
+    is_turned = marks and marks == [False, True] * (len(marks) // 2)
+    written = _settled(_with_mirrored(tokens, _PAIR) if is_turned else tokens)
     if len(written) > 1 and written[0].text in _STOPS and written[1].kind != "space":
         written.append(written.pop(0))
     return written
-
-
-def _from_right_to_left(tokens: Sequence[_Token]) -> list[_Token]:
-    ends = max((at + 1 for at, token in enumerate(tokens) if token.kind == "right"), default=0)
-    return _spoken(tokens[:ends]) + _settled(tokens[ends:])
 
 
 def _settled(tokens: Sequence[_Token]) -> list[_Token]:
     return [replace(token, is_settled=True) for token in tokens]
 
 
-def _with_units(tokens: Sequence[_Token]) -> list[_Token]:
-    moved = list(tokens)
-    for at in range(1, len(moved)):
-        number, unit = moved[at - 1 : at + 1]
-        after = moved[at + 1].kind if at + 1 < len(moved) else "space"
-        if number.kind == "digit" and unit.text in _UNITS and after != "digit":
-            unit.kind = "digit"
-    return moved
-
-
-def _start_of_run(tokens: Sequence[_Token], end: int, joining: Collection[str]) -> int:
-    first = at = end
-    latin = tokens[end].kind == "left"
-    while at > 0:
-        at -= 1
-        token = tokens[at]
-        if token.kind in ("right", "wide"):
-            break
-        if token.text in _PARTS and tokens[at - 1].kind == "space" != tokens[at + 1].kind:
-            break
-        if token.kind == "left":
-            latin = True
-        if token.is_note and not tokens[at + 1].is_note:
-            break
-        between = tokens[at + 1 : first]
-        if token.kind in ("left", "digit") and (
-            latin
-            or not between
-            or (len(between) == 1 and between[0].text in joining)
-            or [each.text for each in between] == [",", " "]
-        ):
-            first = at
-    if not latin and _is_a_sign_of(tokens, first, end):
-        return first - 1
-    while first and _is_a_start_of(tokens[first - 1].text, tokens[first : end + 1]):
-        first -= 1
-    return first
-
-
-def _is_a_start_of(mark: str, run: Sequence[_Token]) -> bool:
-    if mark not in _OPENING:
-        return mark in _ROOTS_AND_BARS
-    alike = [token.text in _OPENING for token in run if _PAIR.get(token.text) == _PAIR[mark]]
-    return 2 * sum(alike) < len(alike)
-
-
-def _is_a_sign_of(tokens: Sequence[_Token], first: int, end: int) -> bool:
-    sign = tokens[first - 1].text if first else ""
-    before = tokens[first - 2] if first > 1 else None
-    return (
-        sign in _SIGNS
-        and (sign == "\u2212" or end < len(tokens) - 1)
-        and (before is None or before.kind in ("space", "wide") or before.text in _OPENING)
-    )
-
-
-def _drawn_as_seen(lines: Iterable[Sequence[_Token]]) -> bool:
-    as_seen = as_written = 0
+def _is_as_written(lines: Iterable[Sequence[_Token]]) -> bool:
+    over_words = over_anything = 0
     for tokens in lines:
-        waiting: dict[int, str] = {}
+        before = ""
+        holds_words = False
         for token in tokens:
-            mark = token.text
-            if mark in _PAIR and not token.is_settled:
-                other = waiting.pop(_PAIR[mark], None)
-                if other is None:
-                    waiting[_PAIR[mark]] = mark
-                elif other != mark:
-                    as_seen += other in _CLOSING
-                    as_written += other in _OPENING
-    return as_seen > as_written
+            if token.text not in _PAIR:
+                holds_words = holds_words or token.kind == "right"
+                continue
+            if before and (before in _OPENS) != (token.text in _OPENS):
+                step = 1 if token.text in _OPENS else -1
+                over_words += step * holds_words
+                over_anything += step
+                before = ""
+            else:
+                before = token.text
+            holds_words = False
+    return (over_words or over_anything) > 0
+
+
+def _with_turned_brackets(tokens: Sequence[_Token], over_words: bool) -> list[_Token]:
+    turned = list(tokens)
+    waiting: list[tuple[int, bool]] = []
+    for at, token in enumerate(tokens):
+        if token.text not in _PAIR:
+            continue
+        opens = token.text in _OPENS
+        after = tokens[at + 1].kind if at + 1 < len(tokens) else ""
+        starts_latin = opens and after in _FROM_THE_LEFT
+        if waiting and waiting[-1][1] == opens and not starts_latin:
+            first, is_turned = waiting.pop()
+            if is_turned and (over_words or _is_short(tokens[first + 1 : at])):
+                for each in (first, at):
+                    turned[each] = replace(turned[each], kind="right", is_settled=True)
+        else:
+            waiting.append((at, not opens))
+    return turned
+
+
+def _is_short(tokens: Sequence[_Token]) -> bool:
+    return 0 < len(tokens) <= _MOST_IN_A_NOTE and all(each.kind not in _BOUNDS for each in tokens)
 
 
 def _tidy(tokens: Sequence[_Token]) -> list[_Token]:
@@ -625,13 +850,9 @@ def _is_loose(token: _Token, before: _Token | None, after: Sequence[_Token]) -> 
     if token.kind == "wide":
         return before is None or not after
     if token.kind == "space":
-        return (
-            before is None
-            or not after
-            or before.text in _OPENING
-            or after[0].text in _CLOSES
-            or (before.text in _SIGNS and after[0].kind == "digit" and not token.is_settled)
-        )
+        if before is None or not after or before.kind == "space" or before.text in _OPENING:
+            return True
+        return after[0].text in (_CLOSING if token.is_settled else _CLOSES)
     return (
         token.text == _STRETCH
         and before is not None
@@ -639,20 +860,11 @@ def _is_loose(token: _Token, before: _Token | None, after: Sequence[_Token]) -> 
     )
 
 
-def _with_brackets(tokens: Sequence[_Token], drawn_as_seen: bool) -> list[_Token]:
-    turned = [
-        _mirrored(token)
-        if drawn_as_seen and not token.is_settled and token.text in _MIRROR
-        else token
+def _with_mirrored(tokens: Sequence[_Token], marks: Collection[str] = _MIRROR) -> list[_Token]:
+    return [
+        _mirrored(token) if token.text in marks and not token.is_settled else token
         for token in tokens
     ]
-    for kind in range(len(_OPENING)):
-        alike = [at for at, token in enumerate(turned) if _PAIR.get(token.text) == kind]
-        opens = [turned[at].text in _OPENING for at in alike]
-        if opens and opens == [False, True] * (len(opens) // 2):
-            for at in alike:
-                turned[at] = _mirrored(turned[at])
-    return turned
 
 
 def _mirrored(token: _Token) -> _Token:

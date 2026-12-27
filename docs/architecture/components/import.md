@@ -79,14 +79,18 @@ pictures of pages and slides for the window.
   earlier keep the text they were read with until they are deleted and added again.
 - **An Arabic or Hebrew PDF page is read by where its letters stand.** A PDF holds such a page as
   letters placed from left to right, often without its spaces. pypdf reads every page first. When
-  that text has at least three Arabic or Hebrew letters, the same process asks PDFium for the page's
-  letters with their places, puts them in lines, and writes each line in the order it is read:
-  numbers, words and formulas in Latin letters keep their own order inside it, and brackets, full
-  stops and minus signs go where the reader meets them. Every other page keeps pypdf's text, and so
-  does a page with over 50,000 letters, or one that PDFium cannot read or gives less than half of. A
-  cited passage is looked for on the page in this same order, so it is marked. A file that names
-  its own letters wrongly still reads wrongly. A formula of numbers alone in Hebrew text, such as
-  `8−14+8=2`, can come out from right to left, and a stacked fraction is split over lines.
+  more than half of a page's letters are Arabic or Hebrew, a second step in the same separate process
+  asks PDFium for the letters with their places, puts them in lines, and writes each line in the order
+  it is read: numbers, words and formulas in Latin letters keep their own order inside it, and brackets,
+  full stops and minus signs go where the reader meets them. Where the places alone do not settle which
+  way a run of numbers goes, the order that pypdf gave is kept. A page keeps pypdf's text whole when
+  four fifths of the pairs of neighbouring words were already right in it, when it has over 50,000 letters
+  or 1,000 on one line, or when PDFium cannot read it or gives less than half of it. Each page has 2
+  seconds of work and the file 60 seconds in all. A page that runs over or ends the process keeps
+  pypdf's text and the next ones are still read, until three have done so; the file is always
+  added. A cited passage is looked for in this same order, then as PDFium gives the letters, and last by
+  its words in any order, so passages stored before this step are mostly marked too. A file that names
+  its own letters wrongly still reads wrongly, and a stacked fraction is split over lines.
 - **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be

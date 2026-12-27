@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import re
+import sys
+import time
 import unicodedata
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from io import BytesIO
 
+import pypdfium2 as pdfium
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
@@ -18,10 +23,12 @@ from pypdf.generic import (
     TextStringObject,
 )
 
-from gct.ingest import parse, right_to_left
+from gct.ingest import apart, parse, right_to_left
+from gct.ingest.apart import Reader
 from gct.ingest.drawn import Box, WantedPassage
-from gct.ingest.parse import FileSnapshot, FormUnit, parse_file
+from gct.ingest.parse import FileSnapshot, FormUnit, ParsedUnit, parse_file, with_right_to_left
 from gct.ingest.pictures import draw_pages
+from gct.ingest.right_to_left import reads_from_the_right
 
 SIZE = 12
 WIDTH, HEIGHT = 600, 800
@@ -68,12 +75,12 @@ def _placed(line: str) -> list[tuple[str, float]]:
 
 
 def _width(letter: str) -> float:
-    if unicodedata.combining(letter):
+    if unicodedata.combining(letter[0]):
         return 0
     return SIZE * (0.3 if letter == " " else 0.5)
 
 
-def _font(writer: PdfWriter, letters: str) -> tuple[DictionaryObject, dict[str, int]]:
+def _font(writer: PdfWriter, letters: Iterable[str]) -> tuple[DictionaryObject, dict[str, int]]:
     codes = {letter: at for at, letter in enumerate(sorted(set(letters)), 1)}
     glyphs, pairs = DictionaryObject(), []
     for letter, code in codes.items():
@@ -112,50 +119,82 @@ def _font(writer: PdfWriter, letters: str) -> tuple[DictionaryObject, dict[str, 
     return DictionaryObject({NameObject(key): value for key, value in font.items()}), codes
 
 
-def pdf(*pages: list[str], typed: str = "") -> bytes:
+type Glyph = tuple[str, float, float, float]
+
+
+def glyphs(line: str, y: float = HEIGHT - 100) -> list[Glyph]:
+    return [(letter, x, y, SIZE) for letter, x in _placed(line) if letter != " "]
+
+
+def pdf(*pages: list[str], typed: Mapping[int, str] | None = None) -> bytes:
+    placed = [
+        [glyph for at, line in enumerate(lines) for glyph in glyphs(line, HEIGHT - 100 - 30 * at)]
+        for lines in pages
+    ]
+    return drawn(*placed, typed=typed)
+
+
+def drawn(
+    *pages: list[Glyph], typed: Mapping[int, str] | None = None, turn: str = "", rotate: int = 0
+) -> bytes:
     """A PDF whose own font has a plain block for every letter, so no installed font matters."""
     writer = PdfWriter()
-    font, codes = _font(writer, "".join(line for page in pages for line in page))
-    for lines in pages:
+    font, codes = _font(writer, [letter for page in pages for letter, *_ in page])
+    for placed in pages:
         page = writer.add_blank_page(WIDTH, HEIGHT)
-        drawn = ["BT"]
-        for at, line in enumerate(lines):
-            for letter, x in _placed(line):
-                if letter != " ":
-                    drawn.append(f"/F {SIZE} Tf 1 0 0 1 {x:.2f} {HEIGHT - 100 - 30 * at} Tm")
-                    drawn.append(f"<{codes[letter]:02X}> Tj")
+        steps = [turn, "BT"]
+        for letter, x, y, size in placed:
+            steps.append(f"/F {size} Tf 1 0 0 1 {x:.2f} {y:.2f} Tm <{codes[letter]:02X}> Tj")
         content = StreamObject()
-        content.set_data("\n".join([*drawn, "ET"]).encode())
+        content.set_data("\n".join([*steps, "ET"]).encode())
         page[NameObject("/Contents")] = writer._add_object(content)
         page[NameObject("/Resources")] = DictionaryObject(
             {NameObject("/Font"): DictionaryObject({NameObject("/F"): font})}
         )
-    if typed:
-        _add_box(writer, typed)
+        if rotate:
+            page[NameObject("/Rotate")] = NumberObject(rotate)
+    _add_boxes(writer, typed or {})
     written = BytesIO()
     writer.write(written)
     return written.getvalue()
 
 
-def _add_box(writer: PdfWriter, typed: str) -> None:
-    """A filled form box at the left end of the first line, over the gap the line leaves for it."""
-    box = {
-        "/Type": NameObject("/Annot"),
-        "/Subtype": NameObject("/Widget"),
-        "/FT": NameObject("/Tx"),
-        "/T": TextStringObject("answer"),
-        "/V": TextStringObject(typed),
-        "/Rect": ArrayObject(map(NumberObject, (60, HEIGHT - 104, 200, HEIGHT - 88))),
-    }
-    field = writer._add_object(DictionaryObject({NameObject(k): v for k, v in box.items()}))
-    writer.pages[0][NameObject("/Annots")] = ArrayObject([field])
-    writer.root_object[NameObject("/AcroForm")] = DictionaryObject(
-        {NameObject("/Fields"): ArrayObject([field])}
-    )
+def _add_boxes(writer: PdfWriter, typed: Mapping[int, str]) -> None:
+    """Filled form boxes on the first line, each with its left edge at the place given."""
+    fields = ArrayObject()
+    for left, value in typed.items():
+        box = {
+            "/Type": NameObject("/Annot"),
+            "/Subtype": NameObject("/Widget"),
+            "/FT": NameObject("/Tx"),
+            "/T": TextStringObject(f"answer {left}"),
+            "/V": TextStringObject(value),
+            "/Rect": ArrayObject(map(NumberObject, (left, HEIGHT - 104, left + 140, HEIGHT - 88))),
+        }
+        fields.append(
+            writer._add_object(DictionaryObject({NameObject(k): v for k, v in box.items()}))
+        )
+    if fields:
+        writer.pages[0][NameObject("/Annots")] = fields
+        form = DictionaryObject({NameObject("/Fields"): fields})
+        writer.root_object[NameObject("/AcroForm")] = form
+
+
+def units_of(data: bytes) -> list[ParsedUnit]:
+    snapshot = FileSnapshot("page.pdf", data)
+    turned: list[ParsedUnit] = []
+    for unit in parse_file(snapshot):
+        again = reads_from_the_right(unit.text)
+        turned += with_right_to_left(snapshot, [unit]) if again else [unit]
+    return turned
+
+
+def first_text(data: bytes, page: int = 0) -> str:
+    return PdfReader(BytesIO(data)).pages[page].extract_text()
 
 
 def read(data: bytes) -> list[str]:
-    return [unit.text for unit in parse_file(FileSnapshot("page.pdf", data))]
+    return [unit.text for unit in units_of(data)]
 
 
 @pytest.mark.parametrize("lines", [ARABIC, HEBREW], ids=["Arabic", "Hebrew"])
@@ -174,49 +213,50 @@ def test_the_letter_forms_a_file_draws_read_as_plain_letters():
 
 def test_each_page_keeps_its_number_beside_a_page_in_english():
     data = pdf(ARABIC, ["{The cell has a wall.}"], HEBREW)
-    units = parse_file(FileSnapshot("page.pdf", data))
+    units = units_of(data)
     assert [unit.page_or_slide for unit in units] == [1, 2, 3]
-    assert units[1].text == PdfReader(BytesIO(data)).pages[1].extract_text()
+    assert units[1].text == first_text(data, 1)
     assert units[2].text.split("\n") == [said(line) for line in HEBREW]
 
 
-@pytest.mark.parametrize("line", ["{The cell has a wall (3).}", "{The letter }א{ is the first.}"])
+@pytest.mark.parametrize(
+    "line", ["{The cell has a wall (3).}", "{The word }שלום{ means peace and is old.}"]
+)
 def test_a_page_not_written_from_right_to_left_reads_as_before(monkeypatch, line):
-    def refuse(_):
-        raise AssertionError("read again")
-
-    monkeypatch.setattr(parse, "in_reading_order", refuse)
+    again = []
+    monkeypatch.setattr(parse, "in_reading_order", lambda *asked: again.append(asked))
     data = pdf([line])
-    assert read(data) == [PdfReader(BytesIO(data)).pages[0].extract_text()]
+    assert read(data) == [first_text(data)]
+    assert not again
 
 
 @pytest.mark.parametrize("gives", [None, right_to_left.Reading([("א", 0)], [])])
 def test_a_page_that_cannot_be_read_again_keeps_its_first_text(monkeypatch, gives):
-    monkeypatch.setattr(parse, "in_reading_order", lambda _: gives)
+    monkeypatch.setattr(parse, "in_reading_order", lambda *_: gives)
     data = pdf(HEBREW)
-    assert read(data) == [PdfReader(BytesIO(data)).pages[0].extract_text()]
+    assert read(data) == [first_text(data)]
 
 
 def test_a_failure_on_one_page_keeps_that_page_and_the_next(monkeypatch):
     again = parse.in_reading_order
     calls = []
 
-    def fails_once(text_page):
+    def fails_once(text_page, told):
         calls.append(text_page)
         if len(calls) == 1:
             raise ValueError
-        return again(text_page)
+        return again(text_page, told)
 
     monkeypatch.setattr(parse, "in_reading_order", fails_once)
     data = pdf(HEBREW, ARABIC)
     first, second = read(data)
-    assert first == PdfReader(BytesIO(data)).pages[0].extract_text()
+    assert first == first_text(data)
     assert second.split("\n") == [said(line) for line in ARABIC]
 
 
 def test_what_a_form_box_holds_follows_the_line_it_stands_on():
-    data = pdf(["اسم الطالب:", *ARABIC], typed="سارة")
-    [unit] = parse_file(FileSnapshot("page.pdf", data))
+    data = pdf(["اسم الطالب:", *ARABIC], typed={60: "سارة"})
+    [unit] = units_of(data)
     assert isinstance(unit, FormUnit)
     assert unit.text.split("\n") == ["اسم الطالب:", "سارة", *(said(line) for line in ARABIC)]
     text = "\n".join(["اسم الطالب:", "سارة", said(ARABIC[0])])
@@ -248,4 +288,280 @@ def test_part_of_a_line_is_marked_from_the_right():
 def test_a_page_with_too_many_letters_is_left_alone(monkeypatch):
     monkeypatch.setattr(right_to_left, "MOST_CHARACTERS", 20)
     data = pdf(HEBREW)
-    assert read(data) == [PdfReader(BytesIO(data)).pages[0].extract_text()]
+    assert read(data) == [first_text(data)]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "הפונקציה רציפה בקטע {(5, 6]} שלנו.",
+        "הפונקציה רציפה בקטע {[0, ∞)} שלנו.",
+        "ידוע כי {5 < 7} תמיד.",
+        "ידוע כי {5-3=2} תמיד.",
+        "ידוע כי {8 − 14 + 8 = 2} תמיד.",
+        "הגודל הוא {10^-3} מטר.",
+        "המרחק הוא {|5 - 3|} מטר.",
+        "בשנת {2022-23} למדנו.",
+        "בעיר גרים {1 000 000} איש.",
+        "המחיר הוא {$50} בלבד.",
+        "המחיר הוא {50$} בלבד.",
+        "נכתב בשפת {C++} כולו.",
+        "{1.} השאלה הראשונה.",
+        "الفترة هي {(5, 6]} فقط.",
+        "الناتج هو {5 - 3 = 2} دائما.",
+        "الموعد هو {12/05/2024} صباحا.",
+        "عدد السكان {1 000 000} نسمة.",
+    ],
+)
+def test_a_formula_or_number_inside_a_line_keeps_its_own_order(line):
+    assert read(pdf([line])) == [said(line)]
+
+
+@pytest.mark.parametrize("inside", ["1 000 000", "5 - 3 = 2", "8 / 4"])
+def test_a_formula_keeps_its_order_when_the_first_text_does_not_hold_it(inside):
+    document = pdfium.PdfDocument(pdf([f"ידוע לכולם כי {{{inside}}} תמיד."]))
+    reading = right_to_left.in_reading_order(document[0].get_textpage(), "")
+    assert reading is not None
+    assert reading.text == f"ידוע לכולם כי {inside} תמיד."
+
+
+def test_a_gap_before_a_comma_is_not_a_space():
+    word = [("א", 534, 700, 12), ("ב", 528, 700, 12), (",", 518, 700, 12)]
+    data = drawn([*word, *glyphs(HEBREW[0], 670)])
+    assert read(data)[0].split("\n")[0] == "אב,"
+
+
+def cell(text: str, x: float, width: float = 6) -> right_to_left._Cell:
+    step = width / len(text)
+    pieces = [
+        (each, 0, x + width - step * (at + 1), x + width - step * at)
+        for at, each in enumerate(text)
+    ]
+    return right_to_left._Cell(x, 700, x, x + width, SIZE, 0, 0, pieces)
+
+
+def spoken(*cells: right_to_left._Cell) -> str:
+    tokens, _ = right_to_left._visual(cells)
+    return "".join(token.text for token in reversed(tokens))
+
+
+def test_a_letter_stored_again_with_its_mark_is_read_once():
+    word = [cell("א", 520), cell("ר\u05b8", 526), cell("ר\u05b8", 527, 3), cell("ב", 532)]
+    assert spoken(*word) == "בר\u05b8א"
+
+
+def test_a_digit_next_to_the_number_of_a_fraction_stays_apart():
+    assert spoken(cell("ב", 540), cell("n", 520), replace(cell("1", 527), word=1)) == "ב 1 n"
+
+
+def test_letters_almost_on_one_spot_keep_the_order_they_are_drawn_in():
+    assert spoken(cell("ש", 528), cell("ו", 522), cell("ל", 522.5), cell("ם", 516)) == "שולם"
+
+
+def test_a_holam_stays_on_the_letter_it_follows():
+    word = [("ב", 520, 700, 12), ("ל", 526, 700, 12), ("\u05b9", 524.9, 700, 12)]
+    data = drawn([*word, *glyphs(HEBREW[0], 670)])
+    assert read(data)[0].split("\n")[0] == "ל\u05b9ב"
+
+
+def test_a_fraction_inside_a_line_keeps_its_two_numbers():
+    line = [*glyphs("החלק של המים הוא"), *((c, 380 + 6 * at, 706, 9) for at, c in enumerate("12"))]
+    line += [(c, 377 + 6 * at, 694, 9) for at, c in enumerate("345")]
+    [text] = read(drawn(line))
+    assert sorted(re.findall(r"\d+", text)) == ["12", "345"]
+    assert "החלק של המים הוא" in text
+
+
+def test_a_relation_beside_a_fraction_keeps_its_direction():
+    line = glyphs("נתון כי {≥ -1} תמיד")
+    left = next(x for letter, x, *_ in line if letter == "≥")
+    line = [each if each[1] >= left else (each[0], each[1] - 24, *each[2:]) for each in line]
+    line += [("x", left - 14, 708, 12), ("y", left - 14, 692, 12)]
+    [text] = read(drawn(line))
+    assert "≥ -1" in text
+    assert {"x", "y"} <= set(text.split())
+
+
+def test_a_hyphen_at_the_end_of_a_line_reads_as_a_hyphen():
+    placed = [*glyphs(HEBREW[0]), *glyphs("{well-}", 600), *glyphs("{known fact}", 588)]
+    assert read(drawn(placed)) == [f"{said(HEBREW[0])}\nwell-\nknown fact"]
+
+
+@pytest.mark.parametrize("ends", ["(א)", "(3)", "94 (2010)"])
+def test_brackets_a_file_stores_as_written_read_the_right_way_round(ends):
+    line = f"התא {re.sub(r'(\d+)', r'{\1}', ends)} הוא חלק (קטן) מרקמה."
+    stored = MIRRORED
+    data = drawn([(letter.translate(stored), *place) for letter, *place in glyphs(line)])
+    assert read(data) == [said(line)]
+
+
+def test_an_english_line_on_a_page_from_the_right_keeps_its_order():
+    lines = [*HEBREW, "{The wall (3) is thin.}"]
+    assert read(pdf(lines))[0].split("\n")[-1] == "The wall (3) is thin."
+    stop, *rest = glyphs("{.The wall is thin}", 400)
+    data = drawn([*glyphs(HEBREW[0]), stop, *rest])
+    assert read(data)[0].split("\n")[-1] == "The wall is thin."
+
+
+def test_raised_and_lowered_numbers_read_as_such():
+    placed = [*glyphs("השטח בחדר {20 m } לפחות"), *glyphs("ובו {CO } מועט", 600)]
+    for letter, y in (("m", 705), ("O", 598)):
+        at, x = next((at, each[1]) for at, each in enumerate(placed) if each[0] == letter)
+        placed.insert(at + 1, ("2", x + 6, y, 7))
+    [text] = read(drawn(placed))
+    assert text.split("\n") == ["השטח בחדר 20 m² לפחות", "ובו CO₂ מועט"]
+
+
+def test_a_line_drawn_in_two_goes_reads_as_one():
+    first, second = glyphs(HEBREW[0]), glyphs(said(HEBREW[3]).replace("∪", "ו"), 670)
+    half = len(first) // 2
+    data = drawn([*first[half:], *second, *first[:half]])
+    assert read(data)[0].split("\n")[0] == said(HEBREW[0])
+
+
+def test_a_letter_stored_as_a_mark_reads_as_the_letter():
+    word = [("ف", 526, 700, 12), ("\u064b", 524.5, 700, 12)]
+    data = drawn([*word, *glyphs("تنمو الخلية هنا", 670)])
+    assert read(data)[0].split("\n")[0] == "في"
+
+
+@pytest.mark.parametrize("stored", ["لا", "ال"])
+def test_two_letters_drawn_as_one_read_in_order(stored):
+    data = drawn([("خ", 520, 700, 12), (stored, 526, 700, 12), *glyphs("تنمو الخلية هنا", 670)])
+    assert read(data)[0].split("\n")[0] == "لاخ"
+
+
+def test_marks_on_a_letter_read_in_one_order():
+    data = drawn(
+        [
+            ("ب", 520, 700, 12),
+            ("ر", 526, 700, 12),
+            ("\u0651", 529, 700, 12),
+            ("\u064e", 529, 700, 12),
+            *glyphs("تنمو الخلية هنا", 670),
+        ]
+    )
+    assert read(data)[0].split("\n")[0] == "ر\u064e\u0651ب"
+
+
+def test_a_page_drawn_on_its_side_reads_as_it_was_written():
+    placed = [glyph for at, line in enumerate(HEBREW) for glyph in glyphs(line, 560 - 30 * at)]
+    data = drawn(placed, turn="0 1 -1 0 600 0 cm")
+    assert read(data)[0].split("\n") == [said(line) for line in HEBREW]
+
+
+def test_boxes_side_by_side_follow_the_line_from_the_right():
+    line = [*glyphs("الاسم:"), *((letter, x - 220, *at) for letter, x, *at in glyphs("الصف:"))]
+    rest = [glyph for at, line in enumerate(ARABIC) for glyph in glyphs(line, 600 - 30 * at)]
+    data = drawn([*line, *rest], typed={130: "الثالث", 350: "سارة"})
+    first = [line.strip() for line in read(data)[0].split("\n")[:4]]
+    assert first == ["الاسم:", "سارة", "الصف:", "الثالث"]
+
+
+def test_a_box_on_a_page_on_its_side_comes_after_the_text():
+    placed = [glyph for at, line in enumerate(ARABIC) for glyph in glyphs(line, 700 - 30 * at)]
+    data = drawn(placed, typed={60: "سارة"}, rotate=90)
+    assert read(data)[0].split("\n") == [*(said(line) for line in ARABIC), "سارة"]
+
+
+def test_a_page_whose_words_were_already_right_keeps_its_text(monkeypatch):
+    data = pdf(HEBREW)
+    text = "התא מורכב מקרום ומגרעין גדול 5-3=2"
+    again = right_to_left.Reading([(letter, 0) for letter in text.replace("5-3=2", "2=3-5")], [])
+    monkeypatch.setattr(parse, "in_reading_order", lambda *_: again)
+    unit = ParsedUnit(text, "page.pdf", 1)
+    assert list(with_right_to_left(FileSnapshot("page.pdf", data), [unit])) == [unit]
+
+
+def test_a_page_with_a_very_long_line_is_left_alone(monkeypatch):
+    monkeypatch.setattr(right_to_left, "MOST_ON_A_LINE", 20)
+    data = pdf(HEBREW)
+    assert read(data) == [first_text(data)]
+
+
+@pytest.mark.parametrize("lines", [ARABIC, HEBREW], ids=["Arabic", "Hebrew"])
+def test_a_passage_stored_as_it_is_drawn_is_still_marked(lines):
+    text = "\n".join(said(line)[::-1] for line in lines)
+    [boxes] = draw_pages(pdf(lines), ".pdf", [1], [WantedPassage(7, 1, 0, text)]).marks.values()
+    assert len(boxes) == len(lines)
+
+
+def test_a_passage_whose_formulas_were_stored_another_way_is_still_marked():
+    data = pdf(HEBREW)
+    text = said(HEBREW[1]).replace("[0, 1]", "]1 ,0[")
+    [box] = draw_pages(data, ".pdf", [1], [WantedPassage(7, 1, 0, text)]).marks[7]
+    middle = 1 - (HEIGHT - 130 + SIZE / 3) / HEIGHT
+    assert box.y0 < middle < box.y1
+    assert box.x1 * WIDTH == pytest.approx(RIGHT_EDGE, abs=3)
+
+
+def test_words_that_are_not_on_the_page_are_not_marked():
+    text = "המים זורמים בנהר הגדול אל הים מורכב מקרום"
+    assert not draw_pages(pdf(HEBREW), ".pdf", [1], [WantedPassage(7, 1, 0, text)]).marks
+
+
+def reader(how: str, *, budget: float = 60, limit: float = 0.5) -> Reader:
+    """The real reading process, in which reading page 2 again goes wrong."""
+    return Reader(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            f"""
+import os, time
+from gct.ingest import apart, parse
+real, calls = parse.in_reading_order, []
+def in_reading_order(page, told):
+    if "7" in told:
+        {how}
+    return real(page, told)
+parse.in_reading_order = in_reading_order
+apart.TURN_PAGE_SECONDS = {limit}
+apart.MARK_STUCK_TIMES = {2 if budget == 60 else 200}
+apart.main()
+""",
+        ]
+    )
+
+
+PAGES = [HEBREW, ["הפרק הוא {7} בספר שלנו.", *HEBREW], HEBREW]
+
+
+@pytest.mark.parametrize("how", ["os.abort()", "while True: pass", "time.sleep(60)"])
+def test_a_page_that_ends_the_second_reading_keeps_its_first_text(how):
+    data = pdf(*PAGES)
+    read = reader(how)
+    try:
+        units = read.read(FileSnapshot("page.pdf", data), lambda *_: None)
+    finally:
+        read.stop()
+    whole = "\n".join(map(said, HEBREW))
+    assert [unit.page_or_slide for unit in units] == [1, 2, 3]
+    assert [unit.text for unit in units] == [whole, first_text(data, 1), whole]
+
+
+def test_a_file_is_read_again_only_for_so_long(monkeypatch):
+    monkeypatch.setattr(apart, "MOST_TURN_SECONDS", 0)
+    data = pdf(*PAGES)
+    read = reader("pass")
+    try:
+        units = read.read(FileSnapshot("page.pdf", data), lambda *_: None)
+    finally:
+        read.stop()
+    assert [unit.text for unit in units] == [first_text(data, at) for at in range(3)]
+
+
+def test_stop_ends_the_second_reading_at_once():
+    class Stopped(Exception):
+        pass
+
+    stops_at = time.monotonic() + 2
+
+    def stop() -> None:
+        if time.monotonic() > stops_at:
+            raise Stopped
+
+    read = reader("time.sleep(60)", budget=0, limit=30)
+    with pytest.raises(Stopped):
+        read.read(FileSnapshot("page.pdf", pdf(*PAGES)), lambda *_: None, stop)
+    assert time.monotonic() - stops_at < 2

@@ -6,7 +6,7 @@ import re
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
@@ -14,12 +14,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
-    import pypdfium2 as pdfium
     from pypdf import PageObject, PdfReader
     from pypdf.generic import DictionaryObject, PdfObject, StreamObject
 
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
-from gct.ingest.right_to_left import Reading, in_reading_order, reads_from_the_right
+from gct.ingest.right_to_left import Reading, in_reading_order, reads_the_same
 from gct.ingest.scripts import Piece, joined, written
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
@@ -521,46 +520,6 @@ def _is_damaged(page: PageObject) -> bool:
         return True
 
 
-class _RightToLeft:
-    def __init__(self, path: _Source) -> None:
-        self._path = path
-        self._document: pdfium.PdfDocument | None = None
-        self._opens = True
-
-    def read(self, number: int) -> Reading | None:
-        if not self._opens:
-            return None
-        try:
-            return self._read(number)
-        except MemoryError:
-            raise
-        except Exception:
-            self._opens = self._document is not None
-            return None
-
-    def _read(self, number: int) -> Reading | None:
-        import pypdfium2 as pdfium
-
-        if self._document is None:
-            path = self._path
-            self._document = pdfium.PdfDocument(
-                path.data if isinstance(path, FileSnapshot) else path
-            )
-        page = self._document[number - 1]
-        try:
-            text_page = page.get_textpage()
-            try:
-                return in_reading_order(text_page)
-            finally:
-                text_page.close()
-        finally:
-            page.close()
-
-    def close(self) -> None:
-        if self._document is not None:
-            self._document.close()
-
-
 def _from_the_right(
     reading: Reading, page: PageObject, typed: list[_Typed]
 ) -> tuple[str, str, tuple[int, ...]]:
@@ -607,7 +566,6 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
     failures: list[Exception] = []
-    right_to_left = _RightToLeft(path)
     for at, i in enumerate(numbers):
         try:
             page = reader.pages[at]
@@ -617,10 +575,6 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             else:
                 text = printed = page.extract_text() or ""
                 typed_lines = ()
-            if reads_from_the_right(printed):
-                reading = right_to_left.read(i)
-                if reading is not None and 2 * _length(reading.text) >= _length(printed):
-                    text, printed, typed_lines = _from_the_right(reading, page, typed)
             damaged = _is_damaged(page)
             if damaged and not text.strip():
                 raise ValueError(f"page {i} is damaged")
@@ -639,12 +593,57 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
                 if typed
                 else ParsedUnit(text=text, file=path.name, page_or_slide=i)
             )
-    right_to_left.close()
     if failures and len(failures) == len(numbers):
         raise ParseError(
             "unparseable", f"could not extract text from any page of {path.name}: {failures[0]}"
         ) from failures[0]
     return units
+
+
+def with_right_to_left(snapshot: FileSnapshot, units: Iterable[ParsedUnit]) -> Iterator[ParsedUnit]:
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(snapshot.data)
+    try:
+        for unit in units:
+            printed = unit.printed if isinstance(unit, FormUnit) else unit.text
+            try:
+                page = document[unit.page_or_slide - 1]
+                try:
+                    text_page = page.get_textpage()
+                    try:
+                        reading = in_reading_order(text_page, printed)
+                    finally:
+                        text_page.close()
+                finally:
+                    page.close()
+                if (
+                    reading is None
+                    or 2 * _length(reading.text) < _length(printed)
+                    or reads_the_same(printed, reading.text)
+                ):
+                    yield unit
+                elif isinstance(unit, FormUnit):
+                    yield _form_from_the_right(snapshot, unit, reading)
+                else:
+                    yield replace(unit, text=reading.text)
+            except MemoryError:
+                raise
+            except Exception:
+                yield unit
+    finally:
+        document.close()
+
+
+def _form_from_the_right(snapshot: FileSnapshot, unit: FormUnit, reading: Reading) -> FormUnit:
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(snapshot.data))
+    if reader.is_encrypted:
+        _opens_without_password(reader)
+    page = reader.pages[_page_numbers(reader).index(unit.page_or_slide)]
+    text, printed, typed_lines = _from_the_right(reading, page, _typed_on(page))
+    return replace(unit, text=text, printed=printed, typed_lines=typed_lines)
 
 
 NOTES_HEADING = "Speaker notes:"

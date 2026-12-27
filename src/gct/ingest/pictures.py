@@ -6,13 +6,13 @@ import io
 import os
 import re
 import unicodedata
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
 from functools import cache
-from itertools import pairwise
+from itertools import groupby, pairwise
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -98,6 +98,8 @@ _SCRIPT_SIZE = 0.65
 _RAISED_BY = 0.33
 _LOWERED_BY = 0.14
 _LINE_GAP_MAX_FRACTION = 0.5
+_MOST_WORDS_MISSED = 0.3
+_SAME_LETTERS = {"ی": "ي", "ى": "ي", "ھ": "ه", "ہ": "ه", "ک": "ك"}
 _COLUMN_GAP_HEIGHTS = 3.0
 _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
 
@@ -556,7 +558,10 @@ def _place_on_page(
     try:
         characters = _page_characters(text_page)
         drawn = [(character, at) for at, character in enumerate(characters)]
-        reading = in_reading_order(text_page) if reads_from_the_right("".join(characters)) else None
+        reading = None
+        if reads_from_the_right("".join(characters)):
+            told = "\n".join(passage.text for passage in passages)
+            reading = in_reading_order(text_page, told)
         placed: dict[int, list[Box]] = {}
         if reading is not None:
             placed = _place_in(
@@ -565,9 +570,58 @@ def _place_on_page(
         left = [passage for passage in passages if passage.id not in placed]
         if left:
             placed |= _place_in(page, text_page, drawn, None, width, height, left, form)
+        if reading is not None:
+            words = _words_of([letter for letter, _ in reading.letters])
+            for passage in passages:
+                span = None if passage.id in placed else _span_of_words(words, passage.text)
+                if span is not None:
+                    cited = reading.letters[slice(*span)]
+                    indexes = [at for letter, at in cited if at >= 0 and not letter.isspace()]
+                    placed[passage.id] = _boxes(page, text_page, indexes, width, height, True)
         return placed
     finally:
         text_page.close()
+
+
+def _words_of(letters: Sequence[str]) -> list[tuple[str, int, int]]:
+    words: list[tuple[str, int, int]] = []
+    start = 0
+    for kind, group in groupby(letters, key=_part_of_a_word):
+        run = list(group)
+        end = start + len(run)
+        plain = "".join(
+            _SAME_LETTERS.get(letter, letter)
+            for letter, _ in _comparable_characters(run)
+            if kind and unicodedata.category(letter)[0] in "LN" and letter != "\u0640"
+        )
+        if plain:
+            words.append((min(plain, plain[::-1]), start, end))
+        start = end
+    return words
+
+
+def _part_of_a_word(letter: str) -> str:
+    kind = unicodedata.category(letter[0])[0]
+    return {"L": "letter", "M": "letter", "N": "number"}.get(kind, "")
+
+
+def _span_of_words(words: Sequence[tuple[str, int, int]], text: str) -> tuple[int, int] | None:
+    wanted = Counter(word for word, *_ in _words_of(text))
+    size = wanted.total()
+    best = _MOST_WORDS_MISSED * size
+    best_end = 0
+    missing, found = wanted.copy(), 0
+    for end, (word, *_) in enumerate(words, 1):
+        found += missing[word] > 0
+        missing[word] -= 1
+        if end > size:
+            gone = words[end - size - 1][0]
+            missing[gone] += 1
+            found -= missing[gone] > 0
+        if size - found < best:
+            best, best_end = size - found, end
+    inside = [each for each in words[max(0, best_end - size) : best_end] if each[0] in wanted]
+    return (inside[0][1], inside[-1][2]) if inside else None
 
 
 def _place_in(
