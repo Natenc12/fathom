@@ -1501,6 +1501,13 @@ class Library:
             ).fetchall()
         return [WantedPassage(*row) for row in rows]
 
+    def words_of_pages(self, document_id: str) -> dict[int, str]:
+        with self._reading("The words of the pages could not be read"):
+            rows = self._connection.execute(
+                "SELECT page_or_slide, text FROM pages WHERE document_id = ?", (document_id,)
+            ).fetchall()
+        return dict(rows)
+
     def save_pictures(
         self,
         document_id: str,
@@ -1755,11 +1762,13 @@ class Library:
                 f"this one has {len(wanted)}."
             )
         try:
-            wanted.encode("utf-8")
+            savable = b"\x00" not in wanted.encode("utf-8")
         except UnicodeEncodeError:
+            savable = False
+        if not savable:
             raise ConversationTitleError(
                 "Retype the chat's name; it contains characters that cannot be saved."
-            ) from None
+            )
         with self._transaction("The chat was not renamed"):
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)

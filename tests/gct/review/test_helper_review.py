@@ -4,7 +4,8 @@ import contextlib
 import itertools
 import json
 import sqlite3
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from gct.review import session
 
 Reply = dict[str, object]
 Request = Callable[..., Reply]
-START = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+START = datetime(2026, 12, 18, 12, 0).astimezone()
 HYDROLOGY = {"class": "Hydrology"}
 GEOLOGY = {"class": "Geology"}
 
@@ -68,6 +69,15 @@ class Clock:
 @pytest.fixture
 def clock() -> Clock:
     return Clock()
+
+
+@pytest.fixture
+def chicago(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    with monkeypatch.context() as patched:
+        patched.setenv("TZ", "America/Chicago")
+        time.tzset()
+        yield
+    time.tzset()
 
 
 @pytest.fixture
@@ -335,6 +345,26 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
 
     clock.now = START + timedelta(days=1)
     assert overview(request, "Hydrology")["due"] == 6
+
+
+@pytest.mark.usefixtures("chicago")
+def test_a_question_missed_in_the_evening_is_due_the_next_morning_though_utc_is_a_day_ahead(
+    start_helper, clock
+):
+    friday_at_eight = datetime(2026, 12, 19, 2, 0, tzinfo=UTC)
+    clock.now = friday_at_eight
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+
+    missed = result(request("review-check", **HYDROLOGY, question=card["id"], answer=None))
+
+    assert missed["days"] == 1
+    evening = overview(request, "Hydrology")
+    today, coming = evening["week"][0], evening["next"]  # type: ignore[index]
+    assert (evening["due"], coming["label"], coming["count"]) == (0, "tomorrow", 1)
+    assert today["label"] == "Fri"
+    clock.now = friday_at_eight + timedelta(hours=12)
+    assert overview(request, "Hydrology")["due"] == 1
 
 
 def test_an_answer_that_gets_the_point_is_remembered_and_returns_in_three_days(
@@ -627,6 +657,24 @@ def test_a_class_whose_replies_were_unusable_can_be_reviewed_once_claude_answers
 
     assert len(started["questions"]) == 1  # type: ignore[arg-type]
     assert (started["trouble"], started["again"]) == (None, False)
+
+
+@pytest.mark.parametrize(
+    ("op", "found"), [("review-start", "questions"), ("review-more", "question")]
+)
+def test_pages_that_never_give_a_usable_question_do_not_keep_the_pages_after_them_from_review(
+    start_helper, hydrology_path, op, found
+):
+    class FiveBadPages(StandInGeneration):
+        def generate(self, messages):
+            bad = any(f"sample {page} " in messages[-1]["content"] for page in range(1, 6))
+            return "" if bad else super().generate(messages)
+
+    geology_pages(hydrology_path, 8)
+    request = start_helper(FiveBadPages)
+
+    assert not result(request(op, **GEOLOGY))[found]
+    assert result(request(op, **GEOLOGY))[found]
 
 
 RECHARGE_AND_WELLS = {"file": "Lecture 07 Groundwater.pdf", "first_page": 2, "last_page": 3}

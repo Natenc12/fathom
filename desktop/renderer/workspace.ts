@@ -3824,7 +3824,7 @@ function commitRequest(held: Pending): Request {
 }
 
 function folded(className: string): string {
-	return className.split("ı").map((each) => each.toLowerCase().toUpperCase()).join("ı");
+	return className.split("ı").map((each) => each.toLowerCase().toUpperCase()).join("ı").normalize("NFC");
 }
 
 function asRead(filename: string): string {
