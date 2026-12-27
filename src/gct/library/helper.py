@@ -2061,7 +2061,7 @@ def _said(failure: Exception) -> str:
         return PART_MISSING
     if isinstance(failure, ClaudeNotSignedInError):
         return WINDOW_NOT_SIGNED_IN
-    return str(failure)
+    return str(failure).strip() or UNFINISHED
 
 
 def _why_failed(asked: AskResult | ExampleAsked, failed: Failed, model: cli._Watched) -> str:

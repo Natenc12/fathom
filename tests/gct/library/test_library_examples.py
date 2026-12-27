@@ -168,6 +168,7 @@ def test_an_answer_the_library_could_not_save_still_comes_back_whole_with_why(
     assert saved.pop("conversation") == 1
     assert saved.pop("asked_at") and unsaved.pop("asked_at")
     assert saved["state"] == "GROUNDED" and saved["citations"]
+    assert unsaved.pop("unsaved"), "the name it can be saved by later"
     assert unsaved == saved
 
 

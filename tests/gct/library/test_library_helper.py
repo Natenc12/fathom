@@ -1084,6 +1084,19 @@ def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words
     assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
 
 
+@pytest.mark.parametrize("mode", ["answer", "example"])
+def test_a_failure_without_words_of_its_own_still_gives_a_reason(
+    course: tuple[Path, Path], tmp_path: Path, mode: str
+):
+    place = cli._place(str(imported(course, tmp_path)))
+    failing = Failing(RuntimeError(" "))
+    failed = in_process(place, lambda: failing)(
+        "ask", **HYDROLOGY, question="What is base flow?", mode=mode
+    )
+    assert failed["ok"] is False
+    assert str(failed["error"]).startswith("Something went wrong and this was not finished.")
+
+
 def imported(course: tuple[Path, Path], tmp_path: Path) -> Path:
     pdf, _ = course
     library = tmp_path / "imported.sqlite3"
