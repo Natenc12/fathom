@@ -87,6 +87,9 @@ it needs and draws what comes back.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
+  A turned page starts at its top in both readers. In the source reader a page whose top is already
+  in view does not move, so the page arrow stays under the pointer. Pressing a source's number
+  again, or Show the page in Review, goes back to the cited words.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
@@ -423,7 +426,7 @@ it needs and draws what comes back.
   is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
   too long for the list ends in "…" and shows whole on hover.
   Review does the same when questions could not be made or an answer could not be checked for that
-  reason, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
+  reason, says which of the two it was, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
   while the sign-in runs, and then to Ask again, Try again or the message box, unless the student has
   gone elsewhere meanwhile.
   The window checks again when it regains focus, and after a sign-in ends well. It shows
@@ -513,7 +516,7 @@ it needs and draws what comes back.
   The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes
-  that of a new class. A name refused after that shows in a passing notice instead of beside the field.
+  that of a new class. Return on a blank name says that a name is needed. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **One hidden line tells a screen reader how things ended.** A line that arrives with its words
