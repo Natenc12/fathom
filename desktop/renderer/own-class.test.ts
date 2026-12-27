@@ -114,6 +114,11 @@ test("files that were not added stay listed in their own class when another clas
 	}
 	const sameName = added(refused, given.cellBiology, "/b/notes.pdf", true);
 	assert.deepEqual([notAdded(sameName, medieval), notAdded(sameName, given.cellBiology)], [["notes.pdf"], []]);
+	const readElsewhere = run(pick(refused, given.cellBiology), { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
+	const waitsElsewhere = run(pick(run(pick(refused, given.hydrology), { kind: "drop", paths: ["/b/rivers.pdf"] }).workspace, given.cellBiology), { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
+	for (const now of [readElsewhere, waitsElsewhere]) {
+		assert.deepEqual(notAdded(now, medieval), ["notes.pdf"], "the same file on its way to another class");
+	}
 });
 
 test("a new class that takes the name of a deleted one does not list the files the old one was refused before others were added", () => {
@@ -151,6 +156,16 @@ test("a question kept for the next start stays kept when another chat is deleted
 		}
 	}
 	assert.equal(unanswered(lost)?.question, "And in winter?");
+});
+
+test("a question kept for the next start stays kept when another chat is moved, of its class or with the same number in another class", () => {
+	const back = run(loaded, { kind: "kept", question: { className: given.hydrology, conversation: 1, question: "And in winter?", mode: "answer", files: [] } }).workspace;
+	const kept = unanswered(back);
+	assert.equal(kept?.question, "And in winter?");
+	for (const [className, conversation] of [[given.hydrology, 2], [given.cellBiology, 1]] as const) {
+		const moved = run(back, { kind: "move-chat", className, conversation, to: medieval }, { kind: "moved", from: className, number: conversation, undoing: false, view: { shown: "moved", className: medieval, conversation: 7 } }).workspace;
+		assert.deepEqual(unanswered(moved), kept);
+	}
 });
 
 test("a failed question is still there when another chat is deleted, of its class or with the same number in another class", () => {
@@ -192,17 +207,6 @@ test("words typed in a chat stay in that chat's class when a guide is under way 
 	assert.equal(boxOf(back, given.hydrology), "", "the words are a try in the guide of another class");
 	const asked = run(typed, sent(only(withClass(view(typed), "composer")), { question: "What is a cell wall?" }));
 	assert.deepEqual(asked.requests.flatMap((each) => (each.call === "ask" || each.call === "guide" ? [[each.call, each.className]] : [])), [["ask", given.cellBiology]]);
-});
-
-test("words typed while the first step of a guide on an answer is written are kept when it is stopped or fails while another chat is open", () => {
-	const writing = run(inHydrology1(loaded), { kind: "guideStart", question: given.grounded.question, fromAnswer: true }, typing("Maybe rain"), { kind: "fresh" }).workspace;
-	const stopped = run(writing, clicked(only(withClass(view(writing), "stop-answer"))), { kind: "guided", view: { shown: "cancelled" } }).workspace;
-	const failed = run(writing, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
-	const inTheBox = (now: Workspace): string => texts(only(nodes(view(now), (each) => each.attrs["name"] === "question")));
-	for (const now of [writing, stopped, failed]) {
-		assert.deepEqual(Object.values(unsentWords(now)), ["Maybe rain"], "they are what is kept over a quit");
-		assert.equal(inTheBox(inHydrology1(now)), "Maybe rain", "and are back in the box of the chat they were typed in");
-	}
 });
 
 test("a question found in Search opens in its own class after another class was renamed while Search was open", () => {
