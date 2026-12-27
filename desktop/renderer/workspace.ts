@@ -2232,10 +2232,10 @@ function nameTaken(now: Workspace, className: string, step: ImportStep): NameTak
 }
 
 export function earlierFiles(now: Workspace, className: string): NameTaken[] {
-	const lots = importsOf(now, className);
-	const taken = lots.flatMap((lot, at) => {
-		const addedSince = lots.slice(at).flatMap(({ steps }) => steps).flatMap((step) => (step.step === "finished" ? [step.added] : []));
-		return lot.steps.flatMap((step) => nameTaken(now, className, step) ?? []).filter(({ earlier }) => !now.keptEarlier.includes(earlier.id) && !addedSince.includes(earlier.id));
+	const ended = importsOf(now, className).filter(({ result, listing }) => result !== undefined && listing !== true);
+	const taken = ended.flatMap(({ steps }) => {
+		const together = steps.flatMap((step) => (step.step === "finished" ? [step.added] : []));
+		return steps.flatMap((step) => nameTaken(now, className, step) ?? []).filter(({ earlier }) => !now.keptEarlier.includes(earlier.id) && !together.includes(earlier.id));
 	});
 	return taken.filter(({ earlier }, at) => !taken.slice(at + 1).some((each) => each.earlier === earlier));
 }
@@ -2252,7 +2252,7 @@ export function earlierWords(className: string, taken: NameTaken[]): string {
 
 export function summaryOf(now: Workspace, className: string, imports: readonly Importing[]): ReturnType<typeof importCounts> {
 	const offered = earlierFiles(now, className).map(({ added }) => added.id);
-	return importCounts(imports, (step) => step.step !== "finished" || step.added === undefined || (!offered.includes(step.added) && nameTaken(now, className, step) !== undefined));
+	return importCounts(imports, (step) => step.step !== "finished" || step.added === undefined || (!awaitsList(now) && !offered.includes(step.added) && nameTaken(now, className, step) !== undefined));
 }
 
 function notBegun(batch: Batch, trouble?: ImportView): Importing {
@@ -6012,11 +6012,11 @@ function lotsListed(before: Workspace, now: Workspace): Importing[] {
 }
 
 function earlierToDelete(before: Workspace, now: Workspace): string[] {
-	const lots = importsOf(before).filter((each) => each.listing === true);
-	const justIn = lots.flatMap(({ steps }) => steps).flatMap((step) => (step.step === "finished" ? [step.added] : []));
-	return [...new Set(lots.map(({ className }) => className))].flatMap((className) => {
+	const listed = importsOf(before).flatMap((each) => (each.listing === true ? [each.className] : []));
+	return [...new Set(listed)].flatMap((className) => {
 		const taken = earlierFiles(now, className);
-		return !taken.some(({ added }) => justIn.includes(added.id)) ? [] : [`${earlierWords(className, taken)} You can delete the ${taken.length === 1 ? "one that was" : "ones that were"} already there.`];
+		const known = earlierFiles(before, className).map(({ added }) => added.id);
+		return taken.every(({ added }) => known.includes(added.id)) ? [] : [`${earlierWords(className, taken)} You can delete the ${taken.length === 1 ? "one that was" : "ones that were"} already there.`];
 	});
 }
 

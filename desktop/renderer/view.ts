@@ -1372,13 +1372,14 @@ function fileRow(kind: string, file: string, state: string, ...after: Child[]): 
 	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name", dir: direction(name) }, name), h("span", { class: "muted" }, state.replaceAll(name, () => apart(name)))), ...after);
 }
 
-function notAdded(imports: Importing[]): Node[] {
-	const problems = imports.flatMap(({ batch, steps }) => steps.flatMap((step) => (step.step === "finished" && (!step.imported || finishedWithNothingAdded(step)) ? [{ ...step, batch }] : [])));
-	return problems.map(({ batch, file, imported, message }, at) => {
+function notAdded(now: Workspace, imports: Importing[]): Node[] {
+	const problems = imports.flatMap(({ batch, className, steps }) => steps.flatMap((step) => (step.step === "finished" && (!step.imported || finishedWithNothingAdded(step)) ? [{ ...step, batch, className }] : [])));
+	return problems.map(({ batch, className, file, imported, message }, at) => {
+		const gone = imported && !filesOf(now, className).some(({ filename }) => message.startsWith(`${filename} is `));
 		const same = problems.slice(0, at).filter((each) => each.batch === batch && each.file === file).length;
 		const label = `Take ${file.split("/").pop() ?? file} off the list`;
 		const off = press(label, { kind: "off-list", batch, file }, { class: "icon-button small off-list", "aria-label": label, "data-tip": "Take off the list" }, icon("close", 14));
-		return keyed(`not-added-${String(batch)}-${String(same)}-${file}`, fileRow(`${imported ? "unchanged" : "failed"} removable`, file, message, off));
+		return keyed(`not-added-${String(batch)}-${String(same)}-${file}`, fileRow(`${imported ? "unchanged" : "failed"} removable`, file, gone ? "This file was already in the class, so nothing was added." : message, off));
 	});
 }
 
@@ -1482,6 +1483,7 @@ function earlierNote(now: Workspace, className: string): Child {
 	const [name = ""] = names;
 	const many = others.length > 0;
 	const described = { "aria-describedby": "earlier-words earlier-lost" };
+	const about = targets.map((each) => (each.kind === "file" ? each.id : "")).join();
 	return keyed(
 		"earlier",
 		h(
@@ -1489,14 +1491,17 @@ function earlierNote(now: Workspace, className: string): Child {
 			{ class: "earlier", role: "group", "aria-label": "Names that were taken" },
 			h("p", { id: "earlier-words" }, earlierWords(className, taken)),
 			h("p", { class: "muted", id: "earlier-lost" }, `Deleting ${many ? "a file" : "the one"} that was already there also deletes its Review questions and your progress on them, and answers that cite it can no longer open its pages.`),
-			many && h("ul", { "aria-label": "Files that were already there" }, ...targets.map((each, at) => keyed(`earlier-${taken[at]?.earlier.id ?? ""}`, h("li", {}, h("span", { class: "name", dir: direction(each.kind === "file" ? each.filename : "") }, names[at] ?? ""), press("Delete", { kind: "remove", target: each, others: [] }, { class: "quiet-button delete-earlier", "aria-label": `Delete the ${names[at] ?? ""} that was already there` }))))),
+			many && h("ul", { "aria-label": "Files that were already there" }, ...targets.map((each, at) => keyed(`earlier-${taken[at]?.earlier.id ?? ""}`, h("li", {}, h("span", { class: "name", dir: direction(each.kind === "file" ? each.filename : "") }, names[at] ?? ""), press("Delete", { kind: "remove", target: each, others: [] }, { class: "quiet-button delete-earlier", "data-deletes": taken[at]?.earlier.id ?? "", "aria-label": `Delete the ${names[at] ?? ""} that was already there` }))))),
 			h(
 				"div",
 				{ class: "earlier-acts" },
-				many
-					? press(`Delete the ${String(targets.length)} that were already there`, { kind: "remove", target, others }, { class: "quiet-button", ...described })
-					: press(`Delete the ${name} that was already there`, { kind: "remove", target, others }, { class: "quiet-button delete-earlier", ...described }),
-				press(many ? "Keep all" : "Keep both", { kind: "keep-earlier" }, { class: "quiet-button", ...described }),
+				keyed(
+					`delete-${about}`,
+					many
+						? press(`Delete the ${String(targets.length)} that were already there`, { kind: "remove", target, others }, { class: "quiet-button", ...described })
+						: press(`Delete the ${name} that was already there`, { kind: "remove", target, others }, { class: "quiet-button delete-earlier", "data-deletes": about, ...described }),
+				),
+				keyed(`keep-${about}`, press(many ? "Keep all" : "Keep both", { kind: "keep-earlier" }, { class: "quiet-button", ...described })),
 			),
 		),
 	);
@@ -1510,7 +1515,7 @@ function filesScreen(now: Workspace, className: string): Node {
 	const notBegun = importing === undefined || now.stopping ? [] : importing.paths.filter((path) => now.importing?.steps.some((step) => step.file === path) !== true);
 	const waiting = [...notBegun, ...queuedPaths(now, className)];
 	const holds = filesWaitFor(now);
-	const problems = notAdded(imports);
+	const problems = notAdded(now, imports);
 	const picking = now.choosing?.className === className && h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026");
 	const said = picking || (importing === undefined && queuedPaths(now, className).length === 0 && importSummary(now, className, imports));
 	const off = now.choosing === undefined ? {} : { disabled: "" };

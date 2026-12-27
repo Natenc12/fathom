@@ -3251,6 +3251,7 @@ test("deleting an earlier file whose name a new one wanted (issue 1033) works by
 			assert.equal(await page.evaluate(covered), "", `covered after ${String(press + 1)} times Shift+Tab`);
 		}
 
+		await page.evaluate("new Promise((done) => setTimeout(done, 750))");
 		await page.evaluate(`document.querySelectorAll(".delete-earlier")[1].focus()`);
 		await enter(page);
 		await page.waitFor(`document.querySelectorAll(".earlier li").length === 4`);
@@ -3266,6 +3267,54 @@ test("deleting an earlier file whose name a new one wanted (issue 1033) works by
 		await enter(page);
 		await page.waitFor(`${q(".earlier")} === null`);
 		assert.equal(await page.evaluate(cursorOn(q(".files-title h2"))), true);
+	}),
+);
+
+test("while a batch comes in the offer to delete an earlier file (issue 1033) stays as it is, and when it grows the cursor goes to the same file's own button and no press that was on its way deletes anything", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		const on = "document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent";
+		const gone = `${byText(".toast", "Deleted")} !== undefined`;
+		const add = async (...files: string[]): Promise<void> => {
+			await page.evaluate(`Object.assign(__harness, { importPagesPerFile: 1e6, chosen: ${JSON.stringify(files.map((file) => `/new/${file}.pdf`))} })`);
+			await page.click(byText(".files-head button", "Add files"));
+		};
+		const nextFileIsIn = (): Promise<void> => page.evaluate("__harness.finishFileAfterNextPage = true");
+		await openFiles(page);
+		await add("hydrology-week-05");
+		await nextFileIsIn();
+		await page.waitFor(`${q(".delete-earlier")} !== null`);
+		await page.evaluate("new Promise((done) => setTimeout(done, 750))");
+		for (const [held, lands] of [[".delete-earlier", "Delete the hydrology-week-05.pdf that was already there"], [".earlier-acts button", "3 files of the same names"]] as const) {
+			const [before, next] = lands.startsWith("3") ? ["Delete the 2 that were already there", "hydrology-week-02"] : [lands, "hydrology-week-06"];
+			await add(next, `${next}-long`);
+			await page.evaluate(`${q(held)}.focus()`);
+			await page.evaluate(`(() => {
+				const seen = document.querySelectorAll(".earlier li").length;
+				window.__landed = undefined;
+				new MutationObserver((_all, watch) => {
+					if (document.querySelectorAll(".earlier li").length > seen) {
+						watch.disconnect();
+						window.__landed = ${on};
+						document.activeElement.click();
+						document.querySelector(".earlier-acts button").click();
+					}
+				}).observe(document.body, { childList: true, subtree: true });
+			})()`);
+			await nextFileIsIn();
+			await page.waitFor(`${q(`[data-file="d-new-/new/${next}.pdf"]`)} !== null`);
+			assert.deepEqual(await page.evaluate(`[${on}, window.__landed ?? null]`), [before, null], "the offer changes before the batch has ended");
+			await nextFileIsIn();
+			await page.waitFor("window.__landed !== undefined");
+			assert.ok((await page.evaluate<string>("window.__landed")).startsWith(lands), await page.evaluate<string>("window.__landed"));
+			assert.equal(await page.evaluate(gone), false, "a press on its way to the old button deletes");
+			await page.evaluate("new Promise((done) => setTimeout(done, 750))");
+		}
+		await enter(page);
+		assert.equal(await page.evaluate(gone), false, "Return on the words of the offer does something");
+		await page.evaluate(`${q('[aria-label="Delete the hydrology-week-05.pdf that was already there"]')}.focus()`);
+		await enter(page);
+		await page.waitFor(gone);
+		assert.equal(await page.evaluate("document.querySelectorAll('.earlier li').length"), 2);
 	}),
 );
 

@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
+import { boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, earlierFiles, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 import { bigFilesLast } from "./words.ts";
 
@@ -909,13 +909,21 @@ function placesAfterRow(root: PageRoot, held: PageElement | null): () => PageEle
 	return () => [...others, ...root.querySelectorAll(".files-title h2")];
 }
 
-function placesAfterEarlier(root: PageRoot, now: Workspace, message: Extract<Message, { kind: "remove" | "keep-earlier" }>, held: PageElement | null, cards: boolean): () => PageElement[] {
-	if (message.kind === "keep-earlier") {
+function placesAfterEarlier(root: PageRoot, now: Workspace, message: Message | undefined, held: PageElement | null, cards: boolean): () => PageElement[] {
+	if (message?.kind === "keep-earlier") {
 		return () => placesOn(root, now);
+	}
+	if (message?.kind !== "remove") {
+		const file = held?.getAttribute("data-deletes") ?? "";
+		return () => [...root.querySelectorAll(`[data-deletes="${file}"]`), ...root.querySelectorAll("#earlier-words"), ...placesOn(root, now)];
 	}
 	const rows = neighbours([...root.querySelectorAll(".delete-earlier")], held);
 	const beyond = now.tab === "files" ? placesAfterRemoving(root, message.target, cards) : () => placesOn(root, now);
 	return () => [...rows, ...root.querySelectorAll(".delete-earlier"), ...beyond()];
+}
+
+function offered(now: Workspace): string {
+	return now.chosen === undefined ? "" : earlierFiles(now, now.chosen).map(({ earlier }) => earlier.id).join();
 }
 
 function rest(place: PageElement): void {
@@ -1761,6 +1769,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let waitsInReview = false;
 	let stopJustGone: PageElement | undefined;
 	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
+	let offerChanged: object | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -1809,7 +1818,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = inside(held, ".earlier") && (message?.kind === "keep-earlier" || message?.kind === "remove") ? placesAfterEarlier(root, now, message, held, cards) : message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
+			const afterRemoving = inside(held, ".earlier") && before.tab === now.tab && before.chosen === now.chosen ? placesAfterEarlier(root, now, message, held, cards) : message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
 			const quoted = held !== null && inside(held, ".quote-actions") ? pageArea(held) : null;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
@@ -2036,6 +2045,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			event.preventDefault();
 		}
 	});
+	root.addEventListener("click", (event) => {
+		if (offerChanged !== undefined && inside(event.target as PageElement | null, ".earlier")) {
+			event.preventDefault();
+			event.stopPropagation?.();
+		}
+	}, true);
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === movedUnder?.kind) {
 			return;
@@ -2109,6 +2124,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const couldSendNext = root.querySelector(".send-next") !== null && boxOf(previous, previous.chosen) !== "";
 			now = step.workspace;
 			redraw(dispatch, message);
+			if (["classes", "made", "removed"].includes(message.kind) && offered(previous) !== offered(now)) {
+				const change = {};
+				offerChanged = change;
+				later(clock, unsteadyDoubleClick.ms, () => {
+					offerChanged = offerChanged === change ? undefined : offerChanged;
+				});
+			}
 			if (message.kind === "sendNext") {
 				heldOff("stopAsk");
 			} else if (couldSendNext && previous.asking !== undefined && now.asking === undefined) {

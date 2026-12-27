@@ -13925,23 +13925,26 @@ test("the offer outlives the next files added and waits while the class answers 
 	assert.equal(offerWords(again), lecture3.replace("(2)", "(3)"), "one file is offered once");
 });
 
-test("a file listed while others of its batch are still being added has its offer at once, its delete goes ahead unless the class answers a question, and the offer is said once, at the end", () => {
-	const two = dropping(inLectures, given.hydrology, "/new/Lecture 3.pdf", "/new/Extra.pdf").workspace;
-	const [step] = correctedIn(1, lecture3Again);
-	const [extra] = correctedIn(1, [["/new/Extra.pdf", "d-10", "Extra.pdf"]]);
-	assert.ok(step && extra);
-	const during = run(two, step, holds(withBoth)).workspace;
+test("the offer for a file of a batch comes when the batch has ended and it is said, and one from an earlier batch stays as it is meanwhile, its delete going ahead unless the class answers a question", () => {
+	const again: Added = [["/new/Syllabus.pdf", "d-92", "Syllabus (2).pdf", "d-9"], ["/new/Extra.pdf", "d-10", "Extra.pdf"]];
+	const [step, ...rest] = correctedIn(2, again);
+	assert.ok(step);
+	const listed: Lists = [...withBoth, ["d-92", "Syllabus (2).pdf"]];
+	const during = run(dropping(bothListed, given.hydrology, ...again.map(([file]) => file)).workspace, step, holds(listed)).workspace;
+	const ends: Message[] = [...rest, holds([...listed, ["d-10", "Extra.pdf"]])];
+	const syllabus = "Syllabus.pdf was already in Hydrology, so the new one is called Syllabus (2).pdf.";
 	assert.equal(offerWords(during), lecture3);
+	const both = run(during, ...ends).workspace;
+	const words = "2 files of the same names were already in Hydrology, so the new ones have a number in their names.";
+	assert.deepEqual([offerWords(both), spoken(both)], [words, `2 of 2 files added. ${words} You can delete the ones that were already there.`]);
+	assert.equal(headerNote(run(during, ...rest).workspace), "2 of 2 files added.", "nothing is said of the name before the list is in");
+	const first = run(dropping(inLectures, given.hydrology, "/new/Lecture 3.pdf", "/new/Extra.pdf").workspace, ...correctedIn(1, lecture3Again).slice(0, 1), holds(withBoth)).workspace;
+	assert.equal(offerWords(first), undefined);
+
 	const press = offerButton(during, "Delete the Lecture 3.pdf that was already there");
 	const answering = run(during, { kind: "ask", question: "Where is the gauge?" }, { kind: "tab", tab: "files" }).workspace;
-	assert.equal(offerWords(answering), lecture3);
-	assert.deepEqual(run(answering, press).workspace.pending, []);
-	const files = ["/new/Lecture 3.pdf", "/new/Extra.pdf"].map((file) => ({ file, imported: true, message: "" }));
-	const ends: Message[] = [extra, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files } }, holds([...withBoth, ["d-10", "Extra.pdf"]])];
-	const ended = run(during, ...ends).workspace;
-	assert.equal(spoken(ended), `2 of 2 files added. ${lecture3} You can delete the one that was already there.`);
-	const kept = run(during, offerButton(during, "Keep both"), ...ends).workspace;
-	assert.deepEqual([offerWords(kept), spoken(kept).includes("You can delete")], [undefined, false]);
+	assert.deepEqual([offerWords(answering), run(answering, press).workspace.pending], [lecture3, []]);
+	assert.equal(offerWords(run(during, offerButton(during, "Keep both"), ...ends).workspace), syllabus);
 
 	const deleted = run(during, press).workspace;
 	const id = deleted.toast?.id ?? assert.fail("there is no Undo");
@@ -13950,8 +13953,25 @@ test("a file listed while others of its batch are still being added has its offe
 	assert.equal(offerWords(run(deleted, { kind: "undo" }).workspace), lecture3);
 	assert.deepEqual(run(deleted, { kind: "closing" }).requests.filter(({ call }) => call === "deleteFile"), sends, "a quit sends the delete");
 	assert.deepEqual(run(deleted, { kind: "expired", id }).requests, sends, "the delete does not wait for the files");
-	assert.equal(spoken(run(deleted, ...ends).workspace).includes("You can delete"), false, "a file already deleted is not offered at the end");
-	assert.equal(offerWords(run(deleted, ...ends, { kind: "undo" }).workspace), lecture3, "Undo after the end brings the offer back");
+	assert.equal(offerWords(run(deleted, ...ends).workspace), syllabus, "a file already deleted is not offered at the end");
+	assert.equal(offerWords(run(deleted, ...ends, { kind: "undo" }).workspace), words, "Undo after the end brings the offer back");
+});
+
+test("the buttons for one file and for several, and for several and more, are never the same buttons", () => {
+	const keys = (now: Workspace): (string | undefined)[] => nodes(only(withClass(view(now), "earlier-acts")), (each) => each.tag === "button").map((each) => each.key);
+	const more = addedTo(bothListed, 2, withBoth, [["/new/Syllabus.pdf", "d-92", "Syllabus (2).pdf", "d-9"]]);
+	const fewer = run(fiveListed, offerButton(fiveListed, "Delete the Lecture 2.pdf that was already there")).workspace;
+	const all = [bothListed, more, fiveListed, fewer].flatMap(keys);
+	assert.deepEqual([all.length, new Set(all).size, all.includes(undefined)], [8, 8, false]);
+});
+
+test("a file that was already in the class is not said to be there still once it is deleted", () => {
+	const step: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "/new/Lecture 3.pdf", imported: true, message: "Lecture 3.pdf is already in this class, so nothing was added.", length: null } };
+	const ended = run(dropping(inLectures, given.hydrology, "/new/Lecture 3.pdf").workspace, step, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "/new/Lecture 3.pdf", imported: true, message: "" }] } }, holds(lectures)).workspace;
+	const row = (now: Workspace): string => texts(only(withClass(view(now), "unchanged")));
+	assert.equal(row(ended), "PDFLecture 3.pdfLecture 3.pdf is already in this class, so nothing was added.");
+	const deleted = run(ended, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-3", filename: "Lecture 3.pdf" } }).workspace;
+	assert.equal(row(deleted), "PDFLecture 3.pdfThis file was already in the class, so nothing was added.");
 });
 
 test("the file that had the name is deleted while the next version of it is being added, and the offer is right whichever of the two is first", () => {
