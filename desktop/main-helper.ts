@@ -57,6 +57,7 @@ import type {
 	PageView,
 	Part,
 	RenamedView,
+	SaveAnswerView,
 	SavedReply,
 	ShownClass,
 	ShownFile,
@@ -95,6 +96,7 @@ interface Reply {
 	signedOut?: true;
 	cancelled?: true;
 	notYet?: true;
+	gone?: "answer" | "chat";
 }
 
 export type Outcome = { reply: Reply } | { stopped: string };
@@ -130,6 +132,8 @@ function parsedLine(line: string): Line | undefined {
 			...(found["error_kind"] === "claude-signed-out" ? { signedOut: true as const } : {}),
 			...(found["error_kind"] === "stopped" ? { cancelled: true as const } : {}),
 			...(found["error_kind"] === "not-found-yet" ? { notYet: true as const } : {}),
+			...(found["error_kind"] === "answer-gone" ? { gone: "answer" as const } : {}),
+			...(found["error_kind"] === "chat-gone" ? { gone: "chat" as const } : {}),
 		},
 	};
 }
@@ -527,9 +531,19 @@ function askView(outcome: Outcome): AskView {
 	if (ok && isWholeNumber(conversation)) {
 		return { shown: "answered", className, conversation, notice, reply };
 	}
-	return !ok && error !== null
-		? { shown: "unsaved", className, notice, reply, message: error }
-		: failed(outcome);
+	if (ok || error === null) {
+		return failed(outcome);
+	}
+	const { unsaved } = result;
+	return { shown: "unsaved", className, notice, reply, message: error, ...(isText(unsaved) ? { kept: unsaved } : {}) };
+}
+
+function saveAnswerView(outcome: Outcome): SaveAnswerView {
+	if ("reply" in outcome && outcome.reply.gone !== undefined && outcome.reply.error !== null) {
+		return { shown: "gone", what: outcome.reply.gone, message: outcome.reply.error };
+	}
+	const { class: className, conversation } = answered(outcome) ?? {};
+	return isText(className) && isWholeNumber(conversation) ? { shown: "saved", className, conversation } : failed(outcome);
 }
 
 function conversationView(outcome: Outcome): ConversationView {
@@ -1120,6 +1134,10 @@ export class LibraryCalls {
 		filesWait = false,
 	): Promise<AskView> {
 		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }), ...(filesWait ? { files_waiting: true } : {}) }, onStage));
+	}
+
+	async saveAnswer(className: string, conversation: number | null, answer: string): Promise<SaveAnswerView> {
+		return saveAnswerView(await this.#helper.request({ op: "save-answer", class: className, conversation, answer }));
 	}
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {

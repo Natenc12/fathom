@@ -483,6 +483,7 @@ const tutor = {
 	},
 	stopCheckAnswer: () => ready(undefined),
 	stopAddReview: () => ready(undefined),
+	saveAnswer: () => ready({ shown: "problem", message: "Not in this harness." }),
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	onHelperStopped: (listener: Listener<string>) => {
 		harness.listeners.stopped.push(listener);
