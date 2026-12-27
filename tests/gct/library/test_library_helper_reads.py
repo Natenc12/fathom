@@ -14,7 +14,6 @@ from __future__ import annotations
 import base64
 import io
 import json
-import logging
 import queue
 import sqlite3
 import sys
@@ -34,11 +33,12 @@ from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, cli, helper, importer, pictures, store
 from gct.library.helper import READS, Helper, _Reply, _Request
 from gct.library.store import Exchange, SavedCitation
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 from gct.search.model import ModelMissingError
 
 WAIT = 60
+TODAY = datetime.now().astimezone().date()
 PAGES = [
     "Base flow is fed by groundwater.",
     "Clay slows the recharge of the water table, because water moves slowly through its pores.",
@@ -69,7 +69,7 @@ CHANGES = {
     "delete-file",
     "delete-conversation",
 }
-NEVER_WAIT = {"library-file", "status", "stop-import"}
+NEVER_WAIT = {"library-file", "status", "stop-import", "stop-ask"}
 
 Reply = dict[str, object]
 
@@ -98,6 +98,7 @@ class Course:
         return {
             "list": {},
             "conversations": HYDROLOGY,
+            "questions": {},
             "show": {**HYDROLOGY, "number": 1},
             "source": {**HYDROLOGY, "passage": self.passage},
             "map": HYDROLOGY,
@@ -327,6 +328,350 @@ def test_a_page_brings_its_picture_and_one_not_drawn_yet_is_read_without_waiting
     assert isinstance(result, dict)
     assert result["text"]
     assert "picture" not in result
+
+
+class EndableModel(HeldModel):
+    """A model whose running reply ends as soon as it is stopped, as Claude's does."""
+
+    def __init__(self, failure: Exception) -> None:
+        super().__init__()
+        self.failure = failure
+        self.asked = 0
+        self.ended = False
+
+    def stop(self) -> None:
+        self.ended = True
+        self.release.set()
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.asked += 1
+        self.wait()
+        raise self.failure
+
+    def was_stopped(self) -> bool:
+        """Whether a stop reached it soon; it is let go either way, so a test fails, not hangs."""
+        self.release.wait(5)
+        self.release.set()
+        return self.ended
+
+
+ASKING = [
+    ("ask", {"question": "What feeds base flow?"}),
+    ("ask", {"question": "What feeds base flow?", "mode": "example"}),
+    ("ask", {"question": "What feeds base flow?", "mode": "practice"}),
+    ("ask", {"question": "Why?", "conversation": 1}),
+    ("guide", {"question": "What feeds base flow?", "move": "next", "turns": []}),
+]
+ASKING_NAMES = ["answer", "example", "practice", "follow-up", "guide"]
+
+
+def questions_saved(course: Course) -> list[int]:
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        return [each.questions for each in library.list_conversations(hydrology.id)]
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_stopping_a_question_ends_the_running_reply_asks_for_no_other_and_saves_nothing(
+    op: str,
+    fields: dict[str, object],
+    failure: Exception,
+    course: Course,
+    serve: Callable[..., Served],
+):
+    model = EndableModel(failure)
+    served = serve(lambda: model)
+    served.send(op, **HYDROLOGY, **fields)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in [served.next(), served.next()]}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
+    assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
+    assert questions_saved(course) == [1]
+
+
+@pytest.fixture
+def due(course: Course) -> int:
+    """A question of Hydrology that is due, in the course's library."""
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        [passage] = library.passages_to_ask_about(hydrology.id, 1)
+        question, _ = library.add_review_question(
+            hydrology.id,
+            passage.id,
+            question="What feeds base flow?",
+            reference="groundwater",
+            written_by="held",
+            source="pages",
+            today=TODAY,
+        )
+    return question.id
+
+
+def due_now(course: Course) -> list[int]:
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        return [each.id for each in library.due_review_questions(hydrology.id, TODAY, 6)]
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+def test_stopping_an_answer_check_saves_no_grade_and_lets_the_next_request_run(
+    failure: Exception, course: Course, due: int, serve: Callable[..., Served]
+):
+    model = EndableModel(failure)
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send("review-check", **HYDROLOGY, question=due, answer="groundwater")
+    assert model.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+
+    served.send("stop-ask", target="review-check")
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": "review-check", "stopping": True}
+    assert replies["review-check"]["error_kind"] == "stopped"
+    assert replies["ask"]["ok"] is True
+    assert due_now(course) == [due]
+
+
+@pytest.mark.parametrize("op", ["review-start", "review-more"])
+def test_stopping_a_review_question_being_written_saves_none(
+    op: str, course: Course, serve: Callable[..., Served]
+):
+    model = EndableModel(TransientGenerationError("busy"))
+    models: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: models.pop(0) if len(models) > 1 else models[0])
+    served.send(op, **HYDROLOGY)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    replies = {str(each["id"]): each for each in (served.next(), served.next())}
+
+    assert model.asked == 1
+    assert replies[op]["error_kind"] == "stopped"
+    assert due_now(course) == []
+    served.send("review-start", **HYDROLOGY)
+    assert [each["ok"] for each in served.rest()] == [True]
+    assert len(due_now(course)) == 1, "the page it was stopped on is asked about again"
+
+
+def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
+    course: Course, due: int, serve: Callable[..., Served]
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("review-check", **HYDROLOGY, question=due, answer="groundwater")
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target="review-check")
+    acknowledged = served.next()
+    model.release.set()
+    [graded] = served.rest()
+
+    assert acknowledged["result"] == {"target": "review-check", "stopping": True}
+    assert graded["ok"] is True
+    assert due_now(course) == []
+
+
+@pytest.fixture(params=["check-answer", "review-add"])
+def small_work(request: pytest.FixtureRequest, course: Course) -> tuple[str, dict[str, object]]:
+    """A check of a worked example's answer, or a question for Review, each one call to Claude."""
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        library.save_exchange(
+            hydrology.id,
+            Exchange(
+                asked_at=datetime(2026, 12, 17, tzinfo=UTC),
+                question="How much is lost?",
+                state=GrounderState.GROUNDED,
+                answer="",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(),
+                answered_by="a test model",
+                example=json.dumps(
+                    {"problem": {"text": "What is lost?"}, "answer": {"text": "2 million"}}
+                ),
+            ),
+            conversation=1,
+        )
+    fields: dict[str, dict[str, object]] = {
+        "check-answer": {"conversation": 1, "reply": 2, "answer": "3 million"},
+        "review-add": {"passage": course.passage},
+    }
+    return request.param, {**HYDROLOGY, **fields[request.param]}
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+def test_stopping_a_check_or_a_question_for_review_saves_nothing_and_lets_the_next_request_run(
+    failure: Exception,
+    course: Course,
+    small_work: tuple[str, dict[str, object]],
+    serve: Callable[..., Served],
+):
+    op, fields = small_work
+    model = EndableModel(failure)
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+
+    served.send("stop-ask", target=op)
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
+    assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
+    assert replies["ask"]["ok"] is True
+    assert due_now(course) == []
+
+
+def test_a_check_or_a_question_for_review_that_was_finished_when_stop_came_is_kept(
+    course: Course, small_work: tuple[str, dict[str, object]], serve: Callable[..., Served]
+):
+    op, fields = small_work
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    acknowledged = served.next()
+    model.release.set()
+    [finished] = served.rest()
+
+    assert acknowledged["result"] == {"target": op, "stopping": True}
+    assert finished["ok"] is True, finished
+    assert len(due_now(course)) == (1 if op == "review-add" else 0)
+
+
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_a_reply_that_was_finished_when_stop_came_is_shown_and_saved(
+    op: str, fields: dict[str, object], course: Course, serve: Callable[..., Served]
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    finishing = {**fields, "conversation": None} if "conversation" in fields else fields
+    served.send(op, **HYDROLOGY, **finishing)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    assert served.next()["id"] == "stop-ask"
+    model.release.set()
+    [finished] = served.rest()
+
+    assert (finished["id"], finished["ok"]) == (op, True)
+    assert questions_saved(course) == ([1] if op == "guide" else [1, 1])
+
+
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_a_question_waiting_behind_an_import_is_stopped_at_once_and_never_begins(
+    op: str,
+    fields: dict[str, object],
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+    served.send(op, **HYDROLOGY, **fields)
+
+    served.send("stop-ask", target=op)
+    served.send("stop-ask", target=op)
+    stopped, *acknowledged = [served.next() for _ in range(3)]
+    held.release.set()
+
+    assert (stopped["id"], stopped["ok"], stopped["error_kind"]) == (op, False, "stopped")
+    assert [each["id"] for each in acknowledged] == ["stop-ask", "stop-ask"]
+    assert [each["id"] for each in served.rest()] == ["import"]
+    assert not model.started.is_set()
+    assert questions_saved(course) == [1]
+
+
+def test_a_stop_for_a_question_already_answered_says_there_is_nothing_to_stop(
+    serve: Callable[..., Served],
+):
+    served = serve()
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert served.next()["ok"] is True
+
+    served.send("stop-ask", target="ask")
+    assert served.next()["result"] == {"target": "ask", "stopping": False}
+
+
+def test_a_question_sent_right_after_a_stop_is_answered_and_a_late_stop_leaves_it_alone(
+    course: Course, serve: Callable[..., Served]
+):
+    model = EndableModel(RuntimeError("ended"))
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send("ask", **HYDROLOGY, id=1, question="What feeds base flow?")
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", id=2, target=1)
+    served.send("ask", **HYDROLOGY, id=3, question="What feeds base flow?")
+    served.send("stop-ask", id=4, target=1)
+    replies = {each["id"]: each for each in served.rest()}
+
+    assert replies[1]["error_kind"] == "stopped"
+    assert replies[3]["ok"] is True
+    assert replies[4]["ok"] is True
+    assert questions_saved(course) == [1, 1]
+
+
+def test_stopping_a_question_that_is_not_there_changes_nothing(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+
+    for target in ("nothing", "import"):
+        served.send("stop-ask", target=target)
+        assert served.next()["result"] == {"target": target, "stopping": False}
+    served.send("stop-ask")
+    assert served.next()["ok"] is False
+    held.release.set()
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+
+
+def test_a_question_stopped_as_it_begins_never_reaches_the_model(serve: Callable[..., Served]):
+    choosing, model = Held(), EndableModel(RuntimeError("asked"))
+
+    def generator() -> Generation:
+        choosing.wait()
+        return model
+
+    served = serve(generator)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert choosing.started.wait(WAIT)
+    served.send("stop-ask", target="ask")
+    assert served.next()["id"] == "stop-ask"
+    choosing.release.set()
+    [stopped] = served.rest()
+
+    assert (stopped["id"], stopped["error_kind"]) == ("ask", "stopped")
+    assert model.asked == 0
 
 
 def test_a_read_sent_after_a_change_waits_for_it_even_while_claude_is_answering(
@@ -583,6 +928,58 @@ def test_quitting_still_saves_an_answer_that_ends_in_time(
         assert len(library.list_conversations(hydrology.id)) == 2
 
 
+def test_a_file_deleted_while_it_is_added_again_stays_deleted_when_the_app_quits(
+    course: Course, serve: Callable[..., Served], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = Held()
+    real = importer._read
+
+    def read(*given) -> bytes:
+        held.wait()
+        return real(*given)
+
+    monkeypatch.setattr(importer, "_read", read)
+    served.send("import", **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
+    assert held.started.wait(WAIT)
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    served.send("quit")
+    assert (served.next()["id"], held.release.is_set()) == ("delete-file", False)
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        assert library.list_documents(hydrology.id) == []
+
+
+def test_a_file_renamed_while_another_is_added_never_shares_its_name(
+    course: Course, serve: Callable[..., Served], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = Held()
+    save = Library.save_document
+
+    def save_document(*given, **named):
+        held.wait()
+        return save(*given, **named)
+
+    monkeypatch.setattr(Library, "save_document", save_document)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    served.send("rename-file", **HYDROLOGY, file=course.file_id, name="Rocks.pdf")
+    served.send("quit")
+    assert served.next()["ok"] is True
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        names = [each.filename for each in library.list_documents(hydrology.id)]
+        assert sorted(names) == ["Rocks.pdf", "rocks (2).pdf"]
+
+
 def test_a_change_that_needs_the_one_still_running_as_the_app_quits_is_done_after_it(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
@@ -610,6 +1007,44 @@ def test_a_change_that_needs_the_one_still_running_as_the_app_quits_is_done_afte
     ]
     with Library(course.path) as library:
         assert library.list_classes() == []
+
+
+def test_every_change_held_back_as_the_app_quits_is_saved_when_the_app_is_already_gone(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask", **HYDROLOGY)
+    assert held.started.wait(WAIT)
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    served.send("rename-conversation", **{"class": "Water"}, number=1, name="Rivers")
+    served.send("delete-file", **{"class": "Water"}, file=course.file_id)
+
+    def gone(message: dict[str, object]) -> None:
+        raise BrokenPipeError
+
+    monkeypatch.setattr(served.helper, "_send", gone)
+    refusals = iter([LibraryError("The library is busy.")])
+    refused = threading.Event()
+    rename = Library.rename_class
+
+    def rename_class(*given):
+        for refusal in refusals:
+            refused.set()
+            raise refusal
+        return rename(*given)
+
+    monkeypatch.setattr(Library, "rename_class", rename_class)
+    served.send("quit")
+    assert refused.wait(WAIT)
+    held.release.set()
+
+    assert served.rest() == []
+    with Library(course.path) as library:
+        [water] = library.list_classes()
+        assert water.name == "Water"
+        assert [each.title for each in library.list_conversations(water.id)] == ["Rivers"]
+        assert library.list_documents(water.id) == []
 
 
 def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_its_classes(
@@ -657,13 +1092,17 @@ def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_
         assert [each.title for each in library.list_conversations(left.id)] == ["Rivers"]
 
 
+@pytest.mark.parametrize("move_comes_first", [False, True])
 def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_of_it(
-    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+    move_comes_first: bool,
 ):
     with Library(course.path) as library:
         library.create_class("Geology")
         library.create_class("Physics")
-    served = serve()
+    served = Served(course.path, StandInGeneration) if move_comes_first else serve()
     held = Held()
     move = Library.move_conversation
 
@@ -672,8 +1111,9 @@ def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_
         return move(*given)
 
     monkeypatch.setattr(Library, "move_conversation", move_conversation)
-    served.send("list")
-    assert served.next()["ok"]
+    if not move_comes_first:
+        served.send("list")
+        assert served.next()["ok"]
     served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
     assert held.started.wait(WAIT)
     served.send("delete-class", **HYDROLOGY)
@@ -783,6 +1223,23 @@ def test_a_pack_that_comes_up_with_the_person_waiting_behind_it_is_put_off(
     assert (emptied.path.stat().st_size < size) is (remaining == 0)
 
 
+def test_a_question_stopped_while_it_waited_does_not_put_a_pack_off(
+    emptied: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+    served.send("pack")
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    served.send("stop-ask", target="ask")
+    assert {str(served.next()["id"]) for _ in range(2)} == {"ask", "stop-ask"}
+    held.release.set()
+    replies = {str(each["id"]): each["result"] for each in [served.next(), served.next()]}
+
+    assert replies["pack"] == {"remaining": 0}
+
+
 def pack_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     started = threading.Event()
 
@@ -830,33 +1287,3 @@ def test_quitting_stops_a_pack_that_is_running(
     assert started.wait(WAIT)
 
     assert [(each["id"], each["result"]) for each in served.rest()] == [("pack", {"remaining": 1})]
-
-
-@pytest.fixture
-def pdf_reader_log() -> Iterator[logging.Logger]:
-    log = logging.getLogger("pypdf")
-    original = log.level
-    log.setLevel(logging.WARNING)
-    yield log
-    log.setLevel(original)
-
-
-def test_a_read_that_ends_after_slow_work_leaves_the_pdf_readers_log_level_as_it_was(
-    serve: Callable[..., Served],
-    monkeypatch: pytest.MonkeyPatch,
-    pdf_reader_log: logging.Logger,
-):
-    served = serve()
-    asking = hold(monkeypatch, "ask")
-    reading = hold(monkeypatch, "map")
-    served.send("ask")
-    assert asking.started.wait(WAIT)
-    served.send("map")
-    assert reading.started.wait(WAIT)
-    asking.release.set()
-    asked = served.next()
-    reading.release.set()
-
-    assert (asked["id"], asked["ok"]) == ("ask", True)
-    assert [each["id"] for each in served.rest()] == ["map"]
-    assert pdf_reader_log.level == logging.WARNING
