@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { questionReturned, boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, earlierFiles, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
+import { questionReturned, renameWaits, saysToWait, boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, earlierFiles, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 import { bigFilesLast } from "./words.ts";
 
@@ -129,6 +129,7 @@ export interface Clock {
 
 const copiedFor = 1600;
 const typingPause = 700;
+const namePause = 3000;
 
 function later(clock: Clock, ms: number, run: () => void): void {
 	if (clock.later === undefined) {
@@ -1816,7 +1817,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let justLeft: { answer: PageElement | null } | undefined;
 	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
 	let offerChanged: object | undefined;
-	let noNameField: { on: PageElement | null; typed: boolean } | undefined;
+	let noNameField: { on: PageElement | null; target: Target; typedAt?: number } | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -2201,7 +2202,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			now = step.workspace;
 			redraw(dispatch, message);
 			if (message.kind === "rename-start") {
-				noNameField = now.renaming === undefined ? { on: root.ownerDocument.activeElement, typed: false } : undefined;
+				noNameField = now.renaming === undefined ? { on: root.ownerDocument.activeElement, target: message.target } : undefined;
 			}
 			if (["classes", "made", "removed", "renamed-file"].includes(message.kind) && offered(previous) !== offered(now)) {
 				const change = {};
@@ -2392,10 +2393,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
 		const at = event.target as PageElement | null;
+		if (noNameField !== undefined) {
+			const { target, typedAt } = noNameField;
+			const told = saysToWait(now, target);
+			const over = typedAt === undefined ? !told || !renameWaits(now, target) : !told && timeNow() - typedAt > namePause;
+			noNameField = over ? undefined : noNameField;
+		}
 		if (noNameField !== undefined && openOver(now).length === 0) {
-			const { typed } = noNameField;
+			const typed = noNameField.typedAt !== undefined;
 			const ends = ["Enter", "Escape", "Tab"].includes(event.key ?? "") && event.repeat !== true;
-			noNameField = ends ? undefined : { ...noNameField, typed: typed || typesWords(event) };
+			noNameField = ends ? undefined : typesWords(event) ? { ...noNameField, typedAt: timeNow() } : noNameField;
 			if (typed && (event.key === "Enter" || event.key === " ")) {
 				event.preventDefault();
 			}

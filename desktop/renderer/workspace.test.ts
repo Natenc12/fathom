@@ -8934,6 +8934,18 @@ test("while a class is answering a question, Rename on it, its chats and its fil
 	}
 });
 
+test("a Rename that has to wait is said again each time, also when its words already stand beside a delete that can be undone", () => {
+	const target = { kind: "class", name: given.hydrology } as const;
+	const answering = ask(inHydrology, "What is base flow?").workspace;
+	const deleted = run(answering, { kind: "remove", target: { kind: "class", name: given.cellBiology } }).workspace;
+	for (const before of [answering, deleted]) {
+		const once = run(before, { kind: "rename-start", target }).workspace;
+		const twice = run(once, { kind: "rename-start", target }).workspace;
+		assert.deepEqual([once.announcement, twice.announcement], [waitForClass, `${waitForClass}\u00a0`]);
+		assert.equal(twice.toast?.text, once.toast?.text);
+	}
+});
+
 test("chats and files of a class that files are being added to can be renamed, deleted and moved meanwhile, as the helper does, and the class once they are in (issue 1039)", () => {
 	const adding = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }, { kind: "progress", progress: { batch: 1, step: "started", file: "/a/notes.pdf" } }).workspace;
 	const [itself, ...others] = oneOfEach;
