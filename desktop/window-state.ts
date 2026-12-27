@@ -79,16 +79,20 @@ export function readState(folder: string, displays: readonly Rectangle[]): Windo
 }
 
 export function writeState(folder: string, state: WindowState): void {
-	try {
-		write(folder, { ...savedText(folder), ...state });
-	} catch (error) {
-		console.error("The window's place could not be saved.", error);
-	}
+	keep(folder, { ...savedText(folder), ...state });
 }
 
 function write(folder: string, saved: object): void {
 	mkdirSync(folder, { recursive: true });
 	writePrivate(stateFile(folder), JSON.stringify(saved));
+}
+
+function keep(folder: string, saved: object): void {
+	try {
+		write(folder, saved);
+	} catch (error) {
+		console.error("How the window looked could not be saved.", error);
+	}
 }
 
 export type Look = "light" | "dark";
@@ -123,7 +127,7 @@ function savedText(folder: string): Record<string, unknown> {
 export function writeLook(folder: string, look: Look | undefined): void {
 	const rest: Record<string, unknown> = { ...savedText(folder) };
 	delete rest["look"];
-	write(folder, look === undefined ? rest : { ...rest, look });
+	keep(folder, look === undefined ? rest : { ...rest, look });
 }
 
 export function readFrame(folder: string): Frame {
@@ -137,7 +141,7 @@ export function readFrame(folder: string): Frame {
 }
 
 export function writeFrame(folder: string, frame: Frame): void {
-	write(folder, { ...savedText(folder), frame });
+	keep(folder, { ...savedText(folder), frame });
 }
 
 export function readUsedLibrary(folder: string): boolean {

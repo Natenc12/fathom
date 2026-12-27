@@ -10,7 +10,7 @@ const id = "0d9e2b1c-5a4f-4e8b-9c3d-7f6a5b4c3d2e";
 
 test("files in the app folder at the start", (t) => {
 	const folder = scratchFolder(t, "left-over-");
-	const old = ["question.json", "drafts.json", "import.json", "leaving.json", "window.json"].map((name) => `${name}.${id}.tmp`);
+	const old = ["question.json", "drafts.json", "import.json", "leaving.json", "window.json", "preload.js"].map((name) => `${name}.${id}.tmp`);
 	const others = ["question.json", "drafts.json", "import.json", "window.json", `my-question.json.${id}.tmp`, "question.json.tmp", "question.json.1.tmp", `question.json.${id}.tmp.txt`, `tutor.sqlite3.${id}.tmp`];
 	for (const name of [...old, ...others]) {
 		writeFileSync(path.join(folder, name), "words");
