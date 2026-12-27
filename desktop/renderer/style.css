@@ -2126,6 +2126,7 @@ kbd {
 .waiting[data-enter],
 .q-actions[data-enter],
 .source-body[data-enter],
+.words-meanwhile[data-enter],
 .menu[data-enter] {
 	animation: fade var(--fast) ease-out both;
 }

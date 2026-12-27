@@ -91,6 +91,12 @@ it needs and draws what comes back.
   of their own. On a page a short title, a new paragraph and a list item with its mark do too, where
   they can be told from the lines that were only wrapped, which are joined.
   Copy quote still gives one line. (`quoteParts` in `desktop/renderer/prose.ts`)
+- **An older answer's sources come without their pictures.** Opening a chat fetches every cited
+  source ahead, so its words show on hover. Only the twelve newest answers with sources bring page
+  pictures too. Any other picture is fetched when its source is opened: the quote shows
+  at once, with a waiting line in the picture's place. A long chat would otherwise
+  hold hundreds of pictures nobody looks at. Sources that arrive are drawn together, and the wait
+  before the next drawing grows with the time the last one took, up to two seconds.
 - **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
   80": a number past either end opens the nearest page, and anything else gives way to the page on
   show. While the cursor is in the panel and not in a text field, the left and right arrows and Page
