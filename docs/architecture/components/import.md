@@ -93,7 +93,7 @@ pictures of pages and slides for the window.
 - **Some of those pages keep pypdf's text exactly as it was, faults included.** The new text is used for
   the whole page or not at all. The old text stays when:
   - four fifths of the pairs of neighbouring words were already right in it;
-  - a formula in it (a stretch without Arabic or Hebrew letters that holds a digit, two numbers or
+  - a formula in it (a stretch without Arabic or Hebrew letters that holds a digit, at least two numbers or
     names, and a sign such as `+`, `=`, `<` or `√`) is not in the new text, or the new text holds a number
     of two or more digits that the old one does not. Pages with stacked fractions mostly fall here;
   - the page has over 50,000 letters or 1,000 on one line, or PDFium cannot read it or gives less than
