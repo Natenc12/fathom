@@ -152,7 +152,7 @@ def test_an_answer_the_library_could_not_save_still_comes_back_whole_with_why(
 ):
     asked = {**HYDROLOGY, "question": "How much storage is lost to sediment?", "mode": mode}
     saved = result(call("ask", **asked)[1])
-    monkeypatch.setattr(cli, "Library", lambda path: Library(path, timeout=0.1))
+    monkeypatch.setattr(cli, "Library", lambda path, **_: Library(path, timeout=0.1))
     other_window = sqlite3.connect(library_path, isolation_level=None)
     other_window.execute("BEGIN IMMEDIATE")
 
