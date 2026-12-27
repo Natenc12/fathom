@@ -288,8 +288,9 @@ def test_a_question_missed_in_the_evening_is_due_the_next_morning_though_utc_is_
 
     assert missed["days"] == 1
     evening = overview(request, "Hydrology")
-    assert (evening["due"], evening["next"]) == (0, {"label": "tomorrow", "count": 1})
-    assert evening["week"][0]["label"] == "Fri"  # type: ignore[index]
+    today, coming = evening["week"][0], evening["next"]  # type: ignore[index]
+    assert (evening["due"], coming["label"], coming["count"]) == (0, "tomorrow", 1)
+    assert today["label"] == "Fri"
     clock.now = friday_at_eight + timedelta(hours=12)
     assert overview(request, "Hydrology")["due"] == 1
 
