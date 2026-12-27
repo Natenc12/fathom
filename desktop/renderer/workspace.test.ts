@@ -658,6 +658,56 @@ test("menu commands: Search chosen again while it is open keeps the list and the
 	assert.deepEqual([reopened.palette?.query, paletteSelected(reopened)], ["", 0]);
 });
 
+test("menu commands without a class (issue 887): with none made they say to make one first and open its name field, with none open they say to open one, each said once", () => {
+	const home = run(inHydrology, { kind: "home" }).workspace;
+	const none = run(opening, { kind: "classes", view: given.emptyLibrary }).workspace;
+	const hidden = { ...none, frame: { ...none.frame, sidebarHidden: true } };
+	for (const command of ["new-chat", "add-files", "tab-ask", "tab-files", "tab-review", "tab-map", "focus-question"]) {
+		const making = run(hidden, { kind: "command", command }).workspace;
+		assert.deepEqual([making.toast?.text, making.announcement, making.making, making.frame.sidebarHidden], ["Make a class first.", "Make a class first.", true, false], command);
+		const again = run(making, { kind: "command", command }).workspace;
+		assert.deepEqual([noticesOf(again).length, again.making, again.announcement === making.announcement], [1, true, false], `${command} again`);
+		const open = run(home, { kind: "command", command }).workspace;
+		assert.deepEqual([open.toast?.text, open.announcement, open.making, open.chosen], ["Open a class first.", "Open a class first.", false, undefined], command);
+		const unread = run(opening, { kind: "classes", view: { shown: "problem", message: "The library is busy." } }, { kind: "command", command }).workspace;
+		assert.deepEqual([unread.toast?.text, unread.making], ["The library is busy.", false], command);
+		assert.equal(run(opening, { kind: "command", command }).workspace.toast, undefined, `${command} while the library opens`);
+		assert.equal(run(inHydrology, { kind: "command", command }).workspace.toast, undefined, `${command} in a class`);
+	}
+});
+
+test("Return in an empty message box and Check on an empty answer say what is missing (issue 887), and nothing while Fathom is busy", () => {
+	const missing = (from: Workspace, message: Message): (string | undefined)[] => {
+		const { workspace, requests } = run(from, message);
+		assert.deepEqual(requests.filter((each) => each.call !== "hold"), []);
+		return [workspace.toast?.text, workspace.announcement];
+	};
+	const twice = (words: string): string[] => [words, words];
+	const send: Message = { kind: "send", question: "  " };
+	assert.deepEqual(missing(inHydrology, send), twice("Type a question first."));
+	assert.deepEqual(missing(run(inHydrology, { kind: "mode", mode: "example" }).workspace, send), twice("Name a topic first."));
+	const guiding = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const quiet = { ...guiding, announcement: "" };
+	assert.deepEqual(missing(quiet, send), twice("Type your answer first."));
+	assert.deepEqual(missing(quiet, { kind: "say", text: "" }), twice("Type your answer first."));
+	const example = { ...run(afterAnswers(given.solvedExample), { kind: "workOut", reply: 0 }).workspace, announcement: "" };
+	assert.deepEqual(missing(example, { kind: "check", reply: 0, answer: " " }), twice("Type your answer first."));
+	const checking = run(example, { kind: "check", reply: 0, answer: "3" }).workspace;
+	assert.equal(run(checking, { kind: "check", reply: 0, answer: "" }).workspace.toast, undefined);
+	assert.equal(run(askingInConversation1(), send).workspace.toast, undefined);
+	assert.deepEqual(missing(reviewing(2), { kind: "review", message: { kind: "answer", answer: " " } }), twice("Type your answer first."));
+	const reviewed = run(reviewing(2), { kind: "review", message: { kind: "answer", answer: "soil" } }, { kind: "review", message: { kind: "answer", answer: "" } }).workspace;
+	assert.equal(reviewed.toast, undefined);
+	const told = run(inHydrology, send).workspace;
+	const goesOn: Message[] = [{ kind: "draft", question: "W" }, { kind: "tab", tab: "review" }, { kind: "pick", className: given.cellBiology }, { kind: "home" }];
+	for (const next of goesOn) {
+		const { toast, announcement } = run(told, next).workspace;
+		assert.deepEqual([toast, announcement], [undefined, ""], `${next.kind} takes the words away`);
+	}
+	assert.equal(run(run(example, { kind: "check", reply: 0, answer: "" }).workspace, { kind: "tried", reply: 0, answer: "3" }).workspace.toast, undefined);
+	assert.equal(run(reviewing(2), { kind: "review", message: { kind: "answer", answer: null } }).workspace.toast, undefined, "I don't know");
+});
+
 test("menu commands: every command closes an open row menu, and one with nothing to do leaves the window as it was", () => {
 	const menu = run(inHydrology, { kind: "menu", target: { kind: "class", name: given.hydrology }, x: 10, y: 10 }).workspace;
 	for (const command of ["home", "search", "new-chat", "new-class", "add-files", "tab-ask", "tab-files", "tab-review", "tab-map", "focus-question", "toggle-sidebar", "back"]) {
@@ -1403,7 +1453,7 @@ test("ask: the question shows at once with a waiting line, the class and convers
 	assert.match(texts(waiting), /What is base flow\?Looking through your 2 files…/);
 	assert.equal(only(withClass(waiting, "waiting")).attrs["data-enter-delay"], "200");
 	assert.equal(withClass(waiting, "send").length, 0, "Stop has Send's place");
-	assert.deepEqual(ask(inHydrology, "  ").requests, []);
+	assert.deepEqual(ask(inHydrology, "  ").requests.map((each) => each.call), ["hold"], "only the notice's clock");
 
 	const first = run(asking.workspace, { kind: "asked", view: given.answered(given.grounded, 4) });
 	const answeredView = view(first.workspace);
@@ -2159,11 +2209,14 @@ test("screen reader: shown steps and a checked try are said, and the same words 
 
 	const tried = (now: Workspace, verdict: "correct" | "not yet"): Workspace =>
 		run(now, { kind: "check", reply: 0, answer: "3" }, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict, feedback: "" } }).workspace;
-	const first = tried(example, "not yet");
-	const second = tried(first, "not yet");
+	const notYet = (reply: number): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply, view: { shown: "checked", verdict: "not yet", feedback: "" } });
+	const three = run(afterAnswers(given.solvedExample, given.solvedExample, given.solvedExample), ...[0, 1, 2].map((reply): Message => ({ kind: "check", reply, answer: "3" }))).workspace;
+	const first = run(three, notYet(0)).workspace;
+	const second = run(first, notYet(1)).workspace;
 	assert.equal(spoken(first), "Not yet.");
 	assert.equal(spoken(second), "Not yet.\u00a0");
-	assert.equal(spoken(tried(second, "not yet")), "Not yet.");
+	assert.equal(spoken(run(second, notYet(2)).workspace), "Not yet.");
+	assert.equal(spoken(tried(tried(example, "not yet"), "not yet")), "Not yet.");
 	assert.equal(spoken(tried(second, "correct")), "That is right.");
 	assert.deepEqual(spokenElsewhere(second, "Not yet"), []);
 	const failedTry = run(example, { kind: "check", reply: 0, answer: "3" }, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "problem", message: "Claude is busy." } }).workspace;
@@ -2172,6 +2225,22 @@ test("screen reader: shown steps and a checked try are said, and the same words 
 
 	const checking = run(example, { kind: "check", reply: 0, answer: "3" }, { kind: "fresh" }).workspace;
 	assert.equal(spoken(run(checking, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict: "correct", feedback: "" } }).workspace), "", "a try in a chat that is not open");
+});
+
+test("screen reader: that an answer is being checked and can be stopped is said once (issue 887), and is not said any more once the check has ended", () => {
+	const words = "Checking your answer. You can stop it.";
+	const checking = run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "3" }).workspace;
+	assert.deepEqual([spoken(checking), spokenElsewhere(checking, "Checking")], [words, []]);
+	assert.equal(spoken(run(checking, { kind: "check", reply: 0, answer: "3" }).workspace), words, "pressed again");
+	assert.equal(spoken(run(checking, { kind: "home" }).workspace), "", "elsewhere");
+	const ended = (view: CheckView): string => spoken(run(checking, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view }).workspace);
+	assert.equal(ended({ shown: "checked", verdict: "correct", feedback: "" }), "That is right.");
+	assert.equal(ended({ shown: "cancelled" }), "Stopped. Your answer was not checked.");
+	assert.equal(spoken(run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: " " }).workspace).includes("Checking"), false, "nothing to check");
+	const reviewed = run(reviewing(2), { kind: "review", message: { kind: "answer", answer: "soil" } }).workspace;
+	assert.deepEqual([spoken(reviewed), spokenElsewhere(reviewed, "Checking")], [words, []]);
+	assert.equal(spoken(run(reviewing(2), { kind: "review", message: { kind: "answer", answer: null } }).workspace).includes("Checking"), false, "I don't know");
+	assert.equal(spoken(run(reviewed, { kind: "review", message: { kind: "typed", answer: "x" } }).workspace), words);
 });
 
 test("screen reader: when files are in, how many were added is said once, with where to read about the others", () => {
@@ -3758,7 +3827,7 @@ test("worked example (brief): the mode menu choice sends the example mode with t
 
 test("worked example (brief): Check sends the typed answer with the reply's position in the saved chat, a blank answer sends nothing, and a second press while waiting sends nothing", () => {
 	const now = workingOut(afterAnswers(given.solvedExample));
-	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests, []);
+	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 
 	const first = run(now, sent(only(withClass(view(now), "try-form")), { "answer-0": " 0.2 million " }));
 	assert.deepEqual(first.requests, [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, answer: "0.2 million" }]);
@@ -4696,7 +4765,7 @@ test("Guide me (AS-15): an empty free response sends nothing", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const writing = run(shown, { kind: "guideHow", how: "write" });
 
-	assert.deepEqual(run(writing.workspace, sent(only(withClass(guideCard(writing.workspace), "guide-free")), { answer: "   " })).requests, []);
+	assert.deepEqual(run(writing.workspace, sent(only(withClass(guideCard(writing.workspace), "guide-free")), { answer: "   " })).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 });
 
 test("Guide me through this: under every answer it starts a guided session on that answer's question", () => {
@@ -9972,7 +10041,7 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 	for (const [work, ends, again] of [[trying, tryStopped, { kind: "check", reply: 0, answer: "0.2 million" }], [toReview, addStopped, reviewAdd]] as const) {
 		const stopped = run(work, deletes, ends).workspace;
 		assert.match(stopped.toast?.text ?? "", /^Deleted .*Stopped\. /);
-		saysOnce(run(stopped, again).workspace, "", `${again.kind} takes the words of the last stop away, and the delete beside them is not said again`);
+		saysOnce(run(stopped, again).workspace, again.kind === "check" ? "Checking your answer. You can stop it." : "", `${again.kind} takes the words of the last stop away, and the delete beside them is not said again`);
 	}
 	const deletesFile: Message = { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-1", filename: "notes.pdf" } };
 	const twoExamples = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "asked", view: given.answered(given.solvedExample, 4) }, deletesFile).workspace;
