@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { blocksOf } from "./prose.ts";
+import { apart, blocksOf, direction, inPieces } from "./prose.ts";
 import type { Block } from "./prose.ts";
 
 type Drawn = string | { code: string } | { bullets: Drawn[][] } | { numbered: [number, ...Drawn[]][] };
@@ -149,6 +149,15 @@ test("words that only look like a list or code stay as written", () => {
 	assert.deepEqual(drawn(blocksOf(lines("1. Read.", "2. Revise.", "3. Rest.", "", "The exam is on", "3. of May."))).slice(1), ["The exam is on\n3. of May."]);
 });
 
+test("a very wide line in or above a list is read at once", () => {
+	const began = performance.now();
+	const above = `${" ".repeat(60_000)}x`;
+	assert.deepEqual(drawn(blocksOf(lines(above, "- clay", "- sand"))), [lines(above, "- clay", "- sand")]);
+	assert.deepEqual(drawn(blocksOf(lines("## 2. What feeds it", "- clay", "- sand"))), ["## 2. What feeds it", { bullets: [["clay"], ["sand"]] }]);
+	assert.deepEqual(drawn(blocksOf(`- ${"a".repeat(60_000)}1`)), [`- ${"a".repeat(60_000)}1`]);
+	assert.ok(performance.now() - began < 2000);
+});
+
 test("every recorded reply from Claude keeps all its words and marks in order", () => {
 	const again = (blocks: Block[]): string => blocks.map((block) => (block.kind === "text" ? block.text : block.kind === "code" ? block.text : block.items.map((item) => `${item.number === undefined ? "" : `${String(item.number)}.`} ${again(item.blocks)}`).join("\n"))).join("\n");
 	const bare = (text: string): string => text.replace(/^\s*```.*$|^\s*[-*] /gm, "").replace(/\s+/g, "");
@@ -163,4 +172,36 @@ test("every recorded reply from Claude keeps all its words and marks in order", 
 		}
 	}
 	assert.ok(read > 0);
+});
+
+test("the script with more words gives a text its direction, however long the words of the other are, a tie goes to its first letter, and a single letter, a name's ending or a name kept apart does not count", () => {
+	const directions: Record<string, string> = {
+		"كتاب (kitab) means \"book\" in English, and its plural is kutub.": "ltr",
+		"pH הוא מדד לחומציות של תמיסה.": "rtl",
+		"מים.pptx": "rtl",
+		"ההבדל: evapotranspiration כולל גם transpiration וגם evaporation.": "rtl",
+		"לפי Darcy, המהירות תלויה ב-hydraulic conductivity": "rtl",
+		"מה ההבדל בין evapotranspiration ל-transpiration?": "rtl",
+		"מה זה evapotranspiration?": "rtl",
+		"איך מחשבים את ה-standard deviation?": "rtl",
+		"הסבר לי על photosynthesis": "rtl",
+		"ما هو photosynthesis؟": "rtl",
+		"ما الفرق بين mitosis و meiosis؟": "rtl",
+		"המהירות היא v = k * i / n": "rtl",
+		"דו\"ח על base flow": "rtl",
+		"שלום abcd": "rtl",
+		"abcd שלום": "ltr",
+		"x = ש": "ltr",
+		"What is base flow?": "auto",
+		"12.5": "auto",
+		[`Open ${apart("הרצאה על מי תהום.pdf")}, page 2`]: "ltr",
+	};
+	for (const [text, expected] of Object.entries(directions)) {
+		assert.equal(direction(text), expected, text);
+	}
+});
+
+test("a name kept apart comes back as a piece of its own, with its direction and without the marks", () => {
+	assert.deepEqual(inPieces(`Ask ${apart("מים")}: “${apart("pH הוא מדד")}”`), ["Ask ", { name: "מים", dir: "rtl" }, ": “", { name: "pH הוא מדד", dir: "rtl" }, "”"]);
+	assert.deepEqual(inPieces("Ask Hydrology"), ["Ask Hydrology"]);
 });

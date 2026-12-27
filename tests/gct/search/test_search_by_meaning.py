@@ -18,6 +18,7 @@ import onnxruntime
 import pytest
 from old_library import undo_version_13
 from onnxruntime.capi.onnxruntime_pybind11_state import Fail
+from pptx import Presentation
 from reportlab.pdfgen import canvas
 
 from gct.contracts import RetrievedChunk
@@ -29,6 +30,7 @@ from gct.library.ask import ask
 from gct.providers.standin import StandInGeneration
 from gct.search import keyword, meaning, model
 from gct.search.combined import Found, find
+from gct.search.passages import class_passages
 
 SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
 COURSE = load_course(SYNTHETIC / "course")
@@ -526,6 +528,62 @@ def test_needs_the_model_a_page_whose_pdf_joins_letters_is_found_by_meaning(libr
 
     assert keyword.search(library, hydrology, question) == []
     assert found.passages[0].text == joined
+
+
+def raised_and_lowered_deck(path: Path) -> Path:
+    deck = Presentation()
+    for runs in (
+        [("The dam was finished in 1923 after 10 years", 0)],
+        [("The course lists 3 exams and 12 labs in room 1024", 0)],
+        [("One gram of sand holds 10", 0), ("2", 30000), (" grains", 0)],
+        [("Ozone is O", 0), ("3", -25000), (" and methane is CH", 0), ("4", -25000)],
+        [("One mole holds 6.02 × 10", 0), ("23", 30000), (" particles", 0)],
+        [("Rivers carry CO", 0), ("2", -25000), (" to the sea", 0)],
+        [("A molecule of H", 0), ("2", -25000), ("O is bent", 0)],
+    ):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        paragraph = slide.shapes.add_textbox(0, 0, 100, 100).text_frame.paragraphs[0]
+        for text, baseline in runs:
+            run = paragraph.add_run()
+            run.text = text
+            run._r.get_or_add_rPr().set("baseline", str(baseline))
+    deck.save(str(path))
+    return path
+
+
+TYPED_PLAINLY = pytest.mark.parametrize(
+    ("question", "slide"),
+    [("10^23", 5), ("10²³", 5), ("1023", 5), ("CO2", 6), ("CO₂", 6), ("H2O", 7), ("H₂O", 7)],
+)
+
+
+@TYPED_PLAINLY
+def test_a_raised_or_lowered_number_typed_plainly_is_found_by_its_words(
+    library, tmp_path, question, slide
+):
+    chemistry = library.create_class("Chemistry").id
+    import_file(
+        library, chemistry, raised_and_lowered_deck(tmp_path / "d.pptx"), load_model=missing
+    )
+
+    found = find(library, chemistry, question, load_model=missing)
+
+    assert [each.page_or_slide for each in found.passages] == [slide]
+
+
+@TYPED_PLAINLY
+def test_needs_the_model_a_raised_or_lowered_number_typed_plainly_is_found_by_meaning(
+    library, tmp_path, search_model, question, slide
+):
+    chemistry = library.create_class("Chemistry").id
+    import_file(library, chemistry, raised_and_lowered_deck(tmp_path / "d.pptx"))
+    passages = class_passages(library, chemistry, model=model.NAME, dimensions=model.DIMENSIONS)
+
+    ranked = meaning.rank(passages, question, search_model)
+    found = find(library, chemistry, question)
+
+    assert slide in [passages[index].page_or_slide for index, _ in ranked[:3]]
+    assert found.passages[0].page_or_slide == slide
 
 
 def test_a_stored_vector_of_the_wrong_length_is_made_again_not_a_crash(library):

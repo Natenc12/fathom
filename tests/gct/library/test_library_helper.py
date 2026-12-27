@@ -10,7 +10,6 @@ from __future__ import annotations
 import io
 import itertools
 import json
-import logging
 import os
 import queue
 import re
@@ -27,6 +26,8 @@ from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -62,8 +63,8 @@ PPTX_SLIDES = [
 WAIT = 120
 HYDROLOGY = {"class": "Hydrology"}
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
-    "keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. Try again, and if it keeps happening, quit "
+    "Fathom and open it again."
 )
 GEOLOGY = {"class": "Geology"}
 LISTED = "Hydrology\n  groundwater-slides.pptx (2 slides)\n  hydrology-notes.pdf (4 pages)\n"
@@ -352,7 +353,9 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
             },
         ]
 
-    assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
+    counted = [each for each in progress if each["step"] != "ready"]
+    assert [each["file"] for each in progress if each.get("percent") == 50] == [str(pdf), str(pptx)]
+    assert [{k: v for k, v in each.items() if k != "id"} for each in counted] == [
         *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
         *steps(
             pptx,
@@ -387,7 +390,7 @@ def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tm
 
     refused = (
         "Broken.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
-        "PDF. Download it again, or open it and save a fresh copy, then import that."
+        "PDF. Download it again, or open it and save a fresh copy, then add that copy."
     )
     assert reply["error"] == refused
     assert reply["result"] == {
@@ -546,6 +549,32 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
 
 
+def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):
+    path = tmp_path / "reader.pdf"
+    page = canvas.Canvas(str(path))
+    for number in range(1, 9):
+        page.drawString(72, 700, f"Reading {number}")
+        page.showPage()
+    page.save()
+    writer = PdfWriter(clone_from=path)
+    packed = DecodedStreamObject()
+    packed.set_data(b"words")
+    packed[NameObject("/Filter")] = NameObject("/Unknown")
+    writer.pages[4][NameObject("/Contents")] = writer._add_object(packed)
+    writer.write(path)
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request("import", **HYDROLOGY, files=[str(path)])
+
+    [finished] = [each for each in progress if each["step"] == "finished"]
+    [listed] = result(helper.request("list")[1])["classes"]
+    assert finished["partly_read"] == listed["files"][0]["id"]
+    assert finished["message"] == (
+        "Imported reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
+    )
+
+
 UNREADABLE = {
     "not JSON": b"this is not json",
     "not UTF-8": b'{"id": 1, "op": "list", "name": "\xff\xfe"}',
@@ -693,6 +722,61 @@ def test_where_claude_answers_the_status_asks_its_program_whether_it_is_signed_i
     assert checked_claude_state() == SignInState("signed-out")
 
 
+@pytest.mark.parametrize(("provider", "loads"), [("claude", ["loaded"]), ("standin", [])])
+def test_once_it_is_quiet_what_claude_answers_through_is_loaded_if_it_is_used(
+    tmp_path: Path, monkeypatch, provider: str, loads: list[str]
+):
+    """Else the first question would wait for it."""
+    monkeypatch.setenv("GCT_PROVIDERS", provider)
+    monkeypatch.setattr(helper_module, "QUIET_SECONDS", 0.01)
+    loaded: list[str] = []
+    monkeypatch.setattr(helper_module, "sdk_installed", lambda: loaded.append("loaded"))
+    done = threading.Event()
+    load = helper_module._load_claude
+    monkeypatch.setattr(helper_module, "_load_claude", lambda: (load(), done.set()))
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+    lines, thread = serving(helper)
+    assert done.wait(WAIT)
+    lines.put(None)
+    thread.join(WAIT)
+
+    assert loaded == loads
+
+
+def test_claude_is_not_loaded_while_the_window_asks_for_things_or_after_it_quits(
+    tmp_path: Path, monkeypatch
+):
+    """Loading it takes most of a second, in which a click would wait."""
+    loaded: list[int] = []
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+
+    class Asked:
+        def __init__(self, *turns: str) -> None:
+            self.turns = list(turns)
+            self.taken = 0
+
+        def get(self, timeout: float) -> bool:
+            turn = self.turns.pop(0)
+            self.taken += 1
+            if turn == "still answering":
+                helper._pending.add(1)
+            if turn == "answered":
+                helper._pending.clear()
+            if turn in ("still answering", "answered"):
+                raise queue.Empty
+            return turn == "asks"
+
+    monkeypatch.setattr(helper_module, "_load_claude", lambda: loaded.append(asked.taken))
+
+    asked = Asked("asks", "asks", "still answering", "still answering", "asks", "answered")
+    helper._load_claude_when_quiet(asked)
+    assert loaded == [6]
+
+    asked = Asked("asks", "still answering", "quits")
+    helper._load_claude_when_quiet(asked)
+    assert loaded == [6]
+
+
 class SlowCheck:
     """Plays Claude's sign-in check, answering only once released."""
 
@@ -801,51 +885,6 @@ def test_an_ask_is_answered_while_the_status_is_still_checking_claude(
     assert (answered["id"], answered["ok"]) == ("ask", True)
     assert status["id"] == "status"
     assert not thread.is_alive()
-
-
-@pytest.fixture
-def pdf_reader_log() -> Iterator[logging.Logger]:
-    log = logging.getLogger("pypdf")
-    original = log.level
-    log.setLevel(logging.WARNING)
-    yield log
-    log.setLevel(original)
-
-
-def test_a_status_that_ends_after_an_ask_leaves_the_pdf_readers_log_level_as_it_was(
-    course: tuple[Path, Path], tmp_path: Path, pdf_reader_log: logging.Logger
-):
-    """#418: the status runs beside asks, and every other operation quiets the PDF reader's shared
-    log level and restores it after. A status that did so too, ending after an ask that began
-    before it, would put back the quieted level and silence the PDF reader for good."""
-    pdf, _ = course
-    library = tmp_path / "busy.sqlite3"
-    assert terminal(library, "add-class", "Hydrology")[0] == 0
-    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
-    waiting, check = Waiting(), SlowCheck()
-    replies: queue.Queue[Reply] = queue.Queue()
-    helper = Helper(
-        cli._place(str(library)),
-        lambda: waiting,
-        lambda text: replies.put(json.loads(text)),
-        claude_state=check,
-    )
-    lines, thread = serving(helper)
-
-    asking = {"id": "ask", "op": "ask", **HYDROLOGY, "question": "What is base flow?"}
-    lines.put(json.dumps(asking).encode())
-    assert waiting.asked.wait(WAIT)
-    lines.put(json.dumps({"id": "status", "op": "status"}).encode())
-    assert check.checking.wait(WAIT)
-    waiting.release.set()
-    answered = next_reply(replies)
-    check.release.set()
-    status = next_reply(replies)
-    lines.put(None)
-    thread.join(WAIT)
-
-    assert [answered["id"], status["id"]] == ["ask", "status"]
-    assert pdf_reader_log.level == logging.WARNING
 
 
 def test_a_request_for_no_such_operation_gets_the_unfinished_reply_and_the_next_is_answered(
@@ -1047,8 +1086,55 @@ def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(
     assert code == 1
     assert stopped["ok"] is False
     assert stopped["error"] == err.strip()
-    assert str(stopped["error"]).startswith(f"This tutor runs from the git worktree {fake_sandbox}")
+    assert str(stopped["error"]).startswith(
+        f"This copy of Fathom runs from the git worktree {fake_sandbox}"
+    )
     assert result(request("conversations", **HYDROLOGY))["conversations"] == []
+
+
+def test_a_library_whose_disk_is_missing_says_to_connect_it_before_anything_else(tmp_path: Path):
+    library = tmp_path / "not connected" / "lib.sqlite3"
+    request = in_process(cli._place(str(library)), StandInGeneration)
+    missing = "because its folder is missing. If it is on another disk, connect the disk, then "
+
+    assert request("list")["error"] == (
+        f"There is no library at {library}, {missing}quit Fathom and open it again."
+    )
+    assert request("add-class", name="Hydrology")["error"] == (
+        f"Could not open {library}, {missing}try again."
+    )
+    library.parent.mkdir()
+    assert request("list")["error"] == (
+        f"There is no library at {library}. Make a class to start a new one."
+    )
+
+
+@pytest.mark.parametrize("locked", ["the file", "its folder"])
+def test_a_library_fathom_may_not_read_says_to_give_permission(tmp_path: Path, locked: str):
+    if os.geteuid() == 0:
+        pytest.skip("root can read a locked file")
+    library = tmp_path / "study" / "lib.sqlite3"
+    library.parent.mkdir()
+    with Library(library) as opened:
+        opened.create_class("Hydrology")
+    target = library if locked == "the file" else library.parent
+    request = in_process(cli._place(str(library)), StandInGeneration)
+
+    target.chmod(0)
+    try:
+        listed, made = request("list"), request("add-class", name="Geology")
+        shown = result(request("library-file"))
+    finally:
+        target.chmod(0o700)
+
+    wanted = (
+        f"Fathom does not have permission to open {target}. Allow it in Finder (File > Get Info, "
+        "Sharing & Permissions) or in System Settings (Privacy & Security, Files & Folders), "
+        "then quit Fathom and open it again."
+    )
+    assert (listed["error"], made["error"]) == (wanted, wanted)
+    assert locked == "the file" or shown["missing"] == wanted
+    assert [each["name"] for each in result(request("list"))["classes"]] == ["Hydrology"]
 
 
 def test_from_a_sandbox_the_helper_does_not_open_the_library_in_the_owners_home(
@@ -1090,8 +1176,8 @@ def test_closing_the_helpers_input_ends_it_cleanly_and_leaves_the_library_sound(
 def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_its_last_page(
     start, tmp_path: Path
 ):
-    """The app ends the helper a few seconds after it says quit. Reading a PDF keeps Python busy,
-    and one delete beside it could take all of that time."""
+    """The app ends the helper a few seconds after it says quit. Work that keeps Python busy could
+    otherwise make one delete beside it take all of that time."""
     names = [f"Class {number}" for number in range(8)]
     pages = 500
     book = canvas.Canvas(str(tmp_path / "book.pdf"))
@@ -1869,3 +1955,27 @@ def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(star
 
     assert reply["ok"] is False
     assert reply["error"] == UNFINISHED
+
+
+def test_opening_the_app_loads_nothing_that_only_adding_or_asking_needs(library_path: Path):
+    with Library(library_path) as library:
+        library.create_class("Hydrology")
+    opened = """
+import io, sys
+from gct.library import cli, helper
+
+requests = io.BytesIO(b'{"id": 1, "op": "list"}')
+helper.main(
+    sys.argv[1:], generator=cli.selected_generator, requests=requests, replies=sys.stderr
+)
+heavy = {"PIL", "lxml", "numpy", "onnxruntime", "pptx", "pypdf", "pypdfium2", "tokenizers"}
+print(*sorted(heavy & sys.modules.keys()))
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", opened, "--library", str(library_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert '"name": "Hydrology"' in done.stderr
+    assert (done.returncode, done.stdout) == (0, "\n"), "these were loaded before they were needed"

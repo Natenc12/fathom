@@ -22,11 +22,11 @@ const fenceOpens = /^(\s*(?:(?:[-*]|\d{1,3}\.)[ \t]+)?)(`{3,})([^`]*)$/;
 const fence = /^\s*(`{3,})/;
 const fenceCloses = /^\s*`{3,}($|[\s[(.,;:)][^`]*$)/;
 const language = /^\s*[\w+#.-]+(?=\s*$|\s*\[\d)/;
-const word = /\p{L}{3,}(?![\p{L}\d(])/u;
+const word = /(?<!\p{L})\p{L}{3,}(?![\p{L}\d(])/u;
 const startsWithNumber = /^[^\p{L}]*\d/u;
 const endsWithColon = /:\**\s*(?:\[\d+\]\s*)*$/;
 const endsSentence = /(?:^|[.!?]["'”’)*]*)\s*(?:\[\d+\]\s*)*$/;
-const startsLikeATitle = /^\s*#*\s*(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
+const startsLikeATitle = /^\s*(?:#+\s*)?(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
 
 function indentOf(text: string): number {
 	return text.search(/\S|$/);
@@ -201,4 +201,53 @@ export function sourceRows(source: PageText): { rows: SourceRow[]; first: number
 		});
 	}
 	return { rows, first, last };
+}
+
+export function hasRightToLeft(text: string): boolean {
+	return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(text);
+}
+
+const wordOfLetters = /\p{L}[\p{L}\p{M}]+(?:['’"״׳][\p{L}\p{M}]+)*/gu;
+
+export type Direction = "ltr" | "rtl" | "auto";
+
+const isolated = /[\u2066-\u2068]([^\u2066-\u2069]*)\u2069/;
+const allIsolated = new RegExp(isolated, "g");
+
+export function direction(text: string): Direction {
+	if (!hasRightToLeft(text)) {
+		return "auto";
+	}
+	const own = text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "");
+	const words = own.match(wordOfLetters) ?? [];
+	const rightToLeft = words.filter((each) => hasRightToLeft(each.charAt(0))).length;
+	const first = /\p{L}/u.exec(own)?.[0];
+	if (first === undefined) {
+		return "auto";
+	}
+	return rightToLeft * 2 === words.length ? (hasRightToLeft(first) ? "rtl" : "ltr") : rightToLeft * 2 > words.length ? "rtl" : "ltr";
+}
+
+const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };
+
+export function apart(name: string): string {
+	return hasRightToLeft(name) ? `${marks[direction(name)]}${name}\u2069` : name;
+}
+
+export function unmarked(text: string): string {
+	return text.replace(/[\u2066-\u2069]/g, "");
+}
+
+export function inPieces(text: string): (string | { name: string; dir: Direction })[] {
+	if (!isolated.test(text)) {
+		return [text];
+	}
+	const starts: Readonly<Record<string, Direction>> = { "\u2066": "ltr", "\u2067": "rtl" };
+	const pieces: (string | { name: string; dir: Direction })[] = [];
+	let from = 0;
+	for (const found of text.matchAll(allIsolated)) {
+		pieces.push(text.slice(from, found.index), { name: found[1] ?? "", dir: starts[found[0].charAt(0)] ?? "auto" });
+		from = found.index + found[0].length;
+	}
+	return [...pieces, text.slice(from)].filter((piece) => piece !== "");
 }

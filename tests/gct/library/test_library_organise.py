@@ -7,6 +7,7 @@ Everything is generated here; no model is called.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from gct.library.store import (
     Document,
     Exchange,
     SavedCitation,
+    SavedFile,
 )
 
 NOTES = ["Hydrology studies water.", "Base flow is fed by groundwater.", "Clay slows recharge."]
@@ -500,9 +502,9 @@ def test_deleting_an_unknown_conversation_or_class_is_refused_in_the_stores_word
 ):
     hydrology = library.create_class("Hydrology")
 
-    with pytest.raises(UnknownConversationError, match="There is no conversation 4 in this class"):
+    with pytest.raises(UnknownConversationError, match="That chat is no longer in this class"):
         library.delete_conversation(hydrology.id, 4)
-    with pytest.raises(UnknownClassError, match="That class is not in this library"):
+    with pytest.raises(UnknownClassError, match="That class is no longer in your library"):
         library.delete_conversation("no-such-class", 1)
 
 
@@ -528,6 +530,58 @@ def test_moving_a_conversation_numbers_it_after_the_targets_and_keeps_its_messag
     ]
     assert [c.number for c in library.list_conversations(hydrology.id)] == [2]
     assert library.check() == []
+
+
+def test_a_new_chat_never_gets_the_number_of_one_that_was_deleted_or_moved_away(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Rivers?"), conversation=None)
+
+    library.delete_conversation(hydrology.id, 2)
+    with Library(library_path) as reopened:
+        assert reopened.save_exchange(hydrology.id, _asked("Lakes?"), conversation=None) == 3
+        assert reopened.move_conversation(hydrology.id, 3, geology.id) == 1
+        assert reopened.save_exchange(hydrology.id, _asked("Snow?"), conversation=None) == 4
+        with pytest.raises(UnknownConversationError):
+            reopened.delete_conversation(hydrology.id, 3)
+        assert reopened.move_conversation(geology.id, 1, hydrology.id, want=3) == 3
+        assert reopened.move_conversation(hydrology.id, 1, geology.id) == 2
+
+
+def test_a_deleted_chats_number_stays_taken_when_the_delete_has_to_be_done_again(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Rivers?"), conversation=None)
+    connection = library._connection
+    refused: list[str] = []
+
+    class NoRoomToClear:
+        in_transaction = property(lambda self: connection.in_transaction)
+
+        def execute(self, sql: str, *values: object):
+            clearing = connection.execute("PRAGMA secure_delete").fetchone() == (1,)
+            if sql == "COMMIT" and clearing:
+                refused.append(sql)
+                full = sqlite3.OperationalError("database or disk is full")
+                full.sqlite_errorcode = sqlite3.SQLITE_FULL
+                raise full
+            return connection.execute(sql, *values)
+
+    library._connection = NoRoomToClear()  # type: ignore[assignment]
+    try:
+        library.delete_conversation(hydrology.id, 2)
+    finally:
+        library._connection = connection
+
+    assert refused == ["COMMIT"]
+    assert [each.number for each in library.list_conversations(hydrology.id)] == [1]
+    assert library.save_exchange(hydrology.id, _asked("Lakes?"), conversation=None) == 3
+    assert library.save_exchange(hydrology.id, _asked("Snow?"), conversation=None) == 4
 
 
 def test_a_move_to_the_same_class_or_between_unknown_classes_changes_nothing(library: Library):
@@ -666,3 +720,113 @@ def test_pages_only_an_unchecked_answer_cited_are_not_counted_as_cited(library: 
         ("lecture-01.pdf", 1),
         ("lecture-01.pdf", 3),
     ]
+
+
+def _cites(library: Library, document: Document, *pages: int) -> Exchange:
+    passages = library.page_passages(document.class_id)[document.id]
+    return replace(
+        _asked("Water?"),
+        citations=tuple(
+            SavedCitation(f"S{n}", document.filename, page, passages[page])
+            for n, page in enumerate(pages, start=1)
+        ),
+        picked=(SavedFile(document.id, document.filename),),
+    )
+
+
+def _names(library: Library, class_id: str) -> list[tuple[list[str], list[str]]]:
+    return [
+        ([each.file for each in saved.citations], [each.filename for each in saved.picked])
+        for saved in library.conversation(class_id, 1)
+    ]
+
+
+def _credited(library: Library, class_id: str) -> set[tuple[str, int]]:
+    files = library.list_documents(class_id)
+    names = {each.id: each.filename for each in files}
+    marked = {
+        (names[document_id], page)
+        for document_id, page, _ in library.cited_document_pages(class_id, files)
+    }
+    assert marked == library.pages_cited_once(class_id)
+    assert len(marked) == library.cited_page_counts(library.document_covers())[class_id]
+    return marked
+
+
+def test_a_deleted_files_answers_keep_its_last_name_and_credit_no_file_with_its_first_name(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    used = _save(library, hydrology.id, "week1.pdf", NOTES)
+    library.save_exchange(hydrology.id, _cites(library, used, 1, 2), conversation=None)
+    library.rename_document(hydrology.id, used.id, "Chapter one")
+    _save(library, hydrology.id, "week1.pdf", NOTES[::-1])
+    original = library.original(used.id)
+    assert _credited(library, hydrology.id) == {("Chapter one.pdf", 1), ("Chapter one.pdf", 2)}
+
+    library.delete_document(hydrology.id, used.id)
+
+    assert _names(library, hydrology.id) == [(["Chapter one.pdf"] * 2, ["Chapter one.pdf"])]
+    assert _credited(library, hydrology.id) == set()
+
+    units = [ParsedUnit(text, "Lecture 1.pdf", page) for page, text in enumerate(NOTES, start=1)]
+    again = library.save_document(hydrology.id, "Lecture 1.pdf", original, len(NOTES), units)
+    assert _names(library, hydrology.id) == [(["Lecture 1.pdf"] * 2, ["Chapter one.pdf"])]
+    assert again.document.id != used.id
+    assert _credited(library, hydrology.id) == {("Lecture 1.pdf", 1), ("Lecture 1.pdf", 2)}
+
+
+def test_a_file_renamed_back_and_two_files_that_swapped_names_keep_their_own_answers(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    one = _save(library, hydrology.id, "one.pdf", NOTES)
+    two = _save(library, hydrology.id, "two.pdf", NOTES[::-1])
+    library.save_exchange(hydrology.id, _cites(library, one, 1), conversation=None)
+    library.save_exchange(hydrology.id, _cites(library, two, 2), conversation=1)
+    for document, name in ((one, "x"), (two, "one"), (one, "two"), (one, "y"), (one, "two")):
+        library.rename_document(hydrology.id, document.id, name)
+    swapped = [(["two.pdf"], ["two.pdf"]), (["one.pdf"], ["one.pdf"])]
+    assert _names(library, hydrology.id) == swapped
+
+    library.delete_document(hydrology.id, one.id)
+
+    assert _names(library, hydrology.id) == swapped
+    assert _credited(library, hydrology.id) == {("one.pdf", 2)}
+
+
+@pytest.mark.parametrize("whole_class", [False, True])
+def test_a_moved_chat_keeps_the_last_name_of_a_file_deleted_from_its_first_class(
+    library: Library, whole_class: bool
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    used = _save(library, hydrology.id, "week1.pdf", NOTES)
+    _save(library, geology.id, "week1.pdf", NOTES[::-1])
+    library.save_exchange(hydrology.id, _cites(library, used, 1), conversation=None)
+    library.move_conversation(hydrology.id, 1, geology.id)
+    library.rename_document(hydrology.id, used.id, "Chapter one")
+
+    if whole_class:
+        library.delete_class(hydrology.id)
+    else:
+        library.delete_document(hydrology.id, used.id)
+
+    assert _names(library, geology.id) == [(["Chapter one.pdf"], ["Chapter one.pdf"])]
+    assert _credited(library, geology.id) == set()
+
+
+def test_a_delete_that_fails_leaves_the_names_saved_with_answers_alone(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    used = _save(library, hydrology.id, "week1.pdf", NOTES)
+    library.save_exchange(hydrology.id, _cites(library, used, 1), conversation=None)
+    library.rename_document(hydrology.id, used.id, "Chapter one")
+
+    with pytest.raises(UnknownDocumentError):
+        library.delete_document(geology.id, used.id)
+
+    assert _rows(library_path, "SELECT file FROM citations") == [("week1.pdf",)]
+    assert _names(library, hydrology.id) == [(["Chapter one.pdf"], ["Chapter one.pdf"])]
