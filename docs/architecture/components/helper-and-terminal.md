@@ -32,18 +32,21 @@ Two front doors to the same library code.
   import or a pack. Any other change goes ahead, so tidying up one class while Claude answers in another
   holds nothing up. Changes keep the order they were sent in, so one that waits also holds up those
   sent after it. A review overview that is still waiting its turn there holds no change up.
-- A file that is still being added is left out of answers and new review questions until it is
+- A file that is still being added is left out of answers, new review questions and what Review counts until it is
   completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.
   (`src/gct/library/adding.py`)
 - While files are being added to the class, "not found" is never saved, because the answer may be in a
-  file that is not in yet: the student is told to ask again once they are in. Any other answer carries a
+  file that is not in yet: the student is told to ask again once they are in, and the reply carries
+  `"error_kind": "not-found-yet"`. Any other answer carries a
   notice that it may not use all the files, and what it says the files do not cover is saved with
   the words that some files were still being added. A picked file that is still being added isn't listed with
-  the saved answer. From the moment an import is sent, its class counts as having files being added.
+  the saved answer. From the moment an import is sent, its class counts as having files being added. The window
+  sends one lot at a time, so files of the class that still wait for their turn are told with the question
+  (`files_waiting`), and count the same.
 - Saving a very large file can keep the library locked for a while, so whatever is asked for
-  while files are being added waits up to a minute for it. At other times only what asks Claude does,
-  and everything else waits five seconds.
+  while files are being added waits up to a minute for it. At other times what asks Claude, the review
+  overview and the drawing of the pages that are left still wait that long, and everything else waits five seconds.
 - Requests that only look something up, such as a chat, a source, the list of files or the pages for Search, have a
   second worker, so they are answered while an import or an answer is still running. A lookup sent
   after a change, such as a new class or a rename, waits for it. Each lookup also keeps its place in
@@ -95,7 +98,8 @@ Two front doors to the same library code.
   name is refused: the window gets the general "not finished" words, and the helper's error output
   lists the names in that table.
 - **The status says whether Claude is signed in.** Its reply holds `search_problem` and `claude`:
-  `null` when Claude is not the chosen model, or `{"state": "ready", "email", "plan"}`,
+  `null` when Claude is not the chosen model, or `{"state": "ready", "email", "plan"}`
+  (with `address` when questions go through another address),
   `{"state": "signed-out"}` or `{"state": "unknown"}` from the check on the
   [Claude link](claude-link.md) page. The window checks at start and whenever it regains focus.
   The helper reads the search model once and keeps the answer, because reading it hashes about
@@ -105,7 +109,7 @@ Two front doors to the same library code.
 - **A question can be stopped, and so can a check of an answer and Review's work.** `stop-ask` names
   the request to end: an ask, a guide step, a check of an answer, a review question being written or
   one being added to Review. One that has not
-  begun, because a change before it is still waiting its turn, is answered as stopped at once and never begins. One that is
+  begun, because a change before it is still waiting its turn or an answer is being written, is answered as stopped at once and never begins. One that is
   running has its request to Claude ended, and nothing asks Claude again for it, neither a second
   try nor a retry. Its own reply then comes back with `"error_kind": "stopped"`, and nothing is
   saved. If the answer was finished before the stop took hold, it is saved and sent as usual.
