@@ -21,6 +21,7 @@ from typing import TypedDict
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import FileSnapshot, FormUnit, ParsedUnit, ParseError, Read
 from gct.ingest.pdf_text import may_hold_one
+from gct.ingest.right_to_left import reads_from_the_right
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
@@ -30,6 +31,11 @@ MARK_SECONDS = 5.0
 MARK_PAGE_SECONDS = 0.05
 MOST_MARK_SECONDS = 60.0
 MARK_STUCK_TIMES = 4
+TURN_PAGE_SECONDS = 2.0
+TURN_SECONDS = 60.0
+TURN_SECONDS_A_PAGE = 0.25
+MOST_TURN_SECONDS = 600.0
+MOST_TURNS_LOST = 3
 MOST_MEMORY = 3 * 1024**3
 MOST_MARK_MEMORY = 512 * 1024**2
 MOST_KEPT_MEMORY = 512 * 1024**2
@@ -59,6 +65,18 @@ class _AskedToRead(TypedDict):
 class _AskedToMark(TypedDict):
     mark: list[int]
     typed: list[tuple[int, ...]]
+
+
+class _AskedToTurn(TypedDict):
+    turn: list[int]
+    forms: list[tuple[int, str]]
+
+
+class _Turned(TypedDict, total=False):
+    turning: int
+    turned: int
+    printed: str
+    typed: list[int]
 
 
 class _Marked(TypedDict, total=False):
@@ -168,11 +186,14 @@ class _Apart:
 
     def _wait(self, replies: int, stop: Callable[[], None]) -> None:
         while not select.select([replies], [], [], LOOK_SECONDS)[0]:
-            try:
-                stop()
-            except BaseException as exc:
-                self.stop()
-                raise Interrupted from exc
+            self._look(stop)
+
+    def _look(self, stop: Callable[[], None]) -> None:
+        try:
+            stop()
+        except BaseException as exc:
+            self.stop()
+            raise Interrupted from exc
 
     def _start(self) -> subprocess.Popen[bytes]:
         try:
@@ -201,6 +222,7 @@ class Reader(_Apart):
     ) -> list[ParsedUnit]:
         units, _ = self._ask(snapshot, None, False, read, stop)
         if Path(snapshot.name).suffix.lower() == ".pdf":
+            units = self._with_right_to_left(snapshot, units, stop)
             return self._with_raised_numbers(snapshot, units, stop)
         return units
 
@@ -213,6 +235,53 @@ class Reader(_Apart):
         covering: bool = False,
     ) -> int:
         return self._ask(snapshot, sorted(pages), covering, None, stop)[1]
+
+    def _with_right_to_left(
+        self, snapshot: FileSnapshot, units: list[ParsedUnit], stop: Callable[[], None] | None
+    ) -> list[ParsedUnit]:
+        waiting = {
+            each.page_or_slide: each
+            for each in units
+            if reads_from_the_right(each.printed if isinstance(each, FormUnit) else each.text)
+        }
+        turned: dict[int, ParsedUnit] = {}
+        lost = 0
+        ends_at = time.monotonic() + seconds_to_turn(len(waiting))
+        with self._alone:
+            while waiting and lost < MOST_TURNS_LOST and time.monotonic() < ends_at:
+                reused, begun, finished = self._process is not None, 0, False
+                try:
+                    for text, data in self._replies(*_to_turn(snapshot, waiting), stop):
+                        told: _Turned = json.loads(text)
+                        if "turning" in told:
+                            begun = told["turning"]
+                        elif "turned" in told:
+                            unit = replace(waiting.pop(begun), text=data.decode())
+                            if isinstance(unit, FormUnit):
+                                typed = tuple(told["typed"])
+                                unit = replace(unit, printed=told["printed"], typed_lines=typed)
+                            turned[begun] = unit
+                        else:
+                            finished = True
+                            waiting.clear()
+                            break
+                        if stop is not None:
+                            self._look(stop)
+                        if time.monotonic() > ends_at:
+                            break
+                except _Ended, NotStartedError, ValueError, KeyError:
+                    if begun:
+                        waiting.pop(begun, None)
+                        lost += 1
+                    elif not reused:
+                        break
+                except Interrupted as interrupted:
+                    assert interrupted.__cause__ is not None
+                    raise interrupted.__cause__ from None
+                finally:
+                    if not finished:
+                        self.stop()
+        return [turned.get(each.page_or_slide, each) for each in units]
 
     def _with_raised_numbers(
         self, snapshot: FileSnapshot, units: list[ParsedUnit], stop: Callable[[], None] | None
@@ -305,6 +374,16 @@ class Reader(_Apart):
                     if not finished:
                         self.stop()
             raise ReadingStoppedError("Reading this file was stopped.")
+
+
+def seconds_to_turn(pages: int) -> float:
+    return min(TURN_SECONDS + TURN_SECONDS_A_PAGE * pages, MOST_TURN_SECONDS)
+
+
+def _to_turn(snapshot: FileSnapshot, units: Mapping[int, ParsedUnit]) -> tuple[_AskedToTurn, bytes]:
+    texts = json.dumps([each.text for each in units.values()]).encode()
+    forms = [(number, each.printed) for number, each in units.items() if isinstance(each, FormUnit)]
+    return {"turn": [len(texts), *units], "forms": forms}, texts + snapshot.data
 
 
 def _theirs(told: _Read) -> Exception:
@@ -462,6 +541,41 @@ def _mark(replies: int, asked: _AskedToMark, data: bytes) -> None:
     _send(replies, {})
 
 
+def _turn(replies: int, asked: _AskedToTurn, data: bytes) -> None:
+    from gct.ingest.parse import with_right_to_left
+
+    size, *numbers = asked["turn"]
+    forms = dict(asked["forms"])
+    snapshot = FileSnapshot("", data[size:])
+    turned = threading.Event()
+    limit = _memory_now() + MOST_MARK_MEMORY
+    threading.Thread(target=_keep_marking_within, args=(limit, turned), daemon=True).start()
+
+    def each_page() -> Iterator[ParsedUnit]:
+        for number, text in zip(numbers, json.loads(data[:size]), strict=True):
+            _allow(TURN_PAGE_SECONDS, MARK_STUCK_TIMES * TURN_PAGE_SECONDS)
+            _send(replies, {"turning": number})
+            printed = forms.get(number)
+            unit = ParsedUnit(text, "", number)
+            yield unit if printed is None else FormUnit(text, "", number, printed)
+
+    _allow(MARK_SECONDS, MARK_STUCK_TIMES * MARK_SECONDS)
+    try:
+        for unit in with_right_to_left(snapshot, each_page()):
+            note: _Turned = {"turned": unit.page_or_slide}
+            if isinstance(unit, FormUnit):
+                note["printed"] = unit.printed[:_MOST_PRINTED]
+                note["typed"] = list(unit.typed_lines)
+            _send(replies, note, unit.text.encode())
+    except _Ended, MemoryError, BrokenPipeError:
+        raise
+    except Exception:
+        pass
+    turned.set()
+    _allow(0)
+    _send(replies, {})
+
+
 def _allow(seconds: float, stuck_seconds: float = 0) -> None:
     signal.setitimer(signal.ITIMER_PROF, seconds)
     signal.setitimer(signal.ITIMER_REAL, stuck_seconds)
@@ -512,6 +626,9 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
     _allow(0)
 
 
+_STEPS: dict[str, Callable] = {"read": _read_file, "turn": _turn, "mark": _mark}
+
+
 def main() -> None:
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:
@@ -543,8 +660,8 @@ def main() -> None:
 
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
         text, data = _receive(requests, sys.maxsize)
-        if "read" in json.loads(text) or "mark" in json.loads(text):
-            step = _read_file if "read" in json.loads(text) else _mark
+        step = next((each for name, each in _STEPS.items() if name in json.loads(text)), None)
+        if step is not None:
             step(replies, json.loads(text), data)
             del data
             if _memory_now() > MOST_KEPT_MEMORY:

@@ -6,13 +6,13 @@ import io
 import os
 import re
 import unicodedata
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
-from functools import cache
-from itertools import pairwise
+from functools import cache, partial
+from itertools import groupby, pairwise
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -28,6 +28,7 @@ from pptx.oxml import parse_xml
 from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.picture import Picture
 
+from gct.ingest.drawing_order import holds_right_to_left, in_drawing_order
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import (
     MOST_BOXES_PLACED,
@@ -39,6 +40,7 @@ from gct.ingest.parse import (
     place_after,
     slide_shapes,
 )
+from gct.ingest.right_to_left import Letters, Reading, in_reading_order, reads_from_the_right
 from gct.ingest.scripts import Piece, joined
 
 PICTURE_WIDTH = 1000
@@ -88,6 +90,8 @@ _GEOMETRIES = {
     MSO_SHAPE.DIAMOND: "diamond",
     MSO_SHAPE.FLOWCHART_DECISION: "diamond",
 }
+_JUSTIFIED = ("just", "justLow", "dist", "thaiDist")
+_TITLES = (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
 _ALIGNMENTS = {"ctr": PP_ALIGN.CENTER, "r": PP_ALIGN.RIGHT, "l": PP_ALIGN.LEFT}
 _ROUNDING = 0.17
 _LEVEL_INDENT = 1.6
@@ -96,7 +100,11 @@ _BULLET_GAP = 0.9
 _SCRIPT_SIZE = 0.65
 _RAISED_BY = 0.33
 _LOWERED_BY = 0.14
+_FORM_SIZE = 24
+_IN_NO_FONT = "\U0010ffff"
 _LINE_GAP_MAX_FRACTION = 0.5
+_MOST_WORDS_MISSED = 0.3
+_SAME_LETTERS = {"ی": "ي", "ى": "ي", "ھ": "ه", "ہ": "ه", "ک": "ك"}
 _COLUMN_GAP_HEIGHTS = 3.0
 _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
 
@@ -432,6 +440,17 @@ def _runs(text_page: pdfium.PdfTextPage, indexes: Sequence[int]) -> list[Words]:
     return runs
 
 
+def _runs_from_the_right(reading: Reading) -> list[Words]:
+    found: list[Words] = []
+    compared = 0
+    start = 0
+    for run in reading.runs:
+        own = "".join(letter for letter, at in reading.letters[start : run.end] if at >= 0)
+        compared, start = compared + len(_letters(own)), run.end
+        found.append(Words(max(0, compared - 1), -run.right, -run.left, run.y))
+    return found
+
+
 @dataclass(frozen=True)
 class _Placed:
     typed: str
@@ -444,13 +463,18 @@ def _in_reading_order(
     text_page: pdfium.PdfTextPage,
     indexes: Sequence[int],
     boxes: Sequence[_FormBox],
+    reading: Reading | None,
 ) -> list[_Placed]:
     whole = [_Placed(each.typed, each.box, len(indexes)) for each in boxes]
     if page.get_rotation() or len(boxes) > MOST_BOXES_PLACED:
         return whole
-    runs = _runs(text_page, indexes)
-    numbered = [replace(each, at=number) for number, each in enumerate(runs)]
     edges = [each.edges for each in boxes]
+    if reading is None:
+        runs = _runs(text_page, indexes)
+    else:
+        runs = _runs_from_the_right(reading)
+        edges = [(-right, bottom, -left, top) for left, bottom, right, top in edges]
+    numbered = [replace(each, at=number) for number, each in enumerate(runs)]
     for number, box in enumerate(edges):
         after = place_after(box, edges, numbered)
         if after < len(runs):
@@ -537,29 +561,112 @@ def _place_on_page(
         return {}
     text_page = page.get_textpage()
     try:
-        text = _page_characters(text_page)
-        letters = _comparable_characters(text)
-        flat = "".join(letter for letter, _ in letters)
-        indexes = [index for _, index in letters]
-        filled = _in_reading_order(page, text_page, indexes, _form_boxes(page, form, width, height))
+        characters = _page_characters(text_page)
+        drawn = [(character, at) for at, character in enumerate(characters)]
+        reading = None
+        if reads_from_the_right("".join(characters)):
+            told = "\n".join(passage.text for passage in passages)
+            reading = in_reading_order(text_page, told)
         placed: dict[int, list[Box]] = {}
-        for passage in passages:
-            wanted = _letters(passage.text)
-            typed: list[Box] = []
-            near = passage.ordinal / max(1, max(each.ordinal for each in passages) + 1)
-            if filled and wanted not in flat:
-                span, typed = _with_typed(passage.text, flat, filled, near)
-            else:
-                span = _find_span(flat, wanted, near)
-            boxes = typed
-            if span is not None:
-                first, last = indexes[span[0]], indexes[span[1]]
-                boxes = _boxes(page, text_page, text, (first, last), width, height) + typed
-            if boxes:
-                placed[passage.id] = boxes
+        if reading is not None:
+            placed = _place_in(
+                page, text_page, reading.letters, reading, width, height, passages, form
+            )
+        left = [passage for passage in passages if passage.id not in placed]
+        if left:
+            placed |= _place_in(page, text_page, drawn, None, width, height, left, form)
+        if reading is not None:
+            words = _words_of([letter for letter, _ in reading.letters])
+            for passage in passages:
+                near = passage.ordinal / max(1, max(each.ordinal for each in passages) + 1)
+                span = None if passage.id in placed else _span_of_words(words, passage.text, near)
+                if span is not None:
+                    cited = reading.letters[slice(*span)]
+                    indexes = [at for letter, at in cited if at >= 0 and not letter.isspace()]
+                    placed[passage.id] = _boxes(page, text_page, indexes, width, height, True)
         return placed
     finally:
         text_page.close()
+
+
+def _words_of(letters: Sequence[str]) -> list[tuple[str, int, int]]:
+    words: list[tuple[str, int, int]] = []
+    start = 0
+    for kind, group in groupby(letters, key=_part_of_a_word):
+        run = list(group)
+        end = start + len(run)
+        plain = "".join(
+            _SAME_LETTERS.get(letter, letter)
+            for letter, _ in _comparable_characters(run)
+            if kind and unicodedata.category(letter)[0] in "LN" and letter != "\u0640"
+        )
+        if plain:
+            words.append((min(plain, plain[::-1]), start, end))
+        start = end
+    return words
+
+
+def _part_of_a_word(letter: str) -> str:
+    kind = unicodedata.category(letter[0])[0]
+    return {"L": "letter", "M": "letter", "N": "number"}.get(kind, "")
+
+
+def _span_of_words(
+    words: Sequence[tuple[str, int, int]], text: str, near: float
+) -> tuple[int, int] | None:
+    wanted = Counter(word for word, *_ in _words_of(text))
+    size = wanted.total()
+    best = _MOST_WORDS_MISSED * size, 0.0
+    best_end = 0
+    missing, found = wanted.copy(), 0
+    for end, (word, *_) in enumerate(words, 1):
+        found += missing[word] > 0
+        missing[word] -= 1
+        if end > size:
+            gone = words[end - size - 1][0]
+            missing[gone] += 1
+            found -= missing[gone] > 0
+        if size - found <= best[0]:
+            this = size - found, abs(end - size - near * len(words))
+            if not best_end or this < best:
+                best, best_end = this, end
+    inside = [each for each in words[max(0, best_end - size) : best_end] if each[0] in wanted]
+    return (inside[0][1], inside[-1][2]) if inside else None
+
+
+def _place_in(
+    page: pdfium.PdfPage,
+    text_page: pdfium.PdfTextPage,
+    read: Letters,
+    reading: Reading | None,
+    width: int,
+    height: int,
+    passages: Sequence[WantedPassage],
+    form: pdfium.PdfFormEnv | None,
+) -> dict[int, list[Box]]:
+    letters = _comparable_characters([letter for letter, _ in read])
+    flat = "".join(letter for letter, _ in letters)
+    places = [place for _, place in letters]
+    boxes_on_page = _form_boxes(page, form, width, height)
+    filled = _in_reading_order(page, text_page, places, boxes_on_page, reading)
+    placed: dict[int, list[Box]] = {}
+    for passage in passages:
+        wanted = _letters(passage.text)
+        typed: list[Box] = []
+        near = passage.ordinal / max(1, max(each.ordinal for each in passages) + 1)
+        if filled and wanted not in flat:
+            span, typed = _with_typed(passage.text, flat, filled, near)
+        else:
+            span = _find_span(flat, wanted, near)
+        boxes = typed
+        if span is not None:
+            cited = read[places[span[0]] : places[span[1]] + 1]
+            indexes = [at for letter, at in cited if at >= 0 and not letter.isspace()]
+            is_mirrored = reading is not None
+            boxes = _boxes(page, text_page, indexes, width, height, is_mirrored) + typed
+        if boxes:
+            placed[passage.id] = boxes
+    return placed
 
 
 def _to_device(
@@ -576,29 +683,32 @@ def _to_device(
 def _boxes(
     page: pdfium.PdfPage,
     text_page: pdfium.PdfTextPage,
-    text: Sequence[str],
-    span: tuple[int, int],
+    indexes: Iterable[int],
     width: int,
     height: int,
+    from_the_right: bool,
 ) -> list[Box]:
-    lines: list[list[float]] = []
-    for index in range(span[0], span[1] + 1):
-        if text[index].isspace():
-            continue
+    drawn: list[Sequence[float]] = []
+    for index in indexes:
         left, bottom, right, top = text_page.get_charbox(index)
         if right <= left or top <= bottom:
             continue
         x_a, y_a = _to_device(page, width, height, left, top)
         x_b, y_b = _to_device(page, width, height, right, bottom)
-        x0, x1 = sorted((x_a, x_b))
-        y0, y1 = sorted((y_a, y_b))
-        if lines and _same_line(lines[-1], x0, y0, x1, y1):
+        drawn.append((min(x_a, x_b), min(y_a, y_b), max(x_a, x_b), max(y_a, y_b)))
+    lines = _in_lines(drawn, from_the_right)
+    return _clamped(_in_lines(lines, True) if from_the_right else lines, width, height)
+
+
+def _in_lines(drawn: Iterable[Sequence[float]], from_the_right: bool) -> list[Sequence[float]]:
+    lines: list[Sequence[float]] = []
+    for x0, y0, x1, y1 in drawn:
+        if lines and _same_line(lines[-1], x0, y0, x1, y1, from_the_right):
             line = lines[-1]
-            line[0], line[1] = min(line[0], x0), min(line[1], y0)
-            line[2], line[3] = max(line[2], x1), max(line[3], y1)
+            lines[-1] = (min(line[0], x0), min(line[1], y0), max(line[2], x1), max(line[3], y1))
         else:
-            lines.append([x0, y0, x1, y1])
-    return _clamped(lines, width, height)
+            lines.append((x0, y0, x1, y1))
+    return lines
 
 
 def _clamped(lines: Iterable[Sequence[float]], width: int, height: int) -> list[Box]:
@@ -614,12 +724,15 @@ def _clamped(lines: Iterable[Sequence[float]], width: int, height: int) -> list[
     return [box for box in clamped if box.x1 > box.x0 and box.y1 > box.y0]
 
 
-def _same_line(line: Sequence[float], x0: float, y0: float, x1: float, y1: float) -> bool:
+def _same_line(
+    line: Sequence[float], x0: float, y0: float, x1: float, y1: float, from_the_right: bool
+) -> bool:
     overlap = min(line[3], y1) - max(line[1], y0)
     shorter = min(line[3] - line[1], y1 - y0)
     if shorter <= 0 or overlap < _LINE_GAP_MAX_FRACTION * shorter:
         return False
-    return x0 - line[2] <= _COLUMN_GAP_HEIGHTS * max(line[3] - line[1], y1 - y0)
+    gap = max(x0 - line[2], line[0] - x1) if from_the_right else x0 - line[2]
+    return gap <= _COLUMN_GAP_HEIGHTS * max(line[3] - line[1], y1 - y0)
 
 
 @cache
@@ -629,12 +742,15 @@ def _font_file(bold: bool) -> str | None:
 
 
 @cache
-def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _font(
+    size: int, bold: bool = False, in_order: bool = False
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     size = max(6, size)
     file = _font_file(bold) or _font_file(False)
     if file is not None:
         try:
-            return ImageFont.truetype(file, size)
+            engine = ImageFont.Layout.BASIC if in_order else None
+            return ImageFont.truetype(file, size, layout_engine=engine)
         except OSError:
             pass
     return ImageFont.load_default(size)
@@ -984,7 +1100,7 @@ def _paint_text(
     draw: ImageDraw.ImageDraw, shape, box: tuple[float, float, float, float], frame: _Frame
 ) -> None:
     placeholder = shape.placeholder_format.type if shape.is_placeholder else None
-    title = placeholder in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
+    title = placeholder in _TITLES
     drawn_shape = placeholder is None and shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE
     _paint_frame_text(
         draw,
@@ -1012,6 +1128,7 @@ class _Line:
     alignment: object
     indent: float
     bullet: str | None
+    from_the_right: bool
 
 
 def _paint_frame_text(
@@ -1054,7 +1171,7 @@ def _paint_frame_text(
     )
     for line in laid:
         font = _font(line.size, line.bold)
-        left = box[0] + inset + line.indent
+        left = box[0] + inset + (0 if line.from_the_right else line.indent)
         room = width - line.indent
         line_width = _width(line.pieces, line.size, line.bold)
         if line.alignment == PP_ALIGN.CENTER:
@@ -1064,7 +1181,8 @@ def _paint_frame_text(
         top = box[1] + inset + max(0.0, drop) + line.top
         for text, level in line.pieces:
             if level == 0:
-                draw.text((left, top), text, fill=line.colour, font=font)
+                own = _font_for(text, level, line.size, line.bold)
+                draw.text((left, top), text, fill=line.colour, font=own)
             else:
                 rise = _RAISED_BY if level > 0 else -_LOWERED_BY
                 baseline = top + font.getbbox("x")[1] - font.getbbox("x", anchor="ls")[1]
@@ -1072,27 +1190,54 @@ def _paint_frame_text(
                     (left, baseline - rise * line.size),
                     text,
                     fill=line.colour,
-                    font=_script_font(line.size, line.bold),
+                    font=_font_for(text, level, line.size, line.bold),
                     anchor="ls",
                 )
             left += _width([(text, level)], line.size, line.bold)
         if line.bullet is not None:
+            place = box[0] + inset + line.indent - line.size * _BULLET_GAP
+            if line.from_the_right:
+                place = left + line.size * _BULLET_GAP - font.getlength(line.bullet)
             draw.text(
-                (box[0] + inset + line.indent - line.size * _BULLET_GAP, top),
+                (place, top),
                 line.bullet,
                 fill=line.colour,
                 font=font,
             )
 
 
-def _alignment(paragraph, shape, level: int, centred: bool):
-    if paragraph.alignment is not None:
-        return paragraph.alignment
-    if shape is not None:
-        inherited = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@algn")
-        if inherited is not None:
-            return _ALIGNMENTS.get(inherited)
-    return PP_ALIGN.CENTER if centred else None
+def _deck_style(shape, level: int, attribute: str) -> str | None:
+    if shape is None:
+        return None
+    if not shape.is_placeholder:
+        deck = shape.part.package.presentation_part._element
+        found = deck.xpath(f"./p:defaultTextStyle/a:lvl{level + 1}pPr/@{attribute}")
+        return str(found[0]) if found else None
+    kind = "title" if shape.placeholder_format.type in _TITLES else "body"
+    return _inherited(
+        shape, f"/p:sldMaster/p:txStyles/p:{kind}Style/a:lvl{level + 1}pPr/@{attribute}"
+    )
+
+
+def _is_from_the_right(paragraph, shape, level: int) -> bool:
+    properties = paragraph._p.pPr
+    mark = properties.get("rtl") if properties is not None else None
+    if mark is None and shape is not None:
+        mark = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@rtl")
+    return (mark or _deck_style(shape, level, "rtl")) in ("1", "true")
+
+
+def _alignment(paragraph, shape, level: int, centred: bool, from_the_right: bool):
+    own = paragraph._p.pPr.get("algn") if paragraph._p.pPr is not None else None
+    if own is None and shape is not None:
+        own = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@algn")
+    if own is None and centred:
+        return PP_ALIGN.CENTER
+    if own is None and from_the_right:
+        own = _deck_style(shape, level, "algn")
+    if from_the_right and own in _JUSTIFIED:
+        return PP_ALIGN.RIGHT
+    return _ALIGNMENTS.get(own or "l")
 
 
 def _bullet(paragraph, shape, level: int, bulleted: bool) -> str | None:
@@ -1146,8 +1291,10 @@ def _layout(
             continue
         bullet = _bullet(paragraph, shape, level, bulleted)
         indent = level * size * _LEVEL_INDENT + (size * _BULLET_INDENT if bullet else 0.0)
-        alignment = _alignment(paragraph, shape, level, centred)
-        for number, wrapped in enumerate(_wrap(pieces, size, bold, width - indent)):
+        from_the_right = _is_from_the_right(paragraph, shape, level)
+        alignment = _alignment(paragraph, shape, level, centred, from_the_right)
+        wraps = _wrap(pieces, size, bold, width - indent, from_the_right)
+        for number, wrapped in enumerate(wraps):
             lines.append(
                 _Line(
                     wrapped,
@@ -1159,21 +1306,28 @@ def _layout(
                     alignment,
                     indent,
                     bullet if number == 0 else None,
+                    from_the_right,
                 )
             )
             top += line_height
     return lines
 
 
-def _script_font(size: int, bold: bool) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    return _font(round(size * _SCRIPT_SIZE), bold)
+@cache
+def _has_form(bold: bool, form: str) -> bool:
+    font = _font(_FORM_SIZE, bold, True)
+    drawn, missing = font.getmask(form), font.getmask(_IN_NO_FONT)
+    return drawn.size != missing.size or bytes(drawn) != bytes(missing)
+
+
+def _font_for(
+    text: str, level: int, size: int, bold: bool
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    return _font(round(size * _SCRIPT_SIZE) if level else size, bold, holds_right_to_left(text))
 
 
 def _width(pieces: Iterable[Piece], size: int, bold: bool) -> float:
-    return sum(
-        (_script_font(size, bold) if level else _font(size, bold)).getlength(text)
-        for text, level in pieces
-    )
+    return sum(_font_for(text, level, size, bold).getlength(text) for text, level in pieces)
 
 
 def _words(pieces: Iterable[Piece]) -> list[list[Piece]]:
@@ -1187,17 +1341,22 @@ def _words(pieces: Iterable[Piece]) -> list[list[Piece]]:
     return [word for word in words if word]
 
 
-def _wrap(pieces: Iterable[Piece], size: int, bold: bool, width: float) -> Iterator[list[Piece]]:
+def _wrap(
+    pieces: Iterable[Piece], size: int, bold: bool, width: float, from_the_right: bool
+) -> Iterator[list[Piece]]:
     line: list[Piece] = []
+    drawn: list[Piece] = []
+    has_form = partial(_has_form, bold)
     for word in _words(pieces):
         candidate = joined([*line, (" ", 0), *word]) if line else word
-        if line and _width(candidate, size, bold) > width:
-            yield line
-            line = word
+        ordered = in_drawing_order(candidate, from_the_right, has_form)
+        if line and _width(ordered, size, bold) > width:
+            yield drawn
+            line, drawn = word, in_drawing_order(word, from_the_right, has_form)
         else:
-            line = candidate
+            line, drawn = candidate, ordered
     if line:
-        yield line
+        yield drawn
 
 
 def _run_colour(run, palette: Mapping[str, tuple[int, int, int]]) -> tuple[int, int, int]:

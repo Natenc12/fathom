@@ -61,6 +61,12 @@ pictures of pages and slides for the window.
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **Arabic and Hebrew on a slide are drawn from right to left.** Pillow cannot be counted on to do it on
+  a Mac, so Fathom joins the Arabic letters and puts each line in drawing order itself. A paragraph runs
+  from the right when it, its shape, the slide master's title or body style or, for a text box, the
+  deck's default style says so (`rtl="1"`): its full stop then stands on the left and its bullet on the
+  right. As in LibreOffice, it still stands at the left of its box unless its alignment says otherwise,
+  and a justified one stands at the right. A joined letter that the font lacks is drawn plain.
 - **A raised or lowered character stays raised or lowered in the text.** Otherwise 10²³ reads as 1023.
   Where every character has a raised or lowered form in Unicode it is written with those (`10²³`,
   `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `1st` and marks such as ® stay plain. On a slide
@@ -77,6 +83,28 @@ pictures of pages and slides for the window.
   form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
   `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added
   earlier keep the text they were read with until they are deleted and added again.
+- **An Arabic or Hebrew PDF page is read by where its letters stand.** A PDF holds such a page as
+  letters placed from left to right, often without its spaces. pypdf reads every page first. When
+  more than half of a page's letters are Arabic or Hebrew, a second step in the same separate process
+  asks PDFium for the letters with their places, puts them in lines, and writes each line in the order
+  it is read: numbers, words and formulas in Latin letters keep their own order inside it, and brackets,
+  full stops and minus signs go where the reader meets them. Where the places alone do not settle which
+  way a run of numbers goes, the order that pypdf gave is kept.
+- **Some of those pages keep pypdf's text exactly as it was, faults included.** The new text is used for
+  the whole page or not at all. The old text stays when:
+  - four fifths of the pairs of neighbouring words were already right in it;
+  - a formula in it (a stretch without Arabic or Hebrew letters that holds a digit, at least two numbers or
+    names, and a sign such as `+`, `=`, `<` or `√`) is not in the new text, or the new text holds a number
+    of two or more digits that the old one does not. Pages with stacked fractions mostly fall here;
+  - the page has over 50,000 letters or 1,000 on one line, or PDFium cannot read it or gives less than
+    half of it;
+  - reading it again takes over 2 seconds of work or ends the process. After three such pages, or after a
+    minute and a quarter of a second for each page, ten minutes at most, the pages left keep their old
+    text too. The file is always added.
+- **A cited passage on such a page is found in three ways.** It is looked for in the reading order, then in
+  the order PDFium gives the letters, and last by its words in any order, at the place nearest to the
+  passage's own. So most passages are marked on the pages that kept their old text, and in files added
+  before this step. A file that names its own letters wrongly still reads wrongly.
 - **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
@@ -186,16 +214,19 @@ pictures of pages and slides for the window.
   slide's stored text at its notes heading.
 - `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
 - `src/gct/ingest/equations.py`: reads a PowerPoint equation as one line.
+- `src/gct/ingest/right_to_left.py`: puts the letters of an Arabic or Hebrew PDF page in reading order.
 - `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
+- `src/gct/ingest/drawing_order.py`: the order and the joined forms in which the picture of a slide shows
+  Arabic and Hebrew letters.
 - `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks
   to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
-  `tests/gct/ingest/test_pdf_text.py`,
-  `tests/gct/ingest/test_equations.py`,
+  `tests/gct/ingest/test_pdf_text.py`, `tests/gct/ingest/test_right_to_left.py`,
+  `tests/gct/ingest/test_equations.py`, `tests/gct/ingest/test_drawing_order.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.

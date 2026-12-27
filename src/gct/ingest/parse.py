@@ -7,9 +7,10 @@ import tempfile
 import zipfile
 import zlib
 from bisect import bisect_right
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from pypdf.generic import DictionaryObject, IndirectObject, PdfObject, StreamObject
 
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
+from gct.ingest.right_to_left import Reading, changes_a_formula, in_reading_order, reads_the_same
 from gct.ingest.scripts import Piece, joined, written
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long", "too_much_text")
@@ -444,16 +446,22 @@ def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str, t
         parts.append(text)
 
     text = page.extract_text(visitor_text=seen) or ""
-    if (
-        "".join(parts) != text
-        or page.get("/Rotate", 0) != 0
-        or len(typed) > MOST_BOXES_PLACED
-        or len(words) > _MOST_WORDS_PLACED
-    ):
+    is_placed = "".join(parts) == text and page.get("/Rotate", 0) == 0
+    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
+    return _with_typed(text, parts, words if is_placed else None, typed, boxes)
+
+
+def _with_typed(
+    text: str,
+    parts: list[str],
+    words: list[Words] | None,
+    typed: list[_Typed],
+    boxes: list[Edges],
+) -> tuple[str, str, tuple[int, ...]]:
+    if words is None or len(typed) > MOST_BOXES_PLACED or len(words) > _MOST_WORDS_PLACED:
         first = text.count("\n") + 1
         added = tuple(range(first, first + len(typed)))
         return "\n".join([text, *(each.text for each in typed)]), text, added
-    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
     after: dict[int, list[str]] = {}
     for each, box in zip(typed, boxes, strict=True):
         place = place_after(box, boxes, words)
@@ -597,6 +605,24 @@ def _is_only_damage(exc: Exception, size: int) -> bool:
     return _ONLY_DAMAGE.search(str(exc)) is not None
 
 
+def _from_the_right(
+    reading: Reading, page: PageObject, typed: list[_Typed]
+) -> tuple[str, str, tuple[int, ...]]:
+    text = reading.text
+    if not typed:
+        return text, text, ()
+    starts = [0, *(run.end for run in reading.runs)]
+    parts = [text[start:end] for start, end in pairwise([*starts[:-1], len(text)])]
+    words = [Words(at, -run.right, -run.left, run.y) for at, run in enumerate(reading.runs)]
+    boxes = [(-each.right, each.bottom, -each.left, each.top) for each in typed]
+    is_upright = page.get("/Rotate", 0) == 0
+    return _with_typed(text, parts, words if is_upright else None, typed, boxes)
+
+
+def _length(text: str) -> int:
+    return len("".join(text.split()))
+
+
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     from pypdf import apply_configuration, get_configuration
     from pypdf.errors import DependencyError, LimitReachedError
@@ -660,6 +686,52 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             "unparseable", f"could not extract text from any page of {path.name}: {failures[0]}"
         ) from failures[0]
     return sorted(units, key=lambda unit: unit.page_or_slide)
+
+
+def with_right_to_left(snapshot: FileSnapshot, units: Iterable[ParsedUnit]) -> Iterator[ParsedUnit]:
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(snapshot.data)
+    try:
+        for unit in units:
+            printed = unit.printed if isinstance(unit, FormUnit) else unit.text
+            try:
+                page = document[unit.page_or_slide - 1]
+                try:
+                    text_page = page.get_textpage()
+                    try:
+                        reading = in_reading_order(text_page, printed)
+                    finally:
+                        text_page.close()
+                finally:
+                    page.close()
+                if (
+                    reading is None
+                    or 2 * _length(reading.text) < _length(printed)
+                    or reads_the_same(printed, reading.text)
+                    or changes_a_formula(printed, reading.text)
+                ):
+                    yield unit
+                elif isinstance(unit, FormUnit):
+                    yield _form_from_the_right(snapshot, unit, reading)
+                else:
+                    yield replace(unit, text=reading.text)
+            except MemoryError:
+                raise
+            except Exception:
+                yield unit
+    finally:
+        document.close()
+
+
+def _form_from_the_right(snapshot: FileSnapshot, unit: FormUnit, reading: Reading) -> FormUnit:
+    reader = _reader(io.BytesIO(snapshot.data))
+    if reader.is_encrypted:
+        _opens_without_password(reader)
+    numbers, _ = _page_numbers(reader)
+    page = reader.pages[numbers.index(unit.page_or_slide)]
+    text, printed, typed_lines = _from_the_right(reading, page, _typed_on(page))
+    return replace(unit, text=text, printed=printed, typed_lines=typed_lines)
 
 
 NOTES_HEADING = "Speaker notes:"
