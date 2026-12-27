@@ -117,6 +117,7 @@ def reviewed(library: Library, answers: list[tuple[int, date]]) -> ReviewOvervie
         library.record_review(
             class_id,
             question.id,
+            after=None,
             outcome="remembered",
             given="",
             answered_at=NOON,
