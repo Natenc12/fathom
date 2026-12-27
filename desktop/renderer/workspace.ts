@@ -142,6 +142,7 @@ export type Request =
 	| { call: "thumbnails"; className: string; file: string; pages: number[]; documentId?: string }
 	| { call: "copy"; text: string; reply: number }
 	| { call: "drawPage"; className: string; passageId: string; page: number }
+	| { call: "readTurned"; className: string; passageId: string; fileId: string; page: number }
 	| { call: "openInPreview"; className: string; passageId: string; page: number }
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
@@ -210,6 +211,7 @@ export type Message =
 	| { kind: "stepPage"; by: 1 | -1 }
 	| { kind: "goToPage"; page: number }
 	| { kind: "drew"; className: string; passageId: string; page: number; view: PictureView }
+	| { kind: "turnedText"; className: string; passageId: string; page: number; view: PageView }
 	| { kind: "copyQuote" }
 	| { kind: "preview" }
 	| { kind: "previewed"; className: string; passageId: string; page: number; view: DoneView }
@@ -494,7 +496,7 @@ export interface Workspace {
 	queue: readonly Batch[];
 	imported: readonly Importing[];
 	addedFrom: ({ batch: number } & RefusalInChat) | undefined;
-	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
+	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; texts: Readonly<Record<number, PageView>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	namesSent: string[];
@@ -3368,7 +3370,7 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const now = sidebarRenameClosed(before);
 	const kept = now.peeks[peekKey(className, citation.passageId)];
 	const source = reply === -1 && kept?.picture === null ? undefined : kept;
-	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], opened: undefined };
+	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], texts: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
 		requests: lookupFor(reading),
@@ -3382,11 +3384,16 @@ function lookupFor({ className, citation, source }: NonNullable<Workspace["readi
 }
 
 function drawing(now: Workspace, reading: NonNullable<Workspace["reading"]>): Step {
-	const { className, citation, page, source, drawn } = reading;
-	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined || reading.drawing.includes(page)) {
+	const { className, citation, page, source, drawn, texts } = reading;
+	if (source?.shown !== "source" || page === source.pageOrSlide) {
 		return { workspace: { ...now, reading } };
 	}
-	return { workspace: { ...now, reading: { ...reading, drawing: [...reading.drawing, page] } }, requests: [{ call: "drawPage", className, passageId: citation.passageId, page }] };
+	const at = { className, passageId: citation.passageId, page };
+	const words: Request[] = source.documentId === undefined || texts[page] !== undefined ? [] : [{ call: "readTurned", ...at, fileId: source.documentId }];
+	if (drawn[page] !== undefined || reading.drawing.includes(page)) {
+		return { workspace: { ...now, reading }, requests: words };
+	}
+	return { workspace: { ...now, reading: { ...reading, drawing: [...reading.drawing, page] } }, requests: [...words, { call: "drawPage", ...at }] };
 }
 
 function turnedTo(now: Workspace, wanted: (from: number) => number): Step {
@@ -3952,6 +3959,16 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const drawn = { ...reading.drawn, [message.page]: view.shown === "picture" ? view.picture : view.message };
 			return { workspace: { ...now, reading: { ...reading, drawn, drawing } } };
+		}
+		case "turnedText": {
+			const { reading } = now;
+			const { view } = message;
+			if (view.shown === "stopped") {
+				return { workspace: { ...now, trouble: view.message } };
+			}
+			return reading?.className === message.className && reading.citation.passageId === message.passageId
+				? { workspace: { ...now, reading: { ...reading, texts: { ...reading.texts, [message.page]: view } } } }
+				: { workspace: now };
 		}
 		case "copyQuote": {
 			const { reading } = now;
@@ -4674,6 +4691,9 @@ function reviewWords(before: Workspace, message: ReviewMessage, now: Workspace):
 	if (session.phase === "graded" && session.graded !== undefined) {
 		const { graded } = session;
 		return `${gradeLine(graded).replace(" \u00b7 ", ", ")}. Your notes say: \u201c${graded.quote}\u201d From ${graded.file}, ${where({ ...graded, number: 0 })}.`;
+	}
+	if (session.again === true) {
+		return session.message;
 	}
 	if (session.phase === "done") {
 		const bannerSaysWhy = session.message !== noMoreLine && (saysSignedOut(now) || session.message === now.trouble);
