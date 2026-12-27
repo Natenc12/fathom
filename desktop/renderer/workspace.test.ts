@@ -1458,7 +1458,7 @@ test("files added while an answer is written say in every place that they wait f
 	assert.equal(texts(only(withClass(view(behind), "import-here"))), "Waiting for an answer to finish\u2026Stop adding");
 });
 
-test("a review that waits for an answer or for files says so instead of that questions are being written, and Cancel stops it (issue 915)", () => {
+test("a review that waits for an answer says so instead of that questions are being written, one started while files are added does not wait for them, and Cancel stops it (issue 915)", () => {
 	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology } };
 	const onReview = (now: Workspace): Node => only(withClass(view(run(pick(now, given.hydrology).workspace, { kind: "tab", tab: "review" }).workspace), "review-session"));
 	const answering = run(ask(inHydrology, "What is base flow?").workspace, { kind: "stage", stage: { stage: "writing" } }).workspace;
@@ -1466,7 +1466,7 @@ test("a review that waits for an answer or for files says so instead of that que
 	assert.equal(texts(onReview(waiting)), "Waiting for an answer to finish\u2026Cancel");
 	assert.equal(texts(onReview(run(waiting, { kind: "asked", view: given.answered(given.grounded) }).workspace)), "Writing questions from your pages\u2026Stop writing");
 	const adding = run(dropping(loaded, "Medieval Trade", "/a/towns.pdf").workspace, { kind: "progress", progress: { batch: 1, step: "started", file: "/a/towns.pdf" } }).workspace;
-	assert.equal(texts(onReview(run(adding, begin).workspace)), "Waiting for the files being added to Medieval Trade\u2026Cancel");
+	assert.equal(texts(onReview(run(adding, begin).workspace)), "Writing questions from your pages\u2026Stop writing");
 	assert.equal(texts(onReview(run(loaded, begin).workspace)), "Writing questions from your pages\u2026Stop writing");
 
 	const cancelled = run(waiting, clicked(button(onReview(waiting), "Cancel")));

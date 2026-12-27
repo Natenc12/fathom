@@ -100,7 +100,7 @@ Two front doors to the same library code.
 - **A question can be stopped, and so can a check of an answer and Review's work.** `stop-ask` names
   the request to end: an ask, a guide step, a check of an answer, a review question being written or
   one being added to Review. One that has not
-  begun, because a change before it is still waiting its turn, is answered as stopped at once and never begins. One that is
+  begun, because a change before it is still waiting its turn or an answer is being written, is answered as stopped at once and never begins. One that is
   running has its request to Claude ended, and nothing asks Claude again for it, neither a second
   try nor a retry. Its own reply then comes back with `"error_kind": "stopped"`, and nothing is
   saved. If the answer was finished before the stop took hold, it is saved and sent as usual.
