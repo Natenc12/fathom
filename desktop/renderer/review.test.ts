@@ -146,7 +146,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 	const form = only(withClass(session, "q-card"));
 	assert.ok(form.submit);
 	const checking = run(asking, form.submit({ answer: "groundwater" }));
-	assert.deepEqual(checking.requests, [{ call: "checkReview", className: given.hydrology, question: 11, answer: "groundwater", ticket: ticketOf(checking.requests) }]);
+	assert.deepEqual(checking.requests, [{ call: "checkReview", className: given.hydrology, question: 11, passageId: first.passageId, answer: "groundwater", ticket: ticketOf(checking.requests) }]);
 	assert.equal(texts(only(nodes(view(checking.workspace), (each) => each.tag === "button" && each.attrs["type"] === "submit"))), "Checking…");
 
 	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } });
@@ -165,7 +165,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 	assert.equal(texts(only(withClass(view(next.workspace), "r-count"))), "2 of 2");
 	const second2 = run(next.workspace, { kind: "review", message: { kind: "answer", answer: null } });
 	const missed = run(second2.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(second2.requests), view: result(second, "missed", 1) } });
-	assert.deepEqual(second2.requests, [{ call: "checkReview", className: given.hydrology, question: 12, answer: null, ticket: ticketOf(second2.requests) }]);
+	assert.deepEqual(second2.requests, [{ call: "checkReview", className: given.hydrology, question: 12, passageId: second.passageId, answer: null, ticket: ticketOf(second2.requests) }]);
 	assert.match(texts(only(withClass(view(missed.workspace), "feedback"))), /^Not yet · back tomorrow/);
 	assert.equal(texts(button(view(missed.workspace), "See how it went")), "See how it went↵");
 
@@ -782,7 +782,7 @@ test("deleting a file takes its unanswered questions out of the review: it goes 
 	const next = fileDeleted(typing);
 	assert.deepEqual(onScreen(next), { count: "1 of 2", question: aquifer.question });
 	assert.equal(texts(only(nodes(view(next), (each) => each.attrs["name"] === "answer"))), "");
-	assert.deepEqual(run(next, { kind: "review", message: { kind: "answer", answer: null } }).requests, [{ call: "checkReview", className: given.hydrology, question: aquifer.id, answer: null, ticket: 1 }]);
+	assert.deepEqual(run(next, { kind: "review", message: { kind: "answer", answer: null } }).requests, [{ call: "checkReview", className: given.hydrology, question: aquifer.id, passageId: aquifer.passageId, answer: null, ticket: 1 }]);
 
 	const later = fileDeleted(run(asked([aquifer, first], 2), { kind: "review", message: { kind: "typed", answer: "aqui" } }).workspace);
 	assert.deepEqual(onScreen(later), { count: "1 of 1", question: aquifer.question });
@@ -863,7 +863,7 @@ test("a document ID removes a renamed question before grading or on a failed che
 	const failed = run(deleteTwin(checking), { kind: "review", message: { kind: "graded", ticket: 1, view: { shown: "problem", message: "Question deleted." } } }).workspace;
 	for (const next of [deleteTwin(asking), failed]) {
 		assert.deepEqual(onScreen(next), { count: "1 of 1", question: original.question });
-		assert.deepEqual(run(next, { kind: "review", message: { kind: "answer", answer: null } }).requests, [{ call: "checkReview", className: given.hydrology, question: original.id, answer: null, ticket: 1 }]);
+		assert.deepEqual(run(next, { kind: "review", message: { kind: "answer", answer: null } }).requests, [{ call: "checkReview", className: given.hydrology, question: original.id, passageId: original.passageId, answer: null, ticket: 1 }]);
 	}
 	assert.equal(texts(only(withClass(view(asking), "q-source"))), "From rivers.pdf, page 4");
 });
@@ -1116,7 +1116,7 @@ test("each class keeps its own review with the answer being typed, and a renamed
 	const back = reviewIn(asking, given.hydrology);
 	assert.equal(answerIn(back), "ground");
 	assert.equal(answerIn(reviewIn(back, given.cellBiology)), "fast");
-	assert.deepEqual(run(back, { kind: "review", message: { kind: "answer", answer: "ground" } }).requests, [{ call: "checkReview", className: given.hydrology, question: first.id, answer: "ground", ticket: 1 }]);
+	assert.deepEqual(run(back, { kind: "review", message: { kind: "answer", answer: "ground" } }).requests, [{ call: "checkReview", className: given.hydrology, question: first.id, passageId: first.passageId, answer: "ground", ticket: 1 }]);
 
 	const renamed = run(asking, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
 	assert.equal(answerIn(reviewIn(renamed, "Rivers")), "ground");
@@ -1405,7 +1405,7 @@ test("sign-in to Claude: an answer that cannot be checked because Claude is sign
 	assert.equal(only(nodes(form, (each) => each.attrs["type"] === "submit")).attrs["data-sign-in"], "");
 	assert.ok(form.submit);
 	const again = run(back, form.submit({ answer: "groundwater" }));
-	assert.deepEqual(again.requests, [{ call: "checkReview", className: given.hydrology, question: first.id, answer: "groundwater", ticket: checking.review.ticket }]);
+	assert.deepEqual(again.requests, [{ call: "checkReview", className: given.hydrology, question: first.id, passageId: first.passageId, answer: "groundwater", ticket: checking.review.ticket }]);
 	const other = run(again.workspace, { kind: "review", message: { kind: "graded", ticket: checking.review.ticket, view: { shown: "problem", message: "Claude is busy." } } }).workspace;
 	assert.ok(button(view(other), "Check"), "a later failure of another kind still offers the sign-in");
 });

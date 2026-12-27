@@ -197,8 +197,9 @@ def answer(
     given: str,
     generator: Generation,
     now: datetime,
+    passage_id: str | None = None,
 ) -> Result | Unchecked:
-    asked = library.review_question(class_id, question_id)
+    asked = library.review_question(class_id, question_id, passage_id)
     passage = library.passage(class_id, asked.passage_id)
     verdict = check(passage.text, asked.question, asked.reference, given, generator)
     if isinstance(verdict, Unchecked):
@@ -212,6 +213,7 @@ def answer(
     library.record_review(
         class_id,
         question_id,
+        asked.passage_id,
         outcome=verdict.outcome,
         given=given.strip(),
         answered_at=now,

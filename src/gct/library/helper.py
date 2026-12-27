@@ -1093,6 +1093,7 @@ class Helper:
     def _review_check(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         number = request.number("question")
+        passage_id = request.text("passage") if "passage" in request.fields else None
         given = request.fields.get("answer")
         if given is not None and not isinstance(given, str):
             raise _BadRequest("This request needs 'answer' as text, or nothing.")
@@ -1101,7 +1102,9 @@ class Helper:
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
-                result = session.answer(library, target.id, number, given or "", model, now)
+                result = session.answer(
+                    library, target.id, number, given or "", model, now, passage_id
+                )
             except Exception as exc:
                 return self._failed_review(request, model, exc)
             asked = library.review_question(target.id, number)

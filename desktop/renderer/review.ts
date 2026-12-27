@@ -108,7 +108,7 @@ export type ReviewRequest =
 	| { call: "reviewOverview" }
 	| { call: "startReview"; className: string; ticket: number; scope?: ReviewScope }
 	| { call: "moreReview"; className: string; ticket: number; scope?: ReviewScope }
-	| { call: "checkReview"; className: string; question: number; answer: string | null; ticket: number }
+	| { call: "checkReview"; className: string; question: number; passageId: string; answer: string | null; ticket: number }
 	| ReviewStop
 	| AddStop
 	| { call: "addReview"; className: string; passageId: string };
@@ -443,7 +443,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			}
 			return {
 				review: { ...now, session: { ...session, phase: "checking", stopping: undefined, stopRefused: undefined, message: undefined } },
-				requests: [{ call: "checkReview", className: session.className, question: card.id, answer, ticket: session.ticket }],
+				requests: [{ call: "checkReview", className: session.className, question: card.id, passageId: card.passageId, answer, ticket: session.ticket }],
 			};
 		}
 		case "graded": {

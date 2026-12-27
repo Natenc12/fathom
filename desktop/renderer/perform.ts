@@ -212,7 +212,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "checkReview":
-			void orUnfinished(tutor.checkReview(request.className, request.question, request.answer)).then((view) => {
+			void orUnfinished(tutor.checkReview(request.className, request.question, request.answer, request.passageId)).then((view) => {
 				reply({ kind: "review", message: { kind: "graded", ticket: request.ticket, view } });
 			});
 			return;
