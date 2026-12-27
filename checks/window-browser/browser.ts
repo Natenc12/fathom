@@ -432,8 +432,12 @@ async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: 
 	};
 	const answering = async (): Promise<Browser> => {
 		const portFile = path.join(profile, "DevToolsActivePort");
-		while (!existsSync(portFile) && !hasQuit()) await wait(50);
-		const [port = "", browserPath = ""] = readFileSync(portFile, "utf8").split("\n");
+		const written = (): string[] => existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n") : [];
+		let [port = "", browserPath = ""] = written();
+		while (browserPath === "" && !hasQuit()) {
+			await wait(50);
+			[port = "", browserPath = ""] = written();
+		}
 		const whole = await connect(`ws://127.0.0.1:${port}${browserPath}`);
 		connected = whole;
 		return {
