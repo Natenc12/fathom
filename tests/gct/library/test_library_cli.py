@@ -1195,6 +1195,14 @@ def test_a_class_is_the_same_however_its_accents_are_stored(run, library: Path):
     )
 
 
+def test_a_class_is_the_same_with_a_sharp_s_or_two(run, library: Path):
+    run("add-class", "Stra\u00dfe")
+
+    code, _, err = run("add-class", "STRASSE")
+    assert code == 1
+    assert "which reads the same as this name" in err
+
+
 @pytest.mark.parametrize(("chosen", "used"), [(None, USUAL), ("~/term.sqlite3", "term.sqlite3")])
 def test_the_overview_names_the_library_actually_in_use(home: Path, monkeypatch, chosen, used):
     if chosen is not None:

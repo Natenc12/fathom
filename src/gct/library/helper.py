@@ -769,7 +769,7 @@ class Helper:
                 continue
             done = self._done(line)
             if op == "move-conversation" and not done:
-                still_with_a_chat |= named - {_class_name(request.fields.get("to"))}
+                still_with_a_chat.add(_class_name(request.fields.get("class")))
             elif op == "rename-class" and named & still_with_a_chat:
                 still_with_a_chat |= named
 
