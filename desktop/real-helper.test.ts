@@ -194,7 +194,7 @@ function busyWindow(library: LibraryCalls): TutorBridge {
 			}
 		}
 	};
-	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, waitsFor: () => false, left: () => Promise.resolve(null) };
 	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
 	const appearance = { look: () => ({ choice: "system", shown: "light" }) as const, set: () => ({ choice: "system", shown: "light" }) as const, frame: () => ({ sidebar: 264, panel: 360 }), setFrame: () => undefined };
 	const signIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
@@ -250,8 +250,32 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
 });
 
+test("real helper: a file of the lot being read can be deleted before the rest are in, and it stays out", async () => {
+	as(await calls.addClass("Lot"), "made");
+	const ended: string[] = [];
+	let deleting: Promise<unknown> = Promise.resolve();
+	const importing = calls.importFiles("Lot", [course("notes.pdf"), course("rivers.pdf")], (step) => {
+		if (step.step === "finished" && ended.push(step.file) === 1) {
+			deleting = fileId("Lot").then((id) => calls.deleteFile("Lot", id)).then((view) => {
+				assert.deepEqual(view, { shown: "done" });
+			});
+		}
+	});
+	as(await importing, "done");
+	await deleting;
+	assert.equal(ended.length, 2);
+	const { classes } = as(await calls.listClasses(), "classes");
+	assert.deepEqual(present(classes.find((each) => each.name === "Lot")).files.map((each) => each.filename), ["rivers.pdf"]);
+	assert.deepEqual(await calls.deleteClass("Lot"), { shown: "done" });
+});
+
+function manyChanges(className: string): Promise<unknown>[] {
+	const names = [...Array.from({ length: 100 }, (_, index) => `${className} ${String(index)}`), className];
+	return [calls.addClass(`${className} 0`), ...names.slice(1).map((name, index) => calls.renameClass(names[index] ?? "", name))];
+}
+
 test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
-	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
+	const waitsBehind = manyChanges("Stopped");
 	const asking = calls.ask("Stopped", "What is base flow?", null);
 	await calls.stopAsk();
 	as(await asking, "cancelled");
@@ -320,7 +344,7 @@ test("real helper: a worked example keeps its cited parts, a practice problem ci
 	assert.equal(wrong.verdict, "not yet");
 	assert.notEqual(wrong.feedback, "");
 
-	const waitsBehind = [calls.addClass("Tries"), calls.renameClass("Tries", "Trying"), calls.renameClass("Trying", "Tried")];
+	const waitsBehind = manyChanges("Tried");
 	const checking = calls.checkAnswer("Hydrology", example.conversation, 2, "7");
 	await calls.stopCheckAnswer("Hydrology", example.conversation, 2);
 	as(await checking, "cancelled");
@@ -347,6 +371,7 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.deepEqual(source, { shown: "source", className: "Hydrology", passageId, documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, before: "", marked: baseFlow, after: "" });
 	assert.match(picture?.src ?? "", fromAPicture);
 	assert.equal(picture?.marks.length, 1);
+	assert.deepEqual(await calls.openSource("Hydrology", passageId, true), { ...source, picture: null, wordsOnly: true });
 	const pageTwo = as(await calls.pagePicture("Hydrology", passageId, 2), "picture").picture.src;
 	assert.match(pageTwo, fromAPicture);
 	assert.notEqual(pageTwo, picture.src);
@@ -396,7 +421,7 @@ test("real helper: the Map names each page's passage, a page with no words has n
 test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, stops a check when asked to, and grades an answer against the page", async () => {
 	const passageId = await passageOnPageOne();
 	const documentId = await fileId("Hydrology");
-	const beforeAdding = [calls.addClass("Adds"), calls.renameClass("Adds", "Adding"), calls.renameClass("Adding", "Added")];
+	const beforeAdding = manyChanges("Added");
 	const adding = calls.addReview("Hydrology", passageId);
 	await calls.stopAddReview("Hydrology", passageId);
 	as(await adding, "cancelled");
@@ -417,7 +442,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	const more = as(await calls.moreReview("Hydrology", { ...scope, firstPage: 3 }), "more");
 	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
 
-	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
+	const waitsBehind = manyChanges("Checked");
 	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
 	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
