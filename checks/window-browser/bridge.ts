@@ -311,10 +311,10 @@ const tutor = {
 			const own = path.split("/").pop() ?? path;
 			const holder = target?.files.find((each) => each.filename === own);
 			const filename = holder !== undefined ? own.replace(/(?=\.[^.]+$)/, " (2)") : own;
+			if (!stopped) target?.files.push({ ...fileAt(className, 0), id: `d-new-${path}`, filename, addedAt: new Date().toISOString() });
 			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : holder !== undefined ? `Added ${filename}` : "Added", length: stopped ? null : `${String(of)} pages`, ...(stopped ? {} : { added: `d-new-${path}`, ...(holder === undefined ? {} : { nameTakenBy: holder.id }) }), batch });
 			done.push({ file: path, imported: !stopped, message: stopped ? "Stopped" : "Added" });
 			if (stopped) break;
-			target?.files.push({ ...fileAt(className, 0), id: `d-new-${path}`, filename, addedAt: new Date().toISOString() });
 		}
 		return { shown: "done", className, files: done, stopped: stopping() };
 	},
