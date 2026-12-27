@@ -24,17 +24,28 @@ import gct.library.cli as cli
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
-from gct.library import Library, importer, pictures
+from gct.library import Library, LibraryError, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
-from gct.library.store import Exchange, SavedCitation
+from gct.library.store import Exchange, MadeUp, SavedCitation
 from gct.providers import active
+from gct.providers.base import Message
 from gct.providers.standin import StandInGeneration
 from gct.search import meaning, model
 
 Reply = dict[str, object]
 PAGES = ["Hydrology studies\nhow water   moves.", "Base flow is fed by groundwater."]
 LONG_PAGE = "word " * 100
+EXAMPLE = {
+    "kind": "practice",
+    "problem": {"text": "Find the base flow.", "labels": []},
+    "steps": [],
+    "answer": {"text": "2 cubic metres a second.", "labels": []},
+}
 ASKED = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+
+FILE_GONE = (
+    "That file is no longer in this class. If you still see it, quit Fathom and open it again."
+)
 
 
 @pytest.fixture(autouse=True)
@@ -128,6 +139,7 @@ def test_every_new_operation_is_listed(
         "page",
         "rename-file",
         "stop-import",
+        "stop-ask",
     } <= set(listed.split(", "))
 
 
@@ -249,6 +261,36 @@ def test_conversations_carry_the_newest_question_time_and_a_title_or_null(
     ]
 
 
+def test_the_questions_of_every_class_come_with_their_chat_and_reply_and_without_made_up_problems(
+    request_: Callable[..., Reply], path: Path, seeded: dict[str, str]
+):
+    with Library(path) as library:
+        hydrology, geology = (
+            next(each for each in library.list_classes() if each.name == name)
+            for name in ("Hydrology", "Geology")
+        )
+        made_up = replace(
+            _exchange("base flow", 10), state=MadeUp.MADE_UP, example=json.dumps(EXAMPLE)
+        )
+        library.save_exchange(hydrology.id, made_up, conversation=1)
+        library.save_exchange(hydrology.id, _exchange("And in winter?", 11), conversation=1)
+        library.save_exchange(geology.id, _exchange("What is a fault?", 12), conversation=None)
+
+    asked = _ok(request_("questions"))["questions"]
+
+    assert [
+        (each["class"], each["conversation"], each["reply"], each["question"]) for each in asked
+    ] == [
+        ("Geology", 1, 1, "What is a fault?"),
+        ("Hydrology", 1, 1, "What is base flow?"),
+        ("Hydrology", 1, 2, "And recharge?"),
+        ("Hydrology", 1, 4, "And in winter?"),
+        ("Hydrology", 2, 1, "What is a gauge?"),
+    ]
+    shown = _ok(request_("show", **{"class": "Hydrology", "number": 1}))["exchanges"]
+    assert shown[3]["question"] == "And in winter?"
+
+
 def test_renaming_a_class_replies_with_the_trimmed_name_and_a_blank_one_is_refused(
     request_: Callable[..., Reply], seeded: dict[str, str]
 ):
@@ -303,7 +345,7 @@ def test_deleting_a_file_by_its_id_removes_only_that_file(
 
     assert deleted == {"class": "Hydrology", "file": seeded["long"]}
     assert again["ok"] is False
-    assert "That document is not in this class" in str(again["error"])
+    assert "That file is no longer in this class" in str(again["error"])
     [_, hydrology] = _ok(request_("list"))["classes"]
     assert [file["filename"] for file in hydrology["files"]] == ["notes.pdf"]
 
@@ -316,7 +358,9 @@ def test_deleting_a_conversation_replies_with_its_number_and_an_unknown_one_is_r
     zero = request_("delete-conversation", **{"class": "Hydrology", "number": 0})
 
     assert deleted == {"class": "Hydrology", "conversation": 1}
-    assert unknown["error"] == "There is no conversation 1 in this class; refresh the list."
+    assert unknown["error"] == (
+        "That chat is no longer in this class. If you still see it, quit Fathom and open it again."
+    )
     assert zero["ok"] is False
 
 
@@ -374,7 +418,7 @@ def test_a_page_is_given_whole_with_its_place_and_a_missing_one_is_refused(
         "text": PAGES[0],
     }
     assert past["error"] == "notes.pdf has no page 3; it has 2 pages."
-    assert unknown["error"] == "That document is not in this class; refresh the list."
+    assert unknown["error"] == FILE_GONE
     assert elsewhere["ok"] is False
 
 
@@ -571,6 +615,50 @@ def test_stopping_within_one_file_abandons_it_unsaved_and_lists_it_with_the_file
         assert [each.filename for each in library.list_documents(hydrology.id)] == ["a.pdf"]
 
 
+@pytest.mark.parametrize("at", ["looking for it", "reading it"])
+def test_stop_works_while_a_file_is_still_on_its_way_to_this_mac(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    helper, lines, written, thread = _serve(path)
+    waiting, arrived = threading.Event(), threading.Event()
+
+    chosen = _a_file(tmp_path, "a.pdf")
+    slow, step = (importer, "_contents") if at == "reading it" else (Path, "exists")
+    at_once = getattr(slow, step)
+
+    def on_its_way(file: Path) -> object:
+        if file == chosen:
+            waiting.set()
+            assert arrived.wait(60)
+        return at_once(file)
+
+    monkeypatch.setattr(slow, step, on_its_way)
+    lines.put(
+        _line(
+            "import-1",
+            "import",
+            **{"class": "Hydrology", "files": [str(chosen)]},
+        )
+    )
+    assert waiting.wait(30)
+    lines.put(_line("stop-1", "stop-import", target="import-1"))
+    lines.put(_line("add-1", "add-class", name="Biology"))
+    lines.put(None)
+    thread.join(20)
+    ended = not thread.is_alive()
+    arrived.set()
+    thread.join(60)
+
+    assert ended
+    replies = {each["id"]: each for each in written if each["type"] == "reply"}
+    assert replies["import-1"]["result"]["stopped"] is True
+    [outcome] = replies["import-1"]["result"]["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    assert replies["add-1"]["ok"] is True
+
+
 def _citing_the_file(path: Path) -> tuple[str, str]:
     with Library(path) as library:
         hydrology = library.create_class("Hydrology")
@@ -635,19 +723,78 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         return str(reply["error"])
 
     assert attempt("   ") == "Give the file a name with at least one visible character."
-    assert "Keep the file's ending, .pdf" in attempt("notes.pptx")
-    assert "Keep the file's ending, .pdf" in attempt("notes")
+    assert attempt("notes.pptx") == (
+        "Keep the file's ending, .pdf, so Fathom still knows what kind of file it is."
+    )
+    for only_dots in (".pdf", ".", "..pdf", ". .", ". ..PDF"):
+        assert attempt(only_dots) == (
+            "Give the file a name before its ending, .pdf, with more than dots and spaces."
+        )
     assert (
         attempt("Other.PDF")
         == "A file called 'Other.PDF' is already in this class; choose another name."
     )
+    assert (
+        attempt("Other")
+        == "A file called 'Other.pdf' is already in this class; choose another name."
+    )
+    _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "\u00e9.pdf"}))
+    other = next(
+        each["id"]
+        for cls in _ok(request_("list"))["classes"]
+        for each in cls["files"]
+        if each["filename"] == "other.pdf"
+    )
+    for alike in ("e\u0301.pdf", "\u00c9.pdf"):
+        refused = request_("rename-file", **{"class": "Hydrology", "file": other, "name": alike})
+        assert "is already in this class" in str(refused["error"])
     assert "slashes" in attempt("a/b.pdf")
-    assert attempt("x.pdf", "Geology") == "That document is not in this class; refresh the list."
+    assert attempt("x.pdf", "Geology") == FILE_GONE
     assert request_("rename-file", **{"class": "Hydrology", "file": notes})["ok"] is False
     same = _ok(
         request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "notes.pdf"})
     )
     assert same["name"] == "notes.pdf"
+
+
+@pytest.mark.parametrize(
+    ("typed", "saved"),
+    [
+        ("Lecture 1", "Lecture 1.pdf"),
+        ("Lecture 1.5", "Lecture 1.5.pdf"),
+        ("notes", "notes.pdf"),
+        ("Lecture 1.PDF", "Lecture 1.PDF"),
+    ],
+)
+def test_a_file_renamed_without_its_ending_keeps_it(
+    request_: Callable[..., Reply], path: Path, typed: str, saved: str
+):
+    notes, _ = _citing_the_file(path)
+
+    renamed = _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": typed}))
+
+    assert renamed["name"] == saved
+    [_, hydrology] = _ok(request_("list"))["classes"]
+    assert saved in [each["filename"] for each in hydrology["files"]]
+
+
+def test_a_slide_deck_renamed_without_its_ending_keeps_it_and_cannot_become_a_pdf(
+    request_: Callable[..., Reply], path: Path
+):
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+        units = [ParsedUnit("Rivers carry water.", "slides.pptx", 1)]
+        deck = library.save_document(hydrology.id, "slides.pptx", b"deck", 1, units).document.id
+
+    def rename(name: str) -> Reply:
+        return request_("rename-file", **{"class": "Hydrology", "file": deck, "name": name})
+
+    assert _ok(rename("Lecture 1"))["name"] == "Lecture 1.pptx"
+    refused = rename("Lecture 1.pdf")
+    assert (refused["ok"], refused["error"]) == (
+        False,
+        "Keep the file's ending, .pptx, so Fathom still knows what kind of file it is.",
+    )
 
 
 def test_a_moved_chat_can_still_open_its_sources_from_the_file_left_behind(
@@ -778,14 +925,42 @@ def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(
 
     back = _ok(request_("move-conversation", **geology, number=1, want=1))
     _ok(request_("move-conversation", **hydrology, number=1))
-    taken = _ok(request_("move-conversation", **geology, number=1, want=2))
+    taken = _ok(request_("move-conversation", **geology, number=2, want=2))
     bad = request_("move-conversation", **hydrology, number=1, want=0)
 
     assert back == {"class": "Hydrology", "from": "Geology", "conversation": 1, "number": 1}
-    assert taken == {"class": "Hydrology", "from": "Geology", "conversation": 3, "number": 1}
+    assert taken == {"class": "Hydrology", "from": "Geology", "conversation": 3, "number": 2}
     assert bad["ok"] is False
     numbers = _ok(request_("conversations", **{"class": "Hydrology"}))["conversations"]
     assert [each["number"] for each in numbers] == [2, 3]
+
+
+@pytest.mark.parametrize(
+    ("op", "fields"),
+    [
+        ("ask", {"mode": "answer", "conversation": None}),
+        ("ask", {"mode": "example", "conversation": None}),
+        ("guide", {"move": "hint", "turns": []}),
+    ],
+)
+def test_half_a_character_in_a_question_is_replaced_before_anything_searches_or_answers(
+    path: Path, seeded: dict[str, str], op: str, fields: dict[str, object]
+):
+    sent: list[str] = []
+
+    class Recording(StandInGeneration):
+        def generate(self, messages: Sequence[Message]) -> str:
+            sent.extend(message["content"] for message in messages)
+            return super().generate(messages)
+
+    replies: list[str] = []
+    asked = {"id": 1, "op": op, "class": "Hydrology", "question": "Base flow \ud83d?", **fields}
+    Helper(cli._place(str(path)), Recording, replies.append).handle(json.dumps(asked).encode())
+
+    reply = json.loads(replies[-1])
+    assert reply["ok"] is True, reply["error"]
+    assert any("Base flow \ufffd?" in text for text in sent)
+    assert "\ud83d" not in "".join(sent) + str(reply)
 
 
 def test_a_page_is_one_read_not_the_whole_file(
@@ -987,6 +1162,108 @@ def test_stopping_while_search_is_prepared_keeps_a_file_that_was_already_in_the_
         assert len(left) == 1, "what was prepared before the stop is kept too"
 
 
+def _refusing_to_delete(monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+    real = Library.delete_document
+    refusals = iter(range(times))
+
+    def delete_document(library: Library, class_id: str, document_id: str) -> None:
+        if next(refusals, None) is not None:
+            raise LibraryError("The file was not deleted: the disk is full.")
+        real(library, class_id, document_id)
+
+    monkeypatch.setattr(Library, "delete_document", delete_document)
+
+
+def _files_held(path: Path) -> list[str]:
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        return [each.filename for each in library.list_documents(hydrology.id)]
+
+
+@pytest.mark.parametrize(
+    ("pages", "when_finished"),
+    [(pictures.PAGES_PER_STEP * 2 + 1, False), (2, True)],
+    ids=["while pictures are drawn", "after the pictures"],
+)
+def test_a_file_that_stop_could_not_take_out_again_is_reported_as_added(
+    path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pages: int,
+    when_finished: bool,
+):
+    _refusing_to_delete(monkeypatch, times=1000)
+    file = _written_pdf(tmp_path / "long.pdf", pages)
+    result = _stopped_after(path, file, monkeypatch, when_finished=when_finished)
+
+    [outcome] = result["files"]
+    assert outcome["imported"] is True
+    assert outcome["message"].endswith(f" long.pdf ({pages} pages).")
+    assert _files_held(path) == ["long.pdf"]
+
+
+def test_a_file_that_can_be_taken_out_at_the_second_try_is_not_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _refusing_to_delete(monkeypatch, times=1)
+    file = _written_pdf(tmp_path / "long.pdf", pictures.PAGES_PER_STEP * 2 + 1)
+    result = _stopped_after(path, file, monkeypatch, when_finished=False)
+
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    _nothing_kept(path)
+
+
+def test_a_file_someone_else_deleted_before_stop_took_it_out_is_not_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    real = Library.delete_document
+
+    def deleted_already(library: Library, class_id: str, document_id: str) -> None:
+        real(library, class_id, document_id)
+        real(library, class_id, document_id)
+
+    monkeypatch.setattr(Library, "delete_document", deleted_already)
+    file = _written_pdf(tmp_path / "short.pdf", 2)
+    result = _stopped_after(path, file, monkeypatch, when_finished=True)
+
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    _nothing_kept(path)
+
+
+def test_a_file_that_stop_could_not_take_out_while_search_is_prepared_is_reported_as_added(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    _refusing_to_delete(monkeypatch, times=1000)
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    embedded: list[int] = []
+
+    class StopPressed:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            embedded.append(len(texts))
+            helper._stops.add("import-1")
+            return np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning, "load_model", StopPressed)
+    pages = meaning.PASSAGES_PER_STEP * 2
+    files = [str(_written_pdf(tmp_path / name, pages)) for name in ("long.pdf", "next.pdf")]
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": files}))
+
+    [reply] = [each for each in map(json.loads, written) if each["type"] == "reply"]
+    result = _ok(reply)
+    assert embedded == [meaning.PASSAGES_PER_STEP]
+    assert result["stopped"] is True
+    kept, not_started = result["files"]
+    assert kept["imported"] is True
+    assert kept["message"].endswith(f" long.pdf ({pages} pages).")
+    assert (not_started["imported"], not_started["message"]) == (False, NOT_STARTED)
+    assert _files_held(path) == ["long.pdf"]
+
+
 def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(
     request_: Callable[..., Reply], path: Path
 ):
@@ -1004,3 +1281,28 @@ def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(
     _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "Week 1.pdf"}))
 
     assert cited() == {"Week 1.pdf": 1, "other.pdf": 0}
+
+
+def test_a_file_being_made_ready_says_how_far_it_is(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    class Embeds:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            return np.ones((len(texts), model.DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning, "load_model", Embeds)
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    file = _written_pdf(tmp_path / "long.pdf", pictures.PAGES_PER_STEP * 4)
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": [str(file)]}))
+
+    steps = [each for each in map(json.loads, written) if each["type"] == "progress"]
+    kinds = [each["step"] for each in steps]
+    ready = [each["percent"] for each in steps if each["step"] == "ready"]
+    assert kinds == sorted(kinds, key=["started", "read", "ready", "finished"].index)
+    assert ready == sorted(set(ready))
+    assert (ready[-1], 50 in ready) == (100, True)
+    assert len([each for each in ready if each < 50]) >= 3
+    assert len([each for each in ready if each > 50]) >= 3

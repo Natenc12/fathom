@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
+import { electronFramework, sign, turnOffDeveloperSwitches } from "./harden.ts";
 import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
 import { addListener, setInfo, setUsageDescriptions, speechSources } from "./speech-build.ts";
@@ -257,6 +258,10 @@ function build(edition: Edition): void {
 		const stdlib = addPython(resources);
 		addSearchModel(resources);
 		compilePython(resources, stdlib);
+
+		step("Turn off Electron's developer switches and sign the app for this Mac");
+		turnOffDeveloperSwitches(electronFramework(stagedApp));
+		sign(stagedApp);
 
 		step("Check the app before it replaces any earlier build");
 		const checks = runTests(repositoryRoot, path.join(repositoryRoot, "desktop", "packaging", "prove-app.ts"), {
