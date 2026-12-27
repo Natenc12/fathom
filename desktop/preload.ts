@@ -9,6 +9,7 @@ import type {
 	ClassesView,
 	ConversationsView,
 	QuestionsView,
+	PagesView,
 	ConversationView,
 	Frame,
 	GuideView,
@@ -17,7 +18,7 @@ import type {
 	ImportProgress,
 	ImportView,
 	KeptDrafts,
-	KeptQuestion,
+	KeptQuestions,
 	LeftImport,
 	LookChoice,
 	LookView,
@@ -52,6 +53,7 @@ const chooseFiles: Channels["chooseFiles"] = "tutor:choose-files";
 const importFiles: Channels["importFiles"] = "tutor:import-files";
 const leftImport: Channels["leftImport"] = "tutor:left-import";
 const noteWaiting: Channels["noteWaiting"] = "tutor:note-waiting";
+const noteRefused: Channels["noteRefused"] = "tutor:note-refused";
 const importProgress: Channels["importProgress"] = "tutor:import-progress";
 const importTold: Channels["importTold"] = "tutor:import-told";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
@@ -66,12 +68,14 @@ const deleteConversation: Channels["deleteConversation"] = "tutor:delete-convers
 const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const askedQuestions: Channels["askedQuestions"] = "tutor:asked-questions";
+const findPages: Channels["findPages"] = "tutor:find-pages";
 const ask: Channels["ask"] = "tutor:ask";
 const stopAsk: Channels["stopAsk"] = "tutor:stop-ask";
 const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
 const keptQuestion: Channels["keptQuestion"] = "tutor:kept-question";
 const keepDrafts: Channels["keepDrafts"] = "tutor:keep-drafts";
 const keptDrafts: Channels["keptDrafts"] = "tutor:kept-drafts";
+const heldWords: Channels["heldWords"] = "tutor:held-words";
 const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
@@ -165,15 +169,18 @@ const bridge: TutorBridge = {
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	askedQuestions: () => ipcRenderer.invoke(askedQuestions) as Promise<QuestionsView>,
+	findPages: (query, className, without) => ipcRenderer.invoke(findPages, query, className ?? null, without) as Promise<PagesView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
 	keepQuestion: (question) => ipcRenderer.invoke(keepQuestion, question) as Promise<void>,
 	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,
 	noteWaiting: (waiting) => ipcRenderer.invoke(noteWaiting, waiting) as Promise<void>,
-	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
+	noteRefused: (refused) => ipcRenderer.invoke(noteRefused, refused) as Promise<void>,
+	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestions | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
 	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
+	heldWords: () => ipcRenderer.invoke(heldWords) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>
