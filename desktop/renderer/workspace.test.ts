@@ -13378,3 +13378,12 @@ test("words held back at the start for a class that was being renamed: they come
 	const typed = run(inHydrology, typing("And runoff?"), { kind: "heldWords", words }).workspace;
 	assert.equal(inBox(typed), "And runoff?\nWhat is ba");
 });
+
+test("words held back at the start: a guide in a new chat comes back beside one started meanwhile, each with a chat of its own", () => {
+	const held = draftsToKeep(twoSteps(started().workspace));
+	const meanwhile = twoSteps(run(inHydrology, { kind: "guideStart", question: "Why do rivers bend?" }).workspace);
+	const back = run(meanwhile, { kind: "heldWords", words: held }).workspace;
+	assert.deepEqual(back.guides.map((each) => each.question), ["Why do rivers bend?", "What is base flow?"]);
+	assert.equal(new Set(back.guides.map((each) => each.newChat)).size, 2);
+	assert.equal(guideHere(run(back, clicked(guidedRow(back))).workspace, given.hydrology)?.question, "What is base flow?");
+});

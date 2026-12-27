@@ -158,6 +158,8 @@ question or the files Fathom was closed on.
   new name and before the bridge knows. The next start holds back that class's words, picked files,
   questions and guides until the classes are listed, and gives them back under the name the class really has. While the old name is still
   listed the note stays: a helper that a crash left running may do the rename later.
+  Words typed in the class before then are saved with those held back, never in their place. A note goes
+  when another class gets its new name.
   (`desktop/kept-question.ts`, `desktop/main-page.ts`)
 - **A delete, rename or move still waiting at the end is saved.**
   The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move

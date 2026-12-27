@@ -823,6 +823,8 @@ function leftRenaming(folder: string): Keeping {
 	return keeping(folder);
 }
 
+const named = (words: KeptDrafts, name: string): KeptDrafts => Object.fromEntries(Object.entries(words).map(([key, draft]) => [key === "Hydrology 2" ? key : key.replace("Hydrology", name), draft]));
+
 const underRivers = Object.fromEntries(Object.entries(renameWords).flatMap(([key, words]) => (key === "Hydrology 2" ? [] : [[key.replace("Hydrology", "Rivers"), words]])));
 
 test("a class rename that was not answered: its words, picked files, questions and guide come back under the new name once the class has it, and are saved there", async (t) => {
@@ -898,4 +900,94 @@ test("a class rename the library answered leaves no note, and one it refused kee
 	kept.classGone("Hydrology", "Rivers");
 	assert.equal(existsSync(leavingFile(folder)), false);
 	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "snow", ...underRivers });
+});
+
+test("several notes of one class's rename: everything goes to whichever new name the class has, in either order, and goes only when it has none", async (t) => {
+	for (const names of [["Rivers", "Streams"], ["Streams", "Rivers"]] as const) {
+		const folder = appFolder(t);
+		leftRenaming(folder).classRenaming("Hydrology", "Streams");
+		assert.deepEqual(await keeping(folder).heldWords(listing(names[0])), Object.fromEntries(Object.entries(named(renameWords, names[0])).filter(([key]) => key !== "Hydrology 2")));
+		assert.equal(existsSync(leavingFile(folder)), false);
+	}
+	const folder = appFolder(t);
+	leftRenaming(folder).classRenaming("Hydrology", "Streams");
+	assert.deepEqual(await keeping(folder).heldWords(listing("Biology")), {});
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "snow" });
+});
+
+test("a renamed class that was being renamed again: the words of both names are found under the name the class has, and the second rename is still looked for when it is not done", async (t) => {
+	const start = (folder: string): Keeping => {
+		const before = keeping(folder);
+		void before.keepDrafts({ Hydrology: "What is ba", Rivers: "And runoff" });
+		before.saveDrafts();
+		before.classRenaming("Hydrology", "Rivers");
+		before.classRenaming("Rivers", "Streams");
+		return keeping(folder);
+	};
+	const done = start(appFolder(t));
+	const { Streams: words } = await done.heldWords(listing("Streams"));
+	assert.deepEqual(typeof words === "string" ? words.split("\n").sort() : words, ["And runoff", "What is ba"]);
+	const folder = appFolder(t);
+	const { Rivers: both } = await start(folder).heldWords(listing("Rivers"));
+	assert.deepEqual(typeof both === "string" ? both.split("\n").sort() : both, ["And runoff", "What is ba"]);
+	assert.deepEqual(await keeping(folder).heldWords(listing("Streams")), { Streams: both });
+
+	const answered = appFolder(t);
+	const live = leftRenaming(answered);
+	live.classGone("Rivers", "Streams");
+	assert.equal(Object.keys(await keeping(answered).heldWords(listing("Streams"))).includes("Streams"), true);
+});
+
+test("words typed in a class before its held words are handed over are saved with them, once, also when the list of classes is slow or cannot be read all session", async (t) => {
+	const typed = { Hydrology: { words: "And runoff", files: [] }, [`${chat4}\u0000box`]: "Rain", [guideKey("Hydrology", null, 2)]: guide } satisfies KeptDrafts;
+	const held = { ...renameWords, [guideKey("Hydrology", null, 2)]: { ...guide, words: "What is recharge?" } } satisfies KeptDrafts;
+	const both = { ...held, Hydrology: { words: "What is ba\nAnd runoff", files: ["d1"] }, [`${chat4}\u0000box`]: "It seeps\nRain", [guideKey("Hydrology", null, 1)]: guide };
+	const start = (folder: string): Keeping => {
+		const before = keeping(folder);
+		void before.keepDrafts(held);
+		before.saveDrafts();
+		before.classRenaming("Hydrology", "Rivers");
+		return keeping(folder);
+	};
+	const saves = (next: Keeping): void => {
+		for (let time = 0; time < 3; time += 1) {
+			void next.keepDrafts({ "Hydrology 2": "snow", ...typed });
+			next.saveDrafts();
+		}
+	};
+	const onDisk = (folder: string): unknown => (JSON.parse(readFileSync(draftsFile(folder), "utf8")) as Record<string, unknown>)[""];
+
+	const unread = appFolder(t);
+	const failing = start(unread);
+	assert.deepEqual(await failing.heldWords({ ...listing(), listClasses: () => Promise.resolve(busy) }), {});
+	saves(failing);
+	assert.deepEqual(onDisk(unread), both);
+	assert.deepEqual(failing.drafts(), { "Hydrology 2": "snow" });
+
+	for (const name of ["Hydrology", "Rivers"]) {
+		const folder = appFolder(t);
+		const next = start(folder);
+		const listed = Promise.withResolvers<undefined>();
+		const words = next.heldWords({ ...listing(name), listClasses: () => listed.promise.then(() => listing(name).listClasses()) });
+		saves(next);
+		assert.deepEqual(onDisk(folder), both);
+		void next.keepDrafts({ "Hydrology 2": "snow", ...typed });
+		listed.resolve(undefined);
+		assert.deepEqual({ ...(await words), "Hydrology 2": "snow" }, named(held, name));
+		assert.deepEqual(onDisk(folder), named(both, name));
+	}
+});
+
+test("a note of a rename that never happened goes when another class gets that name, made or renamed, so neither class's words are touched", async (t) => {
+	for (const takes of [(kept: Keeping) => { kept.classGone("Rivers"); }, (kept: Keeping) => { kept.classGone("Biology", "Rivers"); }]) {
+		const folder = appFolder(t);
+		const next = leftRenaming(folder);
+		await next.heldWords(listing("Hydrology"));
+		assert.equal(existsSync(leavingFile(folder)), true);
+		takes(next);
+		assert.equal(existsSync(leavingFile(folder)), false);
+		void next.keepDrafts({ Hydrology: "What is ba", Rivers: "And runoff" });
+		next.saveDrafts();
+		assert.deepEqual(keeping(folder).drafts(), { Hydrology: "What is ba", Rivers: "And runoff" });
+	}
 });
