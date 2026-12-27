@@ -57,7 +57,7 @@ from gct.library.store import (
     UnknownPassageError,
 )
 from gct.providers.active import CLAUDE
-from gct.providers.base import Generation
+from gct.providers.base import Generation, Sign, TellSign
 from gct.providers.claude import (
     PART_MISSING,
     WINDOW_NOT_SIGNED_IN,
@@ -630,6 +630,8 @@ class Helper:
 
     def _model_for(self, request: _Request) -> cli._Watched:
         model = self._watched()
+        if request.fields.get("op") in ("ask", "guide"):
+            model.tell(self._signs(request))
         with self._stopping:
             asked = self._asks.get(request.id)
             if asked is not None:
@@ -1428,6 +1430,12 @@ class Helper:
                     "citations": citations,
                 }
             )
+
+        return report
+
+    def _signs(self, request: _Request) -> TellSign:
+        def report(sign: Sign) -> None:
+            self._send({"id": request.id, "type": "progress", "step": "claude", "sign": sign})
 
         return report
 
