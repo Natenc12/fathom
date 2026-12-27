@@ -543,6 +543,16 @@ test("Show library in Finder shows the file the helper uses, and says so when th
 	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, missing, libraryGone(file), stoppedWorking]);
 });
 
+test("the library's file is known when it is there, and not waited for when the helper is slow, stopped or finds none", async () => {
+	const file = "/Users/someone/tutor.sqlite3";
+	const known = (outcome: Outcome): Promise<string | undefined> => new LibraryCalls(new StandInHelper(outcome)).libraryFile();
+	assert.equal(await known({ reply: { ok: true, result: { file, exists: true }, error: null } }), file);
+	assert.equal(await known({ reply: { ok: true, result: { file, exists: false }, error: null } }), undefined);
+	assert.equal(await known({ stopped: stoppedWorking }), undefined);
+	const silent = { request: () => new Promise<Outcome>(() => undefined) };
+	assert.equal(await new LibraryCalls(silent).libraryFile(5), undefined);
+});
+
 test("someone is new only with no library in Fathom's folder, none in the home folder and none named", (t) => {
 	const home = scratchFolder(t, "usual-library-");
 	const old = path.join(home, "tutor.sqlite3");

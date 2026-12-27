@@ -192,6 +192,7 @@ question or the files Fathom was closed on.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
+- `desktop/privacy.ts`: the two answers in the Help menu, what is sent to Claude and how to remove everything.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
@@ -201,6 +202,6 @@ question or the files Fathom was closed on.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
-  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
+  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/privacy.test.ts`, `desktop/served-paths.test.ts`,
   `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,
   `desktop/kept-import.test.ts`.

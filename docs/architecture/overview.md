@@ -166,8 +166,10 @@ flowchart TD
   folder with their class, and a refused one with its reason, readable only by the person's account. A file still to
   be added is there so that the next start can name what closing Fathom left out. A refused one stays until it is
   added or taken off the class's list, or the class is deleted.
-- **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
-  stand-in model is free, local and sends nothing.
+- **What leaves the Mac:** what a request to Claude carries, under the person's own login, and the
+  usage reports the Claude program sends to its maker by itself, in which no question or course text
+  was found. The stand-in model is free, local and sends nothing. The Help menu tells the person the
+  same, and how to remove everything (`desktop/privacy.ts`); keep it true when this list changes.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
     passages chosen for it, each with its file name and page or slide number.
   - A follow-up also sends the earlier questions and answers, with the steps of any worked example or
