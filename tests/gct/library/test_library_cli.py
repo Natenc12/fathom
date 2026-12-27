@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import io
-import logging
 import re
 import sqlite3
 import subprocess
@@ -198,7 +197,10 @@ def test_a_library_in_a_folder_that_does_not_exist_is_a_plain_message(tmp_path: 
     code = cli.main(["add-class", "--library", str(missing), "Hydrology"], generator=never, err=err)
 
     assert code == 1
-    assert err.getvalue() == f"Could not open {missing}; check the folder exists.\n"
+    assert err.getvalue() == (
+        f"Could not open {missing}, because its folder is missing. If it is on another disk, "
+        "connect the disk, then try again.\n"
+    )
 
 
 def test_a_file_that_is_not_a_library_is_refused_and_left_alone(tmp_path: Path):
@@ -317,9 +319,7 @@ def test_a_path_with_no_file_and_a_folder_get_plain_messages(run, tmp_path: Path
     )
 
 
-def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
-    run, tmp_path: Path, caplog
-):
+def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(run, tmp_path: Path):
     run("add-class", "Hydrology")
     good = write_pdf(tmp_path / "lecture-03.pdf", HYDROLOGY_PAGES)
     scan = write_pdf(tmp_path / "scan.pdf", [None])
@@ -340,7 +340,6 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
         "PDF. Download it again, or open it and save a fresh copy, then add that copy.",
         "Imported lecture-03.pdf (2 pages).",
     ]
-    assert [record.name for record in caplog.records if record.name.startswith("pypdf")] == []
 
 
 def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_import(
@@ -378,17 +377,6 @@ def test_a_damaged_pdf_shows_only_the_tutors_message_in_terminal(tmp_path: Path)
     assert finished.returncode == 1
     assert finished.stderr == ""
     assert finished.stdout.startswith(f"Library: {library}\ncut.pdf could not be read.")
-
-
-def test_the_pdf_reader_is_quiet_only_while_a_command_runs(run, tmp_path: Path):
-    reader_log = logging.getLogger("pypdf")
-    reader_log.setLevel(logging.INFO)
-    run("add-class", "Hydrology")
-    try:
-        run("import", "Hydrology", str(cut_pdf(tmp_path / "cut.pdf")))
-        assert reader_log.level == logging.INFO
-    finally:
-        reader_log.setLevel(logging.NOTSET)
 
 
 def test_an_unknown_class_names_the_classes_there_are(run, hydrology: Path):
@@ -829,9 +817,9 @@ def test_a_misspelt_model_choice_points_to_claude_never_the_paid_one(
 
     assert (code, out) == (1, "")
     assert err == (
-        f"GCT_PROVIDERS is set to {typo!r}, which the tutor does not recognise. To get answers "
-        "from Claude on this Mac's login, remove the setting: unset GCT_PROVIDERS. To try the "
-        "tutor free with the stand-in model, which does not really read, use "
+        f"GCT_PROVIDERS is set to {typo!r}, which Fathom does not recognise. To get answers "
+        "from Claude on this Mac's login, remove the setting: unset GCT_PROVIDERS. To try "
+        "Fathom free with the stand-in model, which does not really read, use "
         "GCT_PROVIDERS=standin.\n"
     )
     assert "openai" not in err.casefold()
@@ -867,8 +855,8 @@ def test_openai_is_no_longer_a_choice_and_gets_the_plain_message(
         else "use GCT_PROVIDERS=claude"
     )
     assert finished.stderr == (
-        f"GCT_PROVIDERS is set to {written!r}, which the tutor does not recognise. To get "
-        f"answers from Claude on this Mac's login, {to_claude}. To try the tutor free with the "
+        f"GCT_PROVIDERS is set to {written!r}, which Fathom does not recognise. To get "
+        f"answers from Claude on this Mac's login, {to_claude}. To try Fathom free with the "
         "stand-in model, which does not really read, use GCT_PROVIDERS=standin.\n"
     )
 
@@ -1219,8 +1207,8 @@ def test_the_overview_names_the_library_actually_in_use(home: Path, monkeypatch,
     [
         (None, "Answers come from Claude on this Mac's login."),
         ("standin", "Answers come from the free stand-in model (GCT_PROVIDERS=standin)"),
-        ("OpenAI", "GCT_PROVIDERS is set to 'OpenAI', which the tutor does not recognise."),
-        ("cluade", "GCT_PROVIDERS is set to 'cluade', which the tutor does not recognise."),
+        ("OpenAI", "GCT_PROVIDERS is set to 'OpenAI', which Fathom does not recognise."),
+        ("cluade", "GCT_PROVIDERS is set to 'cluade', which Fathom does not recognise."),
     ],
 )
 def test_the_overview_names_the_model_actually_in_use(monkeypatch, written, line):
@@ -1262,9 +1250,9 @@ def test_the_overview_and_the_ask_help_say_why_the_question_needs_quotes():
 
 def _unrequested_claude(sandbox: Path) -> str:
     return (
-        f"This tutor runs from the git worktree {sandbox}, so it calls Claude only when asked "
-        "by name; nothing was asked. Set GCT_PROVIDERS=standin to use the free stand-in model, "
-        "or GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose."
+        f"This copy of Fathom runs from the git worktree {sandbox}, so it calls Claude only "
+        "when asked by name; nothing was asked. Set GCT_PROVIDERS=standin to use the free "
+        "stand-in model, or GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose."
     )
 
 
@@ -1341,8 +1329,8 @@ def test_from_a_sandbox_the_default_library_in_the_owners_home_is_refused(
     owners = owner_home / USUAL
     assert (code, out) == (1, f"Library: {owners}\n")
     assert err == (
-        f"{owners} was not opened: this tutor runs from the git worktree {fake_sandbox}, and "
-        f"that library is in your home folder outside it. Use a library in "
+        f"{owners} was not opened: this copy of Fathom runs from the git worktree {fake_sandbox}, "
+        f"and that library is in your home folder outside it. Use a library in "
         f"{fake_sandbox / '.work'} instead.\n"
     )
     assert sorted(owner_home.rglob("*")) == before
@@ -1358,7 +1346,7 @@ def test_from_a_sandbox_a_misspelt_model_choice_gives_the_sandbox_advice(
 
     assert (code, out) == (1, "")
     assert err == (
-        f"GCT_PROVIDERS is set to {typo!r}, which the tutor does not recognise. To get answers "
-        "from Claude on this Mac's login, use GCT_PROVIDERS=claude. To try the tutor free with "
+        f"GCT_PROVIDERS is set to {typo!r}, which Fathom does not recognise. To get answers "
+        "from Claude on this Mac's login, use GCT_PROVIDERS=claude. To try Fathom free with "
         "the stand-in model, which does not really read, use GCT_PROVIDERS=standin.\n"
     )

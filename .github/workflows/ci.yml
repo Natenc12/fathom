@@ -164,8 +164,11 @@ jobs:
         timeout-minutes: 2
         run: uv run python tools/drive.py
 
+      # -n auto runs one worker process for each processor, four on this runner; worksteal gives an
+      # idle worker the tests another has not reached. Each test makes its own library and home
+      # folder, so they do not meet.
       - name: Tests (everything except paid-API `live`)
-        run: uv run pytest -m "not live"
+        run: uv run pytest -m "not live" -n auto --dist worksteal
 
   # The desktop code's checks run in the three jobs below, side by side: the TypeScript compiler and
   # eslint; the window checks of what the window does, which only need Google Chrome; and what needs
@@ -229,24 +232,30 @@ jobs:
 
       - run: npm ci
 
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
       - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
         env:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
 
   # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
   # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
-  # checks/window-browser/share.ts); and `rest`, which is every other node test in checks/ and
-  # desktop/ and the Python tests that only run on a Mac. Most of the node tests in `rest` would
-  # pass on Linux too; they stay with the few that need a Mac, such as the speech helper's build,
-  # because they add about two minutes, and the window checks beside them take longer.
+  # checks/window-browser/share.ts), shared by two Macs; and `rest`, which is every other node test
+  # in checks/ and desktop/ and the Python tests that only run on a Mac. Most of the node tests in
+  # `rest` would pass on Linux too; they stay with the few that need a Mac, such as the speech
+  # helper's build, because they add about two minutes, and the window checks beside them take
+  # longer.
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:
       # A failure in one part leaves the others running, so one push shows every failure.
       fail-fast: false
       matrix:
-        part: [windows, rest]
+        part: [windows-1, windows-2, rest]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
@@ -331,10 +340,15 @@ jobs:
           tests/gct/library/test_library_usual_place.py
           tests/gct/search/test_model_root.py
 
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
       - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
         env:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
 
   # The check the branch rule requires. It passes only when every part passed. GitHub counts a
   # required job that was skipped as passed, and skips a job whose needs failed, so this one always
