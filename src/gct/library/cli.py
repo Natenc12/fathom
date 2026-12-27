@@ -737,11 +737,13 @@ def _print_failure(
     *,
     said: Callable[[Exception], str] = str,
     notice: Callable[[str], str] = _with_fetch,
+    heading: bool = True,
 ) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
-    print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
+    if heading:
+        print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
     failure = failed.error.message if model.failure is None else said(model.failure)
     print(f"\n{failure}", file=out)
     if asked.notice:

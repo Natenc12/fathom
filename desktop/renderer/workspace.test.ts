@@ -2318,11 +2318,10 @@ test("failed ask: the helper's failure block shows once, in its own paragraphs, 
 	const shown = view(failedAsk);
 	const failed = only(nodes(shown, (each) => each.tag === "article"));
 	assert.deepEqual(failed.children.map(texts), [
-		"ERROR: no answer.",
 		"Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.",
 		"This answer used keyword search only, because the search model is not installed.",
 	]);
-	assert.equal(texts(only(withClass(shown, "replies"))).split("no answer.").length, 2);
+	assert.equal(texts(only(withClass(shown, "replies"))).split("not signed in on this Mac").length, 2);
 	assert.equal(sendButton(failedAsk).attrs["disabled"], undefined);
 });
 
@@ -9637,7 +9636,7 @@ test("sign-in to Claude: Ask again pressed while dictating stops the helper and 
 
 test("sign-in to Claude (issue #418's plan): any other failed question keeps its own words and no sign-in button", () => {
 	const asking = ask(checkedAs(inHydrology, { state: "ready", email: null, plan: null }), "How is base flow measured?").workspace;
-	const failed = run(asking, { kind: "asked", view: { shown: "problem", message: "ERROR: no answer.\n\nClaude stopped before it finished." } }).workspace;
+	const failed = run(asking, { kind: "asked", view: { shown: "problem", message: "Claude stopped before it finished." } }).workspace;
 	assert.deepEqual(withClass(view(failed), "claude-needed"), []);
 	assert.equal(footOf(failed), "Claude ready");
 });

@@ -183,7 +183,7 @@ export const notSaved: AskView = {
 export const askProblem: AskView = {
 	shown: "problem",
 	message:
-		"ERROR: no answer.\n\nClaude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\nThis answer used keyword search only, because the search model is not installed.",
+		"Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\nThis answer used keyword search only, because the search model is not installed.",
 };
 
 export const page3: SourceReply = {

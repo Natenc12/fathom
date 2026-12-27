@@ -1063,9 +1063,7 @@ def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == (
-        f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
-    )
+    assert failed["error"] == f"{WINDOW_NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
     assert out.strip() == (
         f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING} To turn search by "
         "meaning on, run: uv run python -m gct.search.model"
@@ -1081,7 +1079,7 @@ def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}"
+    assert failed["error"] == WINDOW_NOT_SIGNED_IN
     assert out.strip() == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
     assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
 
@@ -1843,7 +1841,7 @@ def test_a_guide_question_that_cannot_be_made_full_fails_in_an_asks_words_before
     guided = request("guide", **fields, move="next", turns=[])
 
     assert (guided["ok"], guided["result"], searched) == (False, {}, [])
-    assert asked["error"] == f"ERROR: no answer.\n\n{guided['error']}"
+    assert asked["error"] == guided["error"]
     assert guided.get("error_kind") == asked.get("error_kind")
 
 

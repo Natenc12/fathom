@@ -206,7 +206,7 @@ test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude b
 				? { type: "reply", ok: false, result: {}, error: "Not found yet.", error_kind: "not-found-yet" }
 				: op === "guide"
 				? { type: "reply", ok: false, result: null, error: "Claude stopped before it finished." }
-				: { type: "reply", ok: false, result: null, error: "ERROR: no answer.\\n\\n" + ${JSON.stringify(terminalWords)}, error_kind: "claude-signed-out" };
+				: { type: "reply", ok: false, result: null, error: ${JSON.stringify(terminalWords)}, error_kind: "claude-signed-out" };
 			process.stdout.write(JSON.stringify({ id, ...reply }) + "\\n");
 		});
 	`;
@@ -960,7 +960,7 @@ test("an ask passes on each stage the helper reports, the checking stage with it
 	sent.progress({ ...progress, stage: "checking", citations: "two" });
 	sent.progress({ ...progress, stage: "daydreaming", citations: null });
 	sent.progress({ id: 1, type: "progress", step: "started", file: "/a.pdf" });
-	helper.answer(0, false, {}, "ERROR: no answer.");
+	helper.answer(0, false, {}, "Claude stopped before it finished.");
 	await asked;
 
 	assert.deepEqual(stages, [{ stage: "reading" }, { stage: "searching" }, { stage: "writing" }, { stage: "checking", citations: 2 }]);
@@ -1073,7 +1073,7 @@ test("an answer the library could not save comes back unsaved, with the reply an
 test("a failed ask comes back as a problem in the helper's exact words", async () => {
 	const helper = new StandInHelper();
 	const failure =
-		"ERROR: no answer.\n\nClaude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\n" +
+		"Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\n" +
 		keywordOnly;
 
 	const asked = new LibraryCalls(helper).ask("Hydrology", "What is base flow?", null);

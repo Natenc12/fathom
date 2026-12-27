@@ -29,7 +29,14 @@ from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.drawn import PagePicture
 from gct.ingest.parse import NOTES_HEADING, split_slide
 from gct.library import adding, cli, course_map, pictures, previews, usual
-from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
+from gct.library.ask import (
+    AskResult,
+    ExampleAsked,
+    ask_example,
+    example_exchange,
+    exchange,
+    saved_citations,
+)
 from gct.library.guided import guided_step
 from gct.library.store import (
     FILE_GONE,
@@ -1283,9 +1290,7 @@ class Helper:
             result = asked.result
             match result:
                 case Failed():
-                    printed = io.StringIO()
-                    cli._print_failure(asked, result, model, printed, said=_said, notice=str)
-                    return self._failed_asking(request, model, printed.getvalue().strip())
+                    return self._failed_asking(request, model, _why_failed(asked, result, model))
                 case Grounded() | Partial() | Refusal() | IntegrityFlagged():
                     pass
                 case _:
@@ -1336,9 +1341,7 @@ class Helper:
                 stop=self._while_wanted(request),
             )
             if isinstance(asked.result, Failed):
-                printed = io.StringIO()
-                cli._print_failure(asked, asked.result, model, printed, said=_said, notice=str)
-                return self._failed_asking(request, model, printed.getvalue().strip())
+                return self._failed_asking(request, model, _why_failed(asked, asked.result, model))
             searched.refuse_unfinished(asked.result)
             saved = example_exchange(
                 asked,
@@ -2000,6 +2003,12 @@ def _said(failure: Exception) -> str:
     if isinstance(failure, ClaudeNotSignedInError):
         return WINDOW_NOT_SIGNED_IN
     return str(failure)
+
+
+def _why_failed(asked: AskResult | ExampleAsked, failed: Failed, model: cli._Watched) -> str:
+    printed = io.StringIO()
+    cli._print_failure(asked, failed, model, printed, said=_said, notice=str, heading=False)
+    return printed.getvalue().strip()
 
 
 def _cannot_open(name: str) -> str:

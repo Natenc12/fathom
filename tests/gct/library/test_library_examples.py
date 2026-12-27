@@ -201,15 +201,15 @@ def test_a_worked_example_asked_as_a_follow_up_searches_with_the_question_as_und
 
 
 @pytest.mark.parametrize(
-    ("op", "fields", "heading"),
+    ("op", "fields"),
     [
-        ("ask", {"mode": "example"}, "ERROR: no answer.\n\n"),
-        ("guide", {"move": "next", "turns": []}, ""),
+        ("ask", {"mode": "example"}),
+        ("guide", {"move": "next", "turns": []}),
     ],
     ids=["worked-example", "guide"],
 )
 def test_a_worked_example_or_guide_step_whose_search_fails_says_so_and_writes_nothing(
-    call, library_path: Path, op: str, fields: dict[str, object], heading: str
+    call, library_path: Path, op: str, fields: dict[str, object]
 ):
     def send(line: str) -> None:
         call.written.append(line)
@@ -221,7 +221,7 @@ def test_a_worked_example_or_guide_step_whose_search_fails_says_so_and_writes_no
     progress, reply = call(op, **HYDROLOGY, question="sediment loss", **fields)
 
     assert (reply["ok"], reply["result"]) == (False, {})
-    assert str(reply["error"]).startswith(f"{heading}The class could not be searched")
+    assert str(reply["error"]).startswith("The class could not be searched")
     assert [each["stage"] for each in progress] == ["searching"]
 
 
@@ -519,7 +519,8 @@ def test_a_library_problem_after_claude_recovers_is_shown_as_the_library_problem
     )[1]
 
     assert reply["ok"] is False
-    assert "ERROR: no answer.\n\nThe class could not be searched" in str(reply["error"])
+    assert "The class could not be searched" in str(reply["error"])
+    assert "ERROR" not in str(reply["error"])
     assert "120 seconds" not in str(reply["error"])
 
 
