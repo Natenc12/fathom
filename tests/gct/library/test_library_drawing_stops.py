@@ -11,6 +11,9 @@ from pathlib import Path
 
 import pytest
 from pptx import Presentation
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, NameObject
+from reportlab.pdfgen import canvas
 
 from gct.ingest import apart
 from gct.ingest.apart import Drawer
@@ -496,4 +499,67 @@ def test_a_file_that_will_not_open_never_lends_its_pages_to_another(tmp_path: Pa
     assert [each.image for each in after.drawn.pictures] == [
         each.image for each in before.drawn.pictures
     ]
+    used.stop()
+
+
+def add_disordered(library: Library, class_id: str, folder: Path) -> str:
+    """Five pages that PDFium finds in another order than pypdf, as in a damaged file."""
+    pages = [[f"river{page}bed", f"lake{page}side and hill{page}top"] for page in range(1, 6)]
+    file = folder / "notes.pdf"
+    pdf = canvas.Canvas(str(file))
+    for lines in pages:
+        for at, line in enumerate(lines):
+            pdf.drawString(50, 700 - 20 * at, line)
+        pdf.showPage()
+    pdf.save()
+    writer = PdfWriter(clone_from=PdfReader(file))
+    writer.pages[1][NameObject("/Kids")] = ArrayObject()
+    writer.write(file)
+    imported = importer.import_file(library, class_id, file)
+    assert isinstance(imported, importer.Imported)
+    return imported.document.id
+
+
+def marked(library: Library) -> list[int]:
+    return [
+        page
+        for (page,) in library._connection.execute(
+            "SELECT DISTINCT page_or_slide FROM passage_marks "
+            "JOIN passages ON passages.id = passage_id ORDER BY page_or_slide"
+        )
+    ]
+
+
+def test_a_damaged_file_shows_and_marks_the_pages_its_words_came_from(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = Drawer()
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_disordered(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == marked(library) == [1, 3, 4, 5]
+    assert library.picture_state(document_id) == "drawn"
+    used.stop()
+
+
+@pytest.mark.parametrize("how", [CRASHES, NEVER_ENDS, TAKES_MUCH_MEMORY])
+def test_comparing_the_pages_costs_no_picture_when_it_stops_the_drawing(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+):
+    used = drawer_where(f"""
+from gct.ingest import own_page
+
+def find_places(document, stored):
+    {how}
+
+apart.MOST_MEMORY = 500_000_000
+own_page._find_places = find_places
+""")
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_disordered(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 3, 4], "the four pages that PDFium finds"
+    assert library.picture_state(document_id) == "drawn"
     used.stop()

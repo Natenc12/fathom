@@ -238,6 +238,7 @@ export type SourceView =
 			marked: string;
 			after: string;
 			picture: SourcePicture | null;
+			wordsOnly?: true;
 	  }
 	| { shown: "missing"; className: string; passageId: string; message: string }
 	| Trouble;
@@ -491,7 +492,7 @@ export interface TutorBridge {
 		conversation?: number,
 	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
-	openSource: (className: string, passageId: string) => Promise<SourceView>;
+	openSource: (className: string, passageId: string, wordsOnly?: boolean) => Promise<SourceView>;
 	pagePicture: (className: string, passageId: string, page: number) => Promise<PictureView>;
 	openInPreview: (className: string, passageId: string, page: number) => Promise<DoneView>;
 	courseMap: (className: string) => Promise<MapView>;

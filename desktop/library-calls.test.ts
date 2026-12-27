@@ -763,6 +763,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], ["d1"], 1);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["openSource"]?.("Hydrology", baseFlowPassage, true);
 	await bridge["pagePicture"]?.("Hydrology", baseFlowPassage, 4);
 	await bridge["openInPreview"]?.("Hydrology", baseFlowPassage, 3);
 	await bridge["courseMap"]?.("Hydrology");
@@ -826,6 +827,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], ["d1"], 1],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:open-source", "Hydrology", baseFlowPassage, true],
 		["tutor:page-picture", "Hydrology", baseFlowPassage, 4],
 		["tutor:open-in-preview", "Hydrology", baseFlowPassage, 3],
 		["tutor:course-map", "Hydrology"],
@@ -1326,6 +1328,10 @@ test("an opened source comes back split around its passage; a missing one keeps 
 	helper.answer(4, true, { ...page, document_id: "" });
 	assert.deepEqual(await identified, { ...await opened, documentId: "d-2" });
 	assert.deepEqual(await invalid, { shown: "problem", message: unfinished });
+	const wordsOnly = calls.openSource("Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent[5]?.fields, { op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true });
+	helper.answer(5, true, { ...page, words_only: true });
+	assert.deepEqual(await wordsOnly, { ...await opened, wordsOnly: true });
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
@@ -1438,27 +1444,52 @@ test("stepping the reader asks the helper for one page's picture, with no marks,
 });
 
 test("a library from before page pictures is filled one step at a time until none remain, and filling stops quietly when the helper cannot", async () => {
+	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+	const withClassesListed = async (ok: boolean): Promise<{ helper: StandInHelper; calls: LibraryCalls }> => {
+		const helper = new StandInHelper();
+		const calls = new LibraryCalls(helper);
+		const classes = calls.listClasses();
+		helper.answer(0, ok, { classes: [] }, ok ? undefined : "There is no library yet.");
+		await classes;
+		return { helper, calls };
+	};
+
+	const { helper, calls } = await withClassesListed(true);
+	const filled = calls.fillPictures(now);
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
+	helper.answer(1, true, { remaining: 2 });
+	await settled();
+	helper.answer(2, true, { remaining: 1 });
+	await settled();
+	helper.answer(3, true, { remaining: 0 });
+	await filled;
+	assert.deepEqual(helper.ops(), ["list", "pictures", "pictures", "pictures"]);
+
+	const { helper: failing, calls: failingCalls } = await withClassesListed(false);
+	const stopped = failingCalls.fillPictures(now);
+	await settled();
+	failing.answer(1, false, {}, "There is no library yet.");
+	await stopped;
+	assert.deepEqual(failing.ops(), ["list", "pictures"]);
+});
+
+test("no page picture is asked for until the window has its classes, because the helper answers nothing else until its first request is done and one page can take minutes to draw", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-	const filled = calls.fillPictures(now);
-	assert.deepEqual(helper.ops(), ["pictures"]);
-	helper.answer(0, true, { remaining: 2 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(1, true, { remaining: 1 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(2, true, { remaining: 0 });
-	await filled;
-	assert.deepEqual(helper.ops(), ["pictures", "pictures", "pictures"]);
-
-	const failing = new StandInHelper();
-	const stopped = new LibraryCalls(failing).fillPictures(now);
-	failing.answer(0, false, {}, "There is no library yet.");
-	await stopped;
-	assert.deepEqual(failing.ops(), ["pictures"]);
+	void calls.fillPictures();
+	await settled();
+	assert.deepEqual(helper.ops(), []);
+	const classes = calls.listClasses();
+	await settled();
+	assert.deepEqual(helper.ops(), ["list"]);
+	helper.answer(0, true, { classes: [] });
+	await classes;
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
 });
 
 test("a delete is answered at once, and only five seconds later is the library file asked to give the space back, again after each put-off until none is left", async (t) => {
@@ -1503,15 +1534,20 @@ test("after a start, once the pages are drawn, the space of a delete that a quit
 		await settled();
 		return helper.ops();
 	};
-	const done = new LibraryCalls(helper).doQuietWork();
-	helper.answer(0, true, { remaining: 1 });
-	assert.deepEqual(await step(50), ["pictures", "pictures"]);
-	helper.answer(1, true, { remaining: 0 });
-	assert.deepEqual(await step(4999), ["pictures", "pictures"]);
-	assert.deepEqual(await step(1), ["pictures", "pictures", "pack"]);
+	const calls = new LibraryCalls(helper);
+	const listed = calls.listClasses();
+	const done = calls.doQuietWork();
+	helper.answer(0, true, { classes: [] });
+	await listed;
+	await settled();
+	helper.answer(1, true, { remaining: 1 });
+	assert.deepEqual(await step(50), ["list", "pictures", "pictures"]);
 	helper.answer(2, true, { remaining: 0 });
+	assert.deepEqual(await step(4999), ["list", "pictures", "pictures"]);
+	assert.deepEqual(await step(1), ["list", "pictures", "pictures", "pack"]);
+	helper.answer(3, true, { remaining: 0 });
 	await done;
-	assert.deepEqual(await step(5000), ["pictures", "pictures", "pack"]);
+	assert.deepEqual(await step(5000), ["list", "pictures", "pictures", "pack"]);
 });
 
 test("a delete that was refused asks for no space back, and a refused try to give it back is the last one and is not shown", async (t) => {
@@ -1643,6 +1679,25 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "stopping", "goes on"]);
 	helper.answer(again, false, null, "No.");
 	await going;
+});
+
+test("the page can ask for a source's words alone, and nothing else in that place", async () => {
+	const helper = new StandInHelper();
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const open = page[channels.openSource];
+	assert.ok(open);
+	void open(event, "Hydrology", baseFlowPassage);
+	void open(event, "Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent.map(({ fields }) => fields), [
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true },
+	]);
+	for (const wrong of [false, "yes", 1, null]) {
+		const refused = open(event, "Hydrology", baseFlowPassage, wrong);
+		assert.equal(helper.sent.length, 2, `${String(wrong)} went to the helper`);
+		await assert.rejects(refused, /needs/, String(wrong));
+	}
 });
 
 test("the page's class calls tell the kept questions and the kept files of a rename and a delete once the helper has done them, and not of one it refused", async () => {
