@@ -327,6 +327,7 @@ export interface Worked {
 	revealed: number;
 	attempt: Attempt | undefined;
 	trying: boolean;
+	checked?: string;
 }
 
 export type GuideHow = "choose" | "write";
@@ -1478,17 +1479,21 @@ function loadConversation(now: Workspace, className: string, conversation: numbe
 	};
 }
 
+const newChatWaiting = "You can start a new chat when the answer is in.";
+const chatWaiting = "You can open this chat when the answer is in.";
+const newClassWaiting = "The new class is made as soon as Fathom finishes what it is doing.";
+
 export function waitsForAnswer(now: Workspace, message: Message): string | undefined {
 	if (message.kind === "fresh") {
 		const className = message.className ?? now.chosen;
-		return className !== undefined && answerComing(now, className) ? "You can start a new chat when the answer is in." : undefined;
+		return className !== undefined && answerComing(now, className) ? newChatWaiting : undefined;
 	}
 	if ((message.kind !== "chat" && message.kind !== "question" && message.kind !== "unsaved-chat") || !answerComing(now, message.className)) {
 		return undefined;
 	}
 	const { conversation, newChat } = talkOf(now, message.className);
 	const onScreen = message.kind === "unsaved-chat" ? conversation === null && newChat === message.newChat : conversation === message.conversation;
-	return onScreen ? undefined : "You can open this chat when the answer is in.";
+	return onScreen ? undefined : chatWaiting;
 }
 
 function holdsUnsaved(now: Workspace, className: string, conversation: number): boolean {
@@ -2227,7 +2232,12 @@ function refusedStops(now: Workspace): string[] {
 function takenBack(before: Workspace, message: Message, now: Workspace): string[] {
 	const still = refusedStops(now);
 	const refused = refusedStops(before).filter((words) => !still.includes(words));
-	return [...refused, ...stoppedBefore(before, message, now), ...visited(before, now)];
+	return [...refused, ...stoppedBefore(before, message, now), ...visited(before, now), ...waitedFor(before, message, now)];
+}
+
+function waitedFor(before: Workspace, message: Message, now: Workspace): string[] {
+	const answerIn = before.asking !== undefined && now.asking === undefined;
+	return [...(answerIn ? [newChatWaiting, chatWaiting] : []), ...(message.kind === "made" ? [newClassWaiting] : [])];
 }
 
 function stoppedBefore(before: Workspace, message: Message, now: Workspace): string[] {
@@ -2645,6 +2655,10 @@ function changeSent(now: Workspace, change: Change, words: string): Step {
 		return { workspace: sent };
 	}
 	return toasted(sent, words);
+}
+
+function newClassWaits(now: Workspace): Step {
+	return busyAnywhere(now) && !unfinished(now) ? toasted(now, newClassWaiting) : { workspace: now };
 }
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
@@ -3253,7 +3267,7 @@ function withClaudeSignedOut(now: Workspace, message: Message): Workspace {
 function apply(now: Workspace, message: Message): Step {
 	const name = message.kind === "make" ? message.name.trim() : "";
 	if (now.namesSent.includes(name)) {
-		return { workspace: { ...now, refusedName: undefined } };
+		return newClassWaits({ ...now, refusedName: undefined });
 	}
 	const namesSent = message.kind === "made" ? now.namesSent.slice(1) : name === "" ? now.namesSent : [...now.namesSent, name];
 	const listOver = now.listOver && !leavesList.has(message.kind);
@@ -3358,7 +3372,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return waitForClass(now, chosen);
 			}
 			return {
-				workspace: withWorked(now, chosen, message.reply, { ...here, typed: message.answer, attempt: { view: undefined } }),
+				workspace: withWorked(now, chosen, message.reply, { ...here, typed: message.answer, checked: message.answer, attempt: { view: undefined } }),
 				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: said.savedIndex + 1, answer: given }],
 			};
 		}
@@ -3421,7 +3435,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			const name = message.name.trim();
 			const flushed = commitPending(now, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
 			const cleared = { ...flushed.workspace, refusedName: undefined };
-			return name === "" ? { workspace: cleared } : { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
+			if (name === "") {
+				return { workspace: cleared };
+			}
+			const waits = newClassWaits(cleared);
+			return joined(waits, { workspace: waits.workspace, requests: [...(flushed.requests ?? []), { call: "addClass", name }] });
 		}
 		case "add": {
 			if (chosen === undefined || unfinished(now)) {
