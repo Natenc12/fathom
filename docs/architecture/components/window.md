@@ -326,7 +326,7 @@ it needs and draws what comes back.
   added, and waits only while the class answers a question, checks an answer, or is being renamed, or a chat moves into or out of it.
   The button for one file never turns into the one for several, nor that into one for more: when the offer grows under the
   cursor, the cursor goes to the same file's own Delete, or to the offer's words, and for 0.7 seconds after it changed by itself a click or Return in it does nothing,
-  since it was meant for what stood there before. The offer stays until it is answered; a rename or delete of either file ends
+  since it was meant for what stood there before. A double click on a row's Delete deletes that file only, though the next row moves under the pointer. The offer stays until it is answered; a rename or delete of either file ends
   it, and Undo of the delete brings it back. A file that was kept is not offered again while the window
   is open. After a quit there is no offer, and both files stay. On another page the notice that the files
   are ready says that a name was taken. The offer stays at the top while the files scroll under it, and the
