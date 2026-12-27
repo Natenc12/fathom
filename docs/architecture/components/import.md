@@ -156,9 +156,9 @@ pictures of pages and slides for the window.
   has a page without words. In every other case each page is drawn as PDFium numbers it, so a font that the
   two read differently costs no picture. A comparison that stops the drawing process or takes over 20
   seconds of work is given up for that file, and blamed on no page. The file and its stored text are never
-  changed. Three gaps are left: a page without words that is drawn before a page out of place is met, a file
-  with a single page out of place, and pictures drawn before this step, which stay until the file is deleted
-  and added again.
+  changed. Four gaps are left: a page without words that is drawn before a page out of place is met, a file
+  with a single page out of place, a file where PDFium finds fewer than half of the pages out of place, and
+  pictures drawn before this step, which stay until the file is deleted and added again.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
