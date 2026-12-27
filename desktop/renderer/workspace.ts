@@ -1329,10 +1329,14 @@ function saidIfAway(now: Workspace, className: string, what: "question" | "pract
 	return chatOpen && now.chosen === className && now.tab === "ask" ? { workspace: now } : toldIn(now, notAnswered(className, what));
 }
 
+function nextLeaves(now: Workspace, className: string): Workspace {
+	return nothingSaid(now, className) ? withMode(now, className, "answer") : now;
+}
+
 function nextInItsChat(now: Workspace, { className, conversation, newChat, question, mode, files }: NonNullable<Workspace["next"]>): Workspace {
 	const chat = { conversation, newChat: conversation === null ? (newChat ?? now.ticket + 1) : undefined };
 	const known = chatBecomes({ ...now, ticket: now.ticket + 1 }, className, { conversation, newChat }, chat);
-	return withFailed(withDraft(known, className, ""), className, { question, message: "This question was not sent. Press Ask again to send it.", mode, files: [...files], notSent: true }, chat);
+	return withFailed(nextLeaves(withDraft(known, className, ""), className), className, { question, message: "This question was not sent. Press Ask again to send it.", mode, files: [...files], notSent: true }, chat);
 }
 
 function nextNotSent(before: Workspace, next: NonNullable<Workspace["next"]>, named = before.chosen): { back: Workspace; words: string } {
@@ -2073,7 +2077,7 @@ function besideOpenChat(now: Workspace, className: string, open: Talk): Workspac
 function sendsNext(now: Workspace, { className, question, mode, files }: NonNullable<Workspace["next"]>): Step {
 	const step = apply({ ...inNextChat(now), next: undefined, chosen: className }, { kind: "send", question });
 	const { requests = [] } = step;
-	const workspace = nextIsOpen(now) ? step.workspace : besideOpenChat(step.workspace, className, talkOf(now, className));
+	const workspace = nextIsOpen(now) ? step.workspace : nextLeaves(besideOpenChat(step.workspace, className, talkOf(now, className)), className);
 	const { chosen, tab, modes, adding, returnTo, voice, note } = now;
 	const failedAsks = now.failedAsks.filter((each) => workspace.failedAsks.includes(each) || each.mode !== mode || String(each.files) !== String(files));
 	return { workspace: { ...workspace, failedAsks, chosen, tab, modes, adding, returnTo, voice, note }, requests: requests.filter(({ call }) => call !== "stopListening") };

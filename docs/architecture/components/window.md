@@ -425,7 +425,7 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`, `src/gct/library/helper.py`)
 - **Each class has its own mode, kept with its unsent words.** A class not asked yet starts in Answer now, and so does
   a new chat, also one opened because the open chat was deleted, unless a mode was picked in the empty chat or unsent
-  words go along. What is chosen or opened in one class changes nothing in another. A question that failed or was
+  words go along. A question that waits takes its mode along when it leaves for its own chat. What is chosen or opened in one class changes nothing in another. A question that failed or was
   stopped goes back in its class with its own mode. A question from Search in a class that is not open gets a plain
   answer, and unsent words there keep their mode. A renamed class keeps its mode. After a quit it is Answer now,
   but for a question that is back in the box, which has its own.

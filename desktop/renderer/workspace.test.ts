@@ -11286,6 +11286,28 @@ test("a fresh chat starts in Answer now, unless the mode was picked in it or the
 	assert.equal(modeOf(inExample, "constructor"), "answer");
 });
 
+test("a question that waited in a mode of its own takes the mode along when it leaves for its own chat, sent or not, so an empty new chat is in Answer now, and an asked chat keeps its mode (issue 964)", () => {
+	const type = (question: string): Message[] => [{ kind: "draft", question }, { kind: "send", question }];
+	const waits = run(inConversation1(), ...type("What is base flow?"), { kind: "mode", mode: "example" }, ...type("Darcy flux")).workspace;
+	const answer: Message = { kind: "asked", view: given.answered(given.grounded, 1) };
+	const empty = run(waits, { kind: "fresh" }).workspace;
+	assert.deepEqual([modeHere(empty), inBox(empty), empty.next?.mode], ["example", "Darcy flux", "example"]);
+	const sends = run(empty, answer, { kind: "sendNext" });
+	assert.deepEqual(sends.requests.flatMap((each) => (each.call === "ask" ? [[each.question, each.mode, each.conversation]] : [])), [["Darcy flux", "example", 1]]);
+	const kept = run(empty, askFailed).workspace;
+	assert.deepEqual(kept.failedAsks.map((each) => [each.question, each.mode]), [["What is base flow?", "answer"], ["Darcy flux", "example"]]);
+	for (const now of [sends.workspace, kept]) {
+		assert.deepEqual([modeHere(now), inBox(now), talkOf(now, given.hydrology).conversation], ["answer", "", null]);
+		const picked = run(now, { kind: "mode", mode: "guide" }).workspace;
+		assert.equal(modeHere(run(picked, { kind: "fresh" }).workspace), "guide", "picked there after it went");
+	}
+	const inTwo = openChat(waits, given.hydrology, 2);
+	for (const now of [waits, inTwo]) {
+		assert.equal(modeHere(run(now, answer, { kind: "sendNext" }).workspace), "example");
+	}
+	assert.equal(modeHere(run(inTwo, askFailed).workspace), "example");
+});
+
 test("a failed question is known to be back in the box until it is used, and only while its card is there (issue 964)", () => {
 	const failed = run(ask(inConversation1(), "What is base flow?").workspace, askFailed).workspace;
 	assert.equal(questionReturned(failed), true);
