@@ -317,8 +317,9 @@ it needs and draws what comes back.
   the answer comes. Checking an answer to a question already on screen sends no delete, and while a
   file delete waits in the class under review, the next review question is not written ahead, only
   once the person asks for it. Guide me drops a picked file that has been deleted, and searches the
-  whole class when none is left. Deleting something else, renaming a class and closing the window
-  send any waiting delete. (`desktop/renderer/workspace.ts`)
+  whole class when none is left. Renaming a class first sends the waiting delete of a class with the
+  new name. Deleting something else sends no other delete, and closing the window sends them all.
+  (`desktop/renderer/workspace.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class says "Adding files…" while its first files are being added, and otherwise shows what
   to add and an Add files button that opens the same file picker as the + menu's Add files (issue
