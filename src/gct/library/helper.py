@@ -125,6 +125,10 @@ class _StoppedReading(Exception):
     pass
 
 
+class _StoppedSearching(Exception):
+    pass
+
+
 @dataclass
 class _Reply:
     ok: bool = True
@@ -468,10 +472,19 @@ class Helper:
         return self._unless_stopped(request, _failed_answer(model, error))
 
     def _unless_stopped(self, request: _Request, failed: _Reply) -> _Reply:
+        return _stopped_asking() if self._asking_stopped(request) else failed
+
+    def _asking_stopped(self, request: _Request) -> bool:
         with self._stopping:
             asked = self._asks.get(request.id)
-            stopped = asked is not None and asked.stopped
-        return _stopped_asking() if stopped else failed
+            return asked is not None and asked.stopped
+
+    def _while_wanted(self, request: _Request) -> Callable[[], None]:
+        def check() -> None:
+            if self._quitting or self._asking_stopped(request):
+                raise _StoppedSearching
+
+        return check
 
     def _failed_review(self, request: _Request, model: cli._Watched, exc: Exception) -> _Reply:
         if isinstance(exc, LibraryError) or model.failure is None:
@@ -564,6 +577,10 @@ class Helper:
             if not self._begins(request):
                 return
             reply = self._reply(parsed, notices)
+        except _StoppedSearching:
+            if self._quitting:
+                return
+            reply = _stopped_asking()
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -940,6 +957,7 @@ class Helper:
                 lambda: self._model_for(request),
                 self._stages(request),
                 request.optional_texts("files"),
+                self._while_wanted(request),
             )
             result = asked.result
             match result:
@@ -987,6 +1005,7 @@ class Helper:
                 earlier=earlier,
                 document_ids=request.optional_texts("files"),
                 on_stage=self._stages(request),
+                stop=self._while_wanted(request),
             )
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
@@ -1080,6 +1099,7 @@ class Helper:
                 earlier=earlier,
                 document_ids=request.optional_texts("files"),
                 on_stage=self._stages(request),
+                stop=self._while_wanted(request),
             )
             result = step.result
             if isinstance(result, Failed):
