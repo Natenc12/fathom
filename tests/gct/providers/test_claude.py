@@ -855,6 +855,15 @@ def test_an_answer_that_never_ends_is_ended_at_the_longest_wait_and_not_asked_ag
     assert len(stub.calls) == 1
 
 
+def test_an_answer_ended_at_the_longest_wait_is_not_asked_again_when_claude_was_busy_last(
+    fake, monkeypatch
+):
+    monkeypatch.setattr(claude, "LONGEST_ANSWER_SECONDS", 0.5)
+    fake(_init(), _piece("text_delta"), _retry(529), HANG)
+    with pytest.raises(ClaudeError, match=claude.TOO_LONG):
+        ClaudeGeneration(time_limit=2).generate(MESSAGES)
+
+
 def test_a_busy_claude_that_then_goes_silent_after_a_word_is_not_called_busy(fake):
     fake(_init(), _retry(529), _piece("text_delta"), HANG)
     with pytest.raises(TransientGenerationError, match=claude.LEFT_OFF):
