@@ -75,13 +75,16 @@ closed on.
   the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
-  window's position in the app's own data folder. Each library has its own entry. Fathom writes
+  window's position in the app's own data folder. Each library has its own entry: the latest question,
+  and under `others` the earlier ones that were stopped or failed and are still on a card. A damaged one
+  costs only itself. Each follows its class and its chat, and goes with them. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
   rename. A failed write leaves the previous questions intact. When no question remains, Fathom
   removes the file. A failure to save, clear or read a question shows a notice in the window.
   The helper can still save an answer in the three seconds after the window closes. At startup
   Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
-  If the question changed during this check, Fathom leaves the new entry alone.
+  It checks each question by itself. If the latest changed during this check, Fathom leaves the new
+  entry alone and keeps the others beside it.
   (`desktop/kept-question.ts`)
 - **When the window's page crashes, Fathom quits and opens again.** What quitting already takes care
   of then holds here too: a question without its answer is back in its box. Loading only the page

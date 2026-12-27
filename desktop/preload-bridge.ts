@@ -96,6 +96,7 @@ export type {
 	KeptDrafts,
 	KeptGuide,
 	KeptQuestion,
+	KeptQuestions,
 	LeftImport,
 	RefusedFiles,
 	WaitingFiles,
