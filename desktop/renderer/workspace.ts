@@ -3008,7 +3008,7 @@ export function heldByAttention(now: Workspace): boolean | undefined {
 }
 
 function withNotice(now: Workspace, toast: Toast): Workspace {
-	const above = noticesOf(now).filter((each) => each.undo !== undefined || namesRefused(each));
+	const above = noticesOf(now).filter((each) => each.undo !== undefined || staysTold(now, each));
 	return withNotices(now, [...above, toast.undo !== undefined && heldByAttention(now) === true ? { ...toast, attended: true } : toast]);
 }
 
@@ -3046,8 +3046,8 @@ function partsOf({ text, parts = [] }: Toast): Part[] {
 	return parts.filter(({ words }) => text.includes(words));
 }
 
-function namesRefused(toast: Toast): boolean {
-	return partsOf(toast).some((each) => each.refused === true);
+function staysTold(now: Workspace, toast: Toast): boolean {
+	return partsOf(toast).some((each) => each.refused === true || (each.ready !== undefined && readyShown(now).some(({ id }) => id === each.ready)));
 }
 
 function withPart(toast: Toast, part: Part): Toast {
@@ -3119,7 +3119,7 @@ function undone(now: Workspace, toast: Toast): Step {
 }
 
 function standsBeside(now: Workspace): Toast | undefined {
-	return offeredLast(now) ?? noticesOf(now).findLast(namesRefused);
+	return offeredLast(now) ?? noticesOf(now).findLast((each) => staysTold(now, each));
 }
 
 function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo === undefined ? noticeWindow : undoWindow, about: Omit<Part, "words"> = {}): Step {
@@ -3193,8 +3193,8 @@ function refusedStops(now: Workspace): string[] {
 function takenBack(before: Workspace, message: Message, now: Workspace): string[] {
 	const still = refusedStops(now);
 	const refused = refusedStops(before).filter((words) => !still.includes(words));
-	const readyNow = now.ready.map(readyText);
-	const opened = before.ready.map(readyText).filter((words) => !readyNow.includes(words));
+	const readyNow = readyShown(now).map(readyText);
+	const opened = readyShown(before).map(readyText).filter((words) => !readyNow.includes(words));
 	return [...refused, ...stoppedBefore(before, message, now), ...visited(before, now), ...opened, ...waitedFor(before, message, now), ...questionsNotBack(before, now)];
 }
 

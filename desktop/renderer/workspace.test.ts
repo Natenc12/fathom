@@ -12566,6 +12566,26 @@ test("a file that was not added stays told beside other words, and under a delet
 	assert.deepEqual(noticesOf(run(deleted, { kind: "expired", id: refused.toast?.id ?? -1 }).workspace).map((each) => each.text), ["Deleted Medieval Trade"]);
 });
 
+test("an answer or files that are ready stay told beside newer words and under a delete, until they are opened; then newer words stand alone (issue 1039)", () => {
+	const reply = { ...given.grounded, question: "And in winter?", citations: [] };
+	const answer = "Your answer in Hydrology is ready.";
+	const answered = run(run(askingInConversation1(), { kind: "home" }).workspace, { kind: "asked", view: given.answered(reply, 1) }).workspace;
+	const filed = run(dropping(answered, medieval, "/a/towns.pdf").workspace, { kind: "home" }, ...lotEnds(1, medieval, ["towns.pdf"])).workspace;
+	assert.deepEqual(toastWords(filed), [`${answer} ${fileReady(medieval)}`]);
+	assert.doesNotMatch(filed.announcement, /answer in Hydrology/, "the first is not said again");
+	const refused = run(dropping(answered, medieval, "/a/broken.pdf").workspace, { kind: "home" }, ...lotEnds(1, medieval, [], ["broken.pdf"])).workspace;
+	assert.deepEqual(toastWords(refused), [`${answer} ${refusedWords("broken.pdf", medieval)}`]);
+	const there = run(refused, clicked(only(openButtons(refused)))).workspace;
+	assert.deepEqual([there.chosen, toastWords(there)], [given.hydrology, [refusedWords("broken.pdf", medieval)]]);
+
+	const deleted = run(answered, { kind: "remove", target: { kind: "class", name: medieval } }).workspace;
+	assert.deepEqual(noticesOf(deleted).map((each) => each.text), [answer, "Deleted Medieval Trade"]);
+	const gone = run(filed, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.deepEqual(noticesOf(gone).map((each) => each.text), [fileReady(medieval), "Deleted Hydrology"], "what is ready in a deleted class is not told on");
+	const seen = run(answered, { kind: "pick", className: given.hydrology }, { kind: "tab", tab: "ask" }, { kind: "questionProblem", action: "clear" }).workspace;
+	assert.deepEqual(toastWords(seen), ["Fathom couldn\u2019t clear the saved question. It may appear again next time."]);
+});
+
 test("a notice about files grows to three messages at most: ready files, which the class list marks, make room first, then the oldest, and nothing is said again (issue 915)", () => {
 	const four = lots([given.hydrology, "a.pdf"], [medieval, "b.pdf"], [given.cellBiology, "c.pdf"], [given.hydrology, "d.pdf"], [given.cellBiology, "e.pdf"]);
 	const three = run(four, ...lotEnds(1, given.hydrology, [], ["a.pdf"]), ...lotEnds(2, medieval, ["b.pdf"]), ...lotEnds(3, given.cellBiology, [], ["c.pdf"])).workspace;
