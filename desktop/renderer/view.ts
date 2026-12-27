@@ -616,7 +616,7 @@ export function askedWords(iso: string, now: Workspace): string {
 	}
 	const day = (at: number): number => {
 		const date = new Date(at);
-		return Math.round(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
+		return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 	};
 	const calendarDays = day(now.clock.at) - day(then);
 	if (calendarDays < 1) {
