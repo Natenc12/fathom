@@ -199,6 +199,7 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "importTol
 	startReview: { arguments: [className, scope] },
 	moreReview: { arguments: [className, scope] },
 	checkReview: { arguments: [className, wholeNumber, { good: ["Groundwater", "", null], bad: [7, undefined] }, text("p-1")] },
+	saveAnswer: { arguments: [className, { good: [null, 4], bad: [1.5, "4", undefined] }, text("answer-1")] },
 	stopReview: { arguments: [className, { good: ["start", "more", "check"], bad: ["add", null, undefined] }] },
 	stopCheckAnswer: { arguments: [className, wholeNumber, { good: [2], bad: notWhole }] },
 	addReview: { arguments: [className, text("p-1")] },
