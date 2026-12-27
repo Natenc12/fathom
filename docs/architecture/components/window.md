@@ -448,7 +448,7 @@ it needs and draws what comes back.
   chat took out of the box, and every question that was not sent. At the next
   start the latest is ready to send again and the others are on cards in their own chats. Those that
   shared an unsaved new chat share one again. None is sent by itself. One notice names the classes of
-  those that are not on screen. If a class was already open, or an answer is on its way, all of them are
+  those that are not on screen. It has Open if it is about one question, and none if it is about several. If a class was already open, or an answer is on its way, all of them are
   on cards.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **One question can wait its turn.** Return or Send next, pressed while an answer is being written there or
