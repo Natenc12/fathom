@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { everyTestFile, partCalled, sharesSideBySide, windowChecks } from "./parts.ts";
-import { killOutright, processesUnder, whereNodeIsStuck } from "./stuck-run.ts";
+import { killOutright, whatIsLeftOf, whereNodeIsStuck } from "./stuck-run.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -106,7 +106,9 @@ const more = files.length - asked.length;
 
 const atOnce = more === 0 ? [] : [`--test-concurrency=${String(availableParallelism() - 1 + more)}`];
 
-const reporters = asked.some((each) => each.startsWith("--test-reporter")) ? [] : ["spec", pathToFileURL(path.join(import.meta.dirname, "unfinished-tests.ts")).href].flatMap((each) => [`--test-reporter=${each}`, "--test-reporter-destination=stdout"]);
+const limitSeconds = Number(process.env["FATHOM_TEST_LIMIT_SECONDS"] ?? 0);
+
+const reporters = limitSeconds === 0 || asked.some((each) => each.startsWith("--test-reporter")) ? [] : ["spec", pathToFileURL(path.join(import.meta.dirname, "unfinished-tests.ts")).href].flatMap((each) => [`--test-reporter=${each}`, "--test-reporter-destination=stdout"]);
 
 const tests = spawn(process.execPath, ["--test", ...reporters, ...atOnce, ...files], {
 	cwd: askedFrom,
@@ -120,26 +122,24 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 	});
 }
 
-const limitSeconds = Number(process.env["FATHOM_TEST_LIMIT_SECONDS"] ?? 0);
-
 const endingMs = 10_000;
 
 let closed = false;
 
 let ranOut = false;
 
-async function endAStuckRun(): Promise<void> {
+async function endAStuckRun(runner: number): Promise<void> {
 	ranOut = true;
 	console.error(`\nThe tests had not ended after ${String(limitSeconds)} seconds, so they are ended here. Still running:`);
-	const running = tests.pid === undefined ? [] : await processesUnder(tests.pid);
-	console.error(running.map(({ line }) => line).join("\n"));
-	console.error(await whereNodeIsStuck(running));
+	const { started, said } = await whatIsLeftOf(runner);
+	console.error(said);
+	console.error(await whereNodeIsStuck(started, runFolder));
 	tests.kill("SIGTERM");
 	const giveUpAt = Date.now() + endingMs;
 	while (!closed && Date.now() < giveUpAt) {
 		await sleep(50);
 	}
-	for (const { pid } of running) {
+	for (const pid of [...started.map((each) => each.pid), ...(closed ? [] : [runner])]) {
 		killOutright(pid);
 	}
 	await sleep(500);
@@ -150,7 +150,9 @@ async function endAStuckRun(): Promise<void> {
 	}
 }
 
-const limit = limitSeconds > 0 ? setTimeout(() => void endAStuckRun(), limitSeconds * 1000) : undefined;
+const { pid } = tests;
+
+const limit = limitSeconds === 0 || pid === undefined ? undefined : setTimeout(() => void endAStuckRun(pid), limitSeconds * 1000);
 
 tests.on("error", (error) => {
 	clearTimeout(limit);
