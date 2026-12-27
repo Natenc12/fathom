@@ -385,7 +385,7 @@ export interface Frame {
 }
 
 export type ClaudeView =
-	| { state: "ready"; email: string | null; plan: string | null }
+	| { state: "ready"; email: string | null; plan: string | null; address?: string }
 	| { state: "signed-out" }
 	| { state: "unknown" }
 	| { state: "unused" };

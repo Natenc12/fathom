@@ -688,10 +688,14 @@ def test_the_status_reads_the_search_model_once_however_often_the_window_asks(
             SignInState("ready", email="you@example.com", plan="max"),
             {"state": "ready", "email": "you@example.com", "plan": "max"},
         ),
+        (
+            SignInState("ready", address="claude.school.example"),
+            {"state": "ready", "email": None, "plan": None, "address": "claude.school.example"},
+        ),
         (SignInState("signed-out"), {"state": "signed-out"}),
         (SignInState("unknown"), {"state": "unknown"}),
     ],
-    ids=["ready", "signed-out", "unknown"],
+    ids=["ready", "through another address", "signed-out", "unknown"],
 )
 def test_the_status_operation_says_whether_claude_is_signed_in_on_this_mac(
     search_model, tmp_path: Path, found: SignInState, shown: dict[str, object]
