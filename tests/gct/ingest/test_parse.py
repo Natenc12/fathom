@@ -9,17 +9,32 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import gc
 import re
 import struct
+import time
 import tracemalloc
+import weakref
 import zipfile
 import zlib
 
+import pypdf
+import pypdfium2 as pdfium
 import pytest
+from lxml import etree
 from pypdf import PdfReader, PdfWriter, get_configuration
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    IndirectObject,
+    NameObject,
+    NullObject,
+    NumberObject,
+)
 
 import gct.ingest.parse as parse_mod
+from gct.ingest import apart
 from gct.ingest.parse import ParsedUnit, ParseError, _slide_notes, parse_file
 
 
@@ -59,6 +74,149 @@ class TestPdfHappyPath:
 
         assert [u.page_or_slide for u in units] == [1, 3]
 
+    @pytest.mark.parametrize("nested", [False, True])
+    @pytest.mark.parametrize("found_there", ["nothing", "null", "a number", "an empty page"])
+    def test_a_page_that_cannot_be_found_keeps_its_number_as_it_does_where_pages_are_drawn(
+        self, pdf_factory, found_there, nested
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Fourth"])
+        _lose_third_page(path, found_there, nested)
+        counted = []
+
+        units = parse_file(path, read=lambda number, total: counted.append((number, total)))
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [
+            (1, "First"),
+            (2, "Second"),
+            (3, ""),
+            (4, "Fourth"),
+        ]
+        assert [u.page_or_slide for u in units if u.unreadable] == [3]
+        assert counted == [(1, 4), (2, 4), (4, 4)]
+        with pdfium.PdfDocument(path) as drawn:
+            assert len(drawn) == 4
+            for unit in units:
+                if unit.unreadable:
+                    continue
+                text = drawn[unit.page_or_slide - 1].get_textpage().get_text_range()
+                assert text.strip() == unit.text.strip()
+
+    @pytest.mark.parametrize("part", ["Page", "Contents"])
+    @pytest.mark.parametrize("lost", [1, 2, 3])
+    def test_a_page_under_a_hole_in_the_file_never_gets_the_words_of_the_next_one(
+        self, pdf_factory, lost, part
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
+        page = PdfReader(path).pages[lost - 1]
+        _lose_object(path, page.indirect_reference if part == "Page" else page.raw_get("/Contents"))
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [
+            (number, "" if number == lost else text)
+            for number, text in enumerate(["First", "Second", "Third"], start=1)
+        ]
+
+    def test_a_hole_that_reaches_into_the_next_page_does_not_hide_whose_words_those_are(
+        self, pdf_factory
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
+        _, second, third = (page.raw_get("/Contents") for page in PdfReader(path).pages)
+        assert third.idnum == second.idnum + 1 == 11
+        _lose_object(path, second, into_the_next=1)
+
+        units = parse_file(path)
+
+        assert [u.text.strip() for u in units] == ["First", "", "Third"]
+
+    def test_a_pdf_with_a_hole_where_its_list_of_pages_was_is_unparseable(self, pdf_factory):
+        path = pdf_factory("damaged.pdf", ["First", "Second"])
+        _lose_object(path, PdfReader(path).root_object.raw_get("/Pages"))
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+    def test_a_hole_where_an_earlier_version_of_an_object_was_costs_nothing(self, tmp_path):
+        path = _pdf_with_compressed_page(tmp_path / "lecture.pdf", 1000)
+        pages = PdfReader(path).root_object.raw_get("/Pages")
+        _lose_object(_pack_page_list(path, 1000), pages)
+
+        [unit] = parse_file(path)
+
+        assert "Visible fact" in unit.text
+
+    def test_a_file_that_counts_too_many_pages_but_lost_none_names_none(self, pdf_factory):
+        path = _lose_pages_after(pdf_factory("lecture.pdf", ["First", "Second"]), 0, 9)
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [(1, "First"), (2, "Second")]
+
+    @pytest.mark.parametrize(
+        ("listed", "unreadable"),
+        [(2, []), (3, [3]), (5, [3, 4, 5]), (10_000_000, [3])],
+        ids=["not counted", "counted", "a lost part of several pages", "a count nobody can trust"],
+    )
+    def test_pages_lost_from_the_end_are_the_ones_the_file_counts(
+        self, pdf_factory, listed, unreadable
+    ):
+        path = _lose_pages_after(pdf_factory("damaged.pdf", ["First", "Second"]), 1, listed)
+
+        units = parse_file(path)
+
+        assert [u.text.strip() for u in units if not u.unreadable] == ["First", "Second"]
+        assert [u.page_or_slide for u in units if u.unreadable] == unreadable
+
+    def test_a_very_long_list_of_lost_pages_is_not_given_page_by_page(self, pdf_factory):
+        path = _lose_pages_after(pdf_factory("damaged.pdf", ["First"]), 50_000, 50_001)
+
+        assert len(parse_file(path)) == 1 + parse_mod._MOST_PAGES_MISSING
+
+    def test_a_pdf_with_every_page_lost_is_unparseable(self, pdf_factory):
+        path = pdf_factory("damaged.pdf", ["First", "Second"])
+        writer = PdfWriter(clone_from=path)
+        kids = ArrayObject([IndirectObject(9998 + n, 0, writer) for n in range(2)])
+        writer.root_object["/Pages"][NameObject("/Kids")] = kids
+        writer.write(path)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+    def test_an_empty_part_of_the_list_of_pages_counts_as_the_page_it_is_drawn_as(
+        self, pdf_factory
+    ):
+        path = pdf_factory("damaged.pdf", ["First", "Third"])
+        writer = PdfWriter(clone_from=path)
+        empty = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Pages")}))
+        pages = writer.root_object["/Pages"]
+        pages["/Kids"].insert(1, empty)
+        pages[NameObject("/Count")] = NumberObject(3)
+        writer.write(path)
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [(1, "First"), (3, "Third")]
+        with pdfium.PdfDocument(path) as drawn:
+            assert drawn[2].get_textpage().get_text_range().strip() == "Third"
+
+    def test_a_pdf_whose_list_of_pages_never_ends_is_unparseable(self, pdf_factory):
+        path = pdf_factory("circle.pdf", ["First"])
+        writer = PdfWriter(clone_from=path)
+        pages = writer.root_object["/Pages"]
+        inner = writer._add_object(DictionaryObject({NameObject("/Type"): NameObject("/Pages")}))
+        inner.get_object()[NameObject("/Kids")] = ArrayObject([inner])
+        pages["/Kids"].append(inner)
+        writer.write(path)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
     def test_unit_never_spans_pages(self, pdf_factory):
         path = pdf_factory("deck.pdf", ["Alpha content", "Beta content"])
 
@@ -66,6 +224,237 @@ class TestPdfHappyPath:
 
         assert "Beta content" not in units[0].text
         assert "Alpha content" not in units[1].text
+
+
+def _worksheet(path, draw):
+    from reportlab.pdfgen import canvas
+
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    draw(pdf, pdf.acroForm)
+    pdf.showPage()
+    pdf.save()
+    return path
+
+
+class TestPdfForm:
+    def test_what_was_typed_into_a_form_is_read_beside_its_question(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Lab 3")
+            pdf.drawString(50, 700, "Name:")
+            pdf.drawString(250, 700, "Date:")
+            pdf.drawString(50, 650, "Define base flow")
+            pdf.drawString(50, 560, "Rock type")
+            pdf.drawString(120, 520, "1. Evaporation")
+            pdf.drawString(120, 490, "2. Runoff")
+            pdf.drawString(50, 460, "End of sheet")
+            form.textfield(name="second", x=50, y=484, width=60, height=20, value="B")
+            form.textfield(name="first", x=50, y=514, width=60, height=20, value="A")
+            form.textfield(name="date", x=290, y=690, width=140, height=22, value="4 May")
+            form.textfield(name="name", x=90, y=690, width=140, height=22, value="Ada")
+            form.textfield(
+                name="answer",
+                x=50,
+                y=590,
+                width=400,
+                height=50,
+                value="Water that seeps\nfrom the ground",
+                fieldFlags="multiline",
+            )
+            options = [("Sandstone", "s"), ("Granite", "g")]
+            form.choice(name="rock", x=120, y=552, width=120, height=20, options=options, value="g")
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        assert [line.strip() for line in unit.text.splitlines()] == [
+            "Lab 3",
+            "Name:",
+            "Ada",
+            "Date:",
+            "4 May",
+            "Define base flow",
+            "Water that seeps from the ground",
+            "Rock type",
+            "Granite",
+            "A",
+            "1. Evaporation",
+            "B",
+            "2. Runoff",
+            "End of sheet",
+        ]
+
+    def test_an_answer_stays_in_its_own_column(self, tmp_path):
+        def draw(pdf, form):
+            for at in range(4):
+                y = 700 - 30 * at
+                pdf.drawString(50, y, f"Left text, line {at}, about base flow")
+                pdf.drawString(50, y - 15, f"which goes on in line {at} and a half")
+            for at in range(2):
+                pdf.drawString(320, 700 - 60 * at, f"Right question {at}")
+                form.textfield(
+                    name=f"{at}", x=320, y=670 - 60 * at, width=200, height=22, value=f"right {at}"
+                )
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        lines = [line.strip() for line in unit.text.splitlines()]
+        for at in range(2):
+            assert lines[lines.index(f"Right question {at}") + 1] == f"right {at}"
+        left = [f"Left text, line {at}, about base flow" for at in range(4)]
+        assert [line for line in lines if line.startswith("Left")] == left
+
+    def test_an_answer_goes_under_a_question_a_little_higher_not_into_the_other_column(
+        self, tmp_path
+    ):
+        def draw(pdf, form):
+            for at in range(6):
+                pdf.drawString(50, 700 - 20 * at, f"left column text line {at}, on base flow")
+            pdf.drawString(320, 712, "2. Explain diffusion")
+            form.textfield(name="two", x=320, y=670, width=200, height=22, value="It spreads")
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        lines = [line.strip() for line in unit.text.splitlines()]
+        assert lines[lines.index("2. Explain diffusion") + 1] == "It spreads"
+
+    def test_an_answer_in_a_table_stays_on_its_row_under_a_heading(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(200, 706, "Rate")
+            for at, name in enumerate(("Runoff", "Seepage", "Rainfall")):
+                pdf.drawString(50, 686 - 18 * at, name)
+                form.textfield(
+                    name=name, x=200, y=682 - 18 * at, width=90, height=14, value=f"{at} mm"
+                )
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        lines = [line.strip() for line in unit.text.splitlines()]
+        assert [lines[lines.index(name) + 1] for name in ("Seepage", "Rainfall")] == [
+            "1 mm",
+            "2 mm",
+        ]
+
+    def test_an_answer_never_splits_the_question_it_stands_under(self, tmp_path):
+        def draw(pdf, form):
+            x = 50
+            for word in ("What", "feeds", "a", "river?"):
+                pdf.drawString(x, 700, word)
+                x += pdf.stringWidth(word + " ")
+            pdf.drawString(50, 640, "The end")
+            form.textfield(name="under", x=50, y=670, width=200, height=22, value="groundwater")
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        assert unit.text.split() == "What feeds a river? groundwater The end".split()
+
+    def test_an_answer_on_a_turned_page_or_above_all_its_words_is_still_read(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 500, "Turned question")
+            form.textfield(name="turned", x=50, y=460, width=200, height=20, value="turned answer")
+            pdf.setPageRotation(90)
+            pdf.showPage()
+            pdf.setPageRotation(0)
+            pdf.drawString(50, 500, "Question below")
+            form.textfield(name="above", x=50, y=700, width=200, height=20, value="answer above")
+            pdf.showPage()
+            form.textfield(name="alone", x=50, y=700, width=200, height=20, value="answer alone")
+
+        units = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        assert [unit.text.splitlines() for unit in units] == [
+            ["Turned question", "turned answer"],
+            ["Question below", "answer above"],
+            ["answer alone"],
+        ]
+
+    def test_an_answer_kept_with_the_field_its_box_belongs_to_is_read(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Define porosity")
+            form.textfield(name="porosity", x=50, y=700, width=300, height=22, value="Empty space")
+
+        path = _worksheet(tmp_path / "lab.pdf", draw)
+        writer = PdfWriter(clone_from=path)
+        [box] = writer.pages[0]["/Annots"]
+        parent = DictionaryObject()
+        for key in ("/FT", "/V", "/T"):
+            parent[NameObject(key)] = box.get_object().pop(NameObject(key))
+        box.get_object()[NameObject("/Parent")] = writer._add_object(parent)
+        writer.write(path)
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Define porosity\nEmpty space"
+
+    def test_a_form_adds_only_words_the_page_shows(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Sign in to the lab")
+            pdf.drawString(50, 720, "Keep the key dry")
+            at = {"x": 50, "width": 200, "height": 20}
+            form.textfield(name="empty", y=600, value="", **at)
+            form.textfield(name="blank", y=570, value="  ", **at)
+            form.textfield(name="key", y=540, value="secret", fieldFlags="password", **at)
+            form.textfield(name="hidden", y=510, value="unseen", annotationFlags="hidden", **at)
+            form.checkbox(name="ticked", x=50, y=480, checked=True)
+            form.textfield(name="beside", x=700, y=450, width=200, height=20, value="beside")
+            form.textfield(name="under", x=50, y=-60, width=200, height=20, value="under")
+            form.textfield(name="flat", x=50, y=400, width=200, height=0, value="flat")
+            form.textfield(name="thin", x=50, y=370, width=0, height=20, value="thin")
+
+        path = _worksheet(tmp_path / "lab.pdf", draw)
+        [unit] = parse_file(path)
+
+        assert unit.text == PdfReader(path).pages[0].extract_text()
+
+    def test_a_form_shown_only_in_part_gives_only_what_is_in_view(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Define porosity")
+            form.textfield(name="seen", x=50, y=700, width=300, height=22, value="Empty space")
+            form.textfield(name="cropped", x=50, y=100, width=300, height=22, value="Out of view")
+
+        path = _worksheet(tmp_path / "lab.pdf", draw)
+        writer = PdfWriter(clone_from=path)
+        writer.pages[0].cropbox.lower_left = (0, 400)
+        writer.write(path)
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Define porosity\nEmpty space"
+
+    def test_many_boxes_that_share_one_long_answer_stay_small(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Define porosity")
+            for at in range(300):
+                form.textfield(name=f"{at}", x=50, y=at, width=300, height=20, value="x" * 1000)
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        assert unit.text.count("x" * 1000) == parse_mod.MOST_TYPED // 1000
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("/Rect", NumberObject(3)),
+            ("/F", NameObject("/Print")),
+            ("/V", ArrayObject()),
+            ("/Subtype", None),
+        ],
+    )
+    def test_a_damaged_box_costs_neither_the_page_nor_the_other_boxes(self, tmp_path, key, value):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Define porosity")
+            form.textfield(name="broken", x=50, y=700, width=300, height=22, value="Lost")
+            form.textfield(name="whole", x=50, y=660, width=300, height=22, value="Empty space")
+
+        path = _worksheet(tmp_path / "lab.pdf", draw)
+        writer = PdfWriter(clone_from=path)
+        broken = writer.pages[0]["/Annots"][0].get_object()
+        del broken[key]
+        if value is not None:
+            broken[NameObject(key)] = value
+        writer.write(path)
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Define porosity\nEmpty space"
 
 
 class TestPptxHappyPath:
@@ -144,9 +533,9 @@ class TestPptxHappyPath:
         [unit] = parse_file(path)
 
         assert unit.text.splitlines() == [
-            "Discharge  follows the gradient",
+            "Discharge Q follows the gradient",
             "Where K is conductivity",
-            "Row 1: Flux",
+            "Row 1: FluxQ",
         ]
 
     @pytest.mark.parametrize("wrapped", [False, True], ids=["bare", "as PowerPoint saves it"])
@@ -213,6 +602,62 @@ class TestPptxHappyPath:
             "Recharge zone",
         ]
 
+    def test_raised_and_lowered_characters_are_written_as_raised_and_lowered(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        frame = slide.shapes.add_textbox(0, 0, 100, 100).text_frame
+        for number, runs in enumerate(
+            [
+                [("6.02 × 10", 0), ("2", 30000), ("3", 30000), (" and 10", 0), ("-15 ", 30000)],
+                [("CO", 0), ("2", -25000), (" and SO", 0), ("4", -25000), ("2-", 30000)],
+                [("T", 0), ("max", -25000), (", K", 0), ("d", -25000), (", e", 0), ("Qt", 30000)],
+                [("the 1", 0), ("st", 30000), (" river", 0), ("1", 30000), ("2", 30000)],
+                [
+                    ("Acme", 0),
+                    ("®", 30000),
+                    (" lakes", 0),
+                    ("1,2", 30000),
+                    (" x", 0),
+                    ("x²", 30000),
+                ],
+                [("e", 0), ("st", 30000), (", 21", 0), ("ST", 30000), (", n", 0), ("th", 30000)],
+                [("a", 0), ("*", 30000), ("b", 0), ("*", -25000), (" word", 0), ("*", 30000)],
+                [("x²", 0), ("3", 30000)],
+                [("Only small words", 30000)],
+                [("odd", "high"), (" value", "0")],
+            ]
+        ):
+            paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
+            _add_runs(paragraph, runs)
+        table = slide.shapes.add_table(1, 1, 0, 0, 100, 100).table
+        _add_runs(table.cell(0, 0).text_frame.paragraphs[0], [("m", 0), ("3", "30%")])
+        [said_first] = slide.notes_slide.notes_text_frame.paragraphs
+        _add_runs(said_first, [("Say 10", 0), ("5", 30000)])
+        said_first.add_line_break()
+        _add_runs(said_first, [("slowly", 0)])
+        path = tmp_path / "raised.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        own, _, said = unit.text.partition("\n\nSpeaker notes:\n")
+        assert own.split("\n") == [
+            "6.02 × 10²³ and 10⁻¹⁵ ",
+            "CO₂ and SO₄²⁻",
+            "Tₘₐₓ, K_(d), e^(Qt)",
+            "the 1st river¹²",
+            "Acme® lakes^(1,2) x^(x²)",
+            "eˢᵗ, 21ST, nth",
+            "a^(*)b_(*) word*",
+            "x²^(3)",
+            "Only small words",
+            "odd value",
+            "Row 1: m³",
+        ]
+        assert said == "Say 10⁵\vslowly"
+
     def test_a_slide_number_adds_no_text(self, tmp_path):
         from lxml import etree
         from pptx import Presentation as PresentationBuilder
@@ -259,6 +704,14 @@ _DGM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 _A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 _P_URI = "http://schemas.openxmlformats.org/presentationml/2006/main"
+
+
+def _add_runs(paragraph, runs):
+    for text, baseline in runs:
+        run = paragraph.add_run()
+        run.text = text
+        if baseline:
+            run._r.get_or_add_rPr().set("baseline", str(baseline))
 
 
 def _add_equation(paragraph):
@@ -418,6 +871,217 @@ class TestPptxGraphicFrames:
             "Myths collected: 12, 30.5",
         ]
 
+    @pytest.mark.parametrize("kind", ["line", "scatter"])
+    def test_a_chart_of_ten_thousand_points_is_read_well_within_a_pages_time(self, tmp_path, kind):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData, XyChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        readings = [at % 7 + 0.5 for at in range(10_000)]
+        data = CategoryChartData() if kind == "line" else XyChartData()
+        gauge = data.add_series("Gauge")
+        for at, reading in enumerate(readings):
+            if kind == "line":
+                data.add_category(f"h{at}")
+                gauge.add_data_point(reading)
+            else:
+                gauge.add_data_point(at, reading)
+        kinds = {"line": XL_CHART_TYPE.LINE, "scatter": XL_CHART_TYPE.XY_SCATTER}
+        deck = PresentationBuilder()
+        _blank_slide(deck).shapes.add_chart(kinds[kind], 0, 0, 100, 100, data)
+        path = tmp_path / "gauge.pptx"
+        deck.save(str(path))
+
+        began = time.process_time()
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines()[-1] == "Gauge: " + ", ".join(map(str, readings))
+        assert time.process_time() - began < apart.READ_PAGE_SECONDS / 4
+
+    def test_a_point_a_chart_leaves_out_keeps_its_place(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        data = CategoryChartData()
+        data.categories = ["Mon", "Tue", "Wed"]
+        data.add_series("Rain", (3, None, 5))
+        deck = PresentationBuilder()
+        _blank_slide(deck).shapes.add_chart(XL_CHART_TYPE.LINE, 0, 0, 100, 100, data)
+        path = tmp_path / "rain.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Categories: Mon, Tue, Wed", "Rain: 3, , 5"]
+
+    def test_a_point_past_a_charts_own_count_does_not_cost_it_its_words(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes).chart
+        cache = chart.plots[0].series[0]._element.val.numRef[-1]
+        for number in ("1", "2"):
+            stray = etree.fromstring(etree.tostring(cache[-1]))
+            stray.set("idx", number)
+            stray[0].text = "#N/A"
+            cache.append(stray)
+        path = tmp_path / "stray.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Categories: Africa, Asia", "Myths collected: 12, 30.5"]
+
+    @pytest.mark.parametrize("odd", ["#N/A", ""])
+    def test_a_value_that_is_no_number_is_left_blank_and_the_chart_keeps_its_words(
+        self, tmp_path, odd
+    ):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes, title="Myths by region").chart
+        chart.plots[0].series[0]._element.val.numRef[-1][-1][0].text = odd
+        path = tmp_path / "gap.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == [
+            "Chart: Myths by region",
+            "Categories: Africa, Asia",
+            "Myths collected: 12, ",
+        ]
+
+    @pytest.mark.parametrize(
+        ("made", "kind"),
+        [
+            ("bar", "bar3D"),
+            ("line", "line3D"),
+            ("line", "stock"),
+            ("line", "surface"),
+            ("line", "surface3D"),
+            ("pie", "pie3D"),
+            ("pie", "ofPie"),
+            ("area", "area3D"),
+        ],
+    )
+    def test_a_chart_kind_python_pptx_does_not_know_is_read_like_its_flat_one(
+        self, tmp_path, made, kind
+    ):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        kinds = {
+            "bar": XL_CHART_TYPE.COLUMN_CLUSTERED,
+            "line": XL_CHART_TYPE.LINE,
+            "pie": XL_CHART_TYPE.PIE,
+            "area": XL_CHART_TYPE.AREA,
+        }
+        data = CategoryChartData()
+        data.categories = ["Mon", "Tue"]
+        data.add_series("Rain", (3, 5.5))
+        deck = PresentationBuilder()
+        _blank_slide(deck).shapes.add_chart(kinds[made], 0, 0, 100, 100, data)
+        path = tmp_path / "solid.pptx"
+        deck.save(str(path))
+        with zipfile.ZipFile(path) as saved:
+            flat = saved.read("ppt/charts/chart1.xml")
+        assert f"<c:{made}Chart>".encode() in flat
+        solid = flat.replace(f"c:{made}Chart>".encode(), f"c:{kind}Chart>".encode())
+
+        [unit] = parse_file(_replace_part(path, "ppt/charts/chart1.xml", solid))
+
+        assert unit.text.splitlines() == ["Categories: Mon, Tue", "Rain: 3, 5.5"]
+
+    def test_a_line_drawn_over_3d_columns_is_read_too_and_damaged_categories_cost_only_themselves(
+        self, tmp_path
+    ):
+        from pptx import Presentation as PresentationBuilder
+
+        chart_xml = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes).chart
+        columns = chart.plots[0]._element
+        line = etree.fromstring(
+            etree.tostring(columns)
+            .replace(b"c:barChart", b"c:lineChart")
+            .replace(b"Myths collected", b"Tellers")
+        )
+        for setting in ("barDir", "gapWidth", "overlap"):
+            for each in line.findall(f"{chart_xml}{setting}"):
+                line.remove(each)
+        [count] = columns.sers[0].find(f"{chart_xml}cat").iter(f"{chart_xml}ptCount")
+        count.set("val", "many")
+        columns.addnext(line)
+        path = tmp_path / "both.pptx"
+        deck.save(str(path))
+        with zipfile.ZipFile(path) as saved:
+            flat = saved.read("ppt/charts/chart1.xml")
+
+        [unit] = parse_file(
+            _replace_part(
+                path, "ppt/charts/chart1.xml", flat.replace(b"c:barChart", b"c:bar3DChart")
+            )
+        )
+
+        assert unit.text.splitlines() == [
+            "Myths collected: 12, 30.5",
+            "Categories: Africa, Asia",
+            "Tellers: 12, 30.5",
+        ]
+
+    @pytest.mark.parametrize(
+        ("damaged", "words"),
+        [
+            ([0], ["Chart: Rain", "Categories: Mon, Tue", "Cork: 4, 6"]),
+            ([0, 1], []),
+        ],
+    )
+    def test_a_damaged_series_costs_only_itself_and_a_chart_without_one_left_has_no_words(
+        self, tmp_path, damaged, words
+    ):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        data = CategoryChartData()
+        data.categories = ["Mon", "Tue"]
+        data.add_series("Leeds", (3, 5))
+        data.add_series("Cork", (4, 6))
+        deck = PresentationBuilder()
+        shapes = _blank_slide(deck).shapes
+        shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Weather"
+        chart = shapes.add_chart(XL_CHART_TYPE.LINE, 0, 0, 100, 100, data).chart
+        chart.has_title = True
+        chart.chart_title.text_frame.text = "Rain"
+        for at in damaged:
+            values = chart.plots[0].series[at]._element.val
+            [count] = values.iter("{http://schemas.openxmlformats.org/drawingml/2006/chart}ptCount")
+            count.set("val", "many")
+        path = tmp_path / "half.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Weather", *words]
+
+    def test_a_table_cell_with_an_odd_setting_keeps_its_words_and_the_other_rows(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        table = _blank_slide(deck).shapes.add_table(3, 1, 0, 0, 100, 100).table
+        for row, word in enumerate(["Sand", "Silt", "Clay"]):
+            table.cell(row, 0).text = word
+        table.cell(1, 0)._tc.set("hMerge", "maybe")
+        path = tmp_path / "odd.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Row 1: Sand", "Row 2: Silt", "Row 3: Clay"]
+
     def test_chart_inside_a_group_is_extracted(self, tmp_path):
         from pptx import Presentation as PresentationBuilder
 
@@ -482,6 +1146,25 @@ class TestPptxGraphicFrames:
         units = parse_file(damaged)
 
         assert [(u.page_or_slide, u.text) for u in units] == [(1, "Body text"), (2, "Next slide")]
+
+    def test_smartart_past_the_limit_is_skipped_and_the_deck_still_imports(
+        self, tmp_path, monkeypatch
+    ):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        slide.shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Baseflow"
+        data = _smartart_data(["Chaos"])
+        _add_smartart(slide, data)
+        path = tmp_path / "smartart.pptx"
+        deck.save(str(path))
+        slides = parse_mod._load_slides(path)
+        monkeypatch.setattr(parse_mod, "_load_slides", lambda path: slides)
+
+        assert "Chaos" in parse_file(path)[0].text
+        monkeypatch.setattr(parse_mod, "_PPTX_MAX_XML_BYTES", len(data) - 1)
+        assert parse_file(path)[0].text == "Baseflow"
 
     def test_damaged_smartart_part_is_skipped_and_the_deck_still_imports(self, tmp_path):
         from pptx import Presentation as PresentationBuilder
@@ -627,30 +1310,236 @@ class TestTerminalFailures:
 
         assert exc_info.value.reason == "unparseable"
 
-    def test_a_pdf_page_whose_text_cannot_be_extracted_refuses_the_whole_file(
-        self, pdf_factory, monkeypatch
+    def test_a_pdf_page_whose_text_cannot_be_extracted_is_given_as_unreadable(self, pdf_factory):
+        """#901: one unreadable page no longer refuses the file, but it is never skipped silently
+        either (#203): it is given back as a page that could not be read."""
+        path = _break_pages(
+            pdf_factory("lecture.pdf", ["Page one content", "Page two content", None, "Page four"]),
+            [2],
+        )
+        counted = []
+
+        units = parse_file(path, read=lambda *page: counted.append(page))
+
+        assert [(u.page_or_slide, u.text.strip(), u.unreadable) for u in units] == [
+            (1, "Page one content", False),
+            (2, "", True),
+            (4, "Page four", False),
+        ]
+        assert counted == [(1, 4), (2, 4), (3, 4), (4, 4)]
+
+    def test_what_was_unpacked_for_a_page_that_failed_is_let_go(self, pdf_factory, monkeypatch):
+        class Unpacked:
+            pass
+
+        path = pdf_factory("lecture.pdf", ["One", "Two", "Three"])
+        held, alive = [], []
+
+        def fails(self, *args, **kwargs):
+            unpacked = Unpacked()
+            held.append(weakref.ref(unpacked))
+            try:
+                raise KeyError("a missing part")
+            except KeyError as exc:
+                raise ValueError("this page is damaged") from exc
+
+        def page_read(number, total):
+            gc.collect()
+            alive.append(sum(each() is not None for each in held))
+
+        monkeypatch.setattr(pypdf.PageObject, "extract_text", fails)
+
+        with pytest.raises(ParseError):
+            parse_file(path, read=page_read)
+
+        assert len(held) == 3
+        assert alive == [0, 0, 0]
+
+    @pytest.mark.parametrize(
+        ("page_texts", "broken", "reason"),
+        [(["One", "Two"], [1, 2], "unparseable"), (["One", None], [1], "empty")],
+    )
+    def test_a_pdf_with_no_page_to_read_is_still_refused(
+        self, pdf_factory, page_texts, broken, reason
     ):
-        """#203: one unreadable page refuses the file. Skipping the page silently would make
-        later answers refuse or cite less without saying why."""
-        import pypdf
-
-        path = pdf_factory("lecture.pdf", ["Page one content", "Page two content"])
-        real = pypdf.PageObject.extract_text
-        calls = []
-
-        def second_page_breaks(self, *args, **kwargs):
-            calls.append(1)
-            if len(calls) == 2:
-                raise KeyError("/Font")
-            return real(self, *args, **kwargs)
-
-        monkeypatch.setattr(pypdf.PageObject, "extract_text", second_page_breaks)
+        path = _break_pages(pdf_factory("lecture.pdf", page_texts), broken)
 
         with pytest.raises(ParseError) as exc_info:
             parse_file(path)
 
-        assert exc_info.value.reason == "unparseable"
-        assert isinstance(exc_info.value.__cause__, KeyError)
+        assert exc_info.value.reason == reason
+        if reason == "unparseable":
+            assert isinstance(exc_info.value.__cause__, NotImplementedError)
+
+    @pytest.mark.parametrize(
+        ("raised", "seen"),
+        [
+            (MemoryError(), MemoryError),
+            (pypdf.errors.LimitReachedError(), ParseError),
+            (pypdf.errors.DependencyError(), pypdf.errors.DependencyError),
+        ],
+    )
+    def test_a_limit_or_a_missing_part_of_fathom_is_never_taken_for_a_broken_page(
+        self, pdf_factory, monkeypatch, raised, seen
+    ):
+        path = pdf_factory("lecture.pdf", ["Page one content", "Page two content"])
+        real = pypdf.PageObject.extract_text
+
+        def second_page_stops(self, *args, **kwargs):
+            if self.page_number == 1:
+                raise raised
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(pypdf.PageObject, "extract_text", second_page_stops)
+
+        with pytest.raises(seen) as exc_info:
+            parse_file(path)
+
+        if seen is ParseError:
+            assert exc_info.value.reason == "too_long"
+
+
+def _packed(data, name="/FlateDecode"):
+    stream = DecodedStreamObject()
+    stream.set_data(data)
+    stream[NameObject("/Filter")] = NameObject(name)
+    return stream
+
+
+def _plain(data):
+    stream = DecodedStreamObject()
+    stream.set_data(data)
+    return stream
+
+
+def _in_a_form(writer, page, stream):
+    form = stream(b"BT /F1 12 Tf 72 700 Td (Words in a form) Tj ET")
+    form.update({NameObject("/Type"): NameObject("/XObject")})
+    form[NameObject("/Subtype")] = NameObject("/Form")
+    form[NameObject("/BBox")] = ArrayObject([NumberObject(n) for n in (0, 0, 612, 792)])
+    fonts = page["/Resources"]["/Font"]
+    form[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+    forms = DictionaryObject({NameObject("/Fm0"): writer._add_object(form)})
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): fonts, NameObject("/XObject"): forms}
+    )
+    return _plain(b"q /Fm0 Do Q")
+
+
+LINES = b"".join(b"BT /F1 12 Tf 72 %d Td (Line %d) Tj ET\n" % (700 - 20 * n, n) for n in range(20))
+CUT = LINES[: LINES.index(b"(Line 9)") + len(b"(Line 9)")]
+WHOLE = zlib.compress(LINES)
+
+
+def _flushed(data):
+    packing = zlib.compressobj()
+    return packing.compress(data) + packing.flush(zlib.Z_SYNC_FLUSH)
+
+
+FLUSHED = _flushed(LINES)
+
+
+@pytest.mark.parametrize("pages", [[2], [1, 2, 3]], ids=["one page", "every page"])
+@pytest.mark.parametrize(
+    ("content", "found"),
+    [
+        pytest.param(lambda *_: _packed(b"\x01garbage\xff" * 40), "nothing", id="garbage"),
+        pytest.param(lambda *_: _packed(WHOLE[:12]), "nothing", id="cut off early"),
+        pytest.param(lambda *_: _packed(WHOLE[:-20]), "part", id="cut off late"),
+        pytest.param(lambda *_: None, "nothing", id="missing"),
+        pytest.param(lambda *_: NumberObject(4), "nothing", id="not content"),
+        pytest.param(lambda *_: _plain(b"BT /F1 12 Tf (never closed"), "nothing", id="unclosed"),
+        pytest.param(
+            lambda *at: _in_a_form(*at, lambda data: _packed(zlib.compress(data)[:8])),
+            "nothing",
+            id="a form cut off",
+        ),
+        pytest.param(lambda *_: _plain(CUT), "part", id="stops inside its text"),
+        pytest.param(lambda *_: _packed(WHOLE), "all", id="whole"),
+        pytest.param(lambda *_: _packed(WHOLE[:-4]), "all", id="without its checksum"),
+        pytest.param(lambda *_: _packed(WHOLE + b"\r\n"), "all", id="with a line end after it"),
+        pytest.param(lambda *at: _in_a_form(*at, _plain), "all", id="a form"),
+        pytest.param(lambda *_: _plain(CUT + b" T"), "part", id="stops inside an instruction"),
+        pytest.param(lambda *_: _plain(CUT + b" Tj"), "all", id="text never ended"),
+        pytest.param(lambda *_: _packed(FLUSHED), "all", id="flushed but never closed"),
+        pytest.param(
+            lambda *_: _plain(LINES + b"% BT in a comment"), "all", id="a text mark in a comment"
+        ),
+        pytest.param(
+            lambda *_: _plain(LINES + b"/Span <</ActualText (a BT note)>> BDC EMC"),
+            "all",
+            id="a text mark in a note",
+        ),
+        pytest.param(
+            lambda writer, _: ArrayObject(
+                [NullObject(), writer._add_object(_plain(LINES)), writer._add_object(NullObject())]
+            ),
+            "all",
+            id="nulls among its content",
+        ),
+        pytest.param(lambda *_: NullObject(), "blank", id="null content"),
+        pytest.param(lambda *_: _packed(_flushed(b"")), "blank", id="blank and never closed"),
+        pytest.param(lambda *_: _plain(b""), "blank", id="blank"),
+        pytest.param(lambda *_: _packed(zlib.compress(b"q Q")), "blank", id="blank and packed"),
+        pytest.param(lambda *_: ArrayObject(), "blank", id="blank with no content listed"),
+    ],
+)
+def test_a_damaged_page_is_told_apart_from_a_blank_one(pdf_factory, pages, content, found):
+    path = pdf_factory("lecture.pdf", ["One", "Two", "Three"])
+    writer = PdfWriter(clone_from=path)
+    for number in pages:
+        page = writer.pages[number - 1]
+        made = content(writer, page)
+        page[NameObject("/Contents")] = (
+            IndirectObject(9999, 0, writer) if made is None else writer._add_object(made)
+        )
+    writer.write(path)
+    if len(pages) == 3 and found in ("nothing", "blank"):
+        with pytest.raises(ParseError) as refused:
+            parse_file(path)
+        assert refused.value.reason == ("unparseable" if found == "nothing" else "empty")
+        return
+
+    units = [unit for unit in parse_file(path) if unit.page_or_slide == 2]
+
+    assert [unit.unreadable for unit in units] == {
+        "nothing": [True],
+        "part": [True, False],
+        "all": [False],
+        "blank": [],
+    }[found]
+
+
+def test_a_page_of_many_streams_is_looked_at_once(pdf_factory, monkeypatch):
+    path = pdf_factory("lecture.pdf", ["One", "Two"])
+    writer = PdfWriter(clone_from=path)
+    line = b"BT /F1 12 Tf 72 %d Td (Line %d) Tj ET"
+    streams = [writer._add_object(_packed(_flushed(line % (700 - n % 600, n)))) for n in range(400)]
+    writer.pages[0][NameObject("/Contents")] = ArrayObject(streams)
+    writer.write(path)
+    looked_at = []
+    real = parse_mod._breaks_off
+    monkeypatch.setattr(
+        parse_mod, "_breaks_off", lambda content: looked_at.append(content) or real(content)
+    )
+
+    first, second = parse_file(path)
+
+    assert not first.unreadable and "Line 399" in first.text
+    assert not second.unreadable
+    assert len(looked_at) == 1
+
+
+def _break_pages(path, numbers):
+    """Pack these pages' words in a way nothing can unpack."""
+    writer = PdfWriter(clone_from=path)
+    for number in numbers:
+        stream = DecodedStreamObject()
+        stream.set_data(b"words")
+        stream[NameObject("/Filter")] = NameObject("/Unknown")
+        writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
 
 
 class TestSlideNotes:
@@ -858,6 +1747,48 @@ class TestNulSanitization:
 
         # The existing `empty` terminal, not a new failure kind (ADR 0020's taxonomy is closed).
         assert excinfo.value.reason == "empty"
+
+
+def _lose_third_page(path, found_there, nested):
+    writer = PdfWriter(clone_from=path)
+    lost = {
+        "nothing": IndirectObject(9999, 0, writer),
+        "null": NullObject(),
+        "a number": writer._add_object(NumberObject(7)),
+        "an empty page": writer._add_object(DictionaryObject()),
+    }[found_there]
+    pages = writer.root_object["/Pages"]
+    first, second, fourth = pages["/Kids"]
+    kids = [first, second, lost, fourth]
+    if nested:
+        inner = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Pages"),
+                NameObject("/Parent"): writer.root_object.raw_get("/Pages"),
+                NameObject("/Count"): NumberObject(2),
+                NameObject("/Kids"): ArrayObject([second, lost]),
+            }
+        )
+        kids = [first, writer._add_object(inner), fourth]
+    pages[NameObject("/Kids")] = ArrayObject(kids)
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
+
+
+def _lose_object(path, reference, into_the_next=0):
+    data = path.read_bytes()
+    start = data.index(b"\n%d 0 obj" % reference.idnum) + 1
+    end = data.index(b"endobj\n", start) + len(b"endobj\n") + into_the_next
+    path.write_bytes(data[:start] + bytes(end - start) + data[end:])
+
+
+def _lose_pages_after(path, count, listed):
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].extend(IndirectObject(9999, 0, writer) for _ in range(count))
+    pages[NameObject("/Count")] = NumberObject(listed)
+    writer.write(path)
+    return path
 
 
 def _pdf_with_character_map(path, page_texts, character_map):
@@ -1099,7 +2030,7 @@ def presentation_calls(monkeypatch):
         calls.append(args)
         raise RuntimeError("python-pptx was asked to load this archive")
 
-    monkeypatch.setattr(parse_mod, "Presentation", _record)
+    monkeypatch.setattr("pptx.Presentation", _record)
     return calls
 
 
@@ -1209,6 +2140,167 @@ class TestPdfExpansionLimit:
         assert get_configuration() is before
 
 
+def _with_page_two(path, change):
+    writer = PdfWriter(clone_from=path)
+    change(writer, writer.pages[1])
+    writer.write(path)
+    return path
+
+
+def _spoil_length(path):
+    [_, page, _] = PdfReader(path).pages
+    number = page.raw_get("/Contents").idnum
+    data = path.read_bytes()
+    start = data.index(b"\n%d 0 obj" % number)
+    end = data.index(b"stream", start)
+    written = re.sub(rb"/Length \d+", b"/Length %d 0 R" % number, data[start:end])
+    path.write_bytes(data[:start] + written + data[end:])
+
+
+def _font(writer, page, **parts):
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            **{NameObject(f"/{name}"): part for name, part in parts.items()},
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)})}
+    )
+
+
+def _backwards_widths(writer, page):
+    widths = ArrayObject(NumberObject(n) for n in (90, 10, 500))
+    below = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/CIDFontType2"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/W"): widths,
+        }
+    )
+    _font(
+        writer,
+        page,
+        Subtype=NameObject("/Type0"),
+        Encoding=NameObject("/Identity-H"),
+        DescendantFonts=ArrayObject([writer._add_object(below)]),
+    )
+
+
+def _overlong_character_code(writer, page):
+    table = _plain(
+        b"begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+        b"1 beginbfchar\n<" + b"41" * 40 + b"> <0041>\nendbfchar\nendcmap"
+    )
+    _font(writer, page, Subtype=NameObject("/Type1"), ToUnicode=writer._add_object(table))
+
+
+def _endless_name(_, page):
+    page["/Contents"][NameObject("/" + "N" * 5000)] = NumberObject(1)
+
+
+def _content_packed_with(name):
+    def change(writer, page):
+        packed = _packed(b"\x0b\x02\x80words\x03", name)
+        page[NameObject("/Contents")] = writer._add_object(packed)
+
+    return change
+
+
+class TestDamageIsNotCalledTooLong:
+    @pytest.mark.parametrize(
+        "damage",
+        [
+            _spoil_length,
+            lambda path: _with_page_two(path, _backwards_widths),
+            lambda path: _with_page_two(path, _overlong_character_code),
+            lambda path: _with_page_two(path, _content_packed_with("/BrotliDecode")),
+            lambda path: _with_page_two(path, _endless_name),
+        ],
+        ids=["points at itself", "font widths", "font characters", "Brotli", "a name"],
+    )
+    def test_a_damaged_page_costs_only_itself(self, pdf_factory, damage):
+        path = pdf_factory("damaged.pdf", ["First", "Second", "Third"])
+        damage(path)
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text.strip()) for u in units] == [
+            (1, "First"),
+            (2, ""),
+            (3, "Third"),
+        ]
+
+    def test_a_stated_length_is_a_limit_only_when_the_file_could_hold_it(
+        self, pdf_factory, monkeypatch
+    ):
+        monkeypatch.setattr(parse_mod, "_PDF_STREAM_MAX_BYTES", 400)
+        path = pdf_factory("lecture.pdf", ["First", "Second", "Third"])
+        whole = path.read_bytes()
+        packed = re.compile(rb"/Filter \[ /ASCII85Decode /FlateDecode \] /Length \d+")
+        [_, second, _] = packed.finditer(whole)
+        found = []
+
+        for length in (len(whole) - 1, 900_000):
+            stated = (b"/Length %d" % length).ljust(second.end() - second.start())
+            data = whole[: second.start()] + stated + whole[second.end() :]
+            path.write_bytes(data)
+            try:
+                found.append([u.page_or_slide for u in parse_file(path) if u.unreadable])
+            except ParseError as exc:
+                found.append(exc.reason)
+
+        assert found == ["too_long", [2]]
+
+    def test_a_long_page_that_does_not_state_its_length_is_still_too_long(
+        self, tmp_path, monkeypatch
+    ):
+        path = _unpack(_pdf_with_compressed_page(tmp_path / "long.pdf", 30_000))
+        data = path.read_bytes()
+        assert data.count(b"/Length 30000") == 1
+        path.write_bytes(data.replace(b"/Length 30000", b"/Longer 30000"))
+        monkeypatch.setattr(parse_mod, "_PDF_STREAM_MAX_BYTES", 20_000)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "too_long"
+
+    def test_an_index_that_states_too_many_entries_is_unparseable(self, pdf_factory):
+        path = pdf_factory("lecture.pdf", ["First"])
+        whole = path.read_bytes()
+        path.write_bytes(re.sub(rb"(xref\n0 \d+)\n", rb"\g<1>9", whole, count=1))
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+    def test_a_pdf_packed_with_brotli_is_unparseable(self, pdf_factory):
+        path = pdf_factory("lecture.pdf", ["First"])
+        writer = PdfWriter(clone_from=path)
+        _content_packed_with("/BrotliDecode")(writer, writer.pages[0])
+        writer.write(path)
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+    def test_a_list_of_pages_that_points_at_itself_is_unparseable(self, tmp_path):
+        path = _pack_page_list(_pdf_with_compressed_page(tmp_path / "lecture.pdf", 1000), 1000)
+        data = path.read_bytes()
+        [[number, packed]] = re.findall(rb"(\d+) 0 obj\n<</Type/ObjStm.*?(/Filter.*?)>>", data)
+        path.write_bytes(data.replace(packed, (b"/Length %s 0 R" % number).ljust(len(packed))))
+
+        with pytest.raises(ParseError) as caught:
+            parse_file(path)
+
+        assert caught.value.reason == "unparseable"
+
+
 class TestPptxArchiveLimits:
     def test_too_many_parts_is_too_long(self, pptx_factory, presentation_calls):
         path = pptx_factory("deck.pptx", ["Some text"])
@@ -1232,6 +2324,76 @@ class TestPptxArchiveLimits:
         _rewrite_central_record(
             path, "ppt/media/padding.bin", declared_size=parse_mod._PPTX_MAX_PART_BYTES + 1
         )
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "too_long"
+        assert presentation_calls == []
+
+    @pytest.mark.parametrize("name", ["ppt/slides/extra.xml", "ppt/slides/_rels/extra.XML.RELS"])
+    def test_a_part_of_text_has_a_lower_limit_than_a_picture(
+        self, pptx_factory, presentation_calls, name
+    ):
+        limit = parse_mod._PPTX_MAX_XML_BYTES
+        path = pptx_factory("deck.pptx", ["Some text"])
+        _add_parts(path, [name, "ppt/media/picture.bin"])
+        _rewrite_central_record(path, name, declared_size=limit + 1)
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "too_long"
+        assert presentation_calls == []
+        assert limit < parse_mod._PPTX_MAX_PART_BYTES
+
+    @pytest.mark.parametrize(
+        ("listed_by", "name", "added"),
+        [
+            ("Override PartName", "/ppt/slides/Extra.dat", "ppt/slides/extra.dat"),
+            ("Default Extension", "DAT", "ppt/slides/extra.dat"),
+            ("Default Extension", "", "ppt/slides/extra"),
+        ],
+    )
+    def test_a_slide_has_the_lower_limit_whatever_its_name_ends_in(
+        self, pptx_factory, presentation_calls, listed_by, name, added
+    ):
+        path = pptx_factory("deck.pptx", ["Some text"])
+        slide = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"
+        with zipfile.ZipFile(path) as archive:
+            contents = {part.filename: archive.read(part) for part in archive.infolist()}
+        contents["[Content_Types].xml"] = contents["[Content_Types].xml"].replace(
+            b"</Types>", f'<{listed_by}="{name}" ContentType="{slide}"/></Types>'.encode()
+        )
+        with zipfile.ZipFile(path, "w") as archive:
+            for part, data in contents.items():
+                archive.writestr(part, data)
+        _add_parts(path, [added])
+        _rewrite_central_record(path, added, declared_size=parse_mod._PPTX_MAX_XML_BYTES + 1)
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "too_long"
+        assert presentation_calls == []
+
+    @pytest.mark.parametrize("declared", [True, False])
+    def test_the_text_of_all_slides_together_has_a_limit(
+        self, pptx_factory, presentation_calls, monkeypatch, declared
+    ):
+        path = pptx_factory("deck.pptx", ["Some text"])
+        existing = _expanded_size(path)
+        monkeypatch.setattr(parse_mod, "_PPTX_MAX_ALL_XML_BYTES", existing + 1_500_000)
+        if not declared:
+            monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts, xml: None)
+        _add_zeros(path, "ppt/media/picture.bin", 2_000_000)
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+        assert exc_info.value.reason == "unparseable"
+        assert len(presentation_calls) == 1
+        presentation_calls.clear()
+        for number in (1, 2):
+            _add_zeros(path, f"ppt/slides/extra{number}.xml", 1_000_000)
 
         with pytest.raises(ParseError) as exc_info:
             parse_file(path)
@@ -1266,7 +2428,7 @@ class TestPptxArchiveLimits:
     def test_counted_part_past_the_limit_is_too_long_without_the_declared_check(
         self, pptx_factory, presentation_calls, monkeypatch
     ):
-        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts: None)
+        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts, xml: None)
         monkeypatch.setattr(parse_mod, "_PPTX_MAX_PART_BYTES", 1024 * 1024)
         path = pptx_factory("deck.pptx", ["Some text"])
         _add_zeros(path, "ppt/media/padding.bin", 1024 * 1024 + 1)
@@ -1280,7 +2442,7 @@ class TestPptxArchiveLimits:
     def test_counted_total_past_the_limit_is_too_long_without_the_declared_check(
         self, pptx_factory, presentation_calls, monkeypatch
     ):
-        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts: None)
+        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts, xml: None)
         path = pptx_factory("deck.pptx", ["Some text"])
         monkeypatch.setattr(parse_mod, "_PPTX_MAX_PART_BYTES", 1024 * 1024)
         monkeypatch.setattr(parse_mod, "_PPTX_MAX_TOTAL_BYTES", _expanded_size(path) + 1024 * 1024)
@@ -1419,3 +2581,30 @@ class TestPptxArchiveLimits:
         units = parse_file(path)
 
         assert [u.page_or_slide for u in units] == [1, 2]
+
+
+@pytest.mark.parametrize("small", ["*", "th", "2"])
+def test_a_paragraph_of_very_many_raised_pieces_is_read_in_a_moment(small):
+    main = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    pair = (
+        f"<a:r><a:t>word</a:t></a:r><a:r><a:rPr baseline='30000'/><a:t>{small}</a:t></a:r>"
+        "<a:r><a:t/></a:r>"
+    )
+    paragraph = etree.fromstring(f"<a:p xmlns:a='{main}'>{pair * 25_000}</a:p>")
+    began = time.process_time()
+
+    text = parse_mod.written(parse_mod.paragraph_pieces(paragraph))
+
+    assert text.startswith("word") and text.count("word") == 25_000
+    assert time.process_time() - began < 5
+
+
+def test_a_paragraph_of_very_many_plain_pieces_is_read_in_a_moment():
+    main = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    pieces = f"<a:r><a:t>{'word ' * 20}</a:t></a:r>" * 80_000
+    paragraph = etree.fromstring(f"<a:p xmlns:a='{main}'>{pieces}</a:p>")
+    began = time.process_time()
+
+    assert parse_mod.written(parse_mod.paragraph_pieces(paragraph)) == "word " * 1_600_000
+
+    assert time.process_time() - began < 5

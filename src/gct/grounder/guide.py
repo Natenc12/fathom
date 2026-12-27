@@ -99,11 +99,10 @@ _MOVE_LINES: dict[Move, str] = {
 }
 
 _MARKER_RE = re.compile(
-    rf"^[ \t]*{_EMPH}?[ \t]*(?P<label>HINT|QUESTION|CHOICE|ANSWER|COVERAGE)[ \t]*{_EMPH}?[ \t]*:"
-    rf"[ \t]*{_EMPH}?[ \t]*",
+    rf"^[ \t]*+{_EMPH}?[ \t]*+(?P<label>HINT|QUESTION|CHOICE|ANSWER|COVERAGE)"
+    rf"[ \t]*+{_EMPH}?[ \t]*+:[ \t]*+{_EMPH}?[ \t]*+",
     re.I | re.M,
 )
-_TRAILING_EMPH_RE = re.compile(rf"[ \t]*{_EMPH}$")
 
 
 @dataclass(frozen=True)
@@ -173,9 +172,7 @@ def _parse(raw: str) -> _Parsed:
         hint=" ".join(fields.get("HINT", [""])[0].split()),
         question=" ".join(fields.get("QUESTION", [""])[0].split()),
         choices=[" ".join(c.split()) for c in fields.get("CHOICE", [])],
-        coverage=_parse_coverage(_TRAILING_EMPH_RE.sub("", coverages[0]))
-        if len(coverages) == 1
-        else None,
+        coverage=_parse_coverage(coverages[0]) if len(coverages) == 1 else None,
         coverage_markers=len(coverages),
         answer_lines=len(fields.get("ANSWER", [])),
     )

@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import ClassVar, Literal
 
 from gct.contracts import RetrievedChunk
+from gct.grounder.quoting import quoted_name, quoted_passage
 from gct.providers.base import Generation, Message, TransientGenerationError
 
 MAX_GENERATION_ATTEMPTS = 2
@@ -129,8 +130,7 @@ Rules:
 
 _EMPH = r"(?:\*\*|__|\*|_)"
 _COVERAGE_RE = re.compile(
-    rf"^[ \t]*{_EMPH}?[ \t]*COVERAGE[ \t]*{_EMPH}?[ \t]*:[ \t]*{_EMPH}?[ \t]*"
-    rf"(?P<body>.*?)[ \t]*{_EMPH}?[ \t]*$",
+    rf"^[ \t]*+{_EMPH}?[ \t]*+COVERAGE[ \t]*+{_EMPH}?[ \t]*+:[ \t]*+{_EMPH}?[ \t]*+(?P<body>.*)$",
     re.IGNORECASE | re.M,
 )
 _GAPS_PREFIX_RE = re.compile(r"^gaps\s*:\s*(?P<gaps>.+)$", re.IGNORECASE | re.S)
@@ -155,7 +155,8 @@ def _build_labeled_context(
     sources: dict[int, RetrievedChunk] = {}
     for ordinal, chunk in enumerate(retrieved, start=1):
         sources[ordinal] = chunk
-        blocks.append(f"[S{ordinal}] ({chunk.file}, p.{chunk.page_or_slide})\n{chunk.text}")
+        name, text = quoted_name(chunk.file), quoted_passage(chunk.text)
+        blocks.append(f"[S{ordinal}] ({name}, p.{chunk.page_or_slide})\n{text}")
     return "\n\n".join(blocks), sources
 
 
@@ -167,7 +168,9 @@ def _build_messages(question: str, context: str) -> list[Message]:
 
 
 def _parse_coverage(body: str) -> Coverage | None:
-    body = body.strip()
+    body = body.rstrip(" \t")
+    emphasis = next((mark for mark in ("**", "__", "*", "_") if body.endswith(mark)), "")
+    body = body.removesuffix(emphasis).strip()
     if body.lower() == "complete":
         return Coverage(complete=True, gaps=[])
     match = _GAPS_PREFIX_RE.match(body)
