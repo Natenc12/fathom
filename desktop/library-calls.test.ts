@@ -1460,6 +1460,26 @@ test("a delete is answered at once, and only five seconds later is the library f
 	}
 });
 
+test("after a start, once the pages are drawn, the space of a delete that a quit left in the file is given back", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const helper = new StandInHelper();
+	const step = async (ms: number): Promise<unknown[]> => {
+		await settled();
+		t.mock.timers.tick(ms);
+		await settled();
+		return helper.ops();
+	};
+	const done = new LibraryCalls(helper).doQuietWork();
+	helper.answer(0, true, { remaining: 1 });
+	assert.deepEqual(await step(50), ["pictures", "pictures"]);
+	helper.answer(1, true, { remaining: 0 });
+	assert.deepEqual(await step(4999), ["pictures", "pictures"]);
+	assert.deepEqual(await step(1), ["pictures", "pictures", "pack"]);
+	helper.answer(2, true, { remaining: 0 });
+	await done;
+	assert.deepEqual(await step(5000), ["pictures", "pictures", "pack"]);
+});
+
 test("a delete that was refused asks for no space back, and a refused try to give it back is the last one and is not shown", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const refusing = new StandInHelper();
