@@ -27,8 +27,11 @@ Two front doors to the same library code.
 - What asks Claude (a question, an example, Guide me, an answer check, a review question) has a worker
   of its own, so it starts while files are being added. The review overview runs there too, after the
   review question whose result it counts. A question waits there for the last change sent before it, and
-  for packing or a clean-up that is under way, but never for an import. It also keeps its place in the
-  order of changes: a change, an import or a pack sent after it waits for the answer.
+  for packing or a clean-up that is under way, but never for an import. A
+  change sent after it that names its class, or names no class, waits for the answer, and so does an
+  import or a pack. Any other change goes ahead, so tidying up one class while Claude answers in another
+  holds nothing up. Changes keep the order they were sent in, so one that waits also holds up those
+  sent after it. A review overview that is still waiting its turn there holds no change up.
 - A file that is still being added is left out of answers and new review questions until it is
   completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.
