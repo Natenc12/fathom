@@ -13,7 +13,7 @@ export function whatIsSent(): MessageBoxOptions {
 			"In a chat, up to five earlier questions and their answers go along. Guide me also sends its earlier hints and your replies.",
 			"Review, and Add to Review under an answer, send a passage to write a question about it. Check sends the answer you typed, with the question and what it is checked against.",
 			"Everything else stays on this Mac: the rest of your files and chats, what you look up in Search, and your voice.",
-			"The Claude program inside Fathom sends a number that stands for this Mac along with each question. Fathom turns off the reports about how it runs that it would send to its maker, Anthropic.",
+			"The Claude program inside Fathom sends a number that stands for this Mac along with each question. By itself that program would also send its maker, Anthropic, reports about how it runs; Fathom turns those off.",
 			"If the sidebar says \u201cthrough\u201d and an address under Claude ready, your questions go by way of that address.",
 			"How long Claude keeps what you send, and whether it may be used to improve Claude, is set in your Claude account: on claude.ai, under Settings, Privacy.",
 		].join("\n\n"),
