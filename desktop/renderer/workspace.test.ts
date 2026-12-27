@@ -1855,9 +1855,10 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	const retried = run(checking, { kind: "stage", stage: { stage: "writing" } }).workspace;
 	assert.equal(waitingLine(retried), "Writing the answer…");
 
+	assert.equal(waitingLine(run(asking, { kind: "late" }).workspace), "Still working…");
 	const late = run(checking, { kind: "late" }).workspace;
-	assert.equal(waitingLine(late), "Still working…");
-	assert.equal(waitingLine(run(late, { kind: "stage", stage: { stage: "writing" } }).workspace), "Still working…");
+	assert.equal(waitingLine(late), "Checking 2 citations…");
+	assert.equal(waitingLine(run(late, { kind: "stage", stage: { stage: "writing" } }).workspace), "Waiting for Claude…");
 
 	const answered = run(checking, { kind: "asked", view: given.answered(given.grounded, 4) }).workspace;
 	assert.equal(run(answered, { kind: "stage", stage: { stage: "writing" } }).workspace, answered);
@@ -1953,6 +1954,35 @@ test("a review whose stop is refused does not say that it waits for a check sent
 test("a practice problem not found while files were being added says after a quit that nothing for it was found in the files that were in", () => {
 	const kept: KeptQuestion = { ...leftByQuit, mode: "practice", notYet: true };
 	assert.equal(leftWords(broughtBack(kept).workspace), "Nothing for this practice problem was found in the files that were in Hydrology when you asked. Press Practice problem to ask for it again.");
+});
+
+test("ask: the waiting line says what Claude is doing once Claude shows it, also after a long wait and in each way of asking", () => {
+	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
+	const sign = (is: "thinking" | "writing" | "busy" | "unreached" | "retrying"): Message => ({ kind: "stage", stage: { stage: "claude", sign: is } });
+	const reading: Message = { kind: "stage", stage: { stage: "reading" } };
+	const writing: Message = { kind: "stage", stage: { stage: "writing" } };
+	const late: Message = { kind: "late" };
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	const line = (...told: Message[]): string => waitingLine(run(asking, ...told).workspace);
+
+	for (const wait of [[], [late]]) {
+		assert.equal(line(writing, ...wait, sign("thinking")), "Claude is thinking…");
+		assert.equal(line(writing, ...wait, sign("thinking"), sign("writing")), "Claude is writing the answer…");
+		assert.equal(line(writing, ...wait, sign("busy")), "Claude is busy. Trying again…");
+		assert.equal(line(writing, ...wait, sign("unreached"), sign("retrying")), "Claude had a problem. Trying again…");
+		assert.equal(line(writing, ...wait, sign("unreached")), "Claude can’t be reached. Trying again…");
+		assert.equal(line(reading, ...wait, sign("unreached")), "Claude can’t be reached. Trying again…");
+	}
+	assert.equal(line(reading, sign("writing")), "Reading your follow-up…");
+	assert.equal(line(reading, late, sign("writing")), "Still working…");
+	assert.equal(line(writing, sign("writing"), { kind: "stage", stage: { stage: "checking", citations: 2 } }), "Checking 2 citations…");
+	assert.equal(line(writing, sign("writing"), writing), "Writing the answer…");
+	assert.equal(line(writing, late, sign("writing"), writing), "Waiting for Claude…");
+
+	for (const [mode, words] of [["example", "Claude is writing the example…"], ["guide", "Claude is writing a hint…"]] as const) {
+		assert.equal(waitingLine(run(ask(run(inHydrology, { kind: "mode", mode }).workspace, "What is base flow?").workspace, writing, sign("writing")).workspace), words);
+	}
+	assert.equal(run(inHydrology, sign("writing")).workspace, inHydrology);
 });
 
 test("ask: a question sent while Review, a check or an adding to Review is under way says it waits for that until the tutor starts it, in each way of asking and from another class; files being added hold it up in none (issue 1039)", () => {

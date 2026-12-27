@@ -39,7 +39,7 @@ from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, adding, cli, helper, importer, pictures, store
 from gct.library.helper import READS, Helper, _Reply, _Request
 from gct.library.store import Exchange, SavedCitation
-from gct.providers.base import Generation, Message, TransientGenerationError
+from gct.providers.base import Generation, Message, TellSign, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 from gct.search import combined, meaning
 from gct.search.meaning import PASSAGES_PER_STEP
@@ -176,6 +176,7 @@ class Served:
     def __init__(self, path: Path, generator: Callable[[], Generation]) -> None:
         self.replies: queue.Queue[Reply] = queue.Queue()
         self.lines: queue.Queue[bytes | None] = queue.Queue()
+        self.progress: list[Reply] = []
         self.helper = Helper(cli._place(str(path)), generator, self._sent, opener=lambda *_: None)
         self.thread = threading.Thread(
             target=self.helper.serve, args=(iter(self.lines.get, None),), daemon=True
@@ -186,6 +187,8 @@ class Served:
         message = json.loads(text)
         if message["type"] == "reply":
             self.replies.put(message)
+        else:
+            self.progress.append(message)
 
     def send(self, op: str, **fields: object) -> None:
         self.lines.put(json.dumps({"id": op, "op": op, **fields}).encode())
@@ -424,6 +427,32 @@ def test_stopping_a_question_ends_the_running_reply_asks_for_no_other_and_saves_
     assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
     assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
     assert questions_saved(course) == [1]
+
+
+class TellingModel(StandInGeneration):
+    """A model that says what Claude is doing before each reply, as Claude's does."""
+
+    def tell(self, tell_sign: TellSign) -> None:
+        self.tell_sign = tell_sign
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.tell_sign("thinking")
+        self.tell_sign("writing")
+        return super().generate(messages)
+
+
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_what_claude_is_doing_is_passed_on_between_writing_and_the_reply(
+    op: str, fields: dict[str, object], course: Course, serve: Callable[..., Served]
+):
+    served = serve(TellingModel)
+    served.send(op, **HYDROLOGY, **fields)
+    assert served.next()["ok"] is True
+
+    assert {each["id"] for each in served.progress} == {op}
+    steps = [each.get("sign") or each["stage"] for each in served.progress]
+    at = steps.index("writing", steps.index("searching"))
+    assert steps[at : at + 3] == ["writing", "thinking", "writing"]
 
 
 @pytest.fixture

@@ -5,6 +5,7 @@ import type {
 	CheckView,
 	Citation,
 	ClassesView,
+	ClaudeSign,
 	ClaudeView,
 	Command,
 	ConversationSummary,
@@ -547,7 +548,7 @@ export interface Workspace {
 	topicShut: Readonly<Record<string, boolean>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
-	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; next?: true; stopping?: StopRequest | undefined; stopRefused?: string; guide?: number; mode?: ExampleMode; searched?: string[]; picked?: string[]; pickedIds?: string[]; away?: Talk | undefined } | undefined;
+	asking: { className: string; question: string; stage: Exclude<AskStage, { stage: "claude" }>; claude?: ClaudeSign | undefined; late: boolean; begun?: true; next?: true; stopping?: StopRequest | undefined; stopRefused?: string; guide?: number; mode?: ExampleMode; searched?: string[]; picked?: string[]; pickedIds?: string[]; away?: Talk | undefined } | undefined;
 	sentToClaude: readonly Sent[];
 	next: ({ className: string; question: string; mode: Mode; files: readonly string[] } & InChat) | undefined;
 	ready: readonly Ready[];
@@ -1761,7 +1762,20 @@ export function waitingLine(now: Workspace, className: string): string {
 	if (before !== undefined) {
 		return `Waiting for ${before} to finish…`;
 	}
-	if (asking.late) {
+	if (asking.claude === "unreached") {
+		return "Claude can’t be reached. Trying again…";
+	}
+	if (asking.claude === "busy") {
+		return "Claude is busy. Trying again…";
+	}
+	if (asking.claude === "retrying") {
+		return "Claude had a problem. Trying again…";
+	}
+	const work = asking.guide !== undefined ? "a hint" : asking.mode === "example" ? "the example" : asking.mode === "practice" ? "the practice problem" : "the answer";
+	if (asking.stage.stage === "writing" && (asking.claude !== undefined || asking.late)) {
+		return asking.claude === undefined ? "Waiting for Claude…" : asking.claude === "thinking" ? "Claude is thinking…" : `Claude is writing ${work}…`;
+	}
+	if (asking.late && asking.stage.stage !== "checking") {
 		return "Still working…";
 	}
 	switch (asking.stage.stage) {
@@ -1772,7 +1786,7 @@ export function waitingLine(now: Workspace, className: string): string {
 			return files === 0 ? "Looking through your files…" : `Looking through your ${plural(files, "file")}…`;
 		}
 		case "writing":
-			return asking.guide !== undefined ? "Writing a hint…" : asking.mode === "example" ? "Writing the example…" : asking.mode === "practice" ? "Writing the practice problem…" : "Writing the answer…";
+			return `Writing ${work}…`;
 		case "checking":
 			if (asking.guide !== undefined) {
 				return "Checking the hint…";
@@ -5443,7 +5457,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.maps[importing.className] === undefined ? named : joined(named, mapping(named.workspace, importing.className));
 		}
 		case "stage":
-			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stage: message.stage, begun: true } } };
+			if (now.asking === undefined) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, asking: { ...now.asking, ...(message.stage.stage === "claude" ? { claude: message.stage.sign } : { stage: message.stage, claude: undefined }), begun: true } } };
 		case "late":
 			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, late: true } } };
 		case "asked":

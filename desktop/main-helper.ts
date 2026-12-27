@@ -808,7 +808,12 @@ function reviewAddView(outcome: Outcome): ReviewAddView {
 }
 
 function askStage(progress: Progress): AskStage | undefined {
-	const { step, stage, citations } = progress;
+	const { step } = progress;
+	if (step === "claude") {
+		const { sign } = progress;
+		return sign === "thinking" || sign === "writing" || sign === "busy" || sign === "unreached" || sign === "retrying" ? { stage: "claude", sign } : undefined;
+	}
+	const { stage, citations } = progress;
 	if (step !== "ask") {
 		return undefined;
 	}
