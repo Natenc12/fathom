@@ -33,3 +33,8 @@ test("removing everything also names a library kept in another place, and its co
 	assert.ok(detail.includes("with your classes, files and chats, is /Users/ana/study.sqlite3."));
 	assert.ok(detail.includes("\u201cstudy.before-upgrade\u201d"));
 });
+
+test("removing one file says that a chat which used it keeps its name and quotes", () => {
+	const { detail = "" } = howToRemove(folder, undefined);
+	assert.ok(detail.includes("keeps the file\u2019s name and the words it quoted, so delete that chat too"));
+});

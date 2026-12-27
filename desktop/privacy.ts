@@ -30,7 +30,7 @@ export function howToRemove(folder: string, library: string | undefined): Messag
 	return {
 		message: removeQuestion,
 		detail: [
-			"One thing: open the \u22ef menu beside a class, a chat or a file and choose Delete. Your own file in Finder stays where it is. A copy of your library that Fathom made before an update can still hold it, sometimes until you delete that copy.",
+			"One thing: open the \u22ef menu beside a class, a chat or a file and choose Delete. Your own file in Finder stays where it is. A chat that used a file you delete keeps the file\u2019s name and the words it quoted, so delete that chat too. A copy of your library that Fathom made before an update can still hold it, sometimes until you delete that copy.",
 			elsewhere === undefined
 				? `Everything: ${steps} and empty the Trash. The folder holds your classes, the copies of your files, your chats and the words you typed. This can\u2019t be undone.`
 				: `Everything: ${steps}, put your library there too, and empty the Trash. The folder holds the words you typed. Your library, with your classes, files and chats, is ${elsewhere}. Take any file beside it whose name starts with \u201c${path.parse(elsewhere).name}.before-upgrade\u201d as well. This can\u2019t be undone.`,
