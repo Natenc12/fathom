@@ -13423,3 +13423,174 @@ test("ready elsewhere: an unread answer that was not saved goes along when its c
 	assert.deepEqual(back.workspace.unsavedAway, []);
 	assert.deepEqual(back.requests.flatMap((each) => (each.call === "showConversation" ? [each.conversation] : [])), [1], "the chat is read from the library, with what was asked since");
 });
+
+const notKept = "The question and its answer were not saved: the disk is full.";
+const unsavedAs = (kept: string, question: string, reply: SavedReply = given.grounded): Message => ({ kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, message: notKept, reply: { ...reply, question }, kept } });
+const savedAs = (answer: string, conversation: number, className: string = given.hydrology): Message => ({ kind: "answerSaved", answer, view: { shown: "saved", className, conversation } });
+const saveButtons = (now: Workspace): Node[] => nodes(view(now), (each) => each.click?.kind === "saveAnswer");
+const savesSent = (requests: Request[]): Request[] => requests.filter((each) => each.call === "saveAnswer");
+const libraryPlaces = (now: Workspace): (number | null)[] => talkOf(now, given.hydrology).replies.map((each) => (each.unsaved === null ? each.savedIndex : null));
+
+function unsavedInNewChat(...questionsAsked: string[]): Workspace {
+	return questionsAsked.reduce((now, question, at) => run(ask(now, question).workspace, unsavedAs(`u${String(at + 1)}`, question)).workspace, listedHydrology);
+}
+
+test("an answer that was not saved has a Save button under the words that say so, which saves it once as a chat of its own, without its words and without asking again", () => {
+	const unsaved = unsavedInNewChat("What is base flow?");
+	assert.deepEqual([withClass(view(unsaved), "unsaved").map(texts), saveButtons(unsaved).map(texts)], [[notKept], ["Save"]]);
+
+	const pressed = run(unsaved, clicked(only(saveButtons(unsaved))));
+	assert.deepEqual(pressed.requests, [{ call: "saveAnswer", className: given.hydrology, conversation: null, answer: "u1" }]);
+	assert.deepEqual(saveButtons(pressed.workspace).map((each) => [texts(each), each.attrs["disabled"]]), [["Saving…", ""]]);
+	assert.deepEqual(run(pressed.workspace, { kind: "saveAnswer", reply: 0 }).requests, [], "a second press saves it twice");
+	assert.deepEqual(savesSent(ask(pressed.workspace, "And in winter?").requests.concat(ask(pressed.workspace, "And in winter?").requests)), []);
+	assert.ok(!ask(pressed.workspace, "And in winter?").requests.some((each) => each.call === "ask"), "a question sent meanwhile would start a second chat");
+
+	const saved = run(pressed.workspace, savedAs("u1", 4));
+	assert.deepEqual([withClass(view(saved.workspace), "unsaved"), saveButtons(saved.workspace), questions(view(saved.workspace))], [[], [], ["What is base flow?"]]);
+	assert.deepEqual([talkOf(saved.workspace, given.hydrology).conversation, libraryPlaces(saved.workspace)], [4, [0]]);
+	assert.ok(saved.requests.some((each) => each.call === "listConversations"));
+	assert.equal(spoken(saved.workspace), "Saved.");
+	assert.deepEqual(spokenElsewhere(saved.workspace, "Saved"), []);
+	assert.deepEqual(ask(saved.workspace, "And in winter?").requests.filter((each) => each.call === "ask"), [{ call: "ask", className: given.hydrology, question: "And in winter?", conversation: 4 }]);
+});
+
+test("an answer that still cannot be saved shows the new reason, said once, and its button can be pressed again", () => {
+	const pressed = run(unsavedInNewChat("What is base flow?"), { kind: "saveAnswer", reply: 0 }).workspace;
+	const busy = "The question and its answer were not saved: another program is using the library.";
+	const failed = run(pressed, { kind: "answerSaved", answer: "u1", view: { shown: "problem", message: busy } }).workspace;
+	assert.deepEqual([withClass(view(failed), "unsaved").map(texts), saveButtons(failed).map((each) => [texts(each), each.attrs["disabled"]])], [[busy], [["Save", undefined]]]);
+	assert.deepEqual([spoken(failed), failed.toast], [busy, undefined]);
+	assert.equal(savesSent(run(failed, { kind: "saveAnswer", reply: 0 }).requests).length, 1);
+});
+
+test("an answer Fathom no longer has says so and offers Ask again, and one whose chat is gone offers nothing that cannot work", () => {
+	const pressed = run(unsavedInNewChat("What is base flow?"), { kind: "saveAnswer", reply: 0 }).workspace;
+	const lost = run(pressed, { kind: "answerSaved", answer: "u1", view: { shown: "gone", what: "answer", message: "Ask again." } }).workspace;
+	assert.deepEqual([withClass(view(lost), "unsaved").map(texts), saveButtons(lost)], [["Ask again."], []]);
+	const again = button(view(lost), "Ask again");
+	assert.deepEqual(run(lost, clicked(again)).requests.filter((each) => each.call === "ask"), [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
+
+	const chatGone = run(pressed, { kind: "answerSaved", answer: "u1", view: { shown: "gone", what: "chat", message: "That chat is gone." } }).workspace;
+	assert.deepEqual([withClass(view(chatGone), "unsaved").map(texts), saveButtons(chatGone), askAgainButtons(chatGone)], [["That chat is gone."], [], []]);
+});
+
+test("two answers of one new chat that were not saved are saved into one chat, and each keeps the place it has in the library", () => {
+	const two = unsavedInNewChat("What is base flow?", "And in winter?");
+	const second = run(two, { kind: "saveAnswer", reply: 1 }, savedAs("u2", 4)).workspace;
+	assert.deepEqual([questions(view(second)), libraryPlaces(second)], [["What is base flow?", "And in winter?"], [null, 0]]);
+	const first = run(second, { kind: "saveAnswer", reply: 0 });
+	assert.deepEqual(first.requests, [{ call: "saveAnswer", className: given.hydrology, conversation: 4, answer: "u1" }]);
+	const both = run(first.workspace, savedAs("u1", 4)).workspace;
+	assert.deepEqual(libraryPlaces(both), [1, 0]);
+	const third = run(ask(both, "What is recharge?").workspace, { kind: "asked", view: given.answered({ ...given.grounded, question: "What is recharge?" }, 4) }).workspace;
+	assert.deepEqual(libraryPlaces(third), [1, 0, 2]);
+});
+
+test("a worked example saved after the answer below it keeps its opened steps, and its own answer is checked against its place in the library", () => {
+	const example = run(ask(listedHydrology, "sediment loss").workspace, unsavedAs("u1", "sediment loss", given.solvedExample), { kind: "reveal", reply: 0 }).workspace;
+	const next = run(ask(example, "What is base flow?").workspace, { kind: "asked", view: given.answered({ ...given.grounded, question: "What is base flow?" }, 4) }).workspace;
+	const before = marks(next);
+	assert.equal(before.filter((each) => each === "track-step is-shown").length, 2);
+	const saved = run(next, { kind: "saveAnswer", reply: 0 }, savedAs("u1", 4)).workspace;
+	assert.deepEqual([libraryPlaces(saved), marks(saved)], [[1, 0], before]);
+	const form = only(withClass(view(workingOut(saved)), "try-form"));
+	assert.deepEqual(run(workingOut(saved), sent(form, { "answer-0": "0.2 million" })).requests.filter((each) => each.call === "checkAnswer"), [{ call: "checkAnswer", className: given.hydrology, conversation: 4, reply: 2, answer: "0.2 million" }]);
+});
+
+test("an answer being saved when its chat is left is saved there, said with its question, and the open chat stays as it is", () => {
+	const pressed = run(unsavedInNewChat("What is base flow?"), { kind: "saveAnswer", reply: 0 }).workspace;
+	const away = openedChat(pressed, 2);
+	assert.equal(away.unsavedAway.length, 1);
+	const saved = run(away, savedAs("u1", 4));
+	assert.deepEqual([saved.workspace.unsavedAway, talkOf(saved.workspace, given.hydrology).conversation, talkOf(saved.workspace, given.hydrology).replies], [[], 2, []]);
+	assert.ok(saved.requests.some((each) => each.call === "listConversations"));
+	assert.equal(spoken(saved.workspace), "“What is base flow?”: Saved.");
+
+	const failed = run(away, { kind: "answerSaved", answer: "u1", view: { shown: "problem", message: notKept } }).workspace;
+	assert.equal(failed.toast?.text, `“What is base flow?”: ${notKept}`);
+	assert.equal(said(failed).filter((words) => words.includes(notKept)).length, 1);
+	const back = run(failed, clicked(unsavedChat(failed, "What is base flow?"))).workspace;
+	assert.deepEqual(saveButtons(back).map(texts), ["Save"]);
+	const elsewhere = pick(pressed, given.cellBiology).workspace;
+	const there = pick(run(elsewhere, savedAs("u1", 4)).workspace, given.hydrology).workspace;
+	assert.deepEqual([there.unsavedAway, there.changing], [[], []]);
+});
+
+test("a class is not renamed, and its chats are not moved or deleted, while one of its answers is being saved", () => {
+	const pressed = run(unsavedInNewChat("What is base flow?"), { kind: "saveAnswer", reply: 0 }).workspace;
+	const renaming = run(pressed, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	assert.ok(!renaming.requests.some((each) => each.call === "renameClass"));
+	const inSavedChat = run(ask(inConversation1(), "And in winter?").workspace, unsavedAs("u1", "And in winter?"), { kind: "saveAnswer", reply: 3 }).workspace;
+	const waits = `Wait for ${given.hydrology} to finish what it is doing, then try again.`;
+	const changes: Message[] = [
+		{ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } },
+		{ kind: "remove", target: classTarget(given.hydrology) },
+		{ kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology },
+	];
+	for (const change of changes) {
+		const refused = run(inSavedChat, change);
+		assert.deepEqual([refused.workspace.pending, refused.workspace.toast?.text, refused.requests.filter((each) => each.call !== "hold")], [[], waits, []]);
+		const done = run(inSavedChat, savedAs("u1", 1), change);
+		assert.ok(done.workspace.pending.length === 1 || done.requests.some((each) => each.call === "moveConversation"));
+	}
+	const free = run(pressed, savedAs("u1", 4), { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	assert.ok(free.requests.some((each) => each.call === "renameClass"));
+});
+
+test("Save says what it waits for while Claude is at work in its class, and sends nothing that would hold up the library", () => {
+	const unsaved = unsavedInNewChat("What is base flow?");
+	const finish = `Wait for ${given.hydrology} to finish what it is doing, then try again.`;
+	const example = run(ask(unsaved, "sediment loss").workspace, { kind: "asked", view: given.answered(given.solvedExample, 4) }).workspace;
+	const atReview = run(unsaved, { kind: "reviewTab", className: given.hydrology }).workspace;
+	const review = run(atReview, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
+	const { session } = review.review;
+	assert.ok(session);
+	const reviewing = (changes: Partial<typeof session>): Workspace => ({ ...review, tab: "ask", review: { ...review.review, session: { ...session, ...changes } } });
+	const cases: [string, Workspace, string][] = [
+		["a question", ask(unsaved, "And in winter?").workspace, finish],
+		["a guide step", run(unsaved, { kind: "guideStart", question: "What is recharge?" }).workspace, finish],
+		["an answer check", run(example, { kind: "workOut", reply: 1 }, { kind: "check", reply: 1, answer: "7" }).workspace, finish],
+		["review questions being written", reviewing({}), `Wait for the review questions in ${given.hydrology} to be written, or stop them, then try again.`],
+		["a review check", reviewing({ phase: "checking" }), `Wait for your answer in ${given.hydrology} to be checked, then try again.`],
+		["the next review question", reviewing({ phase: "asking", fetching: true }), finish],
+		["a page added to Review", run(unsaved, { kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } }).workspace, finish],
+	];
+	for (const [what, now, words] of cases) {
+		const pressed = run(now, { kind: "saveAnswer", reply: 0 });
+		assert.deepEqual([savesSent(pressed.requests), pressed.workspace.toast?.text, saveButtons(now).map((each) => each.attrs["disabled"])], [[], words, [undefined]], what);
+	}
+	assert.equal(savesSent(run(reviewing({ className: given.cellBiology }), { kind: "saveAnswer", reply: 0 }).requests).length, 1, "another class holds nothing up");
+});
+
+test("an unsaved answer that can still be saved is there with Save after other chats of its class were opened, in a new chat and in a saved one", () => {
+	const inNew = unsavedInNewChat("What is base flow?");
+	const inSaved = run(ask(inConversation1(), "And in winter?").workspace, unsavedAs("u1", "And in winter?")).workspace;
+	const back: [Workspace, (now: Workspace) => Workspace, number | null][] = [
+		[inNew, (now) => run(now, clicked(unsavedChat(now, "What is base flow?"))).workspace, null],
+		[inSaved, (now) => run(now, { kind: "chat", className: given.hydrology, conversation: 1 }).workspace, 1],
+	];
+	for (const [unsaved, returned, conversation] of back) {
+		const twice = returned(openedChat(returned(run(unsaved, { kind: "fresh", className: given.hydrology }).workspace), 2));
+		assert.deepEqual([saveButtons(twice).map(texts), withClass(view(twice), "unsaved").map(texts), twice.unsavedAway], [["Save"], [notKept], []]);
+		const reply = talkOf(twice, given.hydrology).replies.length - 1;
+		assert.deepEqual(savesSent(run(twice, { kind: "saveAnswer", reply }).requests), [{ call: "saveAnswer", className: given.hydrology, conversation, answer: "u1" }]);
+	}
+	const lost = run(inNew, { kind: "saveAnswer", reply: 0 }, { kind: "answerSaved", answer: "u1", view: { shown: "gone", what: "answer", message: "Ask again." } }).workspace;
+	assert.deepEqual(openedChat(lost, 2).unsavedAway, []);
+});
+
+test("an answer Fathom no longer has shows one Ask again, also when it was not checked, or a refusal or part of an answer that may find more", () => {
+	const lostAs = (reply: SavedReply): Workspace => run(ask(listedHydrology, reply.question).workspace, unsavedAs("u1", reply.question, reply), { kind: "saveAnswer", reply: 0 }, { kind: "answerSaved", answer: "u1", view: { shown: "gone", what: "answer", message: "Ask again." } }).workspace;
+	const partial = withNewFile(lostAs(given.partial));
+	const cases: [string, Workspace][] = [
+		["not checked", lostAs(given.flagged)],
+		["a refusal", lostAs(given.refusal)],
+		["a refusal that may find more", withNewFile(lostAs(given.refusal))],
+		["part of an answer", partial],
+		["part of an answer, opened", run(partial, { kind: "gaps", reply: 0 }).workspace],
+	];
+	for (const [what, now] of cases) {
+		assert.equal(nodes(view(now), (each) => each.tag === "button" && texts(each) === "Ask again").length, 1, what);
+	}
+});

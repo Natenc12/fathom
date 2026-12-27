@@ -3004,3 +3004,38 @@ test("a question picked in Search is the one gone to in a chat where an answer t
 		assert.ok(went.textContent.startsWith(question), `${String(reply)} went to ${went.textContent}`);
 	}
 });
+
+function savingAnUnsavedAnswer(): { page: Opened; pressed: FakeElement } {
+	const page = startedWithChats();
+	const { notSaved } = given;
+	assert.ok(notSaved.shown === "unsaved");
+	typeInto(page, "question", "What is base flow?");
+	fieldNamed(page, "question").fire("keydown", { key: "Enter" });
+	page.dispatch({ kind: "asked", view: { ...notSaved, kept: "u1" } });
+	const pressed = page.root.querySelector(".save-answer");
+	assert.ok(pressed);
+	pressed.focus();
+	pressed.fire("click");
+	assert.equal(pressed.getAttribute("disabled"), "");
+	page.root.ownerDocument.activeElement = null;
+	return { page, pressed };
+}
+
+test("the cursor goes to the question box when Save goes with the words it stood under, and back to Save when the answer is still not saved", () => {
+	const { page } = savingAnUnsavedAnswer();
+	page.dispatch({ kind: "answerSaved", answer: "u1", view: { shown: "saved", className: given.hydrology, conversation: 4 } });
+	assert.equal(page.root.querySelector(".save-answer"), null);
+	assert.equal(focused(page.root)?.getAttribute("name"), "question");
+
+	const again = savingAnUnsavedAnswer();
+	again.page.dispatch({ kind: "answerSaved", answer: "u1", view: { shown: "problem", message: "The disk is full." } });
+	assert.equal(focused(again.page.root), again.pressed);
+	assert.equal(again.pressed.getAttribute("disabled"), null);
+});
+
+test("an answer saved while the student types somewhere else leaves the cursor there", () => {
+	const { page } = savingAnUnsavedAnswer();
+	page.dispatch({ kind: "command", command: "search" });
+	page.dispatch({ kind: "answerSaved", answer: "u1", view: { shown: "saved", className: given.hydrology, conversation: 4 } });
+	assert.equal(focused(page.root)?.getAttribute("name"), "query");
+});
