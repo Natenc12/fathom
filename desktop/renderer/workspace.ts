@@ -1021,6 +1021,10 @@ function talkAway(now: Workspace, className: string, chat: SomeChat): Talk | und
 	return talksAway(now, className).find(({ talk }) => inSameChat(chat, talk))?.talk ?? (waits !== undefined && inSameChat(chat, waits) ? waits : undefined);
 }
 
+function heldElsewhere(now: Workspace, className: string, chat: SomeChat): Workspace["unsavedAway"] {
+	return now.unsavedAway.filter((each) => each.className !== className || !inSameChat(each.talk, chat));
+}
+
 function leftAsking(now: Workspace, className: string): Workspace {
 	const { asking } = now;
 	const talk = talkOf(now, className);
@@ -1028,14 +1032,14 @@ function leftAsking(now: Workspace, className: string): Workspace {
 	const away = talk.conversation === null ? { ...talk, newChat: talk.newChat ?? ticket } : talk;
 	const left = chatBecomes(now, className, talk, away);
 	if (asking !== undefined && answerComing(now, className)) {
-		return { ...left, ticket, asking: { ...asking, away } };
+		return { ...left, ticket, asking: { ...asking, away }, unsavedAway: heldElsewhere(now, className, away) };
 	}
 	const canSave = talk.replies.some((each) => each.unsaved !== null && each.kept !== undefined && each.gone === undefined);
 	if (!canSave && (!unseenIn(now, className, talk) || talk.replies.every((each) => each.unsaved === null))) {
 		return now;
 	}
 	const ready = now.ready.map((each) => (chatReady(each, className, talk) ? { ...each, newChat: away.newChat } : each));
-	return { ...left, ticket, ready, unsavedAway: [...now.unsavedAway, { className, talk: away }] };
+	return { ...left, ticket, ready, unsavedAway: [...heldElsewhere(now, className, away), { className, talk: away }] };
 }
 
 function leavingChat(before: Workspace, className: string): Workspace {
@@ -2353,8 +2357,7 @@ function waitsItsTurn(now: Workspace, className: string, question: string): Step
 
 function besideOpenChat(now: Workspace, className: string, open: Talk): Workspace {
 	const sent = leftAsking(now, className);
-	const away = sent.asking?.away;
-	return { ...sent, talks: { ...sent.talks, [className]: open }, unsavedAway: sent.unsavedAway.filter((each) => away === undefined || each.className !== className || !inSameChat(each.talk, away)) };
+	return { ...sent, talks: { ...sent.talks, [className]: open } };
 }
 
 function sendsNext(now: Workspace, { className, question, mode, files }: NonNullable<Workspace["next"]>): Step {

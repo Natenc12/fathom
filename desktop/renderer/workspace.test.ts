@@ -9502,6 +9502,69 @@ test("next question: one typed under an answer that could not be saved goes to t
 	assert.deepEqual([talkOf(itsChat, given.hydrology).replies.length, inBox(itsChat), picksShown(itsChat)], [1, "And then?", ["watershed-notes.pdf"]]);
 });
 
+function savable(kept: string): AskView {
+	assert.ok(given.notSaved.shown === "unsaved");
+	return { ...given.notSaved, kept };
+}
+
+test("next question: a chat left while its first answer came back unsaved is held once, whatever goes next and however the first one ended, and no unsaved answer is lost (issue 1124)", () => {
+	const modes = ["answer", "example", "guide"] as const;
+	const firsts = ["answer", "example", "practice"] as const;
+	const canBeKept = savable("kept-1");
+	const ends = {
+		saved: given.answered(given.grounded, 1),
+		unsaved: given.notSaved,
+		"unsaved, can be saved": canBeKept,
+		failed: given.askProblem,
+	};
+	const starts: Record<string, Workspace> = {
+		"a new chat": inHydrology,
+		"a saved chat": inConversation1(),
+		"a chat with an unsaved answer": run(ask(inHydrology, "What is a wetland?").workspace, { kind: "asked", view: savable("kept-0") }).workspace,
+	};
+	const heldOnce = (now: Workspace, which: string): void => {
+		const chats = now.unsavedAway.map(({ className, talk }) => `${className} ${String(talk.conversation)} ${String(talk.newChat)}`);
+		assert.deepEqual(chats, [...new Set(chats)], which);
+	};
+	for (const [from, start] of Object.entries(starts)) {
+		for (const first of firsts) {
+			const solved = talkOf(start, given.hydrology).replies.findIndex((each) => each.reply.example !== null);
+			if (first === "practice" && solved < 0) {
+				continue;
+			}
+			const asked = first === "practice" ? run(start, { kind: "practice", reply: solved }).workspace : ask(run(start, { kind: "mode", mode: first }).workspace, "Why?").workspace;
+			for (const [end, view] of Object.entries(ends)) {
+				for (const mode of modes) {
+					const which = `${from}, ${first}, ${end}, then ${mode}`;
+					const waits = typeAndSend(run(asked, { kind: "mode", mode }).workspace, "And then?").workspace;
+					assert.equal(waits.next?.mode, mode, which);
+					const before = run(openedAgain(waits, 2), { kind: "asked", view }).workspace;
+					heldOnce(before, which);
+					if (end === "failed") {
+						assert.equal(before.next, undefined, which);
+						continue;
+					}
+					const unsaved = before.next?.away?.replies.filter((each) => each.unsaved !== null).length ?? 0;
+					const gone = run(before, { kind: "sendNext" });
+					assert.equal(gone.requests.filter(({ call }) => call === "ask" || call === "guide").length, 1, which);
+					heldOnce(gone.workspace, which);
+					const ended = run(gone.workspace, mode === "guide" ? { kind: "guided", view: { shown: "problem", message: "Claude is busy." } } : { kind: "asked", view: canBeKept }).workspace;
+					heldOnce(ended, which);
+					const held = ended.unsavedAway.flatMap(({ talk }) => talk.replies).filter((each) => each.unsaved !== null);
+					assert.equal(held.length, unsaved + (mode === "guide" ? 0 : 1), which);
+				}
+			}
+		}
+	}
+});
+
+test("next question: once the unsaved answer of a chat left for another one is saved, no older copy of that chat stays behind (issue 1124)", () => {
+	const waits = typeAndSend(run(ask(inConversation1(), "Why?").workspace, { kind: "mode", mode: "guide" }).workspace, "And then?").workspace;
+	const gone = run(openedAgain(waits, 2), { kind: "asked", view: savable("kept-1") }, { kind: "sendNext" }).workspace;
+	const saved = run(gone, { kind: "answerSaved", answer: "kept-1", view: { shown: "saved", className: given.hydrology, conversation: 1 } }).workspace;
+	assert.deepEqual(saved.unsavedAway, []);
+});
+
 test("next question: its own chat clicked again and left before it has loaded does not hold it up, and nobody is led back to a chat that never loads", () => {
 	const waits = typeAndSend(openedAgain(ask(inConversation1(), "Why?").workspace, 2), "And then?").workspace;
 	const own: Message = { kind: "chat", className: given.hydrology, conversation: 2 };
