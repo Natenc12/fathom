@@ -21,8 +21,8 @@ interface Sent {
 }
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
-const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined };
-const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, fileGone: () => undefined };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, classGone: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -1508,6 +1508,8 @@ for (const action of ["save", "clear", "restore"] as const) {
 			},
 			saveDrafts: () => undefined,
 			classGone: () => undefined,
+			wordsGone: () => undefined,
+			fileGone: () => undefined,
 		};
 		const calls = pageCalls(new LibraryCalls(new StandInHelper()), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
 		const call = calls[action === "restore" ? channels.keptQuestion : channels.keepQuestion];
@@ -1537,6 +1539,7 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 			return () => told.push("goes on");
 		},
 		closing: () => undefined,
+		classGone: () => undefined,
 		left: () => Promise.resolve(null),
 	};
 	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
@@ -1563,11 +1566,13 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 	await going;
 });
 
-test("the page's class calls tell the kept questions of a rename and a delete once the helper has done them, and not of one it refused", async () => {
+test("the page's class calls tell the kept questions and the kept files of a rename and a delete once the helper has done them, and not of one it refused", async () => {
 	const helper = new StandInHelper();
 	const gone: unknown[] = [];
+	const goneFiles: unknown[] = [];
 	const questions: Keeping = { ...noQuestions, classGone: (...names) => gone.push(names) };
-	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
+	const imports: KeepingImports = { ...noImports, classGone: (...names) => goneFiles.push(names) };
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, imports);
 	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
 	const calls = [page[channels.renameClass]?.(event, "Hydrology", " Rivers "), page[channels.deleteClass]?.(event, "Rivers"), page[channels.renameClass]?.(event, "Biology", "Rivers"), page[channels.deleteClass]?.(event, "Biology")];
 	assert.deepEqual(gone, []);
@@ -1577,6 +1582,28 @@ test("the page's class calls tell the kept questions of a rename and a delete on
 	helper.answer(3, false, null, "No.");
 	await Promise.all(calls.map((call) => Promise.resolve(call)));
 	assert.deepEqual(gone, [["Hydrology", "Rivers"], ["Rivers"]]);
+	assert.deepEqual(goneFiles, gone);
+});
+
+test("typed answers are told of a chat that was moved or deleted, a file that was deleted and a question that was graded once the helper has done it, and not of one it refused", async () => {
+	const helper = new StandInHelper();
+	const gone: unknown[] = [];
+	const questions: Keeping = { ...noQuestions, wordsGone: (...words) => gone.push(words), fileGone: (...file) => gone.push(file) };
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const each = (): (Promise<unknown> | undefined)[] => [page[channels.moveConversation]?.(event, "Hydrology", 1, "Biology"), page[channels.deleteConversation]?.(event, "Hydrology", 2), page[channels.checkReview]?.(event, "Hydrology", 3, "soil"), page[channels.deleteFile]?.(event, "Hydrology", "d1")];
+	const calls = [...each(), ...each()];
+	helper.answer(0, true, { class: "Biology", conversation: 4 });
+	helper.answer(1, true, {});
+	helper.answer(2, true, { class: "Hydrology", question: 3, outcome: "missed", quote: "Soil.", file: "a.pdf", unit: "page", page_or_slide: 1, passage_id: "p", days: 1 });
+	helper.answer(3, true, {});
+	for (const at of [4, 5, 6, 7]) {
+		helper.answer(at, false, null, "No.");
+	}
+	for (const call of calls) {
+		await call;
+	}
+	assert.deepEqual(gone, [["Hydrology\u00001", "Biology\u00004"], ["Hydrology\u00002"], ["Hydrology", "d1"], ["Hydrology\u0000?3"]]);
 });
 
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
@@ -1654,6 +1681,8 @@ test("every page call is refused from any other page or with malformed arguments
 			},
 			saveDrafts: () => undefined,
 			classGone: () => undefined,
+			wordsGone: () => undefined,
+			fileGone: () => undefined,
 		},
 		noImports,
 	);
