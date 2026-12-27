@@ -77,7 +77,8 @@ of pages to open, never an answer, and it is a way of its own through the same w
   Burmese, a word is found inside the run of letters it stands in, unless a line of the page breaks it in two.
   In every other script a word has to start as the typed one does. An Arabic word is also found behind its
   article (ال, with و, ف, ب, ك or ل before it), and, below those, behind one of these letters alone, where "كرة" also
-  finds "فكرة". Typed with the article, it does not find the word without it. Hebrew letters joined to a word are not
+  finds "فكرة"; that is no title with the word. A word with a letter that only Persian or Urdu has is not looked for behind
+  others. Typed with the article, it does not find the word without it. Hebrew letters joined to a word are not
   looked behind, and questions look for the word as it is typed. A word in another language finds only pages that hold it. Six pages
   at most come back, one row for each page, where a slide's speaker notes count as the slide: finished words before longer words that start
   the same, then pages with the words in their title, then the open class, then the shortest title,
@@ -90,7 +91,9 @@ of pages to open, never an answer, and it is a way of its own through the same w
   and phrases that had nothing to do with them stayed below 0.36, and 13 of 20 questions in other words than their page's still
   found it, with one wrong page for every two questions.
 - **Finding pages writes nothing and keeps the words of the pages in memory.** Each file's words are read
-  once and dropped when the file is gone; files added since are read at the next search. A plain look
+  once and dropped when the file is gone; files added since are read at the next search. They are read a few files at
+  a time and made ready in between, while the library is free to save, and what is shown is looked up at the end, so a
+  file deleted meanwhile is not shown. A plain look
   through them is quicker than building an index for each letter typed. Opening Search asks with no words, which
   reads the files, so the first letters do not wait. The model takes about 250 MB, so it is loaded only when
   a search finds two pages or fewer by its words, and that search waits for it. Without the

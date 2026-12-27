@@ -267,6 +267,25 @@ def test_a_word_that_only_ends_in_the_typed_one_comes_last(library: Library):
     assert words_only(library, "كرة جديدة") == [("a.pdf", 2), ("a.pdf", 1), ("a.pdf", 3)]
 
 
+def test_a_title_with_the_word_behind_a_lone_letter_is_not_a_title_with_the_word(
+    library: Library,
+):
+    titles = ["فكرة اللعبة\n\nكرة صغيرة", "الكرة الأرضية\n\nكوكب", "كرة القدم الحديثة\n\nلعبة"]
+    add(library, "Biology", "a.pdf", titles)
+
+    found = words_only(library, "كرة")
+    assert found[-1] == ("a.pdf", 1) and len(found) == 3
+
+
+@pytest.mark.parametrize(("written", "typed"), [("بچشم", "چشم"), ("بگل", "گل")])
+def test_letters_are_not_looked_behind_in_a_word_only_persian_or_urdu_can_write(
+    library: Library, written: str, typed: str
+):
+    add(library, "Biology", "a.pdf", [f"{written} اینجا"])
+
+    assert words_only(library, typed) == []
+
+
 @pytest.mark.parametrize("query", ["дыхание клетки", "श्वसन कोशिका", "دورة كريبس"])
 def test_every_finished_word_of_another_script_is_found(library: Library, query: str):
     add(library, "Biology", "a.pdf", [f"{query} 3"])

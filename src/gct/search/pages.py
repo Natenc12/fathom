@@ -50,9 +50,9 @@ _BETWEEN_WORDS = re.compile(f"(?:[^\\w{_MARKS}]|_)+")
 _PRINTED_BETWEEN = re.compile(f"[^\\w\x00-\x7f{_MARKS}]+")
 _ASCII_WORDS = {code: " " for code in range(128) if not chr(code).isalnum()}
 _PRINTED_WORD = re.compile(f"{_RUN.pattern}|(?:[^\\W_{_WITHOUT_SPACES}]|{_MARK.pattern})+")
-_ARABIC = re.compile("[\u0620-\u06ff]")
-_ARTICLE = "(?:[وف]?(?:[بك]?ال|لل)|[وفبكل](?=ال))?"
-_JOINED_BEFORE = f"(?:{_ARTICLE}|[وفبكل])"
+_ARABIC = re.compile("[\u0620-\u064a]+")
+_JOINED_LETTERS = frozenset("وفبكل")
+_ARTICLES = frozenset(f"{one}{two}" for one in ("", *"وف") for two in ("ال", "بال", "كال", "لل"))
 _ENOUGH_TIMES = 1.2
 
 _FILES = """
@@ -94,6 +94,7 @@ class _Vectors:
 @dataclass(frozen=True)
 class _Word:
     forms: frozenset[str]
+    title_forms: frozenset[str]
     whole: dict[_Page, int]
     counts: dict[_Page, int]
     inside: str = ""
@@ -282,21 +283,41 @@ def _holding(pages: Iterable[_Page], words: Sequence[str], typed: str | None) ->
 def _word(pages: Iterable[_Page], word: str, *, still_typed: bool) -> _Word:
     if _RUN.match(word):
         inside = {page: times for page in pages if (times := page.text.count(word))}
-        return _Word(frozenset(), inside, inside, word)
+        return _Word(frozenset(), frozenset(), inside, inside, word)
+    if _ARABIC.fullmatch(word):
+        return _arabic_word(pages, word, still_typed=still_typed)
     stem = _stems([word])[word]
     root = commonprefix([word, stem]).removesuffix("e") or word
-    before = _JOINED_BEFORE if _ARABIC.match(word) else ""
-    start = root if before else f" {root}"
-    starts_so = re.compile(f" {before}{re.escape(root)}[^ ]*")
-    as_typed = re.compile(f" {before}{re.escape(word)}{'' if still_typed else '$'}")
+    start = f" {root}"
+    starts_so = re.compile(f"{re.escape(start)}[^ ]*")
     met = {page: starts_so.findall(page.text) for page in pages if start in page.text}
     stems = _stems(set(chain.from_iterable(met.values())))
     whole = {each for each, its_stem in stems.items() if its_stem == stem}
-    if before:
-        with_article = re.compile(f" {_ARTICLE}{re.escape(word)}")
-        whole = {each for each in stems if with_article.fullmatch(each)}
-    forms = whole | {each for each in stems if as_typed.match(each)}
-    return _Word(frozenset(each[1:] for each in forms), _times(met, whole), _times(met, forms))
+    forms = whole | {each for each in stems if still_typed and each.startswith(f" {word}")}
+    shown = frozenset(each[1:] for each in forms)
+    return _Word(shown, shown, _times(met, whole), _times(met, forms))
+
+
+def _arabic_word(pages: Iterable[_Page], word: str, *, still_typed: bool) -> _Word:
+    met = {page: _behind_joined(page.text, word) for page in pages if word in page.text}
+    before = {each: each.partition(word)[0] for each in set(chain.from_iterable(met.values()))}
+    forms = {each for each in before if still_typed or each == f"{before[each]}{word}"}
+    titles = {each for each in forms if before[each] not in _JOINED_LETTERS or word[:2] == "ال"}
+    whole = {each for each in titles if each == f"{before[each]}{word}"}
+    return _Word(frozenset(forms), frozenset(titles), _times(met, whole), _times(met, forms))
+
+
+def _behind_joined(text: str, word: str) -> list[str]:
+    found: list[str] = []
+    at = text.find(word)
+    while at != -1:
+        start, end = text.rfind(" ", 0, at) + 1, text.find(" ", at)
+        before = text[start:at]
+        if not before or before in _JOINED_LETTERS or before in _ARTICLES:
+            found.append(text[start:end])
+            at = end
+        at = text.find(word, at + 1)
+    return found
 
 
 def _times(met: Mapping[_Page, list[str]], forms: Collection[str]) -> dict[_Page, int]:
@@ -312,7 +333,7 @@ def _in_order(
     def place(page: _Page) -> tuple[bool, bool, bool, int, bool, float]:
         top = page.heading.split()
         in_heading = all(
-            each.inside in page.heading if each.inside else not each.forms.isdisjoint(top)
+            each.inside in page.heading if each.inside else not each.title_forms.isdisjoint(top)
             for each in held
         )
         often = sum(each.counts[page] / (each.counts[page] + _ENOUGH_TIMES) for each in held)
