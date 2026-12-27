@@ -67,6 +67,24 @@ def test_an_unusable_name_is_refused_and_nothing_is_written(library: Library, na
     assert library.list_classes() == []
 
 
+@pytest.mark.parametrize(
+    "name",
+    "constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf "
+    "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__".split(),
+)
+def test_a_name_that_would_blank_the_window_is_refused_and_a_longer_one_is_not(
+    library: Library, name: str
+):
+    hydrology = library.create_class("Hydrology")
+    with pytest.raises(ClassNameError, match="add another word to it"):
+        library.create_class(f" {name} ")
+    with pytest.raises(ClassNameError, match="add another word to it"):
+        library.rename_class(hydrology.id, name)
+    assert library.list_classes() == [hydrology]
+
+    assert library.rename_class(hydrology.id, f"{name} notes").name == f"{name} notes"
+
+
 def test_rename_changes_only_that_class(library: Library):
     hydrology = library.create_class("Hydrology")
     geology = library.create_class("Geology")

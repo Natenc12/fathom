@@ -438,6 +438,17 @@ def mapped(helper: Callable[..., Reply]) -> dict[str, object]:
     return found
 
 
+def linked(found: dict[str, object]) -> list[tuple[str, str, int]]:
+    files, links = found["files"], found["links"]
+    assert isinstance(files, list)
+    assert isinstance(links, list)
+    topics = [topic["id"] for each in files for topic in each["topics"]]
+    return [
+        (topics[source], topics[target], page)
+        for source, target, page in zip(links[::3], links[1::3], links[2::3], strict=True)
+    ]
+
+
 def test_the_map_lists_files_in_course_order_with_topics_and_passages(
     helper: Callable[..., Reply], hydrology: Path
 ):
@@ -478,9 +489,7 @@ def test_the_map_lists_files_in_course_order_with_topics_and_passages(
         {"page": number, "passage": expected[number]} for number in (1, 2, 3)
     ]
     assert found["class"] == "Hydrology"
-    assert found["links"] == [
-        {"from": "2-runoff-and-hydrographs.pdf#2", "to": "1-infiltration.pdf#4", "page": 2}
-    ]
+    assert linked(found) == [("2-runoff-and-hydrographs.pdf#2", "1-infiltration.pdf#4", 2)]
 
 
 def test_the_map_counts_pages_and_questions_from_saved_answers(
@@ -678,9 +687,9 @@ def test_legacy_namesakes_have_distinct_topic_ids_and_links_to_the_right_documen
         "Aquifers": second,
         "Hydrographs": third,
     }
-    assert found["links"] == [
-        {"from": topics["Infiltration"], "to": topics["Aquifers"], "page": 1},
-        {"from": topics["Hydrographs"], "to": topics["Infiltration"], "page": 1},
+    assert linked(found) == [
+        (topics["Infiltration"], topics["Aquifers"], 1),
+        (topics["Hydrographs"], topics["Infiltration"], 1),
     ]
 
 
@@ -1028,8 +1037,9 @@ def test_a_moved_chat_still_opens_its_source_without_crediting_a_same_named_file
 
     with Library(hydrology) as library:
         geology = next(each for each in library.list_classes() if each.name == "Geology")
-        assert library.pages_cited_once(geology.id) == set()
-        assert library.cited_pages(geology.id) == []
+        assert library.cited_page_counts(library.document_covers())[geology.id] == 0
+        documents = library.list_documents(geology.id)
+        assert library.cited_document_pages(geology.id, documents) == set()
 
 
 def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_say_so(

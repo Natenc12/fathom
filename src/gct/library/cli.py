@@ -36,6 +36,7 @@ from gct.library.importer import (
     unless_stopped,
 )
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -48,12 +49,12 @@ from gct.library.store import (
     no_permission,
 )
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
-from gct.providers.base import Generation, Message, Stoppable
+from gct.providers.base import Generation, Message, Stoppable, Telling, TellSign
 from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
 from gct.search.combined import NEEDS_THE_MODEL
-from gct.text_forms import class_as_read
+from gct.text_forms import class_as_read, storable
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
@@ -417,9 +418,15 @@ def _refuse_the_place_it_left(place: _Place) -> None:
 
 
 @contextmanager
-def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Library]:
+def _opened(
+    place: _Place, out: TextIO, *, new: bool = False, timeout: float = 5.0
+) -> Iterator[Library]:
     _refuse_the_place_it_left(place)
-    with usual.opened(new=new) if place.chosen is None else Library(place.chosen) as library:
+    with (
+        usual.opened(new=new, timeout=timeout)
+        if place.chosen is None
+        else Library(place.chosen, timeout=timeout)
+    ) as library:
         if library.upgraded is not None:
             print(library.upgraded.message, file=out, flush=True)
             if place.chosen is None:
@@ -441,7 +448,7 @@ def _no_library(place: _Place) -> str:
 
 
 @contextmanager
-def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
+def _existing(place: _Place, out: TextIO, *, timeout: float = 5.0) -> Iterator[Library]:
     if not place.path.exists():
         _refuse_the_place_it_left(place)
         raise _Stop(
@@ -449,7 +456,7 @@ def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
             f"  {_command('add-class', place, 'CLASS')}",
             window=_no_library(place),
         )
-    with _opened(place, out) as library:
+    with _opened(place, out, timeout=timeout) as library:
         yield library
 
 
@@ -572,8 +579,9 @@ def _import_one(
     missing: Callable[[Path], str] = _no_typed_file,
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
-    partly_read: Callable[[str], None] | None = None,
+    added: Callable[[str, bool, str | None], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if unless_stopped(file.is_dir, stop):
         return (
@@ -583,7 +591,9 @@ def _import_one(
         )
     if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
+    outcome = import_file(
+        library, target.id, file, read=read, stop=stop, ready=ready, deleted=deleted
+    )
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
@@ -592,14 +602,16 @@ def _import_one(
         return False, incomplete(file.name), None
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
-    added = outcome.document
-    if outcome.unsearchable and partly_read is not None:
-        partly_read(added.id)
-    return True, outcome.message, _units(added.filename, added.page_count)
+    saved = outcome.document
+    if added is not None:
+        unread = outcome.unreadable or outcome.cut_short or outcome.unread_equations
+        partly = bool(outcome.unsearchable or unread)
+        added(saved.id, partly, outcome.name_taken_by)
+    return True, outcome.message, _units(saved.filename, saved.page_count)
 
 
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:
-    question = " ".join(arguments.question).strip()
+    question = storable(" ".join(arguments.question)).strip()
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name, class_as_read)
         asked, model = _asked(
@@ -664,6 +676,7 @@ def _asked(
     watched: Callable[[], _Watched],
     on_stage: ReportStage | None = None,
     document_ids: Collection[str] | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> tuple[AskResult, _Watched]:
     earlier = _earlier(library, place, target, question, conversation)
     model = watched()
@@ -676,6 +689,7 @@ def _asked(
             earlier=earlier,
             document_ids=document_ids,
             on_stage=on_stage,
+            stop=stop,
         ),
         model,
     )
@@ -723,18 +737,15 @@ def _print_failure(
     failed: Failed,
     model: _Watched,
     out: TextIO,
-    *,
-    said: Callable[[Exception], str] = str,
-    notice: Callable[[str], str] = _with_fetch,
 ) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
     print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
-    failure = failed.error.message if model.failure is None else said(model.failure)
+    failure = failed.error.message if model.failure is None else str(model.failure)
     print(f"\n{failure}", file=out)
     if asked.notice:
-        print(f"\n{notice(asked.notice)}", file=out)
+        print(f"\n{_with_fetch(asked.notice)}", file=out)
 
 
 def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
@@ -942,6 +953,10 @@ class _Watched:
         self._stopped = True
         if isinstance(self._inner, Stoppable):
             self._inner.stop()
+
+    def tell(self, tell_sign: TellSign) -> None:
+        if isinstance(self._inner, Telling):
+            self._inner.tell(tell_sign)
 
     @property
     def model_id(self) -> str:

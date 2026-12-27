@@ -1,10 +1,18 @@
 import type { TutorBridge } from "./contract.ts";
-import { askPaced, orUnfinished, realTimers } from "./pacing.ts";
-import type { Timers } from "./pacing.ts";
+import { askPaced, orUnfinished, pauseInTyping, realTimers, restAfterTyping, fewAtOnceNewestFirst, peeksAtOnce } from "./pacing.ts";
+import type { Timers, InTurn } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
 export interface Clipboard {
 	writeText: (text: string) => Promise<void>;
+}
+
+const peeking = new WeakMap<TutorBridge, InTurn>();
+
+function peeksInTurn(tutor: TutorBridge): InTurn {
+	const known = peeking.get(tutor) ?? fewAtOnceNewestFirst(peeksAtOnce);
+	peeking.set(tutor, known);
+	return known;
 }
 
 export function performOne(request: Request, reply: (message: Message) => void, tutor: TutorBridge, clipboard: Clipboard, timers: Timers = realTimers()): void {
@@ -48,6 +56,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "drawPage":
 			void orUnfinished(tutor.pagePicture(request.className, request.passageId, request.page)).then((view) => {
 				reply({ kind: "drew", className: request.className, passageId: request.passageId, page: request.page, view });
+			});
+			return;
+		case "readTurned":
+			void orUnfinished(tutor.readPage(request.className, request.fileId, request.page)).then((view) => {
+				reply({ kind: "turnedText", className: request.className, passageId: request.passageId, page: request.page, view });
 			});
 			return;
 		case "openInPreview":
@@ -123,7 +136,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
 		case "stopAsk":
-			void tutor.stopAsk();
+			void tutor.stopAsk().catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
 			return;
 		case "keepQuestion":
 			void tutor.keepQuestion(request.question).catch(() => {
@@ -144,6 +159,22 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			void tutor.keepDrafts(request.drafts).catch(() => {
 				reply({ kind: "questionProblem", action: "draft" });
 			});
+			return;
+		case "noteWaiting":
+			void tutor.noteWaiting(request.waiting).catch(() => undefined);
+			return;
+		case "noteRefused":
+			void tutor.noteRefused(request.refused).catch(() => undefined);
+			return;
+		case "heldWords":
+			void tutor.heldWords().then(
+				(words) => {
+					reply({ kind: "heldWords", words });
+				},
+				() => {
+					reply({ kind: "questionProblem", action: "restore" });
+				},
+			);
 			return;
 		case "leftImport":
 			void tutor.leftImport().then((left) => {
@@ -166,7 +197,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "peekSource":
-			void orUnfinished(tutor.openSource(request.className, request.passageId)).then((view) => {
+			void orUnfinished(peeksInTurn(tutor).run(() => tutor.openSource(request.className, request.passageId, ...(request.wordsOnly === true ? [true] : [])))).then((view) => {
 				reply({ kind: "peeked", view });
 			});
 			return;
@@ -181,7 +212,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "checkReview":
-			void orUnfinished(tutor.checkReview(request.className, request.question, request.answer)).then((view) => {
+			void orUnfinished(tutor.checkReview(request.className, request.question, request.answer, request.passageId)).then((view) => {
 				reply({ kind: "review", message: { kind: "graded", ticket: request.ticket, view } });
 			});
 			return;
@@ -190,17 +221,49 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
 			});
 			return;
-		case "stopCheck":
-			void tutor.stopCheck(request.className);
+		case "stopReview":
+			void tutor.stopReview(request.className, request.work).catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
+			return;
+		case "stopCheckAnswer":
+			void tutor.stopCheckAnswer(request.className, request.conversation, request.reply).catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
+			return;
+		case "stopAddReview":
+			void tutor.stopAddReview(request.className, request.passageId).catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
 			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
-				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
+				reply({ kind: "review", message: { kind: "added", className: request.className, passageId: request.passageId, view } });
 			});
 			return;
 		case "listConversations":
 			void orUnfinished(tutor.listConversations(request.className)).then((view) => {
 				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });
+			});
+			return;
+		case "askedQuestions":
+			void orUnfinished(tutor.askedQuestions()).then((view) => {
+				reply({ kind: "questionsRead", view });
+			});
+			return;
+		case "pauseInTyping":
+			timers.after(pauseInTyping, () => {
+				reply({ kind: "typingPaused", query: request.query });
+			});
+			return;
+		case "restAfterTyping":
+			timers.after(request.wait ?? restAfterTyping, () => {
+				reply({ kind: "typingRested", typed: request.typed, at: timers.now() });
+			});
+			return;
+		case "findPages":
+			void orUnfinished(tutor.findPages(request.query, request.className, request.without)).then((view) => {
+				reply({ kind: "pagesFound", query: request.query, look: request.look, view });
 			});
 			return;
 		case "showConversation":
@@ -209,12 +272,15 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "stopImport":
-			void tutor.stopImport();
+			void tutor.stopImport().catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
 			return;
 		case "readClock":
 			reply({ kind: "clock", clock: { at: timers.now(), hour: new Date().getHours() } });
 			return;
 		case "renameFile":
+			peeksInTurn(tutor).sendWaiting();
 			void orUnfinished(tutor.renameFile(request.className, request.fileId, request.name)).then((view) => {
 				reply({ kind: "renamed-file", className: request.className, id: request.fileId, view });
 			});
@@ -225,6 +291,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "renameClass":
+			peeksInTurn(tutor).sendWaiting();
 			void orUnfinished(tutor.renameClass(request.name, request.to)).then((view) => {
 				reply({ kind: "renamed-class", name: request.name, view });
 			});
@@ -236,7 +303,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "deleteFile":
 			void orUnfinished(tutor.deleteFile(request.className, request.fileId)).then((view) => {
-				reply({ kind: "removed", id: request.id, view });
+				reply({ kind: "removed", id: request.id, fileId: request.fileId, view });
 			});
 			return;
 		case "readPage":

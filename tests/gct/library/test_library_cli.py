@@ -8,7 +8,6 @@ stack trace.
 from __future__ import annotations
 
 import contextlib
-import functools
 import io
 import re
 import sqlite3
@@ -229,7 +228,7 @@ def test_a_damaged_list_of_classes_is_a_plain_message(run, library: Path, damage
 
 def test_a_library_open_in_another_window_is_a_plain_message(run, library: Path, monkeypatch):
     run("add-class", "Hydrology")
-    monkeypatch.setattr(cli, "Library", functools.partial(Library, timeout=0.05))
+    monkeypatch.setattr(cli, "Library", lambda path, **_: Library(path, timeout=0.05))
     other = sqlite3.connect(library, isolation_level=None)
     other.execute("BEGIN EXCLUSIVE")
     try:
@@ -289,7 +288,7 @@ def test_import_prints_the_importers_own_message_and_the_next_step(
 
     assert run("import", "Hydrology", str(pdf), generator=never) == (
         0,
-        "Imported lecture-03.pdf (2 pages).\n"
+        "Added lecture-03.pdf (2 pages).\n"
         "Ask the class a question with:\n"
         f"  uv run tutor ask --library {library} Hydrology QUESTION\n",
         "",
@@ -338,7 +337,7 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(run, t
         "first.",
         "cut.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
         "PDF. Download it again, or open it and save a fresh copy, then add that copy.",
-        "Imported lecture-03.pdf (2 pages).",
+        "Added lecture-03.pdf (2 pages).",
     ]
 
 
@@ -353,7 +352,7 @@ def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_i
     code, out, err = run("import", "Hydrology", "Lecture 3.pptx", "~$Lecture 3.pptx")
 
     assert (code, err) == (1, "")
-    assert out.startswith("Imported Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
+    assert out.startswith("Added Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
 
 
 def cut_pdf(path: Path) -> Path:
@@ -540,6 +539,15 @@ def test_needs_the_model_an_uncovered_question_is_refused_with_no_fallback_line(
     assert out.startswith("\nREFUSAL:")
     assert "Nothing in your files" not in out
     assert KEYWORD_ONLY not in out
+
+
+def test_ask_answers_a_question_that_holds_half_a_character(run, hydrology: Path, search_model):
+    code, out, err = run("ask", "Hydrology", "What feeds the base flow of a river? \ud83d")
+
+    assert (code, err) == (0, "")
+    assert "The base flow of a river is the part of its flow fed by groundwater. [1]" in out
+    assert "keyword search only" not in out
+    assert "What feeds the base flow of a river? \ufffd" in run("show", "Hydrology", "1")[1]
 
 
 def test_ask_prints_what_a_partial_answer_leaves_out(run, hydrology: Path):
@@ -1194,6 +1202,14 @@ def test_a_class_is_the_same_however_its_accents_are_stored(run, library: Path):
     assert run("ask", "G\u00e9ologie", "What is a fault?", generator=never)[2].startswith(
         "The class Ge\u0301ologie has no files yet"
     )
+
+
+def test_a_class_is_the_same_with_a_sharp_s_or_two(run, library: Path):
+    run("add-class", "Stra\u00dfe")
+
+    code, _, err = run("add-class", "STRASSE")
+    assert code == 1
+    assert "which reads the same as this name" in err
 
 
 @pytest.mark.parametrize(("chosen", "used"), [(None, USUAL), ("~/term.sqlite3", "term.sqlite3")])

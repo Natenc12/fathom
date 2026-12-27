@@ -212,3 +212,14 @@ def test_transactions_are_started_and_ended_in_one_place_only():
                 if isinstance(node, ast.Attribute) and node.attr in ("commit", "rollback"):
                     found.append(f"{path.name}:{node.lineno} .{node.attr}()")
     assert found == []
+
+
+def test_a_library_moved_while_it_is_open_is_said_to_be_moved_and_not_read_only(
+    library_path: Path,
+):
+    with Library(library_path) as library:
+        library.create_class("Hydrology")
+        library_path.rename(library_path.with_name("elsewhere.sqlite3"))
+
+        with pytest.raises(LibraryError, match="moved or replaced while Fathom had it open"):
+            library.create_class("Regolith")

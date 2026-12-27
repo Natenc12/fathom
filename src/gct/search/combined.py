@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
+from gct.library import adding
 from gct.library.store import Library, LibraryError, UnknownClassError
 from gct.search import keyword, meaning, model
 from gct.search.keyword import DEFAULT_K
@@ -38,6 +39,7 @@ def find(
     k: int = DEFAULT_K,
     document_ids: Collection[str] | None = None,
     load_model: ModelLoader = meaning.load_model,
+    stop: Callable[[], None] | None = None,
 ) -> Found:
     keyword.check_k(k)
     passages = class_passages(
@@ -53,7 +55,7 @@ def find(
     embedder: meaning.Embeds | None = None
     try:
         embedder = load_model()
-        meaning.prepare(library, class_id, embedder)
+        meaning.prepare(library, class_id, embedder, stop, leaving_out=adding.unfinished())
     except model.ModelMissingError:
         notice = MODEL_MISSING
     except model.ModelCheckError:
