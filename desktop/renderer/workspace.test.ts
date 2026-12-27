@@ -2207,7 +2207,7 @@ test("suggested next question (brief): the empty box shows a grey suggestion fro
 	assert.equal(first.attrs["placeholder"], "What are the main ideas in watershed notes?");
 	assert.deepEqual(first.keys?.["Tab"], { fill: "What are the main ideas in watershed notes?", whenEmpty: true });
 	assert.deepEqual(first.keys["ArrowDown"], { message: { kind: "hint", step: 1 }, whenEmpty: true });
-	assert.deepEqual(first.keys["Enter"], { submit: true });
+	assert.deepEqual(first.keys["Enter"], { submit: true, ignoresHeld: true });
 
 	const next = run(inHydrology, { kind: "hint", step: 1 }).workspace;
 	assert.equal(box(next).attrs["placeholder"], "What are the main ideas in groundwater?");
@@ -4201,6 +4201,99 @@ test("Guide me: a first step that could not be checked, and a later one the file
 	assert.deepEqual(guideButtons(refused), ["Stop guiding"]);
 });
 
+const notCoveredGuide: Message = { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } };
+const waysOn = (now: Workspace): string[] => nodes(guideCard(now), (each) => each.tag === "button" && each.attrs["class"] !== "source-line" && cites(each).length === 0).map((each) => `${texts(each)}${each.attrs["disabled"] === "" ? ", off" : ""}`);
+
+test("Guide me (issue 846): a guide the files do not cover offers Add files that cover it, whose import shows on its card, and then Ask again, which starts it again in all the files the box shows", () => {
+	const refused = run(started().workspace, notCoveredGuide, { kind: "mode", mode: "answer" }).workspace;
+	assert.deepEqual(waysOn(refused), ["Add files that cover it", "Stop guiding"], "the same files would be searched, so neither Ask again nor Answer now");
+	const picking = run(refused, clicked(button(guideCard(refused), "Add files that cover it")));
+	assert.deepEqual(picking.requests, [{ call: "chooseFiles" }]);
+	assert.match(texts(guideCard(picking.workspace)), /Choose PDF or PowerPoint files to add/);
+	assert.deepEqual(waysOn(picking.workspace), ["Add files that cover it, off", "Stop guiding"]);
+	const importing = run(picking.workspace, { kind: "chose", paths: ["/Users/student/field-notes.pdf"] }).workspace;
+	assert.equal(importing.tab, "ask");
+	assert.match(texts(guideCard(importing)), /Adding files: 0 of 1 read…Stop adding/);
+
+	const added = withNewFile(refused);
+	assert.deepEqual(waysOn(added), ["Ask again", "Add files that cover it", "Stop guiding"]);
+	assert.match(texts(guideCard(added)), /Nothing in the files Fathom searched covers this question/);
+	const again = run(added, clicked(button(guideCard(added), "Ask again")));
+	assert.deepEqual(again.requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
+	assert.equal(withClass(view(again.workspace), "guide-card").length, 1);
+	assert.deepEqual(waysOn(run(again.workspace, notCoveredGuide).workspace), ["Add files that cover it", "Stop guiding"], "the new file was searched this time");
+});
+
+test("Guide me (issue 846): Ask again while more files are being added keeps the import and its Stop adding on the guide's card", () => {
+	const added = withNewFile(run(started().workspace, notCoveredGuide).workspace);
+	const adding = run(added, clicked(button(guideCard(added), "Add files that cover it")), { kind: "chose", paths: ["/Users/student/lakes.pdf"] }).workspace;
+	const again = run(adding, clicked(button(guideCard(adding), "Ask again"))).workspace;
+	assert.match(texts(guideCard(again)), /Adding files: 0 of 1 read…Stop adding/, "also while the first step is written");
+	assert.match(texts(guideCard(run(again, notCoveredGuide).workspace)), /Adding files: 0 of 1 read…Stop adding/);
+	assert.match(texts(guideCard(run(again, { kind: "guided", view: baseFlowStep }).workspace)), /Adding files: 0 of 1 read…Stop adding/);
+});
+
+test("Guide me (issue 846): Ask again once the files are added leaves the line that they were added with the guide that ended", () => {
+	const refused = run(started().workspace, notCoveredGuide).workspace;
+	const file = "/Users/student/field-notes.pdf";
+	const ended = { file, imported: true, message: "Imported field-notes.pdf (6 pages)." };
+	const adding = run(refused, clicked(button(guideCard(refused), "Add files that cover it")), { kind: "chose", paths: [file] }).workspace;
+	const done = withNewFile(run(adding, { kind: "progress", progress: { batch: adding.batch, step: "finished", length: "6 pages", ...ended } }, { kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [ended] } }).workspace);
+	assert.match(texts(guideCard(done)), /1 of 1 file added\./);
+	const again = run(done, clicked(button(guideCard(done), "Ask again"))).workspace;
+	assert.doesNotMatch(texts(guideCard(again)), /file added/, "while the first step is written");
+	assert.doesNotMatch(texts(guideCard(run(again, notCoveredGuide).workspace)), /file added/);
+});
+
+test("Guide me (issue 846): a guide on picked files that was not covered takes the files added since along when asked again", () => {
+	const picked = run(inGuideMode, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const refused = run(ask(picked, "What is base flow?").workspace, notCoveredGuide).workspace;
+	const added = withNewFile(refused);
+	const again = run(added, clicked(button(guideCard(added), "Ask again")));
+	assert.deepEqual(again.requests.flatMap((each) => (each.call === "guide" ? [each.files] : [])), [[notesId, "d-field"]]);
+});
+
+test("Guide me (issue 846): a guide that ends after a step also offers Answer now, on the files it was on, unless its answer is already above, and not once those files are gone", () => {
+	const ended = (from: Workspace): Workspace => {
+		const first = run(from, { kind: "guided", view: baseFlowStep }).workspace;
+		return run(first, clicked(choiceAt(first, 0)), notCoveredGuide, { kind: "mode", mode: "guide" }).workspace;
+	};
+	const refused = ended(started().workspace);
+	assert.deepEqual(waysOn(refused), ["Answer now", "Add files that cover it", "Stop guiding"]);
+	const answering = run(refused, clicked(button(guideCard(refused), "Answer now")));
+	assert.deepEqual(answering.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
+	assert.equal(withClass(view(answering.workspace), "guide-card").length, 0);
+	assert.equal(answering.workspace.mode, "guide", "the mode chosen for the next question stays");
+
+	const onPicked = ended(run(inGuideMode, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "guideStart", question: "What is base flow?" }).workspace);
+	assert.deepEqual(run(onPicked, clicked(button(guideCard(onPicked), "Answer now"))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId]]);
+	assert.ok(onPicked.classes?.shown === "classes");
+	const classes = onPicked.classes.classes.map((each) => ({ ...each, files: each.files.filter(({ id }) => id !== notesId) }));
+	const gone = run(onPicked, { kind: "classes", view: { ...onPicked.classes, classes } }).workspace;
+	assert.ok(waysOn(gone).includes("Answer now, off"));
+
+	const midway = withNewFile(run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace);
+	const later = run(midway, clicked(choiceAt(midway, 0)), notCoveredGuide).workspace;
+	assert.equal(waysOn(later).includes("Ask again"), false, "a file added before the last step was searched for it");
+
+	const fromAnswer = ended(run(afterAnswers(given.grounded), { kind: "guideStart", question: given.grounded.question, fromAnswer: true }).workspace);
+	assert.deepEqual(waysOn(fromAnswer), ["Add files that cover it", "Stop guiding"]);
+});
+
+test("Guide me (issue 846): a first step that could not be checked can be asked again at once, as a guide and with the chat it was asked in", () => {
+	const inChat = run(afterAnswers(given.grounded), { kind: "mode", mode: "guide" }).workspace;
+	const flagged = (understoodAs?: string): Workspace =>
+		run(ask(inChat, "How is it measured?").workspace, { kind: "guided", view: { className: given.hydrology, notice: null, shown: "unchecked", reasons: ["the hint carries no citation label"], ...(understoodAs === undefined ? {} : { understoodAs }) } }, { kind: "mode", mode: "answer" }).workspace;
+	const unchecked = flagged();
+	assert.deepEqual(waysOn(unchecked), ["Ask again", "Stop guiding"]);
+	const again = (now: Workspace): Request[] => run(now, clicked(button(guideCard(now), "Ask again"))).requests;
+	const guide = { call: "guide", className: given.hydrology, move: "next", turns: [] };
+	assert.deepEqual(again(unchecked), [{ ...guide, question: "How is it measured?", conversation: 4 }]);
+	assert.deepEqual(again(flagged("How is base flow measured?")), [{ ...guide, question: "How is base flow measured?" }], "the full question needs no chat");
+	const waiting = run(unchecked, clicked(button(guideCard(unchecked), "Ask again"))).workspace;
+	assert.deepEqual(waysOn(waiting), ["Stop guiding, off"]);
+});
+
 test("Guide me (AS-15): the answer box's send arrow is disabled and never ready while a step is loading", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const typed = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "x" }).workspace;
@@ -4629,10 +4722,13 @@ test("voice input (brief): leaving the question box for another tab, Home or Sea
 
 test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
 	const box = (now: Workspace): Node => only(withClass(view(now), "box"));
+	const hidesItsPlaceholder = (now: Workspace): boolean => only(nodes(box(now), (each) => each.tag === "textarea")).attrs["data-suggests"] === "true";
 	assert.equal(withClass(box(inHydrology), "ghost").length, 1);
+	assert.equal(hidesItsPlaceholder(inHydrology), true, "or the placeholder shows through the suggestion");
 
 	const now = listening();
 	assert.deepEqual(withClass(box(now), "ghost"), []);
+	assert.equal(hidesItsPlaceholder(now), false);
 	assert.equal(only(withClass(box(now), "hear")).tag, "span");
 	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening");
 	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
@@ -8388,6 +8484,39 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 	assert.deepEqual(unanswered(elsewhere)?.files, files, "a file with the same name was renamed in another class");
 });
 
+test("picking a topic on the Map draws again only the files whose marked topic changed, and a changed file or link is always drawn", () => {
+	const { hydrologyMap } = given;
+	assert.equal(hydrologyMap.shown, "map");
+	const [notes, groundwater] = hydrologyMap.files;
+	assert.ok(notes && groundwater);
+	const files: MapFile[] = [notes, groundwater, { ...notes, filename: "third.pdf", topics: notes.topics.map((topic) => ({ ...topic, id: `third-${topic.id}` })) }];
+	const mapped = (map: typeof hydrologyMap): Workspace => run(inHydrology, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 1, view: map }).workspace;
+	const drawn = (now: Workspace): Node[] => withClass(view(now), "outline-file");
+	const marked = (now: Workspace, mark = "aria-current"): string[] => withClass(view(now), "topic-row").filter((row) => row.attrs[mark] === "true").map((row) => row.attrs["aria-label"] ?? "");
+	const linked = (now: Workspace): number => withClass(view(now), "link-mark").length;
+
+	const first = mapped({ ...hydrologyMap, files });
+	const picked = run(first, { kind: "topic", id: "1-1" }).workspace;
+	assert.deepEqual(marked(first), ["Watershed basics, pages 1\u20134"]);
+	assert.deepEqual(marked(picked), ["Base flow, slides 7\u201312, linked to another file"]);
+	const [before, after] = [drawn(first), drawn(picked)];
+	assert.deepEqual(before.map((file, at) => file === after[at]), [false, false, true]);
+
+	const shut = run(picked, { kind: "topic-shut" }).workspace;
+	assert.deepEqual([marked(shut), marked(shut, "data-return").length], [[], 1], "a shut topic is marked to return to");
+	assert.equal(linked(first), 2);
+	assert.equal(linked(mapped({ ...hydrologyMap, files, links: [] })), 0, "the same files with no links");
+	assert.equal(linked(first), 2);
+	const asked = mapped({ ...hydrologyMap, files: files.map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, questions: 1 })) })) });
+	assert.ok(withClass(view(asked), "outline-file").every((file) => withClass(file, "topic-dot").every((dot) => dot.attrs["data-state"] === "asked")), "new counts are shown");
+});
+
+test("no rule styles a placeholder through :has, which makes Chrome style the whole window again at every change", () => {
+	const selectors = [...styles.replaceAll(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)].flatMap(([, list = ""]) => list.split(/,(?![^(]*\))/)).map((each) => each.trim());
+	assert.ok(selectors.some((each) => each.includes(":has(")), "the rules are read");
+	assert.deepEqual(selectors.filter((each) => /:has\(.*::placeholder/.test(each)), []);
+});
+
 test("a Hebrew or Arabic name inside one of Fathom's sentences is kept apart, so that it cannot reorder the words around it, and an English one is left as it is", () => {
 	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd 101";
 	const apart = `\u2067${name}\u2069`;
@@ -8780,6 +8909,31 @@ test("screen reader: a solved problem that is not found, and Answer now or Ask a
 	const asked = run(more, clicked(button(view(more), "Ask again"))).workspace;
 	assert.equal(asked.announcement, "");
 	assert.deepEqual(said(run(asked, { kind: "asked", view: given.answered(given.refusal) }).workspace), ["Not answered. Nothing in the files Fathom searched matched this question."], "Ask again under a refusal is said once, in the words of the page");
+});
+
+test("screen reader: a guide the files do not cover, and Ask again, Answer now or files added on its card, are each said once, in the words of the card", () => {
+	const nothing = "Not answered. Nothing in your files for this class covers this question, so there is nothing to guide you through.";
+	const refused = run(started().workspace, notCoveredGuide).workspace;
+	assert.deepEqual(said(refused), [nothing]);
+	const paths = ["/Users/student/field-notes.pdf"];
+	const importing = run(refused, clicked(button(guideCard(refused), "Add files that cover it")), { kind: "chose", paths }).workspace;
+	const file = { file: "/Users/student/field-notes.pdf", imported: true, length: "4 pages", message: "Added" };
+	const added = withNewFile(run(importing, { kind: "progress", progress: { batch: importing.batch, step: "finished", ...file } }, { kind: "imported", view: { shown: "done", className: given.hydrology, files: [file], stopped: false } }).workspace);
+	assert.deepEqual(said(added), ["1 of 1 file added."]);
+
+	const again = run(added, clicked(button(guideCard(added), "Ask again"))).workspace;
+	assert.equal(again.announcement, "");
+	assert.deepEqual(said(run(again, notCoveredGuide).workspace), [nothing]);
+	const guiding = run(again, { kind: "guided", view: baseFlowStep }).workspace;
+	const later = run(guiding, clicked(choiceAt(guiding, 0)), notCoveredGuide).workspace;
+	assert.deepEqual(said(later), [`${nothing} Answer now may still answer it.`]);
+	const answering = run(later, clicked(button(guideCard(later), "Answer now"))).workspace;
+	assert.equal(answering.announcement, "");
+	assert.deepEqual(said(run(answering, { kind: "asked", view: given.answered({ ...given.grounded, citations: [given.notesPage3] }) }).workspace), ["Answer ready, 1 source."]);
+
+	const unchecked = run(started().workspace, { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: [] } }).workspace;
+	assert.deepEqual(said(unchecked), ["Not checked. This step could not be checked against your pages, so it is not shown."]);
+	assert.equal(run(unchecked, clicked(button(guideCard(unchecked), "Ask again"))).workspace.announcement, "");
 });
 
 test("stop: after a quit the stopped question is there once: from the box as unsent words, or on its card in words that say it was stopped", () => {
