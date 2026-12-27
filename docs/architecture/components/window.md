@@ -168,8 +168,11 @@ it needs and draws what comes back.
   above, in that chat only. Stop puts a question back in the box with the files it was sent with. They
   follow a renamed class. A chat moved to another class loses them, because the files stay behind, and
   the notice says so. Undoing the move or the delete of a chat brings them back.
-  Words not sent yet show in every chat of the class; the picks do not go with them. A quit keeps the
-  words and the picks of the class's open chat, and both come back on the new chat the class opens on.
+  Words not sent yet show in every chat of the class; the picks do not go with them. The words of a
+  question that waits for another chat are the exception: the box shows that question's files with them,
+  without a ×, until it has gone. A quit keeps the words with the files the box names, and both come back
+  on the new chat the class opens on. If Fathom was also closed on another question, that one is then on
+  its card in its own chat and gets none of those files.
   Picks without words are not kept, but a guide keeps the files it is on.
   A question asked from Search, or asked or guided from the Map, searches all files and leaves the picks
   alone. Search's row says "about all files" when the open chat has some. If such a question is stopped
@@ -393,8 +396,11 @@ it needs and draws what comes back.
   is. The answer that came stays in sight, with the next question below it. It goes only as it was left:
   a change to its words, mode or picked files, Don't send yet, its chat or class deleted or moved, or an
   answer that failed takes it back, which is said once, and the words stay in the box. Looking at another chat does
-  not: the box there says "Sends in its own chat when …", and that chat stays on show when it goes. A renamed class keeps it. A quit
-  keeps the words, unsent. While a file deleted in its class can still be brought back, it waits on, so
+  not: the box there says "Sends in its own chat when …" and names the question's files, and that chat stays on show when it goes.
+  Don't send yet, another mode or an edit of its words there opens the question's own chat, with the words, the mode and
+  the files in the box; new words typed over it belong to the chat on show. If the answer fails or a picked file is deleted
+  meanwhile, the chat on show stays, the question is on a card in its own chat with Ask again, and the notice says so.
+  A renamed class keeps it. A quit keeps the words, unsent, also those on that card. While a file deleted in its class can still be brought back, it waits on, so
   that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is
   ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in
   another. For the length of a double click after that, Stop does nothing, and nor does the microphone
