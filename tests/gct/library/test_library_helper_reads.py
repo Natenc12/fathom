@@ -107,6 +107,7 @@ class Course:
             "list": {},
             "conversations": HYDROLOGY,
             "questions": {},
+            "find-pages": {**HYDROLOGY, "query": "recharg"},
             "show": {**HYDROLOGY, "number": 1},
             "source": {**HYDROLOGY, "passage": self.passage},
             "map": HYDROLOGY,
