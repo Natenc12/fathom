@@ -36,6 +36,7 @@ from gct.library.importer import (
     unless_stopped,
 )
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -417,9 +418,15 @@ def _refuse_the_place_it_left(place: _Place) -> None:
 
 
 @contextmanager
-def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Library]:
+def _opened(
+    place: _Place, out: TextIO, *, new: bool = False, timeout: float = 5.0
+) -> Iterator[Library]:
     _refuse_the_place_it_left(place)
-    with usual.opened(new=new) if place.chosen is None else Library(place.chosen) as library:
+    with (
+        usual.opened(new=new, timeout=timeout)
+        if place.chosen is None
+        else Library(place.chosen, timeout=timeout)
+    ) as library:
         if library.upgraded is not None:
             print(library.upgraded.message, file=out, flush=True)
             if place.chosen is None:
@@ -441,7 +448,7 @@ def _no_library(place: _Place) -> str:
 
 
 @contextmanager
-def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
+def _existing(place: _Place, out: TextIO, *, timeout: float = 5.0) -> Iterator[Library]:
     if not place.path.exists():
         _refuse_the_place_it_left(place)
         raise _Stop(
@@ -449,7 +456,7 @@ def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
             f"  {_command('add-class', place, 'CLASS')}",
             window=_no_library(place),
         )
-    with _opened(place, out) as library:
+    with _opened(place, out, timeout=timeout) as library:
         yield library
 
 
@@ -574,6 +581,7 @@ def _import_one(
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if unless_stopped(file.is_dir, stop):
         return (
@@ -583,7 +591,9 @@ def _import_one(
         )
     if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
+    outcome = import_file(
+        library, target.id, file, read=read, stop=stop, ready=ready, deleted=deleted
+    )
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
@@ -593,7 +603,9 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
-    if outcome.unsearchable and partly_read is not None:
+    unread = outcome.unreadable or outcome.cut_short or outcome.unread_equations
+    partly = outcome.unsearchable or unread
+    if partly and partly_read is not None:
         partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 
@@ -664,6 +676,7 @@ def _asked(
     watched: Callable[[], _Watched],
     on_stage: ReportStage | None = None,
     document_ids: Collection[str] | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> tuple[AskResult, _Watched]:
     earlier = _earlier(library, place, target, question, conversation)
     model = watched()
@@ -676,6 +689,7 @@ def _asked(
             earlier=earlier,
             document_ids=document_ids,
             on_stage=on_stage,
+            stop=stop,
         ),
         model,
     )

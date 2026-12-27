@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import threading
+from collections.abc import Callable, Collection, Sequence
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -25,6 +26,8 @@ class ReadsFurther(Embeds, Protocol):
 ModelLoader = Callable[[], Embeds]
 PASSAGES_PER_STEP = 8
 PASSAGES_PER_LOOK = 200
+PASSAGES_BETWEEN_LOOKS_UP = 2
+_loading = threading.Lock()
 
 
 @cache
@@ -33,7 +36,8 @@ def _load(folder: Path) -> model.Embedder:
 
 
 def load_model() -> model.Embedder:
-    return _load(model.model_dir())
+    with _loading:
+        return _load(model.model_dir())
 
 
 def prepare(
@@ -42,8 +46,9 @@ def prepare(
     embedder: Embeds,
     stop: Callable[[], None] | None = None,
     done: Callable[[int, int], None] | None = None,
+    leaving_out: Collection[str] = (),
 ) -> int:
-    missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
+    missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS, leaving_out)
     for at in range(0, len(missing), PASSAGES_PER_STEP):
         step = missing[at : at + PASSAGES_PER_STEP]
         _save(library, step, embedder)
@@ -65,6 +70,23 @@ def _save(library: Library, step: Sequence[tuple[int, str]], embedder: Embeds) -
             for (passage_id, text), vector in zip(step, vectors, strict=True)
         ],
     )
+
+
+def prepare_some(
+    library: Library, give_way: Callable[[], bool], load_model: ModelLoader = load_model
+) -> int:
+    if give_way():
+        return 1
+    missing = library.some_unprepared_passages(model.NAME, model.DIMENSIONS, PASSAGES_PER_STEP + 1)
+    if not missing:
+        return 0
+    embedder = load_model()
+    now = missing[:PASSAGES_PER_STEP]
+    for at in range(0, len(now), PASSAGES_BETWEEN_LOOKS_UP):
+        if give_way():
+            return 1
+        _save(library, now[at : at + PASSAGES_BETWEEN_LOOKS_UP], embedder)
+    return int(len(missing) > PASSAGES_PER_STEP)
 
 
 def read_some_further(library: Library, load_model: Callable[[], ReadsFurther] = load_model) -> int:

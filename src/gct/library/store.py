@@ -12,9 +12,9 @@ import sqlite3
 import stat
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache
@@ -26,7 +26,7 @@ from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import chunk_units, cut_slide
 from gct.ingest.drawn import Box, PagePicture, WantedPassage
 from gct.ingest.parse import ParsedUnit, is_slide_deck
-from gct.library import schema
+from gct.library import adding, schema
 from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
@@ -253,6 +253,14 @@ class ConversationSummary:
 
 
 @dataclass(frozen=True)
+class AskedQuestion:
+    class_name: str
+    conversation: int
+    reply: int
+    question: str
+
+
+@dataclass(frozen=True)
 class ReviewQuestion:
     id: int
     class_id: str
@@ -278,21 +286,45 @@ class ReviewScope:
 
 
 @dataclass(frozen=True)
+class ReviewsComing:
+    due: int
+    week: tuple[tuple[date, int], ...]
+    next_on: date | None
+    next_count: int
+
+
+@dataclass(frozen=True)
 class ReviewTopic:
+    document_id: str
     file: str
+    pages: int
     questions: int
     strength: int
+    coming: ReviewsComing
 
 
 @dataclass(frozen=True)
 class ReviewOverview:
     class_id: str
     class_name: str
-    due: int
-    week: tuple[tuple[date, int], ...]
-    next_on: date | None
-    next_count: int
+    coming: ReviewsComing
     topics: tuple[ReviewTopic, ...]
+
+    @property
+    def due(self) -> int:
+        return self.coming.due
+
+    @property
+    def week(self) -> tuple[tuple[date, int], ...]:
+        return self.coming.week
+
+    @property
+    def next_on(self) -> date | None:
+        return self.coming.next_on
+
+    @property
+    def next_count(self) -> int:
+        return self.coming.next_count
 
 
 class UnknownReviewQuestionError(LibraryError):
@@ -521,9 +553,19 @@ def _save_copy(
     return copy, True
 
 
+_NAMES_THE_WINDOW_CANNOT_SHOW = frozenset(
+    "constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf "
+    "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__".split()
+)
+
+
 def _checked_name(name: object) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ClassNameError("Give the class a name with at least one visible character.")
+    if name.strip() in _NAMES_THE_WINDOW_CANNOT_SHOW:
+        raise ClassNameError(
+            f"Fathom cannot use {name.strip()!r} as a class name; add another word to it."
+        )
     try:
         name.encode("utf-8")
     except UnicodeEncodeError:
@@ -709,6 +751,7 @@ def _natural_order(one: str, other: str) -> int:
     return (first > second) - (first < second)
 
 
+_LEFT_OUT = " AND documents.id NOT IN (SELECT value FROM json_each(?))"
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
     "WHERE documents.class_id = ? AND length(passages.search_text) >= 80 "
@@ -737,11 +780,23 @@ def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
     )
 
 
+def _askable_in(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
+    where, values = _in_scope(scope)
+    return where + _LEFT_OUT, (*values, json.dumps(list(adding.unfinished())))
+
+
 def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
     yield today, sum(1 for day in due_days if day <= today)
     for offset in range(1, 7):
         day = today + timedelta(days=offset)
         yield day, sum(1 for each in due_days if each == day)
+
+
+def _coming(due_days: Sequence[date], today: date) -> ReviewsComing:
+    week = tuple(_week(due_days, today))
+    next_on = min((day for day in due_days if day > today), default=None)
+    next_count = 0 if next_on is None else due_days.count(next_on)
+    return ReviewsComing(week[0][1], week, next_on, next_count)
 
 
 @contextmanager
@@ -763,6 +818,7 @@ def _transaction(
 class Library:
     def __init__(self, path: str | Path, *, timeout: float = 5.0, create: bool = True) -> None:
         self.path = Path(path)
+        self.timeout = timeout
         self.upgraded: Upgrade | None = None
         refusal = library_refusal(self.path)
         if refusal is not None:
@@ -991,6 +1047,17 @@ class Library:
             raise UnknownDocumentError(FILE_GONE)
         return Document(*row)
 
+    def _free_filename(self, class_id: str, filename: str) -> str:
+        names = self._connection.execute(
+            "SELECT filename FROM documents WHERE class_id = ?", (class_id,)
+        )
+        taken = {as_read(name) for (name,) in names}
+        path, free, number = Path(filename), filename, 2
+        while as_read(free) in taken:
+            free = f"{path.stem} ({number}){path.suffix}"
+            number += 1
+        return free
+
     def save_document(
         self,
         class_id: str,
@@ -998,6 +1065,9 @@ class Library:
         original: bytes,
         page_count: int,
         units: Sequence[ParsedUnit],
+        *,
+        document_id: str | None = None,
+        number_a_taken_name: bool = False,
     ) -> SavedDocument:
         if not isinstance(filename, str) or not filename.strip():
             raise DocumentContentError("A document needs a filename.")
@@ -1019,7 +1089,7 @@ class Library:
             )
         )
         saved = Document(
-            id=str(uuid.uuid4()),
+            id=document_id or str(uuid.uuid4()),
             class_id=class_id,
             filename=filename,
             sha256=sha256,
@@ -1047,10 +1117,12 @@ class Library:
             ).fetchone()
             if existing is not None:
                 return SavedDocument(self._document(class_id, existing[0]), already_in_class=True)
+            if number_a_taken_name:
+                saved = replace(saved, filename=self._free_filename(class_id, filename))
             self._connection.execute(
                 "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (saved.id, class_id, filename, sha256, page_count, original),
+                (saved.id, class_id, saved.filename, sha256, page_count, original),
             )
             self._connection.execute(
                 "INSERT INTO document_added (document_id, added_at) VALUES (?, ?)",
@@ -1518,7 +1590,7 @@ class Library:
         return found, Page(found.page_or_slide, row[0]), int(row[1])
 
     def unprepared_passages(
-        self, class_id: str, model: str, dimensions: int
+        self, class_id: str, model: str, dimensions: int, leaving_out: Collection[str] = ()
     ) -> list[tuple[int, str]]:
         with self._reading("The class could not be prepared for search by meaning"):
             self._refuse_unknown_class(class_id)
@@ -1528,8 +1600,22 @@ class Library:
                 "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
                 "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
                 "WHERE documents.class_id = ? AND passage_vectors.passage_id IS NULL "
-                f"AND {schema.CURRENT} ORDER BY passages.id",
-                (model, 4 * dimensions, class_id),
+                f"AND {schema.CURRENT}{_LEFT_OUT} ORDER BY passages.id",
+                (model, 4 * dimensions, class_id, json.dumps(list(leaving_out))),
+            ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    def some_unprepared_passages(
+        self, model: str, dimensions: int, limit: int
+    ) -> list[tuple[int, str]]:
+        with self._reading("The passages could not be read"):
+            rows = self._connection.execute(
+                "SELECT passages.id, passages.text FROM passages "
+                "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
+                "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
+                "WHERE passage_vectors.passage_id IS NULL "
+                f"AND {schema.CURRENT} ORDER BY passages.id LIMIT ?",
+                (model, 4 * dimensions, limit),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
 
@@ -1749,6 +1835,18 @@ class Library:
             for row in rows
         ]
 
+    def asked_questions(self) -> list[AskedQuestion]:
+        with self._reading("The questions could not be read"):
+            rows = self._connection.execute(
+                "SELECT name, number, reply, question FROM ("
+                "SELECT classes.name, conversations.number, messages.question, messages.state, "
+                "row_number() OVER (PARTITION BY conversation_id ORDER BY position) AS reply "
+                "FROM messages JOIN conversations ON conversations.id = conversation_id "
+                "JOIN classes ON classes.id = conversations.class_id) "
+                "WHERE state <> 'MADE_UP' ORDER BY name, number, reply"
+            ).fetchall()
+        return [AskedQuestion(*row) for row in rows]
+
     def conversation(self, class_id: str, number: int) -> list[Exchange]:
         with self._reading("The chat could not be read"):
             self._refuse_unknown_class(class_id)
@@ -1932,7 +2030,7 @@ class Library:
     def passages_to_ask_about(
         self, class_id: str, limit: int, scope: ReviewScope | None = None
     ) -> list[Passage]:
-        where, values = _in_scope(scope)
+        where, values = _askable_in(scope)
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
@@ -1955,7 +2053,7 @@ class Library:
         declined: set[str],
         scope: ReviewScope | None = None,
     ) -> int:
-        where, values = _in_scope(scope)
+        where, values = _askable_in(scope)
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             (left,) = self._connection.execute(
@@ -2000,10 +2098,10 @@ class Library:
         with self._reading("The review could not be read"):
             overviews = []
             for found in self.list_classes():
-                due_days = [
-                    date.fromisoformat(row[0])
-                    for row in self._connection.execute(
-                        "SELECT review_questions.due_on FROM review_questions "
+                asked = [
+                    (document_id, date.fromisoformat(due_on))
+                    for document_id, due_on in self._connection.execute(
+                        "SELECT documents.id, review_questions.due_on FROM review_questions "
                         "JOIN passages ON passages.id = review_questions.passage_id "
                         "JOIN documents ON documents.id = passages.document_id "
                         "AND documents.class_id = review_questions.class_id "
@@ -2011,31 +2109,32 @@ class Library:
                         (found.id,),
                     )
                 ]
-                week = tuple(_week(due_days, today))
-                later = sorted(day for day in due_days if day > today + timedelta(days=6))
-                coming = [day for day, count in week[1:] if count]
-                next_on = coming[0] if coming else (later[0] if later else None)
                 topics = tuple(
-                    ReviewTopic(file, questions, round(strength or 0))
-                    for file, questions, strength in self._connection.execute(
-                        "SELECT documents.filename, count(review_questions.id), "
-                        "avg(min(review_questions.streak, 5)) FROM documents "
+                    ReviewTopic(
+                        document_id,
+                        file,
+                        pages,
+                        questions,
+                        round(strength or 0),
+                        _coming([day for owner, day in asked if owner == document_id], today),
+                    )
+                    for document_id, file, pages, questions, strength in self._connection.execute(
+                        "SELECT documents.id, documents.filename, documents.page_count, "
+                        "count(review_questions.id), avg(min(review_questions.streak, 5)) "
+                        "FROM documents "
                         "LEFT JOIN passages ON passages.document_id = documents.id "
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
                         "AND review_questions.class_id = documents.class_id "
-                        "WHERE documents.class_id = ? GROUP BY documents.id "
+                        f"WHERE documents.class_id = ?{_LEFT_OUT} GROUP BY documents.id "
                         f"ORDER BY {_FILE_ORDER}",
-                        (found.id,),
+                        (found.id, json.dumps(list(adding.unfinished()))),
                     )
                 )
                 overviews.append(
                     ReviewOverview(
                         class_id=found.id,
                         class_name=found.name,
-                        due=week[0][1],
-                        week=week,
-                        next_on=next_on,
-                        next_count=0 if next_on is None else due_days.count(next_on),
+                        coming=_coming([day for _, day in asked], today),
                         topics=topics,
                     )
                 )

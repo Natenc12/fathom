@@ -26,7 +26,7 @@ from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
 from gct.library import Library, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
-from gct.library.store import Exchange, SavedCitation
+from gct.library.store import Exchange, MadeUp, SavedCitation
 from gct.providers import active
 from gct.providers.standin import StandInGeneration
 from gct.search import meaning, model
@@ -34,6 +34,12 @@ from gct.search import meaning, model
 Reply = dict[str, object]
 PAGES = ["Hydrology studies\nhow water   moves.", "Base flow is fed by groundwater."]
 LONG_PAGE = "word " * 100
+EXAMPLE = {
+    "kind": "practice",
+    "problem": {"text": "Find the base flow.", "labels": []},
+    "steps": [],
+    "answer": {"text": "2 cubic metres a second.", "labels": []},
+}
 ASKED = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
 FILE_GONE = (
@@ -254,6 +260,36 @@ def test_conversations_carry_the_newest_question_time_and_a_title_or_null(
     ]
 
 
+def test_the_questions_of_every_class_come_with_their_chat_and_reply_and_without_made_up_problems(
+    request_: Callable[..., Reply], path: Path, seeded: dict[str, str]
+):
+    with Library(path) as library:
+        hydrology, geology = (
+            next(each for each in library.list_classes() if each.name == name)
+            for name in ("Hydrology", "Geology")
+        )
+        made_up = replace(
+            _exchange("base flow", 10), state=MadeUp.MADE_UP, example=json.dumps(EXAMPLE)
+        )
+        library.save_exchange(hydrology.id, made_up, conversation=1)
+        library.save_exchange(hydrology.id, _exchange("And in winter?", 11), conversation=1)
+        library.save_exchange(geology.id, _exchange("What is a fault?", 12), conversation=None)
+
+    asked = _ok(request_("questions"))["questions"]
+
+    assert [
+        (each["class"], each["conversation"], each["reply"], each["question"]) for each in asked
+    ] == [
+        ("Geology", 1, 1, "What is a fault?"),
+        ("Hydrology", 1, 1, "What is base flow?"),
+        ("Hydrology", 1, 2, "And recharge?"),
+        ("Hydrology", 1, 4, "And in winter?"),
+        ("Hydrology", 2, 1, "What is a gauge?"),
+    ]
+    shown = _ok(request_("show", **{"class": "Hydrology", "number": 1}))["exchanges"]
+    assert shown[3]["question"] == "And in winter?"
+
+
 def test_renaming_a_class_replies_with_the_trimmed_name_and_a_blank_one_is_refused(
     request_: Callable[..., Reply], seeded: dict[str, str]
 ):
@@ -466,7 +502,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         imported.append(file.name)
         first_running.set()
         release.wait(30)
-        return True, f"Imported {file.name} (1 page).", "1 page"
+        return True, f"Added {file.name} (1 page).", "1 page"
 
     monkeypatch.setattr(cli, "_import_one", import_a_file)
 
@@ -491,7 +527,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
         "class": "Hydrology",
         "stopped": True,
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf (1 page)."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf (1 page)."},
             {"file": "b.pdf", "imported": False, "message": NOT_STARTED},
             {"file": "c.pdf", "imported": False, "message": NOT_STARTED},
         ],
@@ -510,7 +546,7 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     monkeypatch.setattr(
         cli,
         "_import_one",
-        lambda library, target, file, **_: (True, f"Imported {file.name}.", "1 page"),
+        lambda library, target, file, **_: (True, f"Added {file.name}.", "1 page"),
     )
 
     lines.put(_line(7, "import", **{"class": "Hydrology", "files": ["a.pdf", "b.pdf"]}))
@@ -522,8 +558,8 @@ def test_an_import_nobody_stops_reports_every_file_and_no_stopped_field(
     assert reply["result"] == {
         "class": "Hydrology",
         "files": [
-            {"file": "a.pdf", "imported": True, "message": "Imported a.pdf."},
-            {"file": "b.pdf", "imported": True, "message": "Imported b.pdf."},
+            {"file": "a.pdf", "imported": True, "message": "Added a.pdf."},
+            {"file": "b.pdf", "imported": True, "message": "Added b.pdf."},
         ],
     }
 
