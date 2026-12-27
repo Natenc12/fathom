@@ -1926,7 +1926,7 @@ test("a review waits for whatever of Review was sent before it, in words that sa
 	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology } };
 	const add: Message = { kind: "review", message: { kind: "add", className: given.hydrology, passageId: "p-a1" } };
 	const check: Message = { kind: "check", reply: 0, answer: "3" };
-	const added: Message = { kind: "review", message: { kind: "added", passageId: "p-a1", view: { shown: "cancelled" } } };
+	const added: Message = { kind: "review", message: { kind: "added", className: given.hydrology, passageId: "p-a1", view: { shown: "cancelled" } } };
 	const solved = afterAnswers(given.solvedExample);
 	const toReview: Message = { kind: "tab", tab: "review" };
 
