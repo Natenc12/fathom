@@ -66,7 +66,7 @@ Claude answers for the eval.
   no program is left. The stand-in and the recorded replies need no stop.
 - **What Claude is doing is told while it answers.** The program passes on each piece of a reply as it
   comes. The link tells whoever asked only a sign, each time it changes: Claude is thinking, is writing, is
-  busy, or cannot be reached. The words stay here until the answer is whole, because an answer is checked before
+  busy, cannot be reached, or is being asked again after another problem. The words stay here until the answer is whole, because an answer is checked before
   it is shown. The option is added after the request that recorded replies are matched on, and what
   Claude is sent is the same with it.
 - **Time limit and failure kinds.** A request ends after two minutes in which nothing came, and after five

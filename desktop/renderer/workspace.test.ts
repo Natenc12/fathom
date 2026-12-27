@@ -1817,7 +1817,7 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 
 test("ask: the waiting line says what Claude is doing once Claude shows it, also after a long wait and in each way of asking", () => {
 	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
-	const sign = (is: "thinking" | "writing" | "busy" | "unreached"): Message => ({ kind: "stage", stage: { stage: "claude", sign: is } });
+	const sign = (is: "thinking" | "writing" | "busy" | "unreached" | "retrying"): Message => ({ kind: "stage", stage: { stage: "claude", sign: is } });
 	const reading: Message = { kind: "stage", stage: { stage: "reading" } };
 	const writing: Message = { kind: "stage", stage: { stage: "writing" } };
 	const late: Message = { kind: "late" };
@@ -1828,6 +1828,7 @@ test("ask: the waiting line says what Claude is doing once Claude shows it, also
 		assert.equal(line(writing, ...wait, sign("thinking")), "Claude is thinking…");
 		assert.equal(line(writing, ...wait, sign("thinking"), sign("writing")), "Claude is writing the answer…");
 		assert.equal(line(writing, ...wait, sign("busy")), "Claude is busy. Trying again…");
+		assert.equal(line(writing, ...wait, sign("unreached"), sign("retrying")), "Claude had a problem. Trying again…");
 		assert.equal(line(writing, ...wait, sign("unreached")), "Claude can’t be reached. Trying again…");
 		assert.equal(line(reading, ...wait, sign("unreached")), "Claude can’t be reached. Trying again…");
 	}

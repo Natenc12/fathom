@@ -119,7 +119,7 @@ it needs and draws what comes back.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The waiting line says what is known.** It names the stage, and while an answer is written it says what
-  Claude is doing as soon as Claude shows it: thinking, writing, busy, or out of reach. When ten seconds
+  Claude is doing as soon as Claude shows it: thinking, writing, busy, out of reach, or asked again after a problem. When ten seconds
   bring no sign it says it is waiting for Claude. (`waitingLine` in `desktop/renderer/workspace.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
   example: pure white on the off-white page, or the card colour in dark, with an outline and a soft

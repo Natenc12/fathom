@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import Literal, Protocol, runtime_checkable
 
 Message = dict[str, str]
-Sign = Literal["thinking", "writing", "busy", "unreached"]
+Sign = Literal["thinking", "writing", "busy", "unreached", "retrying"]
 TellSign = Callable[[Sign], None]
 
 EXAMPLE_MODE = "WORKED EXAMPLE MODE"

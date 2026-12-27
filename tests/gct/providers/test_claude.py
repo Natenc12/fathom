@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import Future
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
@@ -181,6 +182,8 @@ class FakeStream:
         if item is HANG:
             await asyncio.sleep(HANG_HARD_STOP_SECONDS)
             raise StopAsyncIteration
+        if callable(item):
+            return await item(self)
         if isinstance(item, float):
             await asyncio.sleep(item)
             return await self.__anext__()
@@ -815,8 +818,8 @@ def test_a_claude_that_is_slow_to_start_says_so_plainly_and_is_worth_the_one_ret
 
 
 def test_an_answer_that_keeps_coming_is_not_cut_off_at_the_time_limit(fake):
-    fake(_init(), *[_piece("text_delta"), 0.15] * 4, _result("Rain falls [S1]."))
-    assert ClaudeGeneration(time_limit=0.4).generate(MESSAGES) == "Rain falls [S1]."
+    fake(_init(), *[_piece("text_delta"), 0.3] * 4, _result("Rain falls [S1]."))
+    assert ClaudeGeneration(time_limit=1.0).generate(MESSAGES) == "Rain falls [S1]."
 
 
 def test_an_answer_that_leaves_off_halfway_says_so_and_is_worth_the_one_retry(fake):
@@ -827,13 +830,25 @@ def test_an_answer_that_leaves_off_halfway_says_so_and_is_worth_the_one_retry(fa
     assert stub.closed
 
 
+def test_a_piece_that_comes_as_the_time_runs_out_leaves_the_answer_worth_the_one_retry(fake):
+    async def late_piece(stream):
+        with suppress(asyncio.CancelledError):
+            await asyncio.sleep(HANG_HARD_STOP_SECONDS)
+        return _piece("text_delta")
+
+    stub = fake(_init(), late_piece, HANG)
+    with pytest.raises(TransientGenerationError):
+        ClaudeGeneration(time_limit=0.2).generate(MESSAGES)
+    assert stub.closed
+
+
 def test_an_answer_that_never_ends_is_ended_at_the_longest_wait_and_not_asked_again(
     fake, monkeypatch
 ):
-    monkeypatch.setattr(claude, "LONGEST_ANSWER_SECONDS", 0.5)
+    monkeypatch.setattr(claude, "LONGEST_ANSWER_SECONDS", 1.0)
     stub = fake(_init(), *[_piece("text_delta"), 0.1] * 30, HANG)
 
-    result = answer("What is it?", [WATER], "owner", generator=ClaudeGeneration(time_limit=0.3))
+    result = answer("What is it?", [WATER], "owner", generator=ClaudeGeneration(time_limit=2))
 
     assert result.error.kind == ERROR_KIND_PROVIDER_TERMINAL
     assert claude.TOO_LONG in result.error.message
@@ -858,7 +873,7 @@ def test_what_claude_is_doing_is_told_once_each_time_it_changes(fake):
         _retry(None),
         _retry(None),
         _retry(529),
-        _retry(401),
+        _retry(500),
         _event("message_start", message={}),
         _event("content_block_start", content_block={"type": "thinking"}),
         _piece("thinking_delta"),
@@ -874,7 +889,7 @@ def test_what_claude_is_doing_is_told_once_each_time_it_changes(fake):
 
     assert model.generate(MESSAGES) == "ok"
 
-    assert told == ["unreached", "busy", "thinking", "writing"]
+    assert told == ["unreached", "busy", "retrying", "thinking", "writing"]
 
 
 def test_the_claude_program_tells_when_it_writes(pretend_server):

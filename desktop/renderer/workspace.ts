@@ -1748,6 +1748,9 @@ export function waitingLine(now: Workspace, className: string): string {
 	if (asking.claude === "busy") {
 		return "Claude is busy. Trying again…";
 	}
+	if (asking.claude === "retrying") {
+		return "Claude had a problem. Trying again…";
+	}
 	const work = asking.guide !== undefined ? "a hint" : asking.mode === "example" ? "the example" : asking.mode === "practice" ? "the practice problem" : "the answer";
 	if (asking.stage.stage === "writing" && (asking.claude !== undefined || asking.late)) {
 		return asking.claude === undefined ? "Waiting for Claude…" : asking.claude === "thinking" ? "Claude is thinking…" : `Claude is writing ${work}…`;

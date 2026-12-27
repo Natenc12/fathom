@@ -119,7 +119,7 @@ UNREACHABLE = "Claude could not be reached. Check this Mac's internet connection
 BUSY = "Claude is too busy to answer right now. Try again in a few minutes."
 SLOW_START = "Claude took too long to start. Try again in a moment."
 LEFT_OFF = "Claude started to answer, then nothing more came. Try again."
-TOO_LONG = "Claude did not finish its answer in five minutes. Try again, or ask a shorter question."
+TOO_LONG = "Claude did not finish within five minutes. Try again."
 NO_ANSWER = "Claude finished without writing an answer."
 STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
@@ -384,16 +384,16 @@ class ClaudeGeneration:
                         self._stops_with(limit.cancel),
                     ):
                         async for message in replies:
-                            now = _sign(sdk, message)
+                            now = _sign(message)
                             if now is not None and now != sign:
                                 sign = now
                                 if self._tell_sign is not None:
                                     self._tell_sign(now)
                             if isinstance(message, sdk.StreamEvent):
                                 retry_status, unreached = None, 0
-                                limit.deadline = min(
-                                    anyio.current_time() + self._time_limit, latest
-                                )
+                                if not limit.cancel_called:
+                                    ends = anyio.current_time() + self._time_limit
+                                    limit.deadline = min(ends, latest)
                             elif (
                                 isinstance(message, sdk.SystemMessage) and message.subtype == "init"
                             ):
@@ -425,10 +425,10 @@ class ClaudeGeneration:
                         answered.set_result(result.result)
                         return
             except TimeoutError as err:
-                if retry_status in _BUSY_STATUSES:
-                    raise TransientGenerationError(BUSY) from err
                 if anyio.current_time() >= latest:
                     raise ClaudeError(TOO_LONG) from err
+                if retry_status in _BUSY_STATUSES:
+                    raise TransientGenerationError(BUSY) from err
                 if sign in ("thinking", "writing"):
                     raise TransientGenerationError(LEFT_OFF) from err
                 raise TransientGenerationError(
@@ -454,15 +454,16 @@ class ClaudeGeneration:
         raise ClaudeError(NO_ANSWER)
 
 
-def _sign(sdk: Any, message: object) -> Sign | None:
-    if isinstance(message, sdk.SystemMessage) and message.subtype == "api_retry":
-        status = message.data.get("error_status")
-        return "unreached" if status is None else "busy" if status in _BUSY_STATUSES else None
-    if not isinstance(message, sdk.StreamEvent):
+def _sign(message: object) -> Sign | None:
+    event = getattr(message, "event", None)
+    if isinstance(event, dict):
+        part = event.get("delta") or event.get("content_block")
+        kind = part.get("type") if isinstance(part, dict) else event.get("type")
+        return _SIGNS.get(kind or "")
+    if getattr(message, "subtype", None) != "api_retry":
         return None
-    part = message.event.get("delta") or message.event.get("content_block")
-    kind = part.get("type") if isinstance(part, dict) else message.event.get("type")
-    return _SIGNS.get(kind or "")
+    status = getattr(message, "data", {}).get("error_status")
+    return "unreached" if status is None else "busy" if status in _BUSY_STATUSES else "retrying"
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:
