@@ -155,7 +155,7 @@ flowchart TD
 - **A question still waiting for its answer** is kept in `question.json` in the app's own data folder,
   readable only by the person's account, until its answer is in. It is there so that closing Fathom
   mid-answer does not lose the question.
-- **Words typed in the message box but not sent** are kept in `drafts.json` in the same folder, for each
+- **Words typed in the message box but not sent**, and which files were picked for them, are kept in `drafts.json` in the same folder, for each
   class of each library, readable only by the person's account, until they are sent or erased or their
   class is deleted. They are nowhere else and leave the Mac only when the person sends them.
 - **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The

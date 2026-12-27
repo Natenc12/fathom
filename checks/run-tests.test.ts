@@ -207,6 +207,67 @@ test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in
 	}
 });
 
+const neverComes = "waits for something that never comes";
+
+const holdsOnToItsProcess = (says: string): string => `test("ends", () => {});
+test(${JSON.stringify(says)}, async () => {
+	process.on("SIGTERM", () => {});
+	writeFileSync(process.env.READY_FILE, String(process.pid));
+	await new Promise((resolve) => setTimeout(resolve, ${String(waitingTestLastsMs)}));
+});`;
+
+const limitSeconds = 10;
+
+function stuckRun(where: Machine, bin?: string): { status: number | null; stdout: string; stderr: string; stuck: number } {
+	const ends = fixture(where, "ends", 'test("passes", () => {});');
+	const run = spawnSync(process.execPath, [runTests, ends, fixture(where, "stuck", holdsOnToItsProcess(neverComes))], {
+		cwd: repositoryRoot,
+		env: { ...environment(where), FATHOM_TEST_LIMIT_SECONDS: String(limitSeconds), ...(bin === undefined ? {} : { PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}` }) },
+		encoding: "utf8",
+		timeout: waitingTestLastsMs / 2,
+	});
+	return { ...run, stuck: Number(readFileSync(where.ready, "utf8")) };
+}
+
+test("a run that does not end within its limit fails, says which test and which processes were left, and ends them", async (t) => {
+	const where = machine(t);
+	const { status, stdout, stderr, stuck } = stuckRun(where);
+	t.after(() => {
+		killIfRunning(stuck);
+	});
+
+	assert.equal(status, 1, stderr);
+	assert.match(stderr, new RegExp(`had not ended after ${String(limitSeconds)} seconds[^]*\\n${String(stuck)} .*stuck\\.test\\.mjs`));
+	const [, unfinished = ""] = stdout.split("Started and not finished:");
+	assert.match(unfinished, new RegExp(`stuck\\.test\\.mjs: ${neverComes}`));
+	assert.doesNotMatch(unfinished, /ends\.test\.mjs|: ends$/m);
+	assert.ok(await happensWithin(stoppedTestMustEndWithinMs, () => !isAlive(stuck)), "the stuck test process was left running");
+	assert.deepEqual(leftBehind(where), []);
+});
+
+test("a run that does not end within its limit ends, and says so, also when the processes cannot be listed", (t) => {
+	const where = machine(t);
+	const bin = scratchFolder(t, "no-ps-");
+	writeFileSync(path.join(bin, "ps"), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+	const { status, stdout, stderr, stuck } = stuckRun(where, bin);
+	t.after(() => {
+		killIfRunning(stuck);
+	});
+
+	assert.equal(status, 1, stderr);
+	assert.match(stderr, /no list of the others: .*ps/);
+	assert.match(stdout, new RegExp(`stuck\\.test\\.mjs: ${neverComes}`));
+});
+
+test("a run that ends within its limit is judged by its tests", (t) => {
+	const where = machine(t);
+	const limited = (body: string): number | null =>
+		spawnSync(process.execPath, [runTests, fixture(where, "limited", body)], { cwd: repositoryRoot, env: { ...environment(where), FATHOM_TEST_LIMIT_SECONDS: "60" }, stdio: "ignore", timeout: 30_000 }).status;
+
+	assert.equal(limited('test("passes", () => {});'), 0);
+	assert.equal(limited('test("fails", () => { throw new Error("no"); });'), 1);
+});
+
 test("a run killed outright leaves its folder, and the next run deletes it", async (t) => {
 	const where = machine(t);
 

@@ -564,6 +564,23 @@ def test_only_short_lines_can_be_page_numbers(library, biology, files, line):
     assert time.monotonic() - started < 30
 
 
+def test_a_scan_that_could_not_be_taken_out_again_is_added_and_says_no_page_can_be_used(
+    library: Library, biology: str, files: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def locked(*_: object) -> None:
+        raise LibraryUnavailableError("The file was not deleted: the library is locked.")
+
+    monkeypatch.setattr(Library, "delete_document", locked)
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert [each.id for each in library.list_documents(biology)] == [result.document.id]
+    assert result.unsearchable == 3
+    assert "Answers cannot use 3 of its pages: scans and pictures have no text" in result.message
+
+
 def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
     library, biology, files, monkeypatch
 ):
@@ -1720,6 +1737,35 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
     )
     assert "word" not in (from_pdf.message + from_deck.message).lower()
     assert library.list_documents(biology) == []
+
+
+@pytest.mark.parametrize("limit", ["MOST_TEXT_ON_A_PAGE", "MOST_TEXT"])
+def test_a_file_with_more_text_than_can_be_added_is_refused_in_plain_words(
+    library, biology, files, monkeypatch, reads_here, limit
+):
+    assert (parse.MOST_TEXT_ON_A_PAGE, parse.MOST_TEXT) == (4_000_000, 30_000_000)
+    pages = ["A page about the cell. " * 10] * 3
+    pdf, deck = write_pdf(files / "Notes.pdf", pages), write_pptx(files / "Notes.pptx", pages)
+    size = sum if limit == "MOST_TEXT" else max
+    longest = max(size(len(unit.text) for unit in parse.parse_file(path)) for path in (pdf, deck))
+    reads_here()
+
+    monkeypatch.setattr(parse, limit, 100)
+    refused = [import_file(library, biology, path) for path in (pdf, deck)]
+    listed = library.list_documents(biology)
+    monkeypatch.setattr(parse, limit, longest)
+    added = [import_file(library, biology, path) for path in (pdf, deck)]
+
+    assert refused == [
+        Refused(
+            RefusalReason.TOO_MUCH_TEXT,
+            f"{name} has more text than Fathom can add: the limits are 4 million characters on any "
+            f"one {unit} and 30 million in all. Split off the {unit}s you need and add those.",
+        )
+        for name, unit in (("Notes.pdf", "page"), ("Notes.pptx", "slide"))
+    ]
+    assert listed == []
+    assert all(isinstance(each, Imported) for each in added)
 
 
 def test_every_parser_reason_has_a_refusal():

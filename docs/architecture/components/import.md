@@ -113,6 +113,9 @@ pictures of pages and slides for the window.
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
   numbers have been revised since the first design; the principle stands.
+  A page or slide of over 4 million characters, or a file of over 30 million, is refused while it is
+  read. A small file can unpack to far more text than its size says, and saving a text cannot be
+  stopped part way. A dense textbook of 2,000 pages holds about 10 million.
 - **Drawing a slide has a ceiling too.** A slide picture is at most 1,000 pixels wide and 2,000 high,
   and only the part of an image that lies on the slide is resized. An image file with over 100 million
   pixels is drawn as the grey "Picture" box, unless it is a JPEG under about 179 million, which can be
@@ -156,6 +159,9 @@ pictures of pages and slides for the window.
 - **Stopping an import removes a file saved after the stop request.** The importer checks for a
   stop between steps while preparing passages for search, and several times a second while pages are
   read or drawn, so one slow page does not hold the stop up.
+  A file that cannot be removed at that moment, as when the disk is full, is still in the class, so
+  it is reported as added. The same goes for a file of scans found out only after it was saved; its
+  message then says that answers can use none of its pages.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the

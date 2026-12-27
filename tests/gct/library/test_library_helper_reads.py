@@ -98,6 +98,7 @@ class Course:
         return {
             "list": {},
             "conversations": HYDROLOGY,
+            "questions": {},
             "show": {**HYDROLOGY, "number": 1},
             "source": {**HYDROLOGY, "passage": self.passage},
             "map": HYDROLOGY,
