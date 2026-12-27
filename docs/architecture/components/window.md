@@ -265,7 +265,8 @@ it needs and draws what comes back.
   file of the same name from another folder takes it off once it is in the class, one for one among files added
   together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
   count of files added is that of the latest lots in the class. Closing Fathom drops the ones
-  waiting; the window tells the bridge which wait each time that changes, so the next start can name them.
+  waiting; the window tells the bridge which wait each time that changes, so the next start can name them with those
+  that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
