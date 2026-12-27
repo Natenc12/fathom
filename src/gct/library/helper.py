@@ -15,7 +15,7 @@ import time
 import traceback
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, wait
-from contextlib import AbstractContextManager, ExitStack, suppress
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -128,8 +128,10 @@ MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
 COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
+CHAT_NOT_MOVED = "Not deleted: a chat could not be moved out of this class first."
 STOPPED_READING = "Not added: stopped while reading this file."
 THREAD_SWITCH_SECONDS_AT_QUIT = 0.0001
+SLOW_WORK_SECONDS_AT_QUIT = 0.25
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 _BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
@@ -282,7 +284,11 @@ class _Request:
         given = [self.fields.get("class"), self.fields.get("to")]
         if self.fields.get("op") in ("add-class", "rename-class"):
             given.append(self.fields.get("name"))
-        return {name.strip().casefold() for name in given if isinstance(name, str)}
+        return {_class_name(name) for name in given if isinstance(name, str)}
+
+
+def _class_name(given: object) -> str:
+    return given.strip().casefold() if isinstance(given, str) else ""
 
 
 def _next(coming: ReviewsComing, today: date) -> Message | None:
@@ -690,9 +696,9 @@ class Helper:
         for each in under_way:
             reader.submit(each.done.wait)
             reader.submit(self._save_or_hold_again, held)
-        reader.submit(worker.shutdown)
-        reader.submit(asker.shutdown)
-        reader.submit(adder.shutdown)
+        until = time.monotonic() + SLOW_WORK_SECONDS_AT_QUIT
+        for slow in (worker, asker, adder):
+            reader.submit(self._wait_for_slow_work, slow, held, until)
         reader.submit(self._save_held, held)
 
     def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
@@ -710,9 +716,28 @@ class Helper:
             self._save_or_hold(line, held, held_classes)
 
     def _save_held(self, held: Sequence[bytes]) -> None:
+        still_with_a_chat: set[str] = set()
         for line in held:
-            with suppress(OSError):
-                self.handle(line)
+            request = _parsed(line)
+            op = request.fields.get("op")
+            named = request.classes_named()
+            if op == "delete-class" and named & still_with_a_chat:
+                self._finished(request.id)
+                kept = _Reply(ok=False, error=CHAT_NOT_MOVED)
+                self._tell(request.id, kept, io.StringIO())
+                continue
+            done = self._done(line)
+            if op == "move-conversation" and not done:
+                still_with_a_chat |= named - {_class_name(request.fields.get("to"))}
+            elif op == "rename-class" and named & still_with_a_chat:
+                still_with_a_chat |= named
+
+    def _wait_for_slow_work(
+        self, working: ThreadPoolExecutor, held: Sequence[bytes], until: float
+    ) -> None:
+        ending = threading.Thread(target=working.shutdown)
+        ending.start()
+        ending.join(max(0.0, until - time.monotonic()) if held else None)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
@@ -722,7 +747,7 @@ class Helper:
             reply = _Reply(ok=False)
         if reply.ok:
             self._finished(request.id)
-            self._reply_to(request.id, reply, notices)
+            self._tell(request.id, reply, notices)
         return reply.ok
 
     def _finish_read(
@@ -769,24 +794,35 @@ class Helper:
             return request in self._stops
 
     def handle(self, line: bytes) -> None:
+        self._done(line)
+
+    def _done(self, line: bytes) -> bool:
         notices = io.StringIO()
         request: str | int | None = None
         try:
             parsed = _parsed(line)
             request = parsed.id
             if not self._begins(request):
-                return
+                return False
             reply = self._reply(parsed, notices)
         except _StoppedSearching:
             if self._quitting:
-                return
+                return False
             reply = _stopped_asking()
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
         if request is not None:
             self._finished(request)
-        self._reply_to(request, reply, notices)
+        self._tell(request, reply, notices)
+        return reply.ok
+
+    def _tell(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
+        try:
+            self._reply_to(request, reply, notices)
+        except OSError:
+            if not self._quitting:
+                raise
 
     def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
         message: Message = {
