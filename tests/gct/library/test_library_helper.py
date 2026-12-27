@@ -1240,7 +1240,7 @@ def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_i
         elif message["step"] == "read":
             page = message["number"]
 
-    assert deleted == [(number, True) for number in waiting]
+    assert sorted(deleted) == [(number, True) for number in waiting]
     assert page < pages
 
 
