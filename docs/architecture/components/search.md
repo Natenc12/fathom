@@ -122,6 +122,8 @@ of pages to open, never an answer, and it is a way of its own through the same w
   sleeping threads. Preparing many passages, as an import does, runs one text per core at once,
   up to the eight it prepares in each step, which made 40 long pages several times quicker to
   prepare on a busy Mac. The timings behind this are in the pull request that made the change.
+- **The library that runs the model reports to nobody.** onnxruntime sends its maker, Microsoft,
+  reports of its own unless `ORT_DISABLE_TELEMETRY` is set before it starts, so Fathom sets it.
 - **The score stays at the boundary.** A score is converted into "higher is better" where it is
   made, so every later step can rely on that. (Decisions 0017 and 0024.)
 

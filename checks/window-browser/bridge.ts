@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, RefusedFiles, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -236,7 +236,7 @@ function mapOf(className: string) {
 		})),
 	}));
 	const links = files.flatMap((_, f) =>
-		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].map((step) => ({ from: `t-${String(f)}-${String(t)}`, to: `t-${String(f)}-${String((t + step) % 6)}`, page: t + 1 }))).flat(),
+		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].flatMap((step) => [6 * f + t, 6 * f + ((t + step) % 6), t + 1])).flat(),
 	);
 	return { shown: "map", className, files, links };
 }
@@ -378,8 +378,13 @@ const tutor = {
 	},
 	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
 	leftImport: () => ready(null),
+	heldWords: () => ready({}),
 	noteWaiting: (waiting: WaitingFiles[]) => {
 		log("noteWaiting", waiting);
+		return ready(undefined);
+	},
+	noteRefused: (refused: RefusedFiles[]) => {
+		log("noteRefused", refused);
 		return ready(undefined);
 	},
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),

@@ -10,7 +10,13 @@ from __future__ import annotations
 
 import pytest
 
-from gct.grounder.answer import Failed, GrounderState, IntegrityFlagged, Refusal
+from gct.grounder.answer import (
+    ERROR_KIND_PROVIDER_TRANSIENT,
+    Failed,
+    GrounderState,
+    IntegrityFlagged,
+    Refusal,
+)
 from gct.grounder.example import (
     MAX_STEPS,
     Practice,
@@ -91,6 +97,17 @@ def test_two_replies_with_a_made_up_label_show_nothing_and_say_why(chunks, scrip
     assert any("[S9]" in reason for reason in found.integrity.reasons)
 
 
+@pytest.mark.parametrize("labels", ["[S99999999999]", "[S1] [S99999999999]"])
+def test_a_step_with_a_label_too_long_to_be_a_source_is_never_shown(chunks, scripted, labels):
+    invented = SOLVED.replace("0.005. [S1]", f"0.005. {labels}")
+
+    found = worked_example("sediment", chunks(2), generator=scripted(invented, invented))
+
+    assert isinstance(found, IntegrityFlagged)
+    [why] = found.integrity.reasons
+    assert "STEP 1" in why and "too long" in why
+
+
 def test_steps_out_of_order_or_a_missing_answer_are_never_shown(chunks, scripted):
     jumbled = SOLVED.replace("STEP 2", "STEP 3")
     headless = SOLVED.rsplit("\n", 1)[0]
@@ -137,6 +154,19 @@ def test_a_provider_that_is_busy_twice_is_a_failure_not_a_refusal(chunks, script
     found = worked_example("sediment", chunks(2), generator=scripted(busy, busy))
 
     assert isinstance(found, Failed)
+
+
+def test_a_busy_provider_after_a_made_up_label_is_a_failure_and_not_a_flag(chunks, scripted):
+    invented = SOLVED.replace("[S2]", "[S9]")
+
+    found = worked_example(
+        "sediment",
+        chunks(2),
+        generator=scripted(invented, TransientGenerationError("busy")),
+    )
+
+    assert isinstance(found, Failed)
+    assert found.error.kind == ERROR_KIND_PROVIDER_TRANSIENT
 
 
 def test_the_example_reports_writing_then_how_many_sources_it_cites(chunks, scripted):

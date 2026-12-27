@@ -1,10 +1,18 @@
 import type { TutorBridge } from "./contract.ts";
-import { askPaced, orUnfinished, pauseInTyping, realTimers, restAfterTyping } from "./pacing.ts";
-import type { Timers } from "./pacing.ts";
+import { askPaced, orUnfinished, pauseInTyping, realTimers, restAfterTyping, fewAtOnceNewestFirst, peeksAtOnce } from "./pacing.ts";
+import type { Timers, InTurn } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
 export interface Clipboard {
 	writeText: (text: string) => Promise<void>;
+}
+
+const peeking = new WeakMap<TutorBridge, InTurn>();
+
+function peeksInTurn(tutor: TutorBridge): InTurn {
+	const known = peeking.get(tutor) ?? fewAtOnceNewestFirst(peeksAtOnce);
+	peeking.set(tutor, known);
+	return known;
 }
 
 export function performOne(request: Request, reply: (message: Message) => void, tutor: TutorBridge, clipboard: Clipboard, timers: Timers = realTimers()): void {
@@ -155,6 +163,19 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "noteWaiting":
 			void tutor.noteWaiting(request.waiting).catch(() => undefined);
 			return;
+		case "noteRefused":
+			void tutor.noteRefused(request.refused).catch(() => undefined);
+			return;
+		case "heldWords":
+			void tutor.heldWords().then(
+				(words) => {
+					reply({ kind: "heldWords", words });
+				},
+				() => {
+					reply({ kind: "questionProblem", action: "restore" });
+				},
+			);
+			return;
 		case "leftImport":
 			void tutor.leftImport().then((left) => {
 				reply({ kind: "leftImport", left });
@@ -176,7 +197,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "peekSource":
-			void orUnfinished(tutor.openSource(request.className, request.passageId)).then((view) => {
+			void orUnfinished(peeksInTurn(tutor).run(() => tutor.openSource(request.className, request.passageId))).then((view) => {
 				reply({ kind: "peeked", view });
 			});
 			return;
@@ -259,6 +280,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			reply({ kind: "clock", clock: { at: timers.now(), hour: new Date().getHours() } });
 			return;
 		case "renameFile":
+			peeksInTurn(tutor).sendWaiting();
 			void orUnfinished(tutor.renameFile(request.className, request.fileId, request.name)).then((view) => {
 				reply({ kind: "renamed-file", className: request.className, id: request.fileId, view });
 			});
@@ -269,6 +291,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "renameClass":
+			peeksInTurn(tutor).sendWaiting();
 			void orUnfinished(tutor.renameClass(request.name, request.to)).then((view) => {
 				reply({ kind: "renamed-class", name: request.name, view });
 			});

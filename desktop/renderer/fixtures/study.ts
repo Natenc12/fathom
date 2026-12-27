@@ -440,5 +440,5 @@ export const hydrologyMap: MapView = {
 	shown: "map",
 	className: hydrology,
 	files: [notes, groundwater],
-	links: [{ from: "0-2", to: "1-1", page: 10 }],
+	links: [2, 4, 10],
 };

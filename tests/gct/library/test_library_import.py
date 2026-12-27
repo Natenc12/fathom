@@ -564,6 +564,23 @@ def test_only_short_lines_can_be_page_numbers(library, biology, files, line):
     assert time.monotonic() - started < 30
 
 
+def test_a_scan_that_could_not_be_taken_out_again_is_added_and_says_no_page_can_be_used(
+    library: Library, biology: str, files: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def locked(*_: object) -> None:
+        raise LibraryUnavailableError("The file was not deleted: the library is locked.")
+
+    monkeypatch.setattr(Library, "delete_document", locked)
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert [each.id for each in library.list_documents(biology)] == [result.document.id]
+    assert result.unsearchable == 3
+    assert "Answers cannot use 3 of its pages: scans and pictures have no text" in result.message
+
+
 def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
     library, biology, files, monkeypatch
 ):
@@ -634,6 +651,53 @@ def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
     assert library.check() == []
 
 
+def write_equations(path: Path, *inside: str) -> Path:
+    made = Presentation()
+    for each in inside:
+        slide = made.slides.add_slide(made.slide_layouts[5])
+        slide.shapes.title.text = "Flow "
+        slide.shapes.title.text_frame.paragraphs[0]._p.append(
+            etree.fromstring(
+                '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+                'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+                f"<m:oMath>{each}</m:oMath></a14:m>"
+            )
+        )
+    made.save(str(path))
+    return path
+
+
+KNOWN_EQUATION, STRANGE_EQUATION = "<m:r><m:t>Q=KiA</m:t></m:r>", "<m:new/>"
+
+
+@pytest.mark.parametrize(
+    ("equations", "said"),
+    [
+        ([KNOWN_EQUATION], ""),
+        (
+            [KNOWN_EQUATION, STRANGE_EQUATION],
+            " Slide 2 has an equation Fathom cannot read, so answers cannot use it. "
+            "You see [equation] in its place.",
+        ),
+        (
+            [STRANGE_EQUATION, STRANGE_EQUATION],
+            " Slides 1 and 2 have equations Fathom cannot read, so answers cannot use them. "
+            "You see [equation] in their place.",
+        ),
+    ],
+)
+def test_the_slides_with_an_equation_that_cannot_be_read_are_named(
+    library, biology, files, equations: list[str], said: str
+):
+    path = write_equations(files / "Wells.pptx", *equations)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    count = f"{len(equations)} slide{'s' * (len(equations) > 1)}"
+    assert result.message == f"Added Wells.pptx ({count}).{said}"
+
+
 def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, biology, files):
     path = write_pdf(files / "Reader.pdf", ["One", "Two", "Three", "Four"])
     writer = PdfWriter(clone_from=path)
@@ -698,7 +762,35 @@ def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_fo
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert "(4 pages). Answers cannot use 2 of its pages" in result.message
+    assert (
+        "(4 pages). Page 3 could not be read, so its words are not searchable. "
+        "Answers also cannot use 2 of its pages"
+    ) in result.message
+
+
+@pytest.mark.parametrize("lost", [1, 2, 3])
+def test_a_page_that_cannot_be_found_is_counted_named_and_opens_empty(
+    library, biology, files, lost
+):
+    texts = ["First", "Second", "Third"]
+    path = write_pdf(files / "Reader.pdf", list(texts))
+    writer = PdfWriter(clone_from=path)
+    writer.root_object["/Pages"]["/Kids"][lost - 1] = NullObject()
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        f"Added Reader.pdf (3 pages). Page {lost} could not be read, so its words are not "
+        "searchable."
+    )
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == [
+        "" if number == lost else text for number, text in enumerate(texts, start=1)
+    ]
+    pictures = [library.page_picture(result.document.id, number) for number in (1, 2, 3)]
+    assert [number for number in (1, 2, 3) if pictures[number - 1] is None] == [lost]
 
 
 def test_pages_that_cannot_be_found_after_the_last_one_do_not_count_towards_the_page_limit(
@@ -804,7 +896,7 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
         RefusalReason.INSTALL_INCOMPLETE,
         "Fathom cannot open Reading.pdf because part of its own installation is missing; "
         "this is not a problem with the file. Put a fresh copy of Fathom on this Mac (from "
-        "the code, run uv sync in its folder), then add the file again.",
+        "the code, run uv sync --inexact in its folder), then add the file again.",
     )
     assert library.list_documents(biology) == library_with_a_document
     assert library.check() == []
@@ -1720,6 +1812,35 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
     )
     assert "word" not in (from_pdf.message + from_deck.message).lower()
     assert library.list_documents(biology) == []
+
+
+@pytest.mark.parametrize("limit", ["MOST_TEXT_ON_A_PAGE", "MOST_TEXT"])
+def test_a_file_with_more_text_than_can_be_added_is_refused_in_plain_words(
+    library, biology, files, monkeypatch, reads_here, limit
+):
+    assert (parse.MOST_TEXT_ON_A_PAGE, parse.MOST_TEXT) == (4_000_000, 30_000_000)
+    pages = ["A page about the cell. " * 10] * 3
+    pdf, deck = write_pdf(files / "Notes.pdf", pages), write_pptx(files / "Notes.pptx", pages)
+    size = sum if limit == "MOST_TEXT" else max
+    longest = max(size(len(unit.text) for unit in parse.parse_file(path)) for path in (pdf, deck))
+    reads_here()
+
+    monkeypatch.setattr(parse, limit, 100)
+    refused = [import_file(library, biology, path) for path in (pdf, deck)]
+    listed = library.list_documents(biology)
+    monkeypatch.setattr(parse, limit, longest)
+    added = [import_file(library, biology, path) for path in (pdf, deck)]
+
+    assert refused == [
+        Refused(
+            RefusalReason.TOO_MUCH_TEXT,
+            f"{name} has more text than Fathom can add: the limits are 4 million characters on any "
+            f"one {unit} and 30 million in all. Split off the {unit}s you need and add those.",
+        )
+        for name, unit in (("Notes.pdf", "page"), ("Notes.pptx", "slide"))
+    ]
+    assert listed == []
+    assert all(isinstance(each, Imported) for each in added)
 
 
 def test_every_parser_reason_has_a_refusal():

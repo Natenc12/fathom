@@ -51,6 +51,12 @@ export interface LeftImport {
 	className: string;
 	files: string[];
 	waiting?: { className: string; files: string[] }[];
+	refused?: RefusedFiles[];
+}
+
+export interface RefusedFiles {
+	className: string;
+	files: { file: string; message: string }[];
 }
 
 export interface WaitingFiles {
@@ -259,13 +265,7 @@ export interface MapFile {
 	topics: MapTopic[];
 }
 
-export interface MapLink {
-	from: string;
-	to: string;
-	page: number;
-}
-
-export type MapView = { shown: "map"; className: string; files: MapFile[]; links: MapLink[] } | Trouble;
+export type MapView = { shown: "map"; className: string; files: MapFile[]; links: number[] } | Trouble;
 
 export interface Thumbnail {
 	page: number;
@@ -282,9 +282,21 @@ export interface ReviewDay {
 }
 
 export interface ReviewTopic {
+	documentId: string;
 	file: string;
+	pages: number;
 	questions: number;
 	strength: number;
+	due: number;
+	left: number;
+	week: number[];
+	next: ReviewNext | null;
+}
+
+export interface ReviewNext {
+	date: string;
+	label: string;
+	count: number;
 }
 
 export interface ReviewClass {
@@ -295,7 +307,8 @@ export interface ReviewClass {
 	totalMinutes: number;
 	daily: number;
 	week: ReviewDay[];
-	next: { label: string; count: number } | null;
+	next: ReviewNext | null;
+	minutesFor: number[];
 	topics: ReviewTopic[];
 }
 
@@ -366,7 +379,7 @@ export interface Frame {
 }
 
 export type ClaudeView =
-	| { state: "ready"; email: string | null; plan: string | null }
+	| { state: "ready"; email: string | null; plan: string | null; address?: string }
 	| { state: "signed-out" }
 	| { state: "unknown" }
 	| { state: "unused" };
@@ -422,6 +435,11 @@ export interface KeptQuestion {
 	stopped?: true;
 	chatGone?: true;
 	edited?: true;
+	newChat?: number;
+}
+
+export interface KeptQuestions extends KeptQuestion {
+	others?: KeptQuestion[];
 }
 
 export interface TutorBridge {
@@ -455,12 +473,14 @@ export interface TutorBridge {
 	findPages: (query: string, className: string | undefined, without: string[]) => Promise<PagesView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
-	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keepQuestion: (question: KeptQuestions | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
-	keptQuestion: () => Promise<KeptQuestion | null>;
+	noteRefused: (refused: RefusedFiles[]) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;
+	heldWords: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,

@@ -23,5 +23,9 @@ def one_spelling(text: str) -> str:
     return _VOWEL_MARKS.sub("", text).translate(_ONE_LETTER)
 
 
+def storable(text: str) -> str:
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
 def as_read(name: str) -> str:
     return unicodedata.normalize("NFC", name.lower())
