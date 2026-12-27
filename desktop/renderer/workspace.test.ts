@@ -371,7 +371,7 @@ test("several files added to a class with no files: the first one in is listed a
 	const partly = { step: "finished", file: paths[2], imported: true, message: "Added rocks.pdf (4 pages). Answers cannot use 2 of its pages.", length: "4 pages", partlyRead: "d-third" } as const;
 	const ended = run(second.workspace, { kind: "progress", progress: { batch: 1, ...partly } }, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [partly], stopped: false } }).workspace;
 	assert.equal(ended.tab, "ask");
-	assert.deepEqual(toastWords(ended), ["\u201crocks.pdf\u201d has pages Fathom cannot search. See Files in Medieval Trade."]);
+	assert.deepEqual(toastWords(ended), ["\u201crocks.pdf\u201d could be read only in part. See Files in Medieval Trade."]);
 });
 
 test("first files on Ask: added from the page of a class with no files, by its button or by a drop, they leave the person there; it says Adding files until the class lists them, then asks about the class or holds the question that came back, and from any other page adding goes to Files", () => {
@@ -2602,7 +2602,7 @@ test("screen reader: when files are in, how many were added is said once, with w
 
 	const partly: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "scan.pdf", imported: true, message: "Page 2 has no text.", length: "3 pages", partlyRead: "f-1" } };
 	const allIn = { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "scan.pdf", imported: true, message: "" }] } as const;
-	assert.equal(spoken(run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["scan.pdf"] }, partly, { kind: "imported", view: { ...allIn, files: [...allIn.files] } }, inTheList).workspace), "1 of 1 file added. Some pages cannot be searched: the Files screen says which.");
+	assert.equal(spoken(run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["scan.pdf"] }, partly, { kind: "imported", view: { ...allIn, files: [...allIn.files] } }, inTheList).workspace), "1 of 1 file added. Fathom could not read everything: the Files screen says what.");
 
 	const empty = run(opening, { kind: "classes", view: { shown: "classes", classes: [{ name: given.hydrology, pair: 0, files: [], pagesCited: 0 }] } }, { kind: "pick", className: given.hydrology }, { kind: "add" }, { kind: "chose", paths: ["scan.pdf"] }).workspace;
 	const whole: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "scan.pdf", imported: true, message: "", length: "3 pages" } };
