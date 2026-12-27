@@ -34,6 +34,7 @@ export type AddClassView = { shown: "made"; name: string; pair: number; classes:
 export type ImportStep =
 	| { step: "started"; file: string }
 	| { step: "read"; file: string; unit: Unit; number: number; of: number }
+	| { step: "ready"; file: string; percent: number }
 	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; partlyRead?: string };
 
 export type ImportProgress = ImportStep & { batch: number };
@@ -50,6 +51,12 @@ export interface LeftImport {
 	className: string;
 	files: string[];
 	waiting?: { className: string; files: string[] }[];
+	refused?: RefusedFiles[];
+}
+
+export interface RefusedFiles {
+	className: string;
+	files: { file: string; message: string }[];
 }
 
 export interface WaitingFiles {
@@ -88,6 +95,15 @@ export interface AskedQuestion {
 }
 
 export type QuestionsView = { shown: "questions"; questions: AskedQuestion[] } | Trouble;
+
+export interface FoundPage {
+	fileId: string;
+	page: number;
+	title: string[];
+	snippet: string[];
+}
+
+export type PagesView = { shown: "pages"; pages: FoundPage[] } | Trouble;
 
 export type AskStage =
 	| { stage: "reading" }
@@ -272,9 +288,21 @@ export interface ReviewDay {
 }
 
 export interface ReviewTopic {
+	documentId: string;
 	file: string;
+	pages: number;
 	questions: number;
 	strength: number;
+	due: number;
+	left: number;
+	week: number[];
+	next: ReviewNext | null;
+}
+
+export interface ReviewNext {
+	date: string;
+	label: string;
+	count: number;
 }
 
 export interface ReviewClass {
@@ -285,7 +313,8 @@ export interface ReviewClass {
 	totalMinutes: number;
 	daily: number;
 	week: ReviewDay[];
-	next: { label: string; count: number } | null;
+	next: ReviewNext | null;
+	minutesFor: number[];
 	topics: ReviewTopic[];
 }
 
@@ -356,7 +385,7 @@ export interface Frame {
 }
 
 export type ClaudeView =
-	| { state: "ready"; email: string | null; plan: string | null }
+	| { state: "ready"; email: string | null; plan: string | null; address?: string }
 	| { state: "signed-out" }
 	| { state: "unknown" }
 	| { state: "unused" };
@@ -412,6 +441,11 @@ export interface KeptQuestion {
 	stopped?: true;
 	chatGone?: true;
 	edited?: true;
+	newChat?: number;
+}
+
+export interface KeptQuestions extends KeptQuestion {
+	others?: KeptQuestion[];
 }
 
 export interface TutorBridge {
@@ -442,14 +476,17 @@ export interface TutorBridge {
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	askedQuestions: () => Promise<QuestionsView>;
+	findPages: (query: string, className: string | undefined, without: string[]) => Promise<PagesView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
-	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keepQuestion: (question: KeptQuestions | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
-	keptQuestion: () => Promise<KeptQuestion | null>;
+	noteRefused: (refused: RefusedFiles[]) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;
+	heldWords: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,

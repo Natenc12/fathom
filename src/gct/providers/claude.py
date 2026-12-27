@@ -5,24 +5,32 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from gct.providers.base import Message, TransientGenerationError
+from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
 TIME_LIMIT_SECONDS = 120.0
 STATUS_SECONDS = 20.0
+ADDRESS_SECONDS = 5.0
 UNREACHED_TRIES = 4
+
+CLAUDE_ADDRESS = "api.anthropic.com"
+_ADDRESS_LINE = re.compile(r"^Anthropic base URL: (.+)$", re.M)
+_PROVIDER_LINE = re.compile(r"^API provider: (.+)$", re.M)
 
 LOGIN_OVERRIDES = (
     "ANTHROPIC_API_KEY",
@@ -96,7 +104,8 @@ MISSING_PROGRAM = (
     "folder run `uv sync --extra claude --reinstall-package claude-agent-sdk`, then try again."
 )
 PART_MISSING = (
-    "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try again."
+    "Part of Fathom is missing, so it could not ask Claude. Put a fresh copy of Fathom on this "
+    "Mac, then try again."
 )
 NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
@@ -113,8 +122,8 @@ NO_ANSWER = "Claude finished without writing an answer."
 STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
-    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so the tutor "
-    "did not read it. This SDK version does not work with the tutor."
+    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
+    "did not read it. This SDK version does not work with Fathom."
 )
 
 _SDK_START_TIMEOUT = "Control request timeout"
@@ -145,6 +154,7 @@ class SignInState:
     state: Literal["ready", "signed-out", "unknown"]
     email: str | None = None
     plan: str | None = None
+    address: str | None = None
 
 
 @runtime_checkable
@@ -180,22 +190,44 @@ def claude_environment() -> dict[str, str]:
     return kept | CLI_ENV
 
 
-def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
-    if program is None:
-        return SignInState("unknown")
+def another_address(program: str, time_limit: float = ADDRESS_SECONDS) -> str | None:
     try:
-        finished = subprocess.run(
-            [program, "auth", "status", "--json"],
+        text = subprocess.run(
+            [program, "--setting-sources=", "auth", "status", "--text"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             env=claude_environment(),
             timeout=time_limit,
             check=False,
-        )
-        reply = json.loads(finished.stdout)
+        ).stdout
+        if provider := _PROVIDER_LINE.search(text):
+            return provider[1].strip()
+        address = _ADDRESS_LINE.search(text)
+        host = urlsplit(address[1].strip()).hostname if address else None
     except OSError, subprocess.TimeoutExpired, ValueError:
+        return None
+    return None if host == CLAUDE_ADDRESS else host
+
+
+def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
+    if program is None:
         return SignInState("unknown")
+    with ThreadPoolExecutor(max_workers=1) as beside:
+        address = beside.submit(another_address, program, min(time_limit, ADDRESS_SECONDS))
+        try:
+            finished = subprocess.run(
+                [program, "auth", "status", "--json"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                env=claude_environment(),
+                timeout=time_limit,
+                check=False,
+            )
+            reply = json.loads(finished.stdout)
+        except OSError, subprocess.TimeoutExpired, ValueError:
+            return SignInState("unknown")
     if not isinstance(reply, dict):
         return SignInState("unknown")
     signed_in = reply.get("loggedIn")
@@ -208,6 +240,7 @@ def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> 
         "ready",
         email=email if isinstance(email, str) else None,
         plan=plan if isinstance(plan, str) else None,
+        address=address.result(),
     )
 
 
@@ -264,8 +297,26 @@ class ClaudeGeneration:
         return f"claude-agent-sdk:{self._model}"
 
     def generate(self, messages: Sequence[Message]) -> str:
-        with login_overrides_removed(), ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(lambda: asyncio.run(self._ask(messages))).result()
+        answered: Future[str] = Future()
+        with login_overrides_removed():
+            asking = threading.Thread(target=self._answer, args=(messages, answered))
+            asking.start()
+            try:
+                return answered.result()
+            except BaseException:
+                asking.join()
+                raise
+
+    def _answer(self, messages: Sequence[Message], answered: Future[str]) -> None:
+        try:
+            asyncio.run(self._ask(messages, answered))
+        except BaseException as err:
+            if answered.done():
+                _log.warning(
+                    "Claude's program did not close well after its answer: %s", type(err).__name__
+                )
+            else:
+                answered.set_exception(err)
 
     def stop(self) -> None:
         with self._stopping:
@@ -286,7 +337,7 @@ class ClaudeGeneration:
             with self._stopping:
                 self._end_request = None
 
-    async def _ask(self, messages: Sequence[Message]) -> str:
+    async def _ask(self, messages: Sequence[Message], answered: Future[str]) -> None:
         try:
             import anyio
             import claude_agent_sdk as sdk
@@ -341,6 +392,9 @@ class ClaudeGeneration:
                                 result = message
                                 if not message.is_error and message.result is not None:
                                     break
+                    if result is not None and not result.is_error and result.result is not None:
+                        answered.set_result(storable(result.result))
+                        return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
@@ -364,9 +418,7 @@ class ClaudeGeneration:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
             raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
-        if result.result is None:
-            raise ClaudeError(NO_ANSWER)
-        return result.result
+        raise ClaudeError(NO_ANSWER)
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:
