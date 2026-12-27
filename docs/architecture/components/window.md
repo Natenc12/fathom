@@ -344,7 +344,9 @@ it needs and draws what comes back.
   Home or another tab is open is told in a notice that names the class. Until it has been on screen,
   a failed question is also kept over a quit, like the question described next, whatever else is asked
   meanwhile. Of several with a card, the latest is kept. Failed questions follow a moved chat and a renamed class,
-  go with a deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that
+  go with a deleted one, and are otherwise not kept after Fathom is quit, but for the words of the latest one in a
+  class whose message box is empty: those come back in the box with their picked files, in Answer now, as unsent
+  words. Words already in the box are kept instead. A later Guide me step that
   failed has no card: its try stays in the guide, ready to send, until the guide is closed, also after a quit.
   The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
@@ -352,7 +354,9 @@ it needs and draws what comes back.
   line say "Your question is back in the message box.", until it is changed, erased or sent.
   Its card remembers that the box has it (`inBox`), until the words, the mode or a picked file is changed, or an arrow
   key or a click in the box shows that the student is using it. Until then it is selected whenever the cursor is or
-  comes in the box, so the next words typed, or spoken, take its place, and New chat leaves it on its card. A question
+  comes in the box, so the next words typed, or spoken, take its place, and New chat leaves it on its card. A chat
+  that is moved, or moved back, takes the mark along only when the words in the box go along, and a deleted chat
+  loses it, also after Undo: words the student typed are never taken for the returned question. A question
   that was stopped, one from before a quit, and a try in a Guide me step that failed are never selected, because only
   the box has them; New chat takes such a question along. When another class's waiting question was not sent because
   of the failure, the same notice says both. The reason starts with what happened. Only the Terminal puts "ERROR: no answer." before it, and
@@ -378,8 +382,8 @@ it needs and draws what comes back.
   when they name no class, once another class or Home is opened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
-  Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
-  stopped.
+  Apart from the words that go back in an empty box, only one question on a card is kept over a quit: a failure
+  not yet seen first, else the last one stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **One question can wait its turn.** Return or Send next, pressed while an answer is being written there or
   elsewhere, leaves the words in the box and says "Sends when this answer is ready". The question goes by itself to

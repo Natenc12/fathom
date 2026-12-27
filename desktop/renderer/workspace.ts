@@ -696,7 +696,7 @@ function boxUsed(now: Workspace, className: string): Workspace {
 }
 
 export function questionReturned(now: Workspace, className = now.chosen): boolean {
-	return className !== undefined && guideOfBox(now, className) === undefined && now.failedAsks.some((each) => each.className === className && each.inBox === true && !chatLeaving(now, each));
+	return className !== undefined && guideOfBox(now, className) === undefined && now.failedAsks.some((each) => each.className === className && each.inBox === true && each.question === draftOf(now, className) && !chatLeaving(now, each));
 }
 
 export function fromKept(kept: KeptDrafts): { drafts: Drafts; aimed: Workspace["aimed"]; guides: Guided[]; ticket: number; lastTime: Workspace["lastTime"] } {
@@ -788,12 +788,16 @@ export function unsentWords(now: Workspace): Drafts {
 }
 
 export function draftsToKeep(now: Workspace): KeptDrafts {
-	const typed = Object.entries(unsentWords(now)).map(([className, words]): [string, KeptDrafts[string]] => {
+	const unsent = unsentWords(now);
+	const typed = Object.entries(unsent).map(([className, words]): [string, KeptDrafts[string]] => {
 		const files = namedIn(now.aimed, className);
 		return [className, files === undefined ? words : { words, files }];
 	});
+	const failed = now.failedAsks
+		.filter((each) => (namedIn(unsent, each.className) ?? "").trim() === "" && each.mode !== "practice" && each.fromAnswer !== true && !chatLeaving(now, each))
+		.map(({ className, question, files }): [string, KeptDrafts[string]] => [className, { words: question, files }]);
 	const guides = now.guides.flatMap((each): [string, KeptDrafts[string]][] => (each.step === undefined ? [] : [[guideKey(each.className, each.conversation, each.newChat), { words: each.question, guide: keptGuide(each, each.step) }]]));
-	return Object.fromEntries([...typed, ...guides]);
+	return Object.fromEntries([...typed, ...failed, ...guides]);
 }
 
 function withoutLastTime(now: Workspace): Workspace {
@@ -3448,6 +3452,7 @@ function removing(now: Workspace, target: Target): Step {
 	}
 	const lost = waiting === 0 ? "" : `. Its ${waiting === 1 ? "waiting file" : `${String(waiting)} waiting files`} will not be added.`;
 	next = withNotice(next, { id, text: `${text}${lost}`, ...(lost === "" ? {} : { name: text }), undo: { kind: "restore" } });
+	next = { ...next, failedAsks: next.failedAsks.map((each) => (chatLeaving(next, each) ? { ...each, inBox: undefined } : each)) };
 	if (target.kind === "chat" && talkOf(next, className).conversation === target.conversation) {
 		next = closedFor(onNewChat(next, className), className, "removing");
 	}
@@ -3522,7 +3527,9 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
 	}
 	next = readyMoved(next, along);
-	if (goes) {
+	if (!goes) {
+		next = { ...next, failedAsks: next.failedAsks.map((each) => (each.className === to && each.conversation === view.conversation ? { ...each, inBox: undefined } : each)) };
+	} else {
 		const { failedAsks } = next;
 		next = { ...withMode(withMode(withDraft(withDraft(next, from, ""), to, draft), to, modeOf(now, from)), from, "answer"), failedAsks };
 	}
