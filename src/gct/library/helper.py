@@ -29,7 +29,15 @@ from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.drawn import PagePicture
 from gct.ingest.parse import NOTES_HEADING, split_slide
 from gct.library import adding, cli, course_map, pictures, previews, usual
-from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
+from gct.library.ask import (
+    ERROR_KIND_REWRITE_UNUSABLE,
+    AskResult,
+    ExampleAsked,
+    ask_example,
+    example_exchange,
+    exchange,
+    saved_citations,
+)
 from gct.library.guided import guided_step
 from gct.library.store import (
     FILE_GONE,
@@ -79,6 +87,10 @@ ASKS = (
     "review-more",
     "review-check",
     "review-add",
+)
+UNCLEAR_FOLLOW_UP = (
+    "Fathom could not tell what this follow-up is about, so nothing was searched or saved. "
+    "Ask it as a full question by itself, without words like \u201cit\u201d or \u201cthat\u201d."
 )
 QUIET_SECONDS = 3.0
 UNFINISHED = (
@@ -450,6 +462,7 @@ class Helper:
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
         self._imports: dict[str | int, str] = {}
+        self._goes_to: dict[str | int, tuple[Future[LibraryClass], io.StringIO]] = {}
         self._sent_during: dict[str | int, frozenset[str | int]] = {}
         self._deleted: dict[str, dict[str, tuple[Document, frozenset[str | int]]]] = {}
         self._ending = False
@@ -527,7 +540,10 @@ class Helper:
                     changes.append(change)
                     sent = worker.submit(self._change, change)
                 elif parsed is not None and op in LONG_WORK:
-                    sent = self._after_what_was_sent(worker, adder, line)
+                    if op == "import" and reads_wait_for is not None:
+                        sent = self._import_after_what_was_sent(worker, adder, line, parsed)
+                    else:
+                        sent = self._after_what_was_sent(worker, adder, line)
                     if op == "import":
                         imports.append((sent, parsed))
                     if reads_wait_for is None:
@@ -663,8 +679,41 @@ class Helper:
     ) -> Future[None]:
         return adder.submit(self._long_work, worker.submit(_its_turn), self._answering, line)
 
-    def _long_work(self, turn: Future[None], answers: Sequence[Future[None]], line: bytes) -> None:
-        turn.result()
+    def _import_after_what_was_sent(
+        self, worker: ThreadPoolExecutor, adder: ThreadPoolExecutor, line: bytes, request: _Request
+    ) -> Future[None]:
+        notices = io.StringIO()
+        found = worker.submit(self._class_named, request, notices)
+        with self._stopping:
+            self._goes_to[request.id] = found, notices
+        return adder.submit(self._long_work, found, self._answering, line)
+
+    def _class_named(self, request: _Request, notices: io.StringIO) -> LibraryClass:
+        class_name = request.text("class")
+        with self._tidying:
+            pass
+        with self._existing(notices) as library:
+            return cli._class(library, self._place, class_name)
+
+    def _class_sent_to(
+        self, library: Library, request: _Request, notices: io.StringIO
+    ) -> LibraryClass:
+        with self._stopping:
+            sent = self._goes_to.get(request.id)
+        if sent is None:
+            return cli._class(library, self._place, request.text("class"))
+        found, said = sent
+        notices.write(said.getvalue())
+        target = found.result()
+        return next((each for each in library.list_classes() if each.id == target.id), target)
+
+    def _long_work(
+        self,
+        turn: Future[None] | Future[LibraryClass],
+        answers: Sequence[Future[None]],
+        line: bytes,
+    ) -> None:
+        turn.exception()
         _wait_even_if_cancelled(answers)
         if self._quitting:
             return
@@ -829,6 +878,7 @@ class Helper:
             self._asks.pop(request, None)
             self._sent_during.pop(request, None)
             self._imports.pop(request, None)
+            self._goes_to.pop(request, None)
             if not self._imports:
                 self._deleted = {}
 
@@ -1058,6 +1108,7 @@ class Helper:
     def _review_check(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         number = request.number("question")
+        passage_id = request.text("passage") if "passage" in request.fields else None
         given = request.fields.get("answer")
         if given is not None and not isinstance(given, str):
             raise _BadRequest("This request needs 'answer' as text, or nothing.")
@@ -1065,11 +1116,13 @@ class Helper:
         now = self._clock()
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            asked = library.review_question(target.id, number)
             try:
-                result = session.answer(library, target.id, number, given or "", model, now)
+                result = session.answer(
+                    library, target.id, number, given or "", model, now, passage_id
+                )
             except Exception as exc:
                 return self._failed_review(request, model, exc)
-            asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return self._failed_asking(
                 request,
@@ -1189,13 +1242,12 @@ class Helper:
         )
 
     def _import(self, request: _Request, notices: io.StringIO) -> _Reply:
-        class_name = request.text("class")
         files = request.texts("files")
         outcomes: list[Message] = []
         refused: list[str] = []
         stopped = False
         with self._existing(notices) as library:
-            target = cli._class(library, self._place, class_name)
+            target = self._class_sent_to(library, request, notices)
             for at, file in enumerate(files):
                 if self._quitting or self._stop_requested(request.id):
                     stopped = True
@@ -1294,9 +1346,7 @@ class Helper:
             result = asked.result
             match result:
                 case Failed():
-                    printed = io.StringIO()
-                    cli._print_failure(asked, result, model, printed, said=_said, notice=str)
-                    return self._failed_asking(request, model, printed.getvalue().strip())
+                    return self._failed_asking(request, model, _not_answered(asked, result, model))
                 case Grounded() | Partial() | Refusal() | IntegrityFlagged():
                     pass
                 case _:
@@ -1347,9 +1397,8 @@ class Helper:
                 stop=self._while_wanted(request),
             )
             if isinstance(asked.result, Failed):
-                printed = io.StringIO()
-                cli._print_failure(asked, asked.result, model, printed, said=_said, notice=str)
-                return self._failed_asking(request, model, printed.getvalue().strip())
+                words = _not_answered(asked, asked.result, model)
+                return self._failed_asking(request, model, words)
             searched.refuse_unfinished(asked.result)
             saved = example_exchange(
                 asked,
@@ -1413,10 +1462,7 @@ class Helper:
             generator=model,
         )
         if isinstance(judged, Failed):
-            failure = model.failure
-            return self._failed_asking(
-                request, model, judged.error.message if failure is None else _said(failure)
-            )
+            return self._failed_asking(request, model, _why(judged, model))
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -1455,10 +1501,7 @@ class Helper:
             )
             result = step.result
             if isinstance(result, Failed):
-                failure = model.failure
-                return self._failed_asking(
-                    request, model, result.error.message if failure is None else _said(failure)
-                )
+                return self._failed_asking(request, model, _why(result, model))
             searched.refuse_unfinished(result)
             shown: Message = {
                 "class": target.name,
@@ -2017,6 +2060,19 @@ def _said(failure: Exception) -> str:
     if isinstance(failure, ClaudeNotSignedInError):
         return WINDOW_NOT_SIGNED_IN
     return str(failure)
+
+
+def _why(failed: Failed, model: cli._Watched) -> str:
+    if model.failure is not None:
+        return _said(model.failure)
+    if failed.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
+        return UNCLEAR_FOLLOW_UP
+    return failed.error.message
+
+
+def _not_answered(asked: AskResult | ExampleAsked, failed: Failed, model: cli._Watched) -> str:
+    understood = asked.understood_as and f"Understood as: {asked.understood_as}"
+    return "\n\n".join(part for part in (_why(failed, model), understood, asked.notice) if part)
 
 
 def _cannot_open(name: str) -> str:

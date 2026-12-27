@@ -44,6 +44,10 @@ Two study aids built from one class's files.
   that name. Requests from older versions that omit the ID still use the filename.
   Where this sits uses the cited passage to choose between duplicates and skips a citation
   when the map cannot tell which file the passage belongs to.
+- **An answer is graded only on a question about the passage the card shows.** A new question can get the number of a deleted
+  one, so the window sends the card's passage with the answer. If the question with that number is on
+  another passage, the check is refused as for a question that is gone. That is looked at before Claude is
+  asked and again as the grade is saved.
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
