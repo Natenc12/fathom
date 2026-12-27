@@ -9151,8 +9151,8 @@ test("picking a topic on the Map draws again only the files whose marked topic c
 
 	const first = mapped({ ...hydrologyMap, files });
 	const picked = run(first, { kind: "topic", id: "1-1" }).workspace;
-	assert.deepEqual(marked(first), ["Watershed basics, pages 1\u20134"]);
-	assert.deepEqual(marked(picked), ["Base flow, slides 7\u201312, linked to another file"]);
+	assert.deepEqual(marked(first), ["Watershed basics, pages 1\u20134, asked about"]);
+	assert.deepEqual(marked(picked), ["Base flow, slides 7\u201312, asked about, linked to another file"]);
 	const [before, after] = [drawn(first), drawn(picked)];
 	assert.deepEqual(before.map((file, at) => file === after[at]), [false, false, true]);
 
