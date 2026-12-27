@@ -330,9 +330,9 @@ test("Esc in a Review question closes the page it opened first, and ends the rev
 
 test("Home (brief): shows the due count and one Review button that opens the class with the most due", () => {
 	const home = view(withOverview);
-	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview 2");
+	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview");
 	const open = only(withClass(home, "due-today").flatMap((each) => nodes(each, (node) => node.tag === "button")));
-	assert.equal(open.attrs["aria-label"], "Review 2 due questions in Hydrology");
+	assert.equal(open.attrs["aria-label"], "Review the questions due in Hydrology");
 	const opened = run(withOverview, clicked(open));
 	assert.equal(opened.workspace.tab, "review");
 	assert.equal(opened.workspace.chosen, given.hydrology);
@@ -350,7 +350,7 @@ test("Home asks what is due each time it opens, so its count is right after answ
 	const home = run(afterFirstAnswer().workspace, { kind: "home" });
 	assert.ok(home.requests.some((each) => each.call === "reviewOverview"));
 	const counted = run(home.workspace, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 1 }] } } }).workspace;
-	assert.equal(texts(only(withClass(view(counted), "due-today"))), "1 question due todayReview 1");
+	assert.equal(texts(only(withClass(view(counted), "due-today"))), "1 question due todayReview");
 });
 
 test("Home's Review button after a finished review opens the start screen, not the old result; a review still going on stays", () => {
@@ -369,11 +369,14 @@ test("Home's Review button after a finished review opens the start screen, not t
 test("Review's start line gives the session's real length, new questions included, while the ring, Home and the class cards still count what is due", () => {
 	const filledUp = overview({ ...hydrology, total: 6, totalMinutes: 5 });
 	const start = view(run(onReview.workspace, filledUp).workspace);
-	assert.equal(texts(only(withClass(start, "rv-text"))), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(texts(only(withClass(start, "rv-text"))), "Today’s review2 due and 4 new questions · about 5 minutesStart review");
 	assert.equal(texts(only(withClass(start, "rv-ring"))), "2due");
+	const many = view(run(onReview.workspace, overview({ ...hydrology, due: 40, total: 6, totalMinutes: 5 })).workspace);
+	assert.equal(texts(only(withClass(many, "rv-text"))), "Today’s review6 of the 40 questions due · about 5 minutesStart review");
+	assert.equal(texts(only(withClass(many, "rv-ring"))), "40due");
 
 	const home = view(run(withOverview, { kind: "home" }, filledUp).workspace);
-	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview 2");
+	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview");
 	assert.match(withClass(home, "card-body").map(texts).join("\n"), / · 2 due/);
 	assert.doesNotMatch(texts(home), /6 questions|6 due/);
 });
@@ -383,21 +386,21 @@ test("while the window knows Claude is signed out, Review's start line gives onl
 		texts(only(withClass(view(run(onReview.workspace, overview(info), { kind: "status", view: { shown: "ready", claude } }).workspace), "rv-text")));
 	const filledUp = { ...hydrology, total: 6, totalMinutes: 5 };
 	assert.equal(lineOf(filledUp, { state: "signed-out" }), "Today’s review2 questions · about 2 minutesStart review");
-	assert.equal(lineOf({ ...filledUp, due: 8, minutes: 5 }, { state: "signed-out" }), "Today’s review6 questions · about 5 minutesStart review");
-	assert.equal(lineOf(filledUp, { state: "unknown" }), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(lineOf({ ...filledUp, due: 8, minutes: 5 }, { state: "signed-out" }), "Today’s review6 of the 8 questions due · about 5 minutesStart review");
+	assert.equal(lineOf(filledUp, { state: "unknown" }), "Today’s review2 due and 4 new questions · about 5 minutesStart review");
 
 	const signedOut = run(onReview.workspace, overview(filledUp), { kind: "status", view: { shown: "ready", claude: { state: "signed-out" } } }).workspace;
 	const signedIn = run(signedOut, { kind: "status", view: { shown: "ready", claude: { state: "ready", email: null, plan: null } } }).workspace;
-	assert.equal(texts(only(withClass(view(signedIn), "rv-text"))), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(texts(only(withClass(view(signedIn), "rv-text"))), "Today’s review2 due and 4 new questions · about 5 minutesStart review");
 });
 
 test("Home counts only the classes it lists: a deleted class leaves the total at once, and Undo brings it back", () => {
 	const both = run(loaded, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [hydrology, { ...hydrology, name: "Cell Biology", due: 1 }] } } }).workspace;
-	assert.equal(texts(only(withClass(view(both), "due-today"))), "3 questions due todayReview 3");
+	assert.equal(texts(only(withClass(view(both), "due-today"))), "3 questions due todayReview");
 	const removed = run(both, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
-	assert.equal(texts(only(withClass(view(removed), "due-today"))), "1 question due todayReview 1");
-	assert.equal(reviewButton(removed).attrs["aria-label"], "Review 1 due question in Cell Biology");
-	assert.equal(texts(only(withClass(view(run(removed, { kind: "undo" }).workspace), "due-today"))), "3 questions due todayReview 3");
+	assert.equal(texts(only(withClass(view(removed), "due-today"))), "1 question due todayReview");
+	assert.equal(reviewButton(removed).attrs["aria-label"], "Review the questions due in Cell Biology");
+	assert.equal(texts(only(withClass(view(run(removed, { kind: "undo" }).workspace), "due-today"))), "3 questions due todayReview");
 });
 
 test("a file deleted and added again can have its sources added to Review again", () => {
