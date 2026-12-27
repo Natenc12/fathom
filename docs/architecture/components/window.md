@@ -190,10 +190,10 @@ it needs and draws what comes back.
   the notice says so. Undoing the move or the delete of a chat brings them back.
   Words not sent yet show in every chat of the class; the picks do not go with them. The words of a
   question that waits for another chat are the exception: the box shows that question's files with them,
-  without a ×, until it has gone. A quit keeps the words with the files the box names, and both come back
-  on the new chat the class opens on. A question or practice problem Fathom was closed on besides them is
-  then on a card in its own chat, with its own files and none of those. Words without files come back in
-  that chat, below its card.
+  without a ×, until it has gone. A quit keeps the words with the files the box names, and both come back,
+  on the new chat the class opens on if nothing else was left. A question or practice problem Fathom was closed on besides them is
+  then on a card in its own chat, with its own files and none of those. Words without files, or
+  with the same files as that question, come back in that chat, below its card.
   Picks without words are not kept, but a guide keeps the files it is on.
   A question asked from Search, or asked or guided from the Map, searches all files and leaves the picks
   alone. Search's row says "about all files" when the open chat has some. If such a question is stopped
@@ -506,7 +506,7 @@ it needs and draws what comes back.
   box, with the question in it, comes with the first file. If several
   were left, the one being asked comes first, and the others are on cards. A Guide me question whose first step had not come starts again from it. If other words were left in
   that class's box, the question or practice problem is on a card with Ask again, as one that failed. Its
-  chat opens with the card in sight and the words in the box. If the words have picked files of their own,
+  chat opens with the card in sight and the words in the box. If the words have other picked files than the question,
   the class opens on a new chat with both instead, and the card waits in its own chat. A notice then names
   the class and has Open, which leads to the card. It follows the chat or class when that is moved or
   renamed, stays beside a notice with Undo, and goes once the chat is opened. If the person has already opened a class when the question comes
