@@ -713,7 +713,7 @@ def with_right_to_left(snapshot: FileSnapshot, units: Iterable[ParsedUnit]) -> I
                     page.close()
                 if (
                     reading is None
-                    or 2 * _length(reading.text) < _length(printed)
+                    or 4 * _length(reading.text) < 3 * _length(printed)
                     or not has_the_same_words(printed, reading.text)
                     or reads_the_same(printed, reading.text)
                     or changes_a_formula(printed, reading.text)

@@ -222,7 +222,8 @@ class Reader(_Apart):
     ) -> list[ParsedUnit]:
         units, _ = self._ask(snapshot, None, False, read, stop)
         if Path(snapshot.name).suffix.lower() == ".pdf":
-            units = self._with_right_to_left(snapshot, units, stop)
+            if not any(unit.unreadable for unit in units):
+                units = self._with_right_to_left(snapshot, units, stop)
             return self._with_raised_numbers(snapshot, units, stop)
         return units
 
@@ -281,7 +282,7 @@ class Reader(_Apart):
                 finally:
                     if not finished:
                         self.stop()
-        return [turned.get(each.page_or_slide, each) if each.text else each for each in units]
+        return [turned.get(each.page_or_slide, each) for each in units]
 
     def _with_raised_numbers(
         self, snapshot: FileSnapshot, units: list[ParsedUnit], stop: Callable[[], None] | None
