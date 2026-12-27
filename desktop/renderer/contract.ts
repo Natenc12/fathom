@@ -29,7 +29,7 @@ export interface Cancelled {
 
 export type ClassesView = { shown: "classes"; classes: ShownClass[] } | Trouble;
 
-export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView } | Trouble;
+export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView; newLibrary?: boolean } | Trouble;
 
 export type ImportStep =
 	| { step: "started"; file: string }
@@ -51,6 +51,12 @@ export interface LeftImport {
 	className: string;
 	files: string[];
 	waiting?: { className: string; files: string[] }[];
+	refused?: RefusedFiles[];
+}
+
+export interface RefusedFiles {
+	className: string;
+	files: { file: string; message: string }[];
 }
 
 export interface WaitingFiles {
@@ -390,7 +396,19 @@ export type Command =
 
 export type Drafts = Readonly<Record<string, string>>;
 
-export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] }>>;
+export interface KeptGuide {
+	shown: GuideTurn[];
+	step: GuideHint;
+	files?: string[];
+	fromAnswer: boolean;
+	followUp: boolean;
+	how: "choose" | "write";
+	typed: string;
+	box: string;
+	triedUnchecked?: true;
+}
+
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] } | { words: string; guide: KeptGuide }>>;
 
 export interface KeptQuestion {
 	className: string;
@@ -401,6 +419,11 @@ export interface KeptQuestion {
 	stopped?: true;
 	chatGone?: true;
 	edited?: true;
+	newChat?: number;
+}
+
+export interface KeptQuestions extends KeptQuestion {
+	others?: KeptQuestion[];
 }
 
 export interface TutorBridge {
@@ -433,12 +456,14 @@ export interface TutorBridge {
 	askedQuestions: () => Promise<QuestionsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
-	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keepQuestion: (question: KeptQuestions | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
-	keptQuestion: () => Promise<KeptQuestion | null>;
+	noteRefused: (refused: RefusedFiles[]) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;
+	heldWords: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,

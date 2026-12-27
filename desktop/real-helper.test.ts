@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { after, before, mock, test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { scratchFolder } from "../checks/scratch.ts";
 import { Helper, LibraryCalls, type Outcome } from "./main-helper.ts";
-import type { AskStage, ImportStep } from "./preload-bridge.ts";
+import { pageCalls } from "./main-page.ts";
+import type { AskStage, ImportStep, TutorBridge } from "./preload-bridge.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const python = path.join(repositoryRoot, ".venv", "bin", "python");
@@ -180,6 +183,61 @@ test("real helper: classes are made and course files imported page by page, then
 	assert.deepEqual(classes.find((each) => each.name === "History")?.files.map((each) => [each.length, each.unit]), [["1 slide", "slide"]]);
 });
 
+function busyWindow(library: LibraryCalls): TutorBridge {
+	const listeners: [string, (event: unknown, ...values: unknown[]) => void][] = [];
+	const sent: [string, unknown[]][] = [];
+	const sender = { isDestroyed: () => false, send: (channel: string, ...values: unknown[]) => void sent.push([channel, values]) };
+	const catchUp = (): void => {
+		for (const [channel, values] of sent.splice(0)) {
+			for (const [, listener] of listeners.filter(([on]) => on === channel)) {
+				listener({}, ...values);
+			}
+		}
+	};
+	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
+	const appearance = { look: () => ({ choice: "system", shown: "light" }) as const, set: () => ({ choice: "system", shown: "light" }) as const, frame: () => ({ sidebar: 264, panel: 360 }), setFrame: () => undefined };
+	const signIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
+	const page = pageCalls(library, () => Promise.resolve([]), appearance, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, signIn, questions, nothing);
+	let exposed: TutorBridge | undefined;
+	const electron = {
+		contextBridge: {
+			exposeInMainWorld: (_name: string, bridge: TutorBridge) => {
+				exposed = bridge;
+			},
+		},
+		ipcRenderer: {
+			invoke: (channel: string, ...values: unknown[]) => present(page[channel])({ senderFrame: { url: "tutor://app/" }, sender }, ...values).finally(() => setImmediate(catchUp)),
+			on: (channel: string, listener: (event: unknown, ...values: unknown[]) => void) => {
+				listeners.push([channel, listener]);
+			},
+		},
+		webUtils: { getPathForFile: () => "" },
+	};
+	runInNewContext(stripTypeScriptTypes(readFileSync(path.join(import.meta.dirname, "preload.ts"), "utf8")), { require: () => electron });
+	return present(exposed);
+}
+
+test("real helper: a window busy drawing hears how every file ended before it hears that the import ended", async () => {
+	as(await calls.addClass("Damaged"), "made");
+	const damaged = ["damaged.pdf", "damaged-too.pdf"].map(course);
+	for (const file of damaged) {
+		writeFileSync(file, "not a PDF");
+	}
+	const window = busyWindow(calls);
+	const heard: string[] = [];
+	window.onImportProgress((step) => {
+		if (step.step === "finished") {
+			heard.push(`${path.basename(step.file)} ${step.imported ? "added" : "refused"} in ${String(step.batch)}`);
+		}
+	});
+	const ended = as(await window.importFiles("Damaged", [course("notes.pdf"), ...damaged], 5).finally(() => heard.push("ended")), "done");
+	assert.deepEqual(await calls.deleteClass("Damaged"), { shown: "done" });
+	assert.deepEqual(ended.files.map((each) => each.imported), [true, false, false]);
+	assert.deepEqual(heard, ["notes.pdf added in 5", "damaged.pdf refused in 5", "damaged-too.pdf refused in 5", "ended"]);
+	await assert.rejects(window.importFiles("Damaged", "notes.pdf" as unknown as string[], 6));
+});
+
 test("real helper: an import stops when asked to, and says which files were left out", async () => {
 	as(await calls.addClass("Spare"), "made");
 	const chosen = ["notes.pdf", "rivers.pdf", "slides.pptx"].map(course);
@@ -192,8 +250,13 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
 });
 
+function manyChanges(className: string): Promise<unknown>[] {
+	const names = [...Array.from({ length: 100 }, (_, index) => `${className} ${String(index)}`), className];
+	return [calls.addClass(`${className} 0`), ...names.slice(1).map((name, index) => calls.renameClass(names[index] ?? "", name))];
+}
+
 test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
-	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
+	const waitsBehind = manyChanges("Stopped");
 	const asking = calls.ask("Stopped", "What is base flow?", null);
 	await calls.stopAsk();
 	as(await asking, "cancelled");
@@ -251,7 +314,7 @@ test("real helper: a worked example keeps its cited parts, a practice problem ci
 	assert.equal(wrong.verdict, "not yet");
 	assert.notEqual(wrong.feedback, "");
 
-	const waitsBehind = [calls.addClass("Tries"), calls.renameClass("Tries", "Trying"), calls.renameClass("Trying", "Tried")];
+	const waitsBehind = manyChanges("Tried");
 	const checking = calls.checkAnswer("Hydrology", example.conversation, 2, "7");
 	await calls.stopCheckAnswer("Hydrology", example.conversation, 2);
 	as(await checking, "cancelled");
@@ -315,7 +378,7 @@ test("real helper: the Map names each page's passage, a page with no words has n
 test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, stops a check when asked to, and grades an answer against the page", async () => {
 	const passageId = await passageOnPageOne();
 	const documentId = await fileId("Hydrology");
-	const beforeAdding = [calls.addClass("Adds"), calls.renameClass("Adds", "Adding"), calls.renameClass("Adding", "Added")];
+	const beforeAdding = manyChanges("Added");
 	const adding = calls.addReview("Hydrology", passageId);
 	await calls.stopAddReview("Hydrology", passageId);
 	as(await adding, "cancelled");
@@ -333,7 +396,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	const more = as(await calls.moreReview("Hydrology", { ...scope, firstPage: 3 }), "more");
 	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
 
-	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
+	const waitsBehind = manyChanges("Checked");
 	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
 	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
