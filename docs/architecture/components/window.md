@@ -775,7 +775,9 @@ it needs and draws what comes back.
   A screen reader hears how many pages came, once,
   a second after the last key and never over words said in the last four seconds, and a page's name ends with its line. Choosing one opens the
   Files tab of its class on that page; closing it puts the cursor on the file. Without any row, Search
-  says that it looks through the files, and says that nothing matches only once that is done.
+  says that it looks through the files, and says that nothing matches only once that is done. While files are being
+  added, a found page of a file that just came in makes Search ask for the class list again, and it is shown once the
+  list has the file. When the files cannot be searched, Search says so under the names it found.
   How pages are chosen is on the [search](search.md) page. (`pageItems` in `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
