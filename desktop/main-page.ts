@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { isDrafts, isGuideTurns, isKeptQuestion, type Keeping } from "./kept-question.ts";
-import type { KeepingImports } from "./kept-import.ts";
+import { isRefusedFiles, type KeepingImports } from "./kept-import.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
@@ -203,6 +203,13 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				return refused("Noting the files that wait needs a class name and a list of paths for each.");
 			}
 			imports.waiting(waiting);
+			return Promise.resolve();
+		},
+		[channels.noteRefused]: (_event, files) => {
+			if (!isRefusedFiles(files)) {
+				return refused("Noting the files that were not added needs a class name and, for each file, its name and the reason.");
+			}
+			imports.refused(files);
 			return Promise.resolve();
 		},
 		[channels.stopImport]: () => {
