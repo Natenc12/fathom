@@ -1,9 +1,9 @@
 import fs, { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { writePrivate } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClassesView, ImportStep, ImportView, LeftImport, RefusedFiles, ShownFile, WaitingFiles } from "./preload-bridge.ts";
+import { writePrivate } from "./private-file.ts";
 
 export interface KeptImport {
 	step: (step: ImportStep) => void;

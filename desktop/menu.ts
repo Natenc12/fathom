@@ -1,4 +1,5 @@
 import type { MenuItemConstructorOptions } from "electron";
+import { removeQuestion, sentQuestion } from "./privacy.ts";
 import type { Command } from "./renderer/contract.ts";
 
 export interface MenuSetup {
@@ -7,9 +8,11 @@ export interface MenuSetup {
 	send: (command: Command) => void;
 	undoElsewhere: () => void;
 	showLibrary: () => void;
+	tellWhatIsSent: () => void;
+	tellHowToRemove: () => void;
 }
 
-export function menuTemplate({ name, isPackaged, send, undoElsewhere, showLibrary }: MenuSetup): MenuItemConstructorOptions[] {
+export function menuTemplate({ name, isPackaged, send, undoElsewhere, showLibrary, tellWhatIsSent, tellHowToRemove }: MenuSetup): MenuItemConstructorOptions[] {
 	const go = (command: Command) => (): void => {
 		send(command);
 	};
@@ -93,7 +96,10 @@ export function menuTemplate({ name, isPackaged, send, undoElsewhere, showLibrar
 		{ role: "windowMenu" },
 		{
 			role: "help",
-			submenu: [{ label: `${name} help`, enabled: false }],
+			submenu: [
+				{ label: sentQuestion, click: tellWhatIsSent },
+				{ label: removeQuestion, click: tellHowToRemove },
+			],
 		},
 	];
 }
