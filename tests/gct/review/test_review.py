@@ -283,6 +283,7 @@ def test_a_result_for_a_question_of_another_class_is_refused_and_changes_nothing
         library.record_review(
             geology,
             only.id,
+            only.passage_id,
             after=None,
             outcome="remembered",
             given="85",

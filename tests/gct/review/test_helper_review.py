@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
+import sqlite3
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -503,6 +505,85 @@ def test_checking_a_question_that_is_not_in_the_class_is_refused(start_helper):
 
     assert refused["ok"] is False
     assert "not in this class" in str(refused["error"])
+
+
+GONE = "That review question is not in this class; it may have been deleted."
+
+
+def another_question_with_its_number(path: Path, card: dict[str, object]) -> int:
+    with Library(path) as library:
+        [found] = [each for each in library.list_classes() if each.name == "Hydrology"]
+        library.delete_document(found.id, str(card["document_id"]))
+        [passage, *_] = library.passages_to_ask_about(found.id, 1)
+        other, _ = library.add_review_question(
+            found.id,
+            passage.id,
+            question="What is the course about?",
+            reference="Rivers.",
+            written_by="s",
+            source="answer",
+            today=START.date(),
+        )
+        return other.id
+
+
+def attempts(path: Path) -> int:
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        return int(connection.execute("SELECT count(*) FROM review_attempts").fetchone()[0])
+
+
+def test_a_check_names_the_passage_its_question_is_about(start_helper, hydrology_path):
+    request = start_helper()
+    card = result(request("review-more", **HYDROLOGY))["question"]
+    here = {**HYDROLOGY, "question": card["id"], "answer": "a guess"}  # type: ignore[index]
+    own = card["passage_id"]  # type: ignore[index]
+    assert another_question_with_its_number(hydrology_path, card) == card["id"]  # type: ignore[arg-type, index]
+
+    unasked = Overloaded()
+
+    refused = start_helper(lambda: unasked)("review-check", **here, passage=own)
+
+    assert (refused["ok"], refused["error"], unasked.asked) == (False, GONE, 0)
+    assert attempts(hydrology_path) == 0
+    result(request("review-check", **here))
+    assert attempts(hydrology_path) == 1
+
+
+def test_a_check_with_its_own_passage_is_graded(start_helper, hydrology_path):
+    request = start_helper()
+    card = result(request("review-more", **HYDROLOGY))["question"]
+    number, own = card["id"], card["passage_id"]  # type: ignore[index]
+
+    graded = result(request("review-check", **HYDROLOGY, question=number, passage=own, answer=None))
+
+    assert (graded["question"], graded["passage_id"]) == (number, own)
+    assert attempts(hydrology_path) == 1
+
+
+@pytest.mark.parametrize("names_the_passage", [True, False])
+def test_a_grade_is_not_saved_on_another_question_that_got_the_number_meanwhile(
+    start_helper, hydrology_path, names_the_passage
+):
+    card = result(start_helper()("review-more", **HYDROLOGY))["question"]
+    given = {"passage": card["passage_id"]} if names_the_passage else {}  # type: ignore[index]
+
+    class Meanwhile:
+        model_id = "meanwhile"
+
+        def generate(self, messages: list[Message]) -> str:
+            assert another_question_with_its_number(hydrology_path, card) == card["id"]  # type: ignore[arg-type, index]
+            return StandInGeneration().generate(messages)
+
+    refused = start_helper(Meanwhile)(
+        "review-check",
+        **HYDROLOGY,
+        question=card["id"],  # type: ignore[index]
+        answer="a guess",
+        **given,
+    )
+
+    assert (refused["ok"], refused["error"]) == (False, GONE)
+    assert attempts(hydrology_path) == 0
 
 
 def test_the_next_review_names_a_weekday_only_within_the_week():

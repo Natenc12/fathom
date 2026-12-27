@@ -462,6 +462,11 @@ def _could_not_open(path: Path) -> str:
 def _cause(exc: sqlite3.Error) -> str:
     if _is_damaged(exc):
         return "the library file is damaged; restore it from a backup"
+    if getattr(exc, "sqlite_errorcode", 0) == sqlite3.SQLITE_READONLY_DBMOVED:
+        return (
+            "the library file was moved or replaced while Fathom had it open; put it back, or quit "
+            "Fathom and open it again"
+        )
     text = str(exc).lower()
     if "locked" in text or "busy" in text:
         return "another window is using the library; close it and try again"
@@ -1972,13 +1977,15 @@ class Library:
             )
         return found[0] if found else None
 
-    def review_question(self, class_id: str, question_id: int) -> ReviewQuestion:
+    def review_question(
+        self, class_id: str, question_id: int, passage_id: str | None = None
+    ) -> ReviewQuestion:
         with self._reading("The review question could not be read"):
             found = self._review_where(
                 "review_questions.class_id = ? AND review_questions.id = ?",
                 (class_id, question_id),
             )
-        if not found:
+        if not found or passage_id not in (None, found[0].passage_id):
             raise UnknownReviewQuestionError(
                 "That review question is not in this class; it may have been deleted."
             )
@@ -2076,6 +2083,7 @@ class Library:
         self,
         class_id: str,
         question_id: int,
+        passage_id: str,
         *,
         after: ReviewAttempt | None,
         outcome: str,
@@ -2088,8 +2096,9 @@ class Library:
             if self.last_review_attempt(question_id) != after:
                 return False
             cursor = self._connection.execute(
-                "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
-                (streak, due_on.isoformat(), question_id, class_id),
+                "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ? "
+                "AND passage_id IN (SELECT id FROM passages WHERE stable_id = ?)",
+                (streak, due_on.isoformat(), question_id, class_id, passage_id),
             )
             if cursor.rowcount == 0:
                 raise UnknownReviewQuestionError(

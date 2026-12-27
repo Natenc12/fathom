@@ -458,15 +458,16 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
 
 	const waitsBehind = manyChanges("Checked");
-	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
+	const checking = calls.checkReview("Hydrology", card.id, "groundwater", passageId);
 	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
 	await Promise.all(waitsBehind);
 	assert.deepEqual(await calls.deleteClass("Checked"), { shown: "done" });
 
-	const graded = as(await calls.checkReview("Hydrology", card.id, "groundwater"), "result");
+	assert.deepEqual(await calls.checkReview("Hydrology", card.id, "groundwater", more.card.passageId), { shown: "problem", message: "That review question is not in this class; it may have been deleted." });
+	const graded = as(await calls.checkReview("Hydrology", card.id, "groundwater", passageId), "result");
 	assert.deepEqual([graded.question, graded.outcome, graded.quote, graded.passageId], [card.id, "remembered", baseFlow, passageId]);
-	assert.equal(as(await calls.checkReview("Hydrology", more.card.id, null), "result").outcome, "missed");
+	assert.equal(as(await calls.checkReview("Hydrology", more.card.id, null, more.card.passageId), "result").outcome, "missed");
 	const later = as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology")?.next;
 	assert.equal(later?.count, 1, JSON.stringify(later));
 	assert.notEqual(later.label, "");
@@ -475,7 +476,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	as(await calls.addReview("History", present(spoken.citations[0]).passageId), "added");
 	const [fromNotes] = as(await calls.startReview("History", null), "started").cards;
 	assert.equal(fromNotes?.part, "notes");
-	assert.equal(as(await calls.checkReview("History", fromNotes.id, "silver"), "result").part, "notes");
+	assert.equal(as(await calls.checkReview("History", fromNotes.id, "silver", fromNotes.passageId), "result").part, "notes");
 });
 
 test("real helper: chats, files and classes are renamed, moved and deleted, and the list shows what is left", async () => {

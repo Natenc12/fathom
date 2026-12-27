@@ -73,8 +73,8 @@ question or the files Fathom was closed on.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
   change, and a window on a display that is no longer there is brought back on screen. The look, the
   sidebars' widths and whether the class list is hidden are in the same file, each kept when another is
-  written. A width outside its limits is refused, and one that is missing or wrong in the file is read as
-  the first width.
+  written. The file is private and replaced in one rename, like `question.json` below. A width outside its
+  limits is refused, and one that is missing or wrong in the file is read as the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder. Each library has its own entry: the latest question,
@@ -130,8 +130,9 @@ question or the files Fathom was closed on.
   library that is only missing, on a disk that is not connected, or cannot be opened keeps everything.
   (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
 - **A write that was cut off leaves nothing behind.** At the start the bridge removes the half-written files
-  of its kept files from its folder once they are a minute old. A younger one may still be on its way to being
-  saved by another copy of Fathom. (`desktop/left-over.ts`)
+  of its kept files and `window.json` from its folder once they are a minute old. A younger one may still be on
+  its way to being saved by another copy of Fathom, so the bridge looks once more a little over a minute after
+  the start. (`desktop/left-over.ts`)
 - **A class just made has nothing from before it.** Its name was free, so the bridge and the window drop
   anything still kept under that name, on disk too. (`desktop/main-page.ts`, `desktop/kept-import.ts`)
 - **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
@@ -198,7 +199,8 @@ question or the files Fathom was closed on.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
 - `desktop/library-before.ts`: tells whether there was a usual library before.
-- `desktop/left-over.ts`: removes half-written files at the start.
+- `desktop/left-over.ts`: removes half-written files at the start and once more a minute later.
+- `desktop/private-file.ts`: writes a private file whole or not at all.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
