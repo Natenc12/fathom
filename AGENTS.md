@@ -16,8 +16,8 @@ That page belongs to the owner, and every change must fit its principles.
 - The repository is public: anyone can read what is pushed, its history included. Do not change
   its visibility, and do not copy its code, course files or recorded replies anywhere else. Before
   a push, make sure the branch holds nothing from "Files that never go in git" below.
-- CI runs on standard GitHub-hosted runners, Linux for `check` and macOS for `desktop`, not on
-  the owner's Mac. Keep the Actions setting that makes a pull request from any outside
+- CI runs on standard GitHub-hosted runners, Linux for `check` and Linux and macOS for the work
+  behind `desktop`, not on the owner's Mac. Keep the Actions setting that makes a pull request from any outside
   contributor wait for the owner's approval before its workflows run (Settings → Actions →
   General, "Require approval for all external contributors").
 - Commit messages and pull request text carry no AI attribution: no `Co-Authored-By` line for a
@@ -33,8 +33,9 @@ request, or a line in the vision.
 - The eval questions, their expected answers and Claude's recorded replies
   (`eval/synthetic/replies/claude.json`). Changing them changes what the grounder is measured
   against. Only the owner re-records Claude's replies, on the owner's own login
-  (`scripts/record_replies.py`; `--suite examples` records `eval/examples/replies/claude.json`,
-  the worked-example eval's replies).
+  (`scripts/record_replies.py`; `--guide` records `eval/synthetic/replies/claude_guide.json`,
+  Guide me's replies, and `--suite examples` records `eval/examples/replies/claude.json`, the
+  worked-example eval's replies).
 - Anything on the vision's Out list, and any edit to `docs/vision.md` itself.
 
 ## Running the tutor safely
@@ -62,7 +63,9 @@ request, or a line in the vision.
   bare `uv run pytest` runs a test that calls Claude on the owner's login. With `GCT_PROVIDERS`
   unset or `claude`, any command that generates an answer (`tutor ask`, the recorder) calls Claude
   on the owner's login even with no `claude` on `PATH`, because the Claude Agent SDK bundles its
-  own copy. Test those cases through the provider selection function, the command overview or
+  own copy. From a git worktree, those commands refuse an unset `GCT_PROVIDERS` and call Claude only
+  when it is set to `claude`; a test marked `live` calls Claude whatever it is set to. Test the
+  unset and `claude` cases through the provider selection function, the command overview or
   `--help`, never through `ask`.
 - Do not open the desktop window (`npm run desktop`, or an app that `npm run build-app` built)
   from an automated run: it opens on the owner's screen. Test desktop code without a window.
@@ -77,9 +80,12 @@ stay on the owner's Mac.
 
 ## Checks before a pull request
 
-CI (`.github/workflows/ci.yml`) runs two jobs: `check`, the Python checks, on Linux, and
-`desktop`, the TypeScript checks and the Python tests that only run on a Mac, on macOS. Run both
-sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
+CI (`.github/workflows/ci.yml`) reports two checks: `check`, the Python checks, on Linux, and
+`desktop`, the TypeScript checks and the Python tests that only run on a Mac. `desktop` passes when
+all the jobs behind it did: tsc, eslint and `checks/window-redraw.test.ts` on Linux, the rest on
+Macs (`checks/parts.ts`), with the checks in `window-redraw` of what a Mac does its own way
+(`checks/window-browser/share.ts`). A run on `main` has all of `window-redraw` on Macs too.
+Run both sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
 their job names.
 Read the checks it requires from GitHub (Settings → Rules → Rulesets) rather than from any copy
 in this repository, and rename or remove a job only together with that rule: a required name no
@@ -93,10 +99,10 @@ uv run ruff format --check .
 uv run mypy
 uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py
-uv run pytest -m "not live"
+uv run pytest -m "not live" -n auto
 
 npm ci
-npm run check                       # tsc, eslint and the node tests in checks/
+npm run check                       # tsc, eslint and the node tests in checks/ and desktop/
 ```
 
 - Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
@@ -104,7 +110,7 @@ npm run check                       # tsc, eslint and the node tests in checks/
 - The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` drive
   the desktop window in Google Chrome, hidden, with a throwaway profile: `/Applications/Google
   Chrome.app` on a Mac, `/usr/bin/google-chrome` on Linux. Without Chrome they skip
-  locally; CI's desktop job sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
+  locally; CI sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
 - The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
   recorded replies, so they cost nothing. The worked-example suite replays the committed Claude
   recording in `eval/examples/replies/claude.json`, the same way the practice exam does.

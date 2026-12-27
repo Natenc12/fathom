@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
+import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -111,9 +113,10 @@ def test_a_library_with_no_questions_shows_nothing_due_and_each_file_as_an_empty
     found = overview(start_helper(), "Hydrology")
 
     assert (found["due"], found["daily"], found["minutes"], found["next"]) == (0, 6, 0, None)
-    assert found["topics"] == [
-        {"file": "HYD210 Syllabus.pdf", "questions": 0, "strength": 0},
-        {"file": "Lecture 07 Groundwater.pdf", "questions": 0, "strength": 0},
+    empty = {"questions": 0, "strength": 0, "due": 0, "week": [0] * 7, "next": None}
+    assert [{key: topic[key] for key in ("file", *empty)} for topic in found["topics"]] == [  # type: ignore[attr-defined]
+        {"file": "HYD210 Syllabus.pdf", **empty},
+        {"file": "Lecture 07 Groundwater.pdf", **empty},
     ]
     assert [day["label"] for day in found["week"]] == [  # type: ignore[attr-defined, union-attr]
         "Fri",
@@ -205,6 +208,25 @@ def test_pages_that_gave_no_question_are_left_out_of_the_size(
 
     assert (refused["question"], found["due"], found["total"]) == (None, 1, after)
     assert started["total"] == after
+    assert [topic["left"] for topic in found["topics"]] == [after - 1]  # type: ignore[attr-defined]
+
+
+def test_a_files_next_review_is_told_when_it_is_more_than_a_week_away(
+    start_helper, hydrology_path, clock
+):
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+    word = hidden_word(hydrology_path, card["id"])
+    for days in (3, 7, 14):
+        checked = result(request("review-check", **HYDROLOGY, question=card["id"], answer=word))
+        assert checked["days"] == days
+        found = overview(request, "Hydrology")
+        clock.now += timedelta(days=days)
+
+    [topic] = [each for each in found["topics"] if each["questions"] == 1]  # type: ignore[attr-defined]
+    due_on = clock.now.date().isoformat()
+    assert topic["next"] == {"date": due_on, "label": "in 14 days", "count": 1}
+    assert (topic["next"], topic["week"]) == (found["next"], [0] * 7)
 
 
 def test_new_and_due_questions_identify_the_document_even_after_a_rename(
@@ -234,6 +256,53 @@ def test_new_and_due_questions_identify_the_document_even_after_a_rename(
     }
 
 
+def test_a_review_of_one_file_asks_its_due_questions_then_new_ones_and_says_when_none_are_left(
+    start_helper, hydrology_path, clock
+):
+    geology_pages(hydrology_path, 9)
+    with Library(hydrology_path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        text = "Sandstone forms from grains of sand that collect along a quiet, shallow shoreline."
+        page = ParsedUnit(file="Rocks.pdf", page_or_slide=1, text=text)
+        library.save_document(geology, "Rocks.pdf", b"sandstone", 1, [page])
+    request = start_helper()
+
+    def of(pages: int) -> dict[str, object]:
+        topics = overview(request, "Geology")["topics"]
+        [found] = [each for each in topics if each["pages"] == pages]  # type: ignore[attr-defined]
+        return found
+
+    def scope(pages: int) -> dict[str, object]:
+        topic = of(pages)
+        return {
+            **GEOLOGY,
+            "document_id": topic["document_id"],
+            "file": topic["file"],
+            "first_page": 1,
+            "last_page": topic["pages"],
+        }
+
+    assert overview(request, "Geology")["minutes_for"] == [0, 1, 2, 2, 3, 4, 5]
+    [only] = result(request("review-start", **scope(1)))["questions"]  # type: ignore[misc]
+    assert only["document_id"] == of(1)["document_id"]
+    assert (of(1)["due"], of(1)["left"], of(9)["due"], of(9)["left"]) == (1, 0, 0, 6)
+    result(request("review-check", **GEOLOGY, question=only["id"], answer=None))
+    assert (of(1)["due"], of(1)["left"]) == (0, 0)
+    tomorrow = {"date": "2026-12-19", "label": "tomorrow", "count": 1}
+    assert (of(1)["week"], of(1)["next"]) == ([0, 1, 0, 0, 0, 0, 0], tomorrow)
+    assert (of(9)["week"], of(9)["next"]) == ([0] * 7, None)
+    nothing = result(request("review-start", **scope(1)))
+    assert (nothing["questions"], nothing["again"]) == ([], False)
+
+    first = result(request("review-start", **scope(9)))
+    assert (len(first["questions"]), first["total"]) == (1, 6)  # type: ignore[arg-type]
+    clock.now = START + timedelta(days=1)
+    second = result(request("review-start", **scope(9)))
+    assert (second["questions"], second["total"]) == (first["questions"], 6)
+    more = result(request("review-more", **scope(9)))["question"]
+    assert more["document_id"] == of(9)["document_id"]  # type: ignore[index]
+
+
 def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_helper, clock):
     request = start_helper()
 
@@ -259,7 +328,10 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert missed["passage_id"] == first["passage_id"]
     assert first["part"] is None and missed["part"] is None
     found = overview(request, "Hydrology")
-    assert (found["due"], found["next"]) == (4, {"label": "tomorrow", "count": 2})
+    assert (found["due"], found["next"]) == (
+        4,
+        {"date": "2026-12-19", "label": "tomorrow", "count": 2},
+    )
 
     clock.now = START + timedelta(days=1)
     assert overview(request, "Hydrology")["due"] == 6
@@ -377,7 +449,10 @@ def test_a_moved_chat_cannot_add_a_page_of_its_old_class_to_the_new_ones_review(
 
     refused = start_helper(SignedOut)("review-add", **{"class": "Geology"}, passage=passage)
 
-    assert (refused["ok"], refused["error"]) == (False, "That page belongs to another class.")
+    assert (refused["ok"], refused["error"]) == (
+        False,
+        "This page is in another class, so it cannot be added to this class's Review.",
+    )
     with Library(hydrology_path) as library:
         [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
         assert library.passage(geology, passage).id == passage
@@ -395,11 +470,116 @@ def test_a_moved_chat_cannot_add_a_page_of_its_old_class_to_the_new_ones_review(
     assert [each["questions"] for each in overview(request, "Hydrology")["topics"]] == [0, 0]  # type: ignore[attr-defined, index]
 
 
+def test_a_grade_that_was_saved_is_shown_even_if_the_library_cannot_be_read_right_after(
+    start_helper, monkeypatch
+):
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+    read, saved = Library.review_question, Library.record_review
+    grades: list[object] = []
+
+    def record(library, *args, **fields):
+        kept = saved(library, *args, **fields)
+        grades.append(fields["outcome"])
+        return kept
+
+    def question(library, *args):
+        if grades:
+            raise LibraryError("The question could not be read.")
+        return read(library, *args)
+
+    monkeypatch.setattr(Library, "record_review", record)
+    monkeypatch.setattr(Library, "review_question", question)
+
+    checked = result(request("review-check", **HYDROLOGY, question=card["id"], answer="x"))
+
+    assert (len(grades), checked["file"]) == (1, card["file"])
+
+
 def test_checking_a_question_that_is_not_in_the_class_is_refused(start_helper):
     refused = start_helper()("review-check", **HYDROLOGY, question=99, answer="x")
 
     assert refused["ok"] is False
     assert "not in this class" in str(refused["error"])
+
+
+GONE = "That review question is not in this class; it may have been deleted."
+
+
+def another_question_with_its_number(path: Path, card: dict[str, object]) -> int:
+    with Library(path) as library:
+        [found] = [each for each in library.list_classes() if each.name == "Hydrology"]
+        library.delete_document(found.id, str(card["document_id"]))
+        [passage, *_] = library.passages_to_ask_about(found.id, 1)
+        other, _ = library.add_review_question(
+            found.id,
+            passage.id,
+            question="What is the course about?",
+            reference="Rivers.",
+            written_by="s",
+            source="answer",
+            today=START.date(),
+        )
+        return other.id
+
+
+def attempts(path: Path) -> int:
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        return int(connection.execute("SELECT count(*) FROM review_attempts").fetchone()[0])
+
+
+def test_a_check_names_the_passage_its_question_is_about(start_helper, hydrology_path):
+    request = start_helper()
+    card = result(request("review-more", **HYDROLOGY))["question"]
+    here = {**HYDROLOGY, "question": card["id"], "answer": "a guess"}  # type: ignore[index]
+    own = card["passage_id"]  # type: ignore[index]
+    assert another_question_with_its_number(hydrology_path, card) == card["id"]  # type: ignore[arg-type, index]
+
+    unasked = Overloaded()
+
+    refused = start_helper(lambda: unasked)("review-check", **here, passage=own)
+
+    assert (refused["ok"], refused["error"], unasked.asked) == (False, GONE, 0)
+    assert attempts(hydrology_path) == 0
+    result(request("review-check", **here))
+    assert attempts(hydrology_path) == 1
+
+
+def test_a_check_with_its_own_passage_is_graded(start_helper, hydrology_path):
+    request = start_helper()
+    card = result(request("review-more", **HYDROLOGY))["question"]
+    number, own = card["id"], card["passage_id"]  # type: ignore[index]
+
+    graded = result(request("review-check", **HYDROLOGY, question=number, passage=own, answer=None))
+
+    assert (graded["question"], graded["passage_id"]) == (number, own)
+    assert attempts(hydrology_path) == 1
+
+
+@pytest.mark.parametrize("names_the_passage", [True, False])
+def test_a_grade_is_not_saved_on_another_question_that_got_the_number_meanwhile(
+    start_helper, hydrology_path, names_the_passage
+):
+    card = result(start_helper()("review-more", **HYDROLOGY))["question"]
+    given = {"passage": card["passage_id"]} if names_the_passage else {}  # type: ignore[index]
+
+    class Meanwhile:
+        model_id = "meanwhile"
+
+        def generate(self, messages: list[Message]) -> str:
+            assert another_question_with_its_number(hydrology_path, card) == card["id"]  # type: ignore[arg-type, index]
+            return StandInGeneration().generate(messages)
+
+    refused = start_helper(Meanwhile)(
+        "review-check",
+        **HYDROLOGY,
+        question=card["id"],  # type: ignore[index]
+        answer="a guess",
+        **given,
+    )
+
+    assert (refused["ok"], refused["error"]) == (False, GONE)
+    assert attempts(hydrology_path) == 0
 
 
 def test_the_next_review_names_a_weekday_only_within_the_week():
@@ -417,7 +597,7 @@ def test_the_next_review_names_a_weekday_only_within_the_week():
 def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
     start_helper, monkeypatch
 ):
-    def start(library, class_id, model, written_by, today, declined, scope=None):
+    def start(library, class_id, model, written_by, today, declined, unusable=None, scope=None):
         with pytest.raises(ClaudeNotSignedInError):
             model.generate([])
         raise LibraryError("The library is locked by another program.")
@@ -429,14 +609,34 @@ def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
     assert (failed["ok"], failed["error"]) == (False, "The library is locked by another program.")
 
 
+def test_a_class_whose_replies_were_unusable_can_be_reviewed_once_claude_answers_well(start_helper):
+    class Recovering(StandInGeneration):
+        broken = True
+
+        def generate(self, messages):
+            return "" if self.broken else super().generate(messages)
+
+    model = Recovering()
+    request = start_helper(lambda: model)
+    for _ in range(3):
+        nothing = result(request("review-start", **HYDROLOGY))
+        assert (nothing["questions"], nothing["again"]) == ([], True)
+
+    model.broken = False
+    started = result(request("review-start", **HYDROLOGY))
+
+    assert len(started["questions"]) == 1  # type: ignore[arg-type]
+    assert (started["trouble"], started["again"]) == (None, False)
+
+
 RECHARGE_AND_WELLS = {"file": "Lecture 07 Groundwater.pdf", "first_page": 2, "last_page": 3}
 SCOPE_REFUSED = (
     "This request needs 'file' as text with 'first_page' and 'last_page' as whole "
     "numbers from 1 up, the first no later than the last, or none of the three."
 )
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
-    "keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. Try again, and if it keeps happening, quit "
+    "Fathom and open it again."
 )
 
 

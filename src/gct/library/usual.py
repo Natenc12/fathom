@@ -12,7 +12,7 @@ from pathlib import Path
 
 from gct import app_folder
 from gct.library.schema import APPLICATION_ID
-from gct.library.store import Library, LibraryError, _transaction
+from gct.library.store import Library, LibraryError, _transaction, keep_private
 from gct.sandbox import library_refusal
 
 OLD = "tutor.sqlite3"
@@ -56,13 +56,13 @@ def left_beside() -> Path | None:
     return None
 
 
-def opened(*, new: bool = False) -> Library:
+def opened(*, new: bool = False, timeout: float = 5.0) -> Library:
     place = current()
     if new and library_refusal(place) is None:
         with suppress(OSError):
             place.parent.mkdir(parents=True, exist_ok=True)
     try:
-        library = Library(place, create=new)
+        library = Library(place, create=new, timeout=timeout)
     except LibraryError:
         if current() == place:
             raise
@@ -70,7 +70,7 @@ def opened(*, new: bool = False) -> Library:
         if current() == place:
             return library
         library.close()
-    return Library(current(), create=False)
+    return Library(current(), create=False, timeout=timeout)
 
 
 def settle() -> None:
@@ -85,6 +85,8 @@ def settle() -> None:
                 if not os.path.lexists(new.with_name(copy.name)):
                     with suppress(OSError):
                         copy.rename(new.with_name(copy.name))
+        if current() == new:
+            keep_private(old, only_copies=left_beside() is None)
 
 
 def clean_up(now: datetime, stop: Callable[[], bool]) -> bool:
@@ -96,7 +98,7 @@ def clean_up(now: datetime, stop: Callable[[], bool]) -> bool:
     try:
         spent = _spent(library, now) if _is_an_ordinary_file(library) else []
         if spent and _sound(library, stop):
-            for copy in spent:
+            for copy in _spent(library, now):
                 with suppress(OSError):
                     copy.unlink()
     except _FAILURES as failure:

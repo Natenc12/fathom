@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from tokenizers import Tokenizer
 
 from gct.search import model
 
@@ -137,7 +138,7 @@ def test_load_refuses_a_file_whose_fingerprint_does_not_match_and_never_loads_it
     (folder / "tokenizer.json").write_bytes(good[model.url(pins[1])])
     loaded: list[object] = []
     monkeypatch.setattr(model, "_start_session", lambda *a, **k: loaded.append(a))
-    monkeypatch.setattr(model.Tokenizer, "from_str", lambda *a, **k: loaded.append(a))
+    monkeypatch.setattr(Tokenizer, "from_str", lambda *a, **k: loaded.append(a))
 
     with pytest.raises(model.ModelCheckError, match="model.onnx"):
         model.load(tmp_path)
@@ -312,6 +313,25 @@ def test_onnxruntimes_own_warnings_while_it_starts_are_not_shown(capfd):
 
     assert model.quietly(starting) == 7
     assert capfd.readouterr().err == "[E:onnxruntime:Default] a real error\n"
+
+
+def test_needs_the_model_the_library_that_runs_it_reports_to_nobody(embedder, tmp_path):
+    """onnxruntime sends its maker reports of its own, and keeps a number for the Mac beside them,
+    unless it is told not to before it starts. It stays quiet by itself where it sees a build
+    server, so this runs with an environment as empty as the Dock's."""
+    finished = subprocess.run(
+        [sys.executable, "-c", "from gct.search import model; model.load().embed(['stream'])"],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "GCT_MODEL_DIR": str(model.default_root()),
+        },
+        capture_output=True,
+        text=True,
+    )
+
+    assert (finished.returncode, finished.stderr) == (0, "")
+    assert list(tmp_path.rglob("*")) == []
 
 
 def test_the_tutor_starts_without_loading_onnxruntime():
