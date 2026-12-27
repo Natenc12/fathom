@@ -732,7 +732,8 @@ function patch(made: PageElement, next: Node, at: Patching, form: Around): void 
 	wire(made, next, at.dispatch);
 	if (next.tag === "textarea" || next.tag === "input") {
 		const name = next.attrs["name"];
-		if (name !== undefined && name === at.cleared) {
+		const untouched = next.tag === "input" && before["value"] !== next.attrs["value"] && made.value === before["value"];
+		if ((name !== undefined && name === at.cleared) || untouched) {
 			made.value = fieldValue(next) ?? "";
 			if (next.tag === "textarea") {
 				at.grown.push(made);

@@ -1645,7 +1645,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 				return {
 					where: document.querySelector('#beside-page').textContent,
 					order: [...body.children].map((e) => e.className.split(' ')[0]),
-					texts: { label: text('part-label'), quote: text('cited-quote'), picture: text('reader-label'), note: text('picture-note') },
+					texts: { label: text('part-label'), quote: [...body.querySelectorAll('.cited-quote p')].map((line) => line.textContent).join(' '), picture: text('reader-label'), note: text('picture-note') },
 					labelAboveQuote: label === undefined ? null : label.bottom <= quote.top && label.left === quote.left,
 				};
 			})()`);
