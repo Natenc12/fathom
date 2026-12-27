@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
 from gct.ingest.right_to_left import (
+    STRETCH,
     Reading,
     changes_a_formula,
     has_the_same_words,
@@ -626,7 +627,7 @@ def _from_the_right(
 
 
 def _length(text: str) -> int:
-    return len("".join(text.split()))
+    return len("".join(text.replace(STRETCH, "").split()))
 
 
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
