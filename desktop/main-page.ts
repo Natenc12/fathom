@@ -312,6 +312,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						},
 						mode ?? undefined,
 						files,
+						imports.waitsFor(className),
 					).then((view) => {
 						if (conversation === null && view.shown === "answered") {
 							questions.chatMade(chatWords(view.className, view.conversation));
@@ -356,6 +357,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						},
 						files ?? undefined,
 						conversation,
+						imports.waitsFor(className),
 					)
 				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs and a chat number."),
 		[channels.showConversation]: (_event, className, conversation) =>

@@ -163,7 +163,8 @@ pictures of pages and slides for the window.
   window find a file by its name, so a different file with a taken name, whatever its capitals or
   the way its accents are stored, is saved with the next free number: `Lecture 5 (2).pdf`, then
   `(3)`. The window gives the new name, read from the helper's own message, beside how many files
-  were added. The same file added again is recognised by its contents and adds nothing. A class that
+  were added, or what it is called in the offer to delete the file that already had its name
+  ([window](window.md)). The same file added again is recognised by its contents and adds nothing. A class that
   already holds two files of one name keeps both names until one is renamed.
 
 ## Code files

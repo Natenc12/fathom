@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { after, before, mock, test } from "node:test";
@@ -162,7 +162,7 @@ test("real helper: classes are made and course files imported page by page, then
 		{ step: "started", file },
 		...[1, 2, 3, 4].map((number) => ({ step: "read", file, unit: "page", number, of: 4 })),
 		{ step: "ready", file, percent: 50 },
-		{ step: "finished", file, imported: true, message: "Added notes.pdf (4 pages).", length: "4 pages" },
+		{ step: "finished", file, imported: true, message: "Added notes.pdf (4 pages).", length: "4 pages", added: await fileId("Hydrology") },
 	]);
 	assert.equal(steps.filter((step) => step.step === "finished").length, 2);
 	let last: ImportStep | undefined;
@@ -183,6 +183,20 @@ test("real helper: classes are made and course files imported page by page, then
 	assert.deepEqual(classes.find((each) => each.name === "History")?.files.map((each) => [each.length, each.unit]), [["1 slide", "slide"]]);
 });
 
+test("real helper: a file whose name another file in the class has gets a number, and says which file had the name", async () => {
+	as(await calls.addClass("Rivers"), "made");
+	mkdirSync(course("new"));
+	copyFileSync(course("rivers.pdf"), course("new/notes.pdf"));
+	const ends: Extract<ImportStep, { step: "finished" }>[] = [];
+	as(await calls.importFiles("Rivers", [course("notes.pdf"), course("new/notes.pdf")], (step) => {
+		if (step.step === "finished") {
+			ends.push(step);
+		}
+	}), "done");
+	assert.deepEqual(ends.map((each) => [each.added, each.nameTakenBy]), [[await fileId("Rivers"), undefined], [await fileId("Rivers", "notes (2).pdf"), await fileId("Rivers")]]);
+	as(await calls.deleteClass("Rivers"), "done");
+});
+
 function busyWindow(library: LibraryCalls): TutorBridge {
 	const listeners: [string, (event: unknown, ...values: unknown[]) => void][] = [];
 	const sent: [string, unknown[]][] = [];
@@ -194,7 +208,7 @@ function busyWindow(library: LibraryCalls): TutorBridge {
 			}
 		}
 	};
-	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, waitsFor: () => false, left: () => Promise.resolve(null) };
 	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
 	const appearance = { look: () => ({ choice: "system", shown: "light" }) as const, set: () => ({ choice: "system", shown: "light" }) as const, frame: () => ({ sidebar: 264, panel: 360 }), setFrame: () => undefined };
 	const signIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
@@ -248,6 +262,25 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual(await calls.deleteClass("Spare"), { shown: "done" });
 	assert.equal(imported.stopped, true);
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
+});
+
+test("real helper: a file of the lot being read can be deleted before the rest are in, and it stays out", async () => {
+	as(await calls.addClass("Lot"), "made");
+	const ended: string[] = [];
+	let deleting: Promise<unknown> = Promise.resolve();
+	const importing = calls.importFiles("Lot", [course("notes.pdf"), course("rivers.pdf")], (step) => {
+		if (step.step === "finished" && ended.push(step.file) === 1) {
+			deleting = fileId("Lot").then((id) => calls.deleteFile("Lot", id)).then((view) => {
+				assert.deepEqual(view, { shown: "done" });
+			});
+		}
+	});
+	as(await importing, "done");
+	await deleting;
+	assert.equal(ended.length, 2);
+	const { classes } = as(await calls.listClasses(), "classes");
+	assert.deepEqual(present(classes.find((each) => each.name === "Lot")).files.map((each) => each.filename), ["rivers.pdf"]);
+	assert.deepEqual(await calls.deleteClass("Lot"), { shown: "done" });
 });
 
 test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {

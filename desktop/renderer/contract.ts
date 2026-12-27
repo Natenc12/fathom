@@ -20,7 +20,7 @@ export interface ShownClass {
 }
 
 export type Trouble =
-	| { shown: "problem"; message: string; signedOut?: true }
+	| { shown: "problem"; message: string; signedOut?: true; notYet?: true }
 	| { shown: "stopped"; message: string };
 
 export interface Cancelled {
@@ -35,7 +35,7 @@ export type ImportStep =
 	| { step: "started"; file: string }
 	| { step: "read"; file: string; unit: Unit; number: number; of: number }
 	| { step: "ready"; file: string; percent: number }
-	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; partlyRead?: string };
+	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; added?: string; nameTakenBy?: string; partlyRead?: string };
 
 export type ImportProgress = ImportStep & { batch: number };
 
