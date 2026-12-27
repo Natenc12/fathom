@@ -281,7 +281,7 @@ class Reader(_Apart):
                 finally:
                     if not finished:
                         self.stop()
-        return [turned.get(each.page_or_slide, each) for each in units]
+        return [turned.get(each.page_or_slide, each) if each.text else each for each in units]
 
     def _with_raised_numbers(
         self, snapshot: FileSnapshot, units: list[ParsedUnit], stop: Callable[[], None] | None

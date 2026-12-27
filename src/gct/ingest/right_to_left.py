@@ -30,6 +30,7 @@ _FAR = 3.0
 _LINES_KEPT_OPEN = 3
 _MOST_IN_A_NOTE = 12
 _ENOUGH_ALIKE = 0.8
+_ENOUGH_KNOWN = 0.5
 _RELATIONS = frozenset("+=<>≤≥≠≈×÷|√→")
 _AROUND_A_FORMULA = ".,:;()-\"'!?"
 _NAMES = re.compile(r"\d+|[^\W\d_]+")
@@ -172,6 +173,13 @@ def reads_the_same(told: str, text: str) -> bool:
     return bool(pairs) and sum(pair in follows for pair in pairs) >= _ENOUGH_ALIKE * len(pairs)
 
 
+def has_the_same_words(told: str, text: str) -> bool:
+    letters = "".join(filter(_is_from_the_right, _bare(told)))
+    words = _words(text)
+    known = sum(word in letters or word[::-1] in letters for word in words)
+    return known >= _ENOUGH_KNOWN * len(words)
+
+
 def changes_a_formula(told: str, text: str) -> bool:
     digits = "".join(filter(str.isdecimal, unicodedata.normalize("NFKC", told)))
     numbers = _LONG_NUMBER.findall(text)
@@ -201,16 +209,19 @@ def _squeezed(text: str) -> str:
 
 
 def _words(text: str) -> list[str]:
-    plain = "".join(
+    return [
+        word
+        for word in _WORD.findall(_bare(text))
+        if len(word) > 1 and any(map(_is_from_the_right, word))
+    ]
+
+
+def _bare(text: str) -> str:
+    return "".join(
         letter
         for letter in unicodedata.normalize("NFKC", text)
         if not unicodedata.combining(letter) and letter != _STRETCH
     )
-    return [
-        word
-        for word in _WORD.findall(plain)
-        if len(word) > 1 and any(map(_is_from_the_right, word))
-    ]
 
 
 def in_reading_order(text_page: pdfium.PdfTextPage, told: str) -> Reading | None:

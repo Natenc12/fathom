@@ -30,7 +30,7 @@ from gct.library import schema
 from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
-from gct.text_forms import as_read, comparable
+from gct.text_forms import as_read, comparable, storable
 
 
 class LibraryError(Exception):
@@ -275,6 +275,13 @@ class ReviewQuestion:
     streak: int
     part: Part | None = None
     document_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ReviewAttempt:
+    id: int
+    outcome: str
+    given: str
 
 
 @dataclass(frozen=True)
@@ -1646,9 +1653,9 @@ class Library:
                 {
                     "conversation": conversation_id,
                     "asked_at": exchange.asked_at.astimezone(UTC).isoformat(timespec="seconds"),
-                    "question": exchange.question,
+                    "question": storable(exchange.question),
                     "state": exchange.state.value,
-                    "answer": exchange.answer,
+                    "answer": None if exchange.answer is None else storable(exchange.answer),
                     "nothing_matched": int(exchange.nothing_matched),
                     "gaps": json.dumps(list(exchange.gaps)),
                     "unchecked_because": json.dumps(list(exchange.unchecked_because)),
@@ -1674,7 +1681,7 @@ class Library:
             if exchange.understood_as is not None:
                 self._connection.execute(
                     "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
-                    (message_id, exchange.understood_as),
+                    (message_id, storable(exchange.understood_as)),
                 )
             if exchange.picked:
                 self._connection.executemany(
@@ -1914,8 +1921,8 @@ class Library:
                 (
                     class_id,
                     passage,
-                    question,
-                    reference,
+                    storable(question),
+                    storable(reference),
                     written_by,
                     source,
                     today.isoformat(),
@@ -2027,18 +2034,30 @@ class Library:
             ).fetchone()
         return int(left)
 
+    def last_review_attempt(self, question_id: int) -> ReviewAttempt | None:
+        with self._reading("The review question could not be read"):
+            row = self._connection.execute(
+                "SELECT id, outcome, given FROM review_attempts WHERE question_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (question_id,),
+            ).fetchone()
+        return None if row is None else ReviewAttempt(*row)
+
     def record_review(
         self,
         class_id: str,
         question_id: int,
         *,
+        after: ReviewAttempt | None,
         outcome: str,
         given: str,
         answered_at: datetime,
         streak: int,
         due_on: date,
-    ) -> None:
+    ) -> bool:
         with self._transaction("The result was not saved"):
+            if self.last_review_attempt(question_id) != after:
+                return False
             cursor = self._connection.execute(
                 "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
                 (streak, due_on.isoformat(), question_id, class_id),
@@ -2054,9 +2073,10 @@ class Library:
                     question_id,
                     answered_at.astimezone(UTC).isoformat(timespec="seconds"),
                     outcome,
-                    given,
+                    storable(given),
                 ),
             )
+        return True
 
     def review_overviews(self, today: date) -> list[ReviewOverview]:
         with self._reading("The review could not be read"):
