@@ -15,9 +15,11 @@ export const windowPartsOnAMac: readonly string[] = shared("windows", 3);
 
 export const programs = "programs";
 
-export const redrawPartsOnAMac: readonly string[] = [...windowPartsOnAMac, programs];
+export const rest = "rest";
 
-export const partsOnAMac: readonly string[] = [...redrawPartsOnAMac, "rest"];
+export const redrawPartsOnAMac: readonly string[] = [...windowPartsOnAMac, rest];
+
+export const partsOnAMac: readonly string[] = [...redrawPartsOnAMac, programs];
 
 export const whatOnlyAMacShows = "mac ";
 
@@ -69,7 +71,7 @@ export function partCalled(name: string, root: string): Part {
 		return { files: windowChecks, shareOf };
 	}
 	if (name === programs) {
-		return { files: [...startsPrograms, redraw], shareOf };
+		return { files: startsPrograms, shareOf };
 	}
-	return { files: testsWithoutAWindow(root).filter((file) => !startsPrograms.includes(file)), shareOf };
+	return { files: [...testsWithoutAWindow(root).filter((file) => !startsPrograms.includes(file)), redraw], shareOf };
 }
