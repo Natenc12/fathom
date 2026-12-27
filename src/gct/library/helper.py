@@ -1727,6 +1727,8 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             documents = library.list_documents(target.id)
+            unfinished = adding.unfinished()
+            documents = [each for each in documents if each.id not in unfinished]
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)

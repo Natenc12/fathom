@@ -1523,6 +1523,56 @@ test("while files are added under a refusal its words and buttons stay as they a
 	assert.doesNotMatch(texts(view(one)), /Ask again/);
 });
 
+test("what is said about an answer stays under that answer: when it comes while another chat is open, in the chat it was asked in, and after the next question", () => {
+	const words = "Some files were still being added to Hydrology, so this may not use all of them.";
+	const answer = (question: string, conversation: number, notice: string | null): Message => ({ kind: "asked", view: { shown: "answered", className: given.hydrology, conversation, notice, reply: { ...given.grounded, question, citations: [] } } });
+	const underReplies = (now: Workspace): boolean[] => withClass(view(now), "reply").map((each) => withClass(each, "note").some((note) => texts(note) === words));
+	const here = run(ask(pick(loaded, given.hydrology).workspace, "What is base flow?").workspace, answer("What is base flow?", 1, words)).workspace;
+	assert.deepEqual(underReplies(here), [true]);
+	const second = run(ask(here, "And in summer?").workspace, answer("And in summer?", 1, null)).workspace;
+	assert.deepEqual(underReplies(second), [true, false]);
+
+	const elsewhere = run(ask(pick(loaded, given.hydrology).workspace, "What is base flow?").workspace, { kind: "fresh" }, answer("What is base flow?", 1, words)).workspace;
+	assert.deepEqual(notes(elsewhere), []);
+	const reply = { ...given.grounded, question: "What is base flow?", citations: [] };
+	const opening = run(elsewhere, { kind: "chat", className: given.hydrology, conversation: 1 });
+	const back = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [reply] } }).workspace;
+	assert.deepEqual(underReplies(back), [true]);
+});
+
+test("a question answered in part while a file was being added offers Ask again once that file is in, and is not headed as if all files were searched", () => {
+	const partial = { ...given.grounded, state: "PARTIAL" as const, askedAt: "2030-01-01T00:00:00+00:00", gaps: ["How deep it goes (some files were still being added)"], citations: [] };
+	const during = run(ask(pick(loaded, given.hydrology).workspace, partial.question).workspace, { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: partial } }).workspace;
+	const opened = (now: Workspace): string => texts(view(run(now, { kind: "gaps", reply: 0 }).workspace));
+	assert.match(opened(during), /Not covered by your files/);
+	assert.doesNotMatch(opened(during), /Ask again/);
+	const held = given.library.shown === "classes" ? given.library.classes : [];
+	const listed = run(during, { kind: "classes", ticket: during.classTicket, view: { shown: "classes", classes: held.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, { id: "floods", filename: "floods.pdf", length: "1 page", unit: "page" as const, pageCount: 1, firstPage: "", addedAt: "2029-12-31T23:59:00+00:00" }] } : each)) } }).workspace;
+	assert.match(opened(listed), /Not covered by the files it searched.*Ask again/);
+});
+
+test("the Map on screen is read again after every file that goes in while more are to come", () => {
+	const onMap = run(addingToHydrology(pick(loaded, given.hydrology).workspace), { kind: "tab", tab: "map" }).workspace;
+	const batch = onMap.importing?.batch ?? 0;
+	const path = onMap.importing?.paths[0] ?? "";
+	const maps = (now: Workspace): number => (run(now, finishedStep(batch, path)).requests ?? []).filter((each) => each.call === "courseMap").length;
+	assert.deepEqual([maps(onMap), maps({ ...onMap, tab: "ask" })], [1, 0]);
+});
+
+test("a question not found while files were being added says after a quit that it was not found in the files that were in, not that it went unanswered", () => {
+	const words = "Not found in the files that are already in Hydrology. Some files are still being added, so ask again once they are in.";
+	const notYet: Message = { kind: "asked", view: { shown: "problem", message: words, notYet: true } };
+	const kept = questionsToKeep(run(askingInConversation1(), { kind: "home" }, notYet).workspace);
+	assert.equal(kept?.notYet, true);
+	assert.equal(questionsToKeep(run(askingInConversation1(), { kind: "home" }, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace)?.notYet, undefined);
+	const back = run(loaded, { kind: "kept", question: kept }).workspace;
+	assert.equal(back.leftByQuit?.message, "This was not found in the files that were in Hydrology when you asked. It is back in the message box, ready to send again.");
+	assert.equal(unanswered(back)?.notYet, true);
+	const card = run(pick(loaded, given.cellBiology).workspace, { kind: "kept", question: kept }).workspace;
+	assert.deepEqual(card.failedAsks.map((each) => each.message), ["This was not found in the files that were in Hydrology when you asked. Press Ask again to send it."]);
+	assert.equal(questionsToKeep(card)?.notYet, true);
+});
+
 test("files dropped while others are read wait their turn, each for the class it was dropped on, show as waiting there, and one already on its way is not added twice", () => {
 	const first = dropping(loaded, given.hydrology, "/a/one.pdf", "/a/two.pdf");
 	const second = dropping(first.workspace, "Medieval Trade", "/a/towns.pdf", "/a/notes.txt");
@@ -4020,7 +4070,7 @@ test("search (goal): typing a question and pressing Enter on the Ask row asks it
 	assert.deepEqual(rows(typed), ["Ask Hydrology: \u201chow does recharge reach the aquifer\u201d"]);
 	const asked = run(typed, { kind: "choose" });
 	assert.deepEqual(asked.requests, [{ call: "ask", className: "Hydrology", question: "how does recharge reach the aquifer", conversation: null }]);
-	assert.deepEqual(asked.workspace.asking, { className: "Hydrology", question: "how does recharge reach the aquifer", late: false, stage: { stage: "searching" } });
+	assert.deepEqual(asked.workspace.asking, { className: "Hydrology", question: "how does recharge reach the aquifer", late: false, stage: { stage: "searching" }, searched: ["d-1c0a", "d-9f42"] });
 	assert.equal(asked.workspace.palette, undefined);
 
 	assert.deepEqual(rows(run(asked.workspace, { kind: "search", open: true }, { kind: "typed", query: "another question" }).workspace), []);
@@ -10951,7 +11001,8 @@ test("Guide me kept: what is said about a step is on its own guide, not under th
 	assert.deepEqual(notes(arrived), []);
 	assert.deepEqual(notes(run(arrived, clicked(guidedRow(arrived))).workspace), [words]);
 
-	const own: Workspace = { ...newChatFrom(started().workspace), note: { className: given.hydrology, text: "About this chat." } };
+	const other = newChatFrom(started().workspace);
+	const own: Workspace = { ...other, talks: { ...other.talks, [given.hydrology]: { conversation: 2, replies: [{ reply: given.grounded, unsaved: null, savedIndex: 0, notice: "About this chat." }], opening: undefined, failed: undefined } } };
 	assert.deepEqual(notes(run(own, { kind: "guided", view: baseFlowStep }).workspace), ["About this chat."]);
 });
 

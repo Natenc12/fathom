@@ -901,6 +901,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 					? h("p", { class: "not-checked" }, "Not checked")
 					: reply.state !== "GROUNDED" && reply.state !== "MADE_UP" && partly === undefined && h("p", { class: "heading" }, reply.heading),
 			...found,
+			said.notice !== undefined && h("p", { class: "note" }, said.notice),
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),
 	));
@@ -1313,7 +1314,6 @@ function conversation(now: Workspace, className: string): Node {
 				),
 					opening !== undefined && status("working", "Opening this chat…"),
 				notOpened !== undefined && notOpened !== now.trouble && h("p", { class: "trouble failed", role: "alert" }, notOpened),
-				now.note?.className === className && h("p", { class: "note" }, now.note.text),
 			),
 		),
 		keyedIf("to-answer", lastAnswer !== undefined && press(lastAnswer, { kind: "to-answer" }, { class: "to-answer", "aria-label": `${lastAnswer}, go to it` }, lastAnswer, icon("arrow", 14))),

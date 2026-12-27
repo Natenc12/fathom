@@ -229,7 +229,10 @@ it needs and draws what comes back.
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
 - **Each file can be used as soon as it is in.** After every file that goes in while more are to come, the
   window asks for the class list again, one reading at a time and once more if files went in meanwhile, so
-  the file opens, can be picked and is searched from then on. A refusal or a guide that files are being added under changes its
+  the file opens, can be picked and is searched from then on. The Map is read again with it while it is on screen. An answer
+  keeps which files its class listed when it was asked, so a part it did not cover offers Ask again as soon as another file is in.
+  What the helper says about an answer, such as that files were still being added, stands under that answer, also when it came
+  while another chat was open, until Fathom is closed. A refusal or a guide that files are being added under changes its
   words and buttons only once they are all in, so Stop adding keeps its place. In a library of 40 classes and 600 files a reading takes
   about 25 ms. (`desktop/renderer/workspace.ts`)
 - **Files being added hold up only the class itself.** While they go in, renaming or deleting the class says to
