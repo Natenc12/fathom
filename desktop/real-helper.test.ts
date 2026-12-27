@@ -144,6 +144,7 @@ test("real helper: before there is a library, the class list is empty for someon
 	const told: string[] = [];
 	await calls.showLibrary((file) => shown.push(file), (message) => told.push(message));
 	assert.deepEqual([shown.length, told.length], [0, 1]);
+	assert.equal(await calls.libraryFile(60_000), undefined, "there is no file before the first class");
 });
 
 test("real helper: classes are made and course files imported page by page, then listed with their lengths and the shape each class keeps", async () => {
@@ -477,6 +478,7 @@ test("real helper: chats, files and classes are renamed, moved and deleted, and 
 	const shown: string[] = [];
 	await calls.showLibrary((file) => shown.push(file), assert.fail);
 	assert.deepEqual(shown, [course("library.sqlite3")]);
+	assert.equal(await calls.libraryFile(60_000), course("library.sqlite3"));
 });
 
 test("real helper: every call the window's side can make was made above, each one worked, and the helper never stopped", () => {
