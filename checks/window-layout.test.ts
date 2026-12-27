@@ -113,6 +113,13 @@ test("a Map read again with files that come in above keeps the row the cursor is
 			await page.tick();
 			await page.tick();
 		};
+		const between = async (above: string): Promise<void> => {
+			await page.evaluate(`void (tutor.courseMap = ((drawn) => async (className) => {
+				const map = await drawn(className);
+				const [first, ...others] = map.files;
+				return { ...map, files: [first, { ...first, documentId: "d-${above}", filename: "${above}.pdf", topics: first.topics.map((topic) => ({ ...topic, id: "${above}-" + topic.id })) }, ...others] };
+			})(tutor.courseMap))`);
+		};
 		for (const [from, scrolled] of [[4, 0], [2, 700], [0, 1500]] as const) {
 			await page.evaluate(`${q(".map-screen .scroll")}.scrollTop = ${String(scrolled)}`);
 			await page.evaluate(`(() => { const top = ${q(".map-screen .scroll")}.getBoundingClientRect().top; [...document.querySelectorAll('.topic-row')].filter((row) => row.getBoundingClientRect().top > top + 100)[1].focus({ preventScroll: true }); })()`);
@@ -120,6 +127,12 @@ test("a Map read again with files that come in above keeps the row the cursor is
 			await grown(from);
 			assert.deepEqual(await page.evaluate(place), before, `with the list scrolled by ${String(scrolled)}`);
 		}
+		await page.evaluate(`${q(".map-screen .scroll")}.scrollTop = 0`);
+		await page.evaluate("document.querySelectorAll('.outline-file')[1].querySelector('.topic-row').focus({ preventScroll: true })");
+		const below = await page.evaluate(place);
+		await between("Chapter 1");
+		await grown(0);
+		assert.deepEqual(await page.evaluate(place), below, "with a file that comes in between the top row and the one the cursor is on");
 	}),
 );
 
