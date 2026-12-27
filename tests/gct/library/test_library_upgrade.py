@@ -1,9 +1,9 @@
 """Opening an older library brings it up to the current version, or leaves it exactly as it was
 (#290).
 
-There is no real format change yet, so these tests make up later versions: they add a `notes`
-table at version 3 and a column to it at version 4, with the upgrade steps that get there, and
-open a library the real code made at today's version.
+These tests make up the two versions after today's: they add a `notes` table in the first and a
+column to it in the second, with the upgrade steps that get there, and open a library the real
+code made at today's version.
 """
 
 from __future__ import annotations
@@ -197,6 +197,28 @@ def test_the_copy_beside_the_library_is_the_file_from_before_the_upgrade(old_lib
     assert copy.stat().st_mode & 0o777 == 0o600
     assert old_library.read_bytes() != before
     assert _siblings(old_library) == sorted([old_library.name, copy.name])
+
+
+def test_the_copy_is_wholly_on_the_disk_before_it_gets_its_name(
+    old_library: Path, future, monkeypatch
+):
+    size = old_library.stat().st_size
+    copy = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    flushed: list[tuple[int, int, bool]] = []
+    fsync = os.fsync
+
+    def noted(file: int) -> None:
+        fsync(file)
+        found = os.fstat(file)
+        flushed.append((found.st_ino, found.st_size, copy.exists()))
+
+    monkeypatch.setattr(os, "fsync", noted)
+    monkeypatch.setattr(shutil, "COPY_BUFSIZE", 4096)  # so the end waits in the write buffer
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    with Library(old_library):
+        pass
+
+    assert (copy.stat().st_ino, size, False) in flushed
 
 
 def test_a_library_two_versions_behind_runs_both_steps_in_order(old_library: Path, future):
@@ -484,7 +506,7 @@ def test_a_version_with_no_upgrade_step_is_still_refused_and_left_untouched(
 
     error = _fails_unchanged(old_library, OutdatedLibraryError)
 
-    assert "create a new library and import your course files again" in str(error)
+    assert "make a class and add your course files again" in str(error)
 
 
 def test_a_newer_library_is_still_refused_when_upgrades_exist(old_library: Path, future):
@@ -507,7 +529,7 @@ def test_the_tutor_command_says_the_library_was_upgraded_and_where_the_copy_is(
     assert code == 0
     assert err.getvalue() == ""
     assert out.getvalue().splitlines()[1] == (
-        "Your library was upgraded to work with this version of the tutor. A copy from before "
+        "Your library was upgraded to work with this version of Fathom. A copy from before "
         f"the upgrade is at {copy}; you can delete it."
     )
     assert "Hydrology" in out.getvalue()
@@ -541,7 +563,7 @@ def test_the_tutor_command_says_the_app_deletes_the_usual_librarys_copy_by_itsel
 
     copy = usual.with_name(f"tutor.before-upgrade-to-v{TODAY + 1}.sqlite3")
     assert out.getvalue().splitlines()[1:3] == [
-        "Your library was upgraded to work with this version of the tutor. A copy from before "
+        "Your library was upgraded to work with this version of Fathom. A copy from before "
         f"the upgrade is at {copy}; you can delete it.",
         "If you leave the copy, the Fathom app deletes it once it is two weeks old.",
     ]

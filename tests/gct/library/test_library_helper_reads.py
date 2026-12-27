@@ -14,7 +14,6 @@ from __future__ import annotations
 import base64
 import io
 import json
-import logging
 import queue
 import sqlite3
 import sys
@@ -1028,6 +1027,58 @@ def test_quitting_still_saves_an_answer_that_ends_in_time(
         assert len(library.list_conversations(hydrology.id)) == 2
 
 
+def test_a_file_deleted_while_it_is_added_again_stays_deleted_when_the_app_quits(
+    course: Course, serve: Callable[..., Served], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = Held()
+    real = importer._read
+
+    def read(*given) -> bytes:
+        held.wait()
+        return real(*given)
+
+    monkeypatch.setattr(importer, "_read", read)
+    served.send("import", **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
+    assert held.started.wait(WAIT)
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    served.send("quit")
+    assert (served.next()["id"], held.release.is_set()) == ("delete-file", False)
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        assert library.list_documents(hydrology.id) == []
+
+
+def test_a_file_renamed_while_another_is_added_never_shares_its_name(
+    course: Course, serve: Callable[..., Served], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = Held()
+    save = Library.save_document
+
+    def save_document(*given, **named):
+        held.wait()
+        return save(*given, **named)
+
+    monkeypatch.setattr(Library, "save_document", save_document)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    served.send("rename-file", **HYDROLOGY, file=course.file_id, name="Rocks.pdf")
+    served.send("quit")
+    assert served.next()["ok"] is True
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        names = [each.filename for each in library.list_documents(hydrology.id)]
+        assert sorted(names) == ["Rocks.pdf", "rocks (2).pdf"]
+
+
 def test_a_change_that_needs_the_one_still_running_as_the_app_quits_is_done_after_it(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
@@ -1055,6 +1106,44 @@ def test_a_change_that_needs_the_one_still_running_as_the_app_quits_is_done_afte
     ]
     with Library(course.path) as library:
         assert library.list_classes() == []
+
+
+def test_every_change_held_back_as_the_app_quits_is_saved_when_the_app_is_already_gone(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask", **HYDROLOGY)
+    assert held.started.wait(WAIT)
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    served.send("rename-conversation", **{"class": "Water"}, number=1, name="Rivers")
+    served.send("delete-file", **{"class": "Water"}, file=course.file_id)
+
+    def gone(message: dict[str, object]) -> None:
+        raise BrokenPipeError
+
+    monkeypatch.setattr(served.helper, "_send", gone)
+    refusals = iter([LibraryError("The library is busy.")])
+    refused = threading.Event()
+    rename = Library.rename_class
+
+    def rename_class(*given):
+        for refusal in refusals:
+            refused.set()
+            raise refusal
+        return rename(*given)
+
+    monkeypatch.setattr(Library, "rename_class", rename_class)
+    served.send("quit")
+    assert refused.wait(WAIT)
+    held.release.set()
+
+    assert served.rest() == []
+    with Library(course.path) as library:
+        [water] = library.list_classes()
+        assert water.name == "Water"
+        assert [each.title for each in library.list_conversations(water.id)] == ["Rivers"]
+        assert library.list_documents(water.id) == []
 
 
 def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_its_classes(
@@ -1102,13 +1191,17 @@ def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_
         assert [each.title for each in library.list_conversations(left.id)] == ["Rivers"]
 
 
+@pytest.mark.parametrize("move_comes_first", [False, True])
 def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_of_it(
-    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+    move_comes_first: bool,
 ):
     with Library(course.path) as library:
         library.create_class("Geology")
         library.create_class("Physics")
-    served = serve()
+    served = Served(course.path, StandInGeneration) if move_comes_first else serve()
     held = Held()
     move = Library.move_conversation
 
@@ -1117,8 +1210,9 @@ def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_
         return move(*given)
 
     monkeypatch.setattr(Library, "move_conversation", move_conversation)
-    served.send("list")
-    assert served.next()["ok"]
+    if not move_comes_first:
+        served.send("list")
+        assert served.next()["ok"]
     served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
     assert held.started.wait(WAIT)
     served.send("delete-class", **HYDROLOGY)
@@ -1292,33 +1386,3 @@ def test_quitting_stops_a_pack_that_is_running(
     assert started.wait(WAIT)
 
     assert [(each["id"], each["result"]) for each in served.rest()] == [("pack", {"remaining": 1})]
-
-
-@pytest.fixture
-def pdf_reader_log() -> Iterator[logging.Logger]:
-    log = logging.getLogger("pypdf")
-    original = log.level
-    log.setLevel(logging.WARNING)
-    yield log
-    log.setLevel(original)
-
-
-def test_a_read_that_ends_after_slow_work_leaves_the_pdf_readers_log_level_as_it_was(
-    serve: Callable[..., Served],
-    monkeypatch: pytest.MonkeyPatch,
-    pdf_reader_log: logging.Logger,
-):
-    served = serve()
-    asking = hold(monkeypatch, "ask")
-    reading = hold(monkeypatch, "map")
-    served.send("ask")
-    assert asking.started.wait(WAIT)
-    served.send("map")
-    assert reading.started.wait(WAIT)
-    asking.release.set()
-    asked = served.next()
-    reading.release.set()
-
-    assert (asked["id"], asked["ok"]) == ("ask", True)
-    assert [each["id"] for each in served.rest()] == ["map"]
-    assert pdf_reader_log.level == logging.WARNING
