@@ -41,7 +41,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, chatGone, edited, newChat } = value;
+	const { className, conversation, question, mode, files, stopped, notYet, chatGone, edited, newChat } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -50,6 +50,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		Array.isArray(files) &&
 		files.every((file) => typeof file === "string") &&
 		(stopped === undefined || stopped === true) &&
+		(notYet === undefined || notYet === true) &&
 		(chatGone === undefined || chatGone === true) &&
 		(edited === undefined || edited === true) &&
 		(newChat === undefined || isNumber(newChat))

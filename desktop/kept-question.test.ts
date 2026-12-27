@@ -544,6 +544,15 @@ test("when its chat is gone the question comes back for a new chat and says so, 
 	assert.equal(existsSync(questionFile(folder)), false);
 });
 
+test("a question not found while files were being added comes back as that one", async (t) => {
+	const stopped = { shown: "stopped", message: "The tutor stopped working." } as const;
+	const folder = appFolder(t);
+	keeping(folder).keep({ ...inChat4, notYet: true });
+	assert.deepEqual(await keeping(folder).unanswered(chats({ listed: stopped, shown: stopped })), { ...inChat4, notYet: true });
+	writeFileSync(questionFile(folder), readFileSync(questionFile(folder), "utf8").replace('"notYet":true', '"notYet":1'));
+	assert.equal(await keeping(folder).unanswered(chats({ listed: stopped, shown: stopped })), null);
+});
+
 test("when the library cannot be read at the start, the question comes back unchanged", async (t) => {
 	const stopped = { shown: "stopped", message: "The tutor stopped working." } as const;
 	const folder = appFolder(t);
