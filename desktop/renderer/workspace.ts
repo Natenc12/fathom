@@ -477,7 +477,7 @@ export interface Palette {
 	questions?: AskedQuestion[];
 	late?: AskedQuestion[];
 	sought?: string | undefined;
-	pages?: { query: string; found: FoundPage[] } | undefined;
+	pages?: { query: string; found: FoundPage[]; failed?: "problem" | "stopped"; unlisted?: boolean } | undefined;
 	nothing?: boolean;
 	look?: number;
 	told?: number | undefined;
@@ -2853,7 +2853,7 @@ function pageItems(now: Workspace): Pick[] {
 
 export function lookingInFiles(now: Workspace): boolean {
 	const { sought, pages } = now.palette ?? {};
-	return sought !== undefined && pages?.query !== sought;
+	return sought !== undefined && (pages?.query !== sought || (pages.unlisted === true && now.homeProgress === "refreshing"));
 }
 
 export function foundNothing(now: Workspace): boolean {
@@ -5040,8 +5040,13 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (palette?.sought !== query || look !== (palette.look ?? 0)) {
 				return { workspace: now };
 			}
-			const pages = { query, found: view.shown === "pages" ? view.pages : [] };
-			return { workspace: { ...now, trouble: view.shown === "stopped" ? view.message : now.trouble, palette: { ...palette, pages, picked: returnOpens(now) ?? palette.picked } } };
+			const listed = new Set(everyFile(now));
+			const found = view.shown === "pages" ? view.pages : [];
+			const unlisted = found.filter(({ fileId }) => !listed.has(fileId));
+			const pages = { query, found, ...(view.shown === "pages" ? {} : { failed: view.shown }), unlisted: found.length > 0 && unlisted.length === found.length };
+			const shown = { ...now, trouble: view.shown === "stopped" ? view.message : now.trouble, palette: { ...palette, pages, picked: returnOpens(now) ?? palette.picked } };
+			const filesComeIn = importsOf(now).some(({ result, listing: awaited }) => result === undefined || awaited === true);
+			return unlisted.length > 0 && filesComeIn ? classList(shown, "progress") : { workspace: shown };
 		}
 		case "openReady": {
 			const ready = now.ready.find((each) => each.id === message.id);
