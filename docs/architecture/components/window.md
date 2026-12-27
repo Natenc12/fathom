@@ -151,7 +151,9 @@ it needs and draws what comes back.
   guide is out of sight and the words typed in it are in the message box. If it fails or is stopped, the
   guide is back in its chat at its last step, with its tries and those words, and says why. There is no
   card for the question beside it. A refusal, or an explanation that could not be checked, explains nothing: it is shown in
-  the chat, and the guide goes on under it. A quit while it is written brings the guide back too. After Fathom is quit or crashes it is put aside in its chat
+  the chat, and the guide goes on under it. When a next question waits in that chat, it goes ahead as it
+  says it will and the guide ends, also after Stop. If the explanation fails, the waiting question is not sent: the
+  guide is back and the question is in the message box again when the guide is over. A quit while it is written brings the guide back too. After Fathom is quit or crashes it is put aside in its chat
   with its row, at the last step that had come, and does not open by itself. A try sent for a step still being written
   is back in its box. A guide whose first step had not come is not kept: its question is, like any
   question Fathom was closed on. One that ended is not kept. How it is saved is on the

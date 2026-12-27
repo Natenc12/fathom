@@ -883,7 +883,7 @@ function withoutLastTime(now: Workspace): Workspace {
 	return waits && draftOf(asked, question.className) === question.question ? withDraft(asked, question.className, "") : asked;
 }
 
-function inSameChat(held: InChat, { conversation, newChat }: Talk): boolean {
+function inSameChat(held: InChat, { conversation, newChat }: Pick<Talk, "conversation" | "newChat">): boolean {
 	return held.conversation === conversation && held.newChat === newChat;
 }
 
@@ -1195,6 +1195,9 @@ function guideBack(now: Workspace): Workspace {
 	const { className } = guide;
 	const back: Workspace = { ...now, asking: { ...asking, explains: undefined } };
 	const words = draftOf(now, className);
+	if (now.next?.className === className) {
+		return back;
+	}
 	if (words === explains.held) {
 		return withGuide(withDraft(back, className, explains.before), { ...guide, typed: explains.typed, box: explains.box });
 	}
@@ -1302,9 +1305,11 @@ function saidIfAway(now: Workspace, className: string, what: "question" | "pract
 	return chatOpen && now.chosen === className && now.tab === "ask" ? { workspace: now } : toldIn(now, notAnswered(className, what));
 }
 
-function nextNotSent(now: Workspace, { className, question }: NonNullable<Workspace["next"]>, named = now.chosen): { back: Workspace; words: string } {
+function nextNotSent(now: Workspace, next: NonNullable<Workspace["next"]>, named = now.chosen): { back: Workspace; words: string } {
+	const { className, question } = next;
+	const underGuide = guidesShown(now).some((each) => each.className === className && each.ended === undefined && inSameChat(each, next));
 	const here = now.chosen === className;
-	const words = `Your next question${named === className ? "" : ` in ${apart(className)}`} was not sent.`;
+	const words = `Your next question${named === className ? "" : ` in ${apart(className)}`} was not sent.${underGuide ? " It is in the message box again when the guide is over." : ""}`;
 	return { back: { ...now, next: undefined, questionsBack: [...now.questionsBack.filter((each) => each.className !== className), { className, question, here, words }] }, words };
 }
 
@@ -1477,13 +1482,19 @@ function notExplained(now: Workspace, guide: Guided, view: Trouble | { shown: "c
 	return notAnsweredNorNext(afterFailure(told, current, view.message), view, guide.className, "question", here);
 }
 
-function explained(now: Workspace, reply: SavedReply): Workspace {
+function explained(now: Workspace, view: AskView): Workspace {
 	const guide = explainedGuide(now);
 	if (guide === undefined) {
 		return now;
 	}
-	if (reply.state !== "REFUSAL" && reply.state !== "INTEGRITY_FLAGGED") {
+	const failed = view.shown === "stopped" || (view.shown === "problem" && view.notYet !== true);
+	const nextGoesOn = !failed && now.next?.className === guide.className && inSameChat(now.next, guide);
+	const refused = "reply" in view && (view.reply.state === "REFUSAL" || view.reply.state === "INTEGRITY_FLAGGED");
+	if (nextGoesOn || ("reply" in view && !refused)) {
 		return { ...now, guides: now.guides.filter((each) => each !== guide) };
+	}
+	if (!refused) {
+		return now;
 	}
 	const back = guideBack(now);
 	return { ...back, guides: back.guides.map((each) => (each.id === guide.id ? { ...each, failed: noExplanation, unseen: true } : each)) };
@@ -2357,7 +2368,7 @@ export function filesToAnswerFrom(now: Workspace, className: string, said: Said)
 }
 
 function answered(before: Workspace, asked: AskView): Step {
-	const now = asked.shown === "answered" || asked.shown === "unsaved" ? explained(before, asked.reply) : before;
+	const now = explained(before, asked);
 	const { picked, pickedIds } = now.asking ?? {};
 	const view: AskView =
 		picked !== undefined && (asked.shown === "answered" || asked.shown === "unsaved") ? { ...asked, reply: { ...asked.reply, pickedFiles: picked } } : asked;
