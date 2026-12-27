@@ -8,7 +8,6 @@ from typing import Literal
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import (
     _EMPH,
-    _LABEL_RE,
     ERROR_KIND_PROVIDER_TERMINAL,
     ERROR_KIND_PROVIDER_TRANSIENT,
     MAX_GENERATION_ATTEMPTS,
@@ -23,6 +22,8 @@ from gct.grounder.answer import (
     _build_labeled_context,
     _empty_retrieval_refusal,
     _ignored,
+    _labels,
+    _labels_of_no_source,
     _parse_coverage,
     _resolve,
 )
@@ -35,6 +36,7 @@ MOVES: tuple[Move, ...] = ("next", "hint")
 MIN_CHOICES = 2
 MAX_CHOICES = 3
 MAX_QUESTION_CHARS = 160
+QUESTION_MARKS = ("?", "\u061f", "\uff1f")
 MAX_CHOICE_CHARS = 80
 MAX_REPLY_CHARS = 500
 
@@ -177,12 +179,6 @@ def _parse(raw: str) -> _Parsed:
     )
 
 
-def _ordinals(text: str) -> list[int]:
-    return [
-        int(m.group("ordinal")) for m in _LABEL_RE.finditer(text) if len(m.group("ordinal")) < 10
-    ]
-
-
 def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
     reasons: list[str] = []
     if parsed.coverage_markers != 1 or parsed.coverage is None:
@@ -195,17 +191,14 @@ def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
         return reasons
     if not parsed.hint:
         reasons.append("the step has no hint")
-    dangling = sorted({o for o in _ordinals(parsed.hint) if not 1 <= o <= n_sources})
-    if dangling:
-        reasons.append(
-            f"cited label(s) {', '.join(f'[S{o}]' for o in dangling)} were not in the "
-            f"{n_sources} sources provided"
-        )
-    if parsed.hint and not _ordinals(parsed.hint):
+    everywhere = _labels(" ".join([parsed.hint, parsed.question, *parsed.choices]))
+    reasons.extend(_labels_of_no_source(*everywhere, n_sources))
+    if parsed.hint and not any(_labels(parsed.hint)):
         reasons.append("the hint carries no citation label")
-    if not parsed.question or not parsed.question.endswith("?"):
+    marks = sum(parsed.question.count(mark) for mark in QUESTION_MARKS)
+    if not parsed.question.endswith(QUESTION_MARKS):
         reasons.append("the step needs one question ending in a question mark")
-    elif len(parsed.question) > MAX_QUESTION_CHARS or parsed.question.count("?") > 1:
+    elif len(parsed.question) > MAX_QUESTION_CHARS or marks > 1:
         reasons.append("the question must be one short question")
     if not MIN_CHOICES <= len(parsed.choices) <= MAX_CHOICES or any(
         not c or len(c) > MAX_CHOICE_CHARS for c in parsed.choices
@@ -253,7 +246,7 @@ def guide(
                 GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
             )
         parsed = _parse(raw)
-        report("checking", len(set(_ordinals(parsed.hint))))
+        report("checking", len(set(_labels(parsed.hint)[0])))
         reasons = _validate(parsed, len(sources))
         if not reasons:
             assert parsed.coverage is not None
@@ -261,7 +254,7 @@ def guide(
                 return Refusal(coverage=parsed.coverage)
             return GuideHint(
                 hint=parsed.hint,
-                citations=_resolve(_ordinals(parsed.hint), sources),
+                citations=_resolve(_labels(parsed.hint)[0], sources),
                 question=parsed.question,
                 choices=parsed.choices,
                 coverage=parsed.coverage,

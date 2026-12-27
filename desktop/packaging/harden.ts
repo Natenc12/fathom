@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { appFolder } from "../install.ts";
 
@@ -35,6 +35,23 @@ export function developerSwitchesOn(program: Buffer): string[] {
 	return Object.entries(developerSwitches)
 		.filter(([, position]) => boards.some((board) => board[position] !== off))
 		.map(([name]) => name);
+}
+
+export function wrongModes(file: string): { file: string; fitting: number }[] {
+	const found = lstatSync(file);
+	if (found.isSymbolicLink()) {
+		return [];
+	}
+	const mode = found.mode & 0o777;
+	const fitting = found.isDirectory() || (mode & 0o100) !== 0 ? 0o755 : 0o644;
+	const inside = found.isDirectory() ? readdirSync(file).flatMap((name) => wrongModes(path.join(file, name))) : [];
+	return mode === fitting ? inside : [...inside, { file, fitting }];
+}
+
+export function openToEveryoneButChangedByNone(app: string): void {
+	for (const { file, fitting } of wrongModes(app)) {
+		chmodSync(file, fitting);
+	}
 }
 
 export function turnOffDeveloperSwitches(file: string): void {

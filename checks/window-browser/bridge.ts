@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, Drafts, ExampleMode, Heard, ImportProgress, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, RefusedFiles, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -100,6 +100,7 @@ Object.assign(globalThis, {
 });
 
 const day = 86_400_000;
+let stopAsking = (): void => undefined;
 const stopping = (): boolean => harness.stopRequested;
 const now = Date.now();
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -131,8 +132,8 @@ function filesFor(name: string, count: number): ShownFile[] {
 	return Array.from({ length: count }, (_, i) => fileAt(name, i));
 }
 
-const classNames =
-	set === "big"
+const classNames: string[] =
+	set === "none" ? [] : set === "big"
 		? ["Hydrology", "Cell Biology", "Medieval Trade", "Organic Chemistry", "Microeconomics", "Field Methods", "Soil Physics", "Climate Models", "Statistics", "Ecology"]
 		: ["Hydrology", "Cell Biology", "Medieval Trade"];
 classNames.push(...Array.from({ length: Number(params.get("moreClasses") ?? "0") }, (_, i) => `Seminar ${String(i + 1)}`));
@@ -154,6 +155,11 @@ const chats: Record<string, ConversationSummary[]> = Object.fromEntries(
 		})),
 	]),
 );
+
+const documentOf = (className: string, filename: string): { documentId?: string } => {
+	const documentId = classes.find((each) => each.name === className)?.files.find((each) => each.filename === filename)?.id;
+	return documentId === undefined ? {} : { documentId };
+};
 
 const cite = (n: number, file: string, page: number) => ({ number: n, passageId: `p-${file}-${String(page)}`, file, unit: "page", pageOrSlide: page });
 
@@ -215,6 +221,7 @@ const pageText = (file: string, page: number): string =>
 function mapOf(className: string) {
 	const found = classes.find((each) => each.name === className);
 	const files = (found?.files ?? []).map((file, f) => ({
+		documentId: file.id,
 		filename: file.filename,
 		unit: file.unit,
 		pageCount: file.pageCount,
@@ -229,7 +236,7 @@ function mapOf(className: string) {
 		})),
 	}));
 	const links = files.flatMap((_, f) =>
-		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].map((step) => ({ from: `t-${String(f)}-${String(t)}`, to: `t-${String(f)}-${String((t + step) % 6)}`, page: t + 1 }))).flat(),
+		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].flatMap((step) => [6 * f + t, 6 * f + ((t + step) % 6), t + 1])).flat(),
 	);
 	return { shown: "map", className, files, links };
 }
@@ -300,11 +307,14 @@ const tutor = {
 					break;
 				}
 			}
-			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : "Added", length: stopped ? null : `${String(of)} pages`, batch });
+			const target = classes.find((each) => each.name === className);
+			const own = path.split("/").pop() ?? path;
+			const holder = target?.files.find((each) => each.filename === own);
+			const filename = holder !== undefined ? own.replace(/(?=\.[^.]+$)/, " (2)") : own;
+			if (!stopped) target?.files.push({ ...fileAt(className, 0), id: `d-new-${path}`, filename, addedAt: new Date().toISOString() });
+			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : holder !== undefined ? `Added ${filename}` : "Added", length: stopped ? null : `${String(of)} pages`, ...(stopped ? {} : { added: `d-new-${path}`, ...(holder === undefined ? {} : { nameTakenBy: holder.id }) }), batch });
 			done.push({ file: path, imported: !stopped, message: stopped ? "Stopped" : "Added" });
 			if (stopped) break;
-			const target = classes.find((each) => each.name === className);
-			target?.files.push({ ...fileAt(className, 0), id: `d-new-${path}`, filename: path.split("/").pop() ?? path, addedAt: new Date().toISOString() });
 		}
 		return { shown: "done", className, files: done, stopped: stopping() };
 	},
@@ -329,45 +339,90 @@ const tutor = {
 		const file = classes.find((each) => each.name === className)?.files.find((each) => each.id === fileId);
 		return later(5, { shown: "page", className, id: fileId, file: file?.filename ?? "?", unit: file?.unit ?? "page", pageOrSlide: number, pageCount: file?.pageCount ?? 12, text: pageText(file?.filename ?? "?", number) });
 	},
-	renameConversation: (_class: string, _conversation: number, name: string) => ready({ shown: "renamed", name }),
+	renameConversation: (className: string, conversation: number, name: string) => {
+		chats[className] = (chats[className] ?? []).map((each) => (each.number === conversation ? { ...each, title: name } : each));
+		return ready({ shown: "renamed", name });
+	},
 	deleteConversation: () => ready({ shown: "done" }),
 	moveConversation: (_from: string, conversation: number, to: string) => ready({ shown: "moved", className: to, conversation: 100 + conversation }),
 	listConversations: (className: string) => {
 		log("listConversations", className);
 		return later(5, { shown: "conversations", className, conversations: structuredClone(chats[className] ?? []) });
 	},
-	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode) => {
-		log("ask", className, question, conversation, mode ?? null);
+	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => {
+		log("ask", className, question, conversation, mode ?? null, ...(files === undefined ? [] : [files]));
 		for (const listener of harness.listeners.stage) listener({ stage: "searching" });
-		await later(harness.askDelay, undefined);
+		const stopped = new Promise<boolean>((done) => {
+			stopAsking = () => {
+				done(true);
+			};
+		});
+		if (await Promise.race([later(harness.askDelay, false), stopped])) {
+			return { shown: "cancelled" };
+		}
 		if (harness.askSignedOut) {
 			return { shown: "problem", message: "Fathom couldn\u2019t answer: Claude isn\u2019t signed in on this Mac, or its sign-in has expired.", signedOut: true };
 		}
-		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: true, answer: "", citations: [] };
+		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: mode === undefined, answer: "", citations: [] };
 		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.answer === undefined ? {} : { answer: harness.answer }), ...(harness.refuseQuestions ? refused : {}) } };
+	},
+	stopAsk: () => {
+		log("stopAsk");
+		stopAsking();
+		return ready(undefined);
 	},
 	keepQuestion: (question: KeptQuestion | null) => {
 		log("keepQuestion", question);
 		return ready(undefined);
 	},
-	keepDrafts: (drafts: Drafts) => {
+	keepDrafts: (drafts: KeptDrafts) => {
 		log("keepDrafts", drafts);
 		return ready(undefined);
 	},
-	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as Drafts),
+	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
 	leftImport: () => ready(null),
+	heldWords: () => ready({}),
+	noteWaiting: (waiting: WaitingFiles[]) => {
+		log("noteWaiting", waiting);
+		return ready(undefined);
+	},
+	noteRefused: (refused: RefusedFiles[]) => {
+		log("noteRefused", refused);
+		return ready(undefined);
+	},
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),
+	askedQuestions: () => {
+		log("askedQuestions");
+		const questions = Object.entries(chats).flatMap(([className, held]) =>
+			held.flatMap(({ number, firstQuestion }) => Array.from({ length: replyCount }, (_, i) => ({ className, conversation: number, reply: i + 1, question: i === 0 ? firstQuestion : reply(className, i).question }))),
+		);
+		return later(5, { shown: "questions", questions });
+	},
+	findPages: (query: string, className: string | undefined, without: string[]) => {
+		log("findPages", query, className ?? null, without);
+		const word = query.trim().toLowerCase();
+		const pages = [...classes.filter((each) => each.name === className), ...classes.filter((each) => each.name !== className)].flatMap((each) =>
+			each.files.flatMap((file) => {
+				const line = sentence(1);
+				const at = word === "" ? -1 : line.toLowerCase().indexOf(word);
+				return at < 0 || without.includes(file.id) ? [] : [{ fileId: file.id, page: 2, title: [`${file.filename.replace(/\.\w+$/, "")} notes`], snippet: [line.slice(0, at), line.slice(at, at + word.length), line.slice(at + word.length)] }];
+			}),
+		);
+		return later(5, { shown: "pages", pages: pages.slice(0, 6) });
+	},
 	showConversation: (className: string, conversation: number) => {
 		log("showConversation", className, conversation);
 		return later(5, { shown: "conversation", className, conversation, replies: Array.from({ length: replyCount }, (_, i) => reply(className, i)) });
 	},
-	openSource: (className: string, passageId: string) => {
+	openSource: (className: string, passageId: string, wordsOnly?: boolean) => {
 		log("openSource", className, passageId);
+		const pictured = withPictures && wordsOnly !== true;
+		const asWords = wordsOnly === true ? { wordsOnly } : {};
 		const cited = deckSources[passageId];
 		if (cited !== undefined) {
-			return later(5, { shown: "source", className, passageId, file: deckFile, unit: "slide", pageCount: 5, ...cited, picture: withPictures ? { src: slideSrc(cited.pageOrSlide), width: 1000, height: 750, marks: [] } : null });
+			return later(5, { shown: "source", className, passageId, file: deckFile, unit: "slide", pageCount: 5, ...cited, ...asWords, picture: pictured ? { src: slideSrc(cited.pageOrSlide), width: 1000, height: 750, marks: [] } : null });
 		}
 		const [, file = "", page = "1"] = /^p-(.*)-(\d+)$/.exec(passageId) ?? [];
 		const text = pageText(file, Number(page)).split("\n");
@@ -375,6 +430,7 @@ const tutor = {
 			shown: "source",
 			className,
 			passageId,
+			...documentOf(className, file),
 			file,
 			unit: "page",
 			pageOrSlide: Number(page),
@@ -382,7 +438,8 @@ const tutor = {
 			before: text.slice(0, 60).join("\n") + "\n",
 			marked: text[60] ?? "",
 			after: "\n" + text.slice(61).join("\n"),
-			picture: withPictures ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
+			...asWords,
+			picture: pictured ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
 		});
 	},
 	pagePicture: (className: string, passageId: string, page: number) => {
@@ -420,6 +477,12 @@ const tutor = {
 	startReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	moreReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	checkReview: () => ready({ shown: "problem", message: "Not in this harness." }),
+	stopReview: () => {
+		log("stopReview");
+		return ready(undefined);
+	},
+	stopCheckAnswer: () => ready(undefined),
+	stopAddReview: () => ready(undefined),
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	onHelperStopped: (listener: Listener<string>) => {
 		harness.listeners.stopped.push(listener);

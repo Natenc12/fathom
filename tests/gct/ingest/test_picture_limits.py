@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import io
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -149,3 +150,80 @@ def test_a_shape_many_times_the_slide_is_left_out_and_the_rest_is_drawn(tmp_path
     image = drawn(deck_with(tmp_path, draw))
     assert is_colour(image, (350, 350), BLUE)
     assert is_colour(image, (800, 350), WHITE)
+
+
+def photo() -> io.BytesIO:
+    rows = [[(x * 60 + y * 90) % 256 for x in range(16)] for y in range(12)]
+    grid = Image.new("L", (16, 12))
+    grid.putdata([value for row in rows for value in row])
+    colours = Image.merge(
+        "RGB", [grid, grid.rotate(180), grid.transpose(Image.Transpose.FLIP_LEFT_RIGHT)]
+    )
+    file = io.BytesIO()
+    colours.resize((4000, 3000), Image.Resampling.BICUBIC).save(file, "JPEG", quality=90)
+    file.seek(0)
+    return file
+
+
+@pytest.mark.parametrize(
+    ("crop", "inches", "read"),
+    [
+        ((0, 0), (8, 6), (2000, 1500)),
+        ((0.45, 0.45), (8, 6), (4000, 3000)),
+        ((-1, -1), (8, 6), (2000, 1500)),
+        ((0.25, 0.25), (8, 1), (4000, 3000)),
+        ((0.25, 0.25), (4, 1), (2000, 1500)),
+    ],
+)
+def test_a_photo_is_read_only_as_large_as_it_needs_and_looks_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crop, inches, read
+):
+    def draw(shapes) -> None:
+        picture = shapes.add_picture(photo(), Inches(1), Inches(1), *map(Inches, inches))
+        picture.crop_left, picture.crop_right = crop
+
+    deck = deck_with(tmp_path, draw)
+    opened: list[tuple[int, int]] = []
+    crop_to = Image.Image.crop
+
+    def noting(self, *args, **named):
+        opened.append(self.size)
+        return crop_to(self, *args, **named)
+
+    monkeypatch.setattr(Image.Image, "crop", noting)
+    small = drawn(deck)
+    assert opened == [read]
+
+    monkeypatch.setattr("PIL.JpegImagePlugin.JpegImageFile.draft", lambda *_: None)
+    difference = ImageStat.Stat(ImageChops.difference(small, drawn(deck)))
+    assert opened == [read, (4000, 3000)]
+    assert max(difference.mean) < 2
+    assert max(high for _, high in difference.extrema) < 32
+
+
+def test_the_slide_shows_through_the_clear_part_of_a_picture(tmp_path: Path):
+    clear = Image.new("RGBA", (400, 200), (*BLUE, 0))
+    clear.paste((*RED, 255), (0, 0, 200, 200))
+    file = io.BytesIO()
+    clear.save(file, "PNG")
+
+    def draw(shapes) -> None:
+        shapes.add_picture(file, Inches(2), Inches(2), Inches(6), Inches(3))
+
+    image = drawn(deck_with(tmp_path, draw))
+    assert is_colour(image, (300, 350), RED)
+    assert is_colour(image, (700, 350), WHITE)
+
+
+def test_a_png_that_says_late_which_colour_is_clear_is_still_see_through(tmp_path: Path):
+    plain = picture_file().read()
+    kind = b"tRNS" + b"".join(value.to_bytes(2) for value in BLUE)
+    late = (6).to_bytes(4) + kind + zlib.crc32(kind).to_bytes(4)
+
+    def draw(shapes) -> None:
+        file = io.BytesIO(plain[:-12] + late + plain[-12:])
+        shapes.add_picture(file, Inches(2), Inches(2), Inches(6), Inches(3))
+
+    image = drawn(deck_with(tmp_path, draw))
+    assert is_colour(image, (300, 350), RED)
+    assert is_colour(image, (700, 350), WHITE)

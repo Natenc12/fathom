@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ConversationsView, MapView, TutorBridge } from "./contract.ts";
 import { performOne } from "./perform.ts";
-import { stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
+import { peeksAtOnce, stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
 import { opening, unfinished as unfinishedImport, update } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
@@ -41,9 +41,18 @@ function standIn(seen: Seen[]): TutorBridge {
 		onImportProgress: () => undefined,
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
+		askedQuestions: answer("askedQuestions"),
+		findPages: answer("findPages"),
 		ask: answer("ask"),
+		stopAsk: answer("stopAsk"),
+		stopReview: answer("stopReview"),
+		stopCheckAnswer: answer("stopCheckAnswer"),
+		stopAddReview: answer("stopAddReview"),
 		keepQuestion: answer("keepQuestion"),
 		leftImport: answer("leftImport"),
+		heldWords: answer("heldWords"),
+		noteWaiting: answer("noteWaiting"),
+		noteRefused: answer("noteRefused"),
 		keptQuestion: answer("keptQuestion"),
 		keepDrafts: answer("keepDrafts"),
 		keptDrafts: answer("keptDrafts"),
@@ -136,6 +145,9 @@ test("source reader: Next page and Open in Preview reach the bridge with the ope
 	const drawn = await perform({ call: "drawPage", ...at });
 	assert.deepEqual(drawn.seen, [{ method: "pagePicture", args: ["Hydrology", "p1", 4] }]);
 	assert.deepEqual(drawn.messages, [{ kind: "drew", ...at, view: trouble("pagePicture") }]);
+	const read = await perform({ call: "readTurned", ...at, fileId: "d-1c0a" });
+	assert.deepEqual(read.seen, [{ method: "readPage", args: ["Hydrology", "d-1c0a", 4] }]);
+	assert.deepEqual(read.messages, [{ kind: "turnedText", ...at, view: trouble("readPage") }]);
 	const opened = await perform({ call: "openInPreview", ...at });
 	assert.deepEqual(opened.seen, [{ method: "openInPreview", args: ["Hydrology", "p1", 4] }]);
 	assert.deepEqual(opened.messages, [{ kind: "previewed", ...at, view: trouble("openInPreview") }]);
@@ -195,14 +207,22 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	deleteFile: { call: "deleteFile", className: "Hydrology", fileId: "d-1c0a", id: 12 },
 	readPage: { call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 },
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
+	stopAsk: { call: "stopAsk" },
+	stopReview: { call: "stopReview", className: "Hydrology", work: "check" },
+	stopCheckAnswer: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 },
+	stopAddReview: { call: "stopAddReview", className: "Hydrology", passageId: "p1" },
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
-	leftImport: { call: "leftImport" },
 	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
+	leftImport: { call: "leftImport" },
+	heldWords: { call: "heldWords" },
+	noteWaiting: { call: "noteWaiting", waiting: [{ className: "Geology", paths: ["/b.pdf"] }] },
+	noteRefused: { call: "noteRefused", refused: [{ className: "Geology", files: [{ file: "scan.pdf", message: "scan.pdf is a scan." }] }] },
 	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
 	peekSource: { call: "peekSource", className: "Hydrology", passageId: "p1" },
+	readTurned: { call: "readTurned", ...hydrologyPage, fileId: "d-1c0a" },
 	drawPage: { call: "drawPage", ...hydrologyPage },
 	openInPreview: { call: "openInPreview", ...hydrologyPage },
 	courseMap: { call: "courseMap", className: "Hydrology", ticket: 1 },
@@ -214,13 +234,17 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	startListening: { call: "startListening" },
 	stopListening: { call: "stopListening" },
 	listConversations: { call: "listConversations", className: "Hydrology", ticket: 3 },
+	askedQuestions: { call: "askedQuestions" },
+	pauseInTyping: { call: "pauseInTyping", query: "krebs" },
+	restAfterTyping: { call: "restAfterTyping", typed: 2, wait: 3000 },
+	findPages: { call: "findPages", query: "krebs", className: "Hydrology", without: ["f2"], look: 1 },
 	showConversation: { call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
 	renameConversation: { call: "renameConversation", className: "Hydrology", conversation: 4, name: "Base flow" },
 	deleteConversation: { call: "deleteConversation", className: "Hydrology", conversation: 4, id: 13 },
 	moveConversation: { call: "moveConversation", className: "Hydrology", conversation: 4, to: "Soil", undoing: false },
 	reviewOverview: { call: "reviewOverview" },
 	startReview: { call: "startReview", className: "Hydrology", ticket: 6 },
-	checkReview: { call: "checkReview", className: "Hydrology", question: 8, answer: "base flow", ticket: 6 },
+	checkReview: { call: "checkReview", className: "Hydrology", question: 8, passageId: "p8", answer: "base flow", ticket: 6 },
 	moreReview: { call: "moreReview", className: "Hydrology", ticket: 6 },
 	addReview: { call: "addReview", className: "Hydrology", passageId: "p1" },
 	readClock: { call: "readClock" },
@@ -257,10 +281,12 @@ test("map (review): every request the window can make is answered by exactly one
 		ask: "asked",
 		keptQuestion: "kept",
 		leftImport: "leftImport",
+		heldWords: "heldWords",
 		guide: "guided",
 		checkAnswer: "checked",
 		openSource: "source",
 		peekSource: "peeked",
+		readTurned: "turnedText",
 		drawPage: "drew",
 		openInPreview: "previewed",
 		courseMap: "mapped",
@@ -270,6 +296,10 @@ test("map (review): every request the window can make is answered by exactly one
 		setLook: "looked",
 		stopListening: "listeningEnded",
 		listConversations: "listed",
+		askedQuestions: "questionsRead",
+		pauseInTyping: "typingPaused",
+		restAfterTyping: "typingRested",
+		findPages: "pagesFound",
 		showConversation: "shown",
 		renameConversation: "renamed-chat",
 		deleteConversation: "removed",
@@ -282,7 +312,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "noteWaiting", "noteRefused", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -296,18 +326,21 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		chooseFiles: { kind: "chooserFailed" },
 		importFiles: { kind: "imported", view: refused },
 		renameFile: { kind: "renamed-file", className: "Hydrology", id: "d-1c0a", view: refused },
-		deleteFile: { kind: "removed", id: 12, view: refused },
+		deleteFile: { kind: "removed", id: 12, fileId: "d-1c0a", view: refused },
 		readPage: { kind: "paged", ticket: 7, view: refused },
 		ask: { kind: "asked", view: refused },
 		guide: { kind: "guided", view: refused },
 		checkAnswer: { kind: "checked", className: "Hydrology", conversation: 4, reply: 1, view: refused },
 		openSource: { kind: "source", view: { ...refused, className: "Hydrology", passageId: "p1" } },
 		peekSource: { kind: "peeked", view: refused },
+		readTurned: { kind: "turnedText", ...hydrologyPage, view: refused },
 		drawPage: { kind: "drew", ...hydrologyPage, view: refused },
 		openInPreview: { kind: "previewed", ...hydrologyPage, view: refused },
 		courseMap: { kind: "mapped", className: "Hydrology", ticket: 1, view: refused },
 		thumbnails: { kind: "thumbed", view: refused },
 		listConversations: { kind: "listed", className: "Hydrology", ticket: 3, view: refused },
+		askedQuestions: { kind: "questionsRead", view: refused },
+		findPages: { kind: "pagesFound", query: "krebs", look: 1, view: refused },
 		showConversation: { kind: "shown", className: "Hydrology", ticket: 5, view: refused },
 		renameConversation: { kind: "renamed-chat", className: "Hydrology", view: refused },
 		deleteConversation: { kind: "removed", id: 13, view: refused },
@@ -316,13 +349,18 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		startReview: { kind: "review", message: { kind: "started", ticket: 6, view: refused } },
 		checkReview: { kind: "review", message: { kind: "graded", ticket: 6, view: refused } },
 		moreReview: { kind: "review", message: { kind: "more", ticket: 6, view: refused } },
-		addReview: { kind: "review", message: { kind: "added", passageId: "p1", view: refused } },
+		addReview: { kind: "review", message: { kind: "added", className: "Hydrology", passageId: "p1", view: refused } },
+		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
+		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
+		stopReview: { kind: "stopRefused", request: { call: "stopReview", className: "Hydrology", work: "check" } },
+		stopCheckAnswer: { kind: "stopRefused", request: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 } },
+		stopAddReview: { kind: "stopRefused", request: { call: "stopAddReview", className: "Hydrology", passageId: "p1" } },
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
-	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
-	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "look", "setLook", "setFrame"];
-	const withoutBridge = ["readClock", "hold"];
+	const elsewhere = ["signIn", "keptQuestion", "heldWords", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
+	const neverAnswered = ["signInAgain", "leftImport", "noteWaiting", "noteRefused", "cancelSignIn", "look", "setLook", "setFrame"];
+	const withoutBridge = ["readClock", "hold", "pauseInTyping", "restAfterTyping"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
 		const messages: Message[] = [];
@@ -356,9 +394,9 @@ test("the window goes on after a refused call: Review asks again with the typed 
 	assert.deepEqual([back?.phase, back?.typed, back?.message], ["asking", "base flow", unfinished]);
 
 	const choosing = update(inClass, { kind: "add" });
-	assert.equal(unfinishedImport(choosing.workspace), true);
+	assert.notEqual(choosing.workspace.choosing, undefined);
 	const notChosen = await answeredBy(choosing.workspace, choosing.requests?.[0]);
-	assert.equal(unfinishedImport(notChosen), false);
+	assert.equal(notChosen.choosing, undefined);
 	assert.match(notChosen.toast?.text ?? "", /couldn’t open the file picker/);
 	const adding = update(choosing.workspace, { kind: "chose", paths: ["/scratch/b.pdf"] });
 	assert.equal(unfinishedImport(await answeredBy(adding.workspace, adding.requests?.find((each) => each.call === "importFiles"))), false);
@@ -499,4 +537,90 @@ test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge
 	assert.deepEqual((await perform({ call: "moreReview", className: "Hydrology", ticket: 2, scope })).seen, [{ method: "moreReview", args: ["Hydrology", scope] }]);
 	assert.deepEqual((await perform({ call: "startReview", className: "Hydrology", ticket: 3 })).seen, [{ method: "startReview", args: ["Hydrology", null] }]);
 	assert.deepEqual((await perform({ call: "moreReview", className: "Hydrology", ticket: 3 })).seen, [{ method: "moreReview", args: ["Hydrology", null] }]);
+});
+
+function slowSources(): { tutor: TutorBridge; asked: string[]; answers: (() => void)[]; peeked: string[]; peek: (passageId: string) => void; settled: () => Promise<void> } {
+	const asked: string[] = [];
+	const answers: (() => void)[] = [];
+	const peeked: string[] = [];
+	const tutor: TutorBridge = {
+		...standIn([]),
+		openSource: (_className, passageId) => {
+			asked.push(passageId);
+			return new Promise((answer, fail) => {
+				answers.push(() => {
+					if (passageId === "p1") {
+						fail(new Error("gone"));
+					} else {
+						answer({ shown: "problem", message: passageId });
+					}
+				});
+			});
+		},
+		renameFile: () => {
+			asked.push("rename file");
+			return Promise.resolve({ shown: "renamed", name: "Rivers.pdf" });
+		},
+		renameClass: () => {
+			asked.push("rename class");
+			return Promise.resolve({ shown: "renamed", name: "Rivers" });
+		},
+	};
+	const peek = (passageId: string): void => {
+		performOne({ call: "peekSource", className: "Hydrology", passageId }, (message) => {
+			assert.ok(message.kind === "peeked" && message.view.shown === "problem");
+			peeked.push(message.view.message);
+		}, tutor, { writeText: () => Promise.resolve() });
+	};
+	return { tutor, asked, answers, peeked, peek, settled: () => new Promise((done) => setImmediate(done)) };
+}
+
+const passages = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, at) => `p${String(from + at)}`);
+
+test("a source fetched ahead asks for its words alone only when its picture can wait", async () => {
+	assert.deepEqual((await perform({ call: "peekSource", className: "Hydrology", passageId: "p1", wordsOnly: true })).seen, [{ method: "openSource", args: ["Hydrology", "p1", true] }]);
+	assert.deepEqual((await perform({ call: "peekSource", className: "Hydrology", passageId: "p1" })).seen, [{ method: "openSource", args: ["Hydrology", "p1"] }]);
+});
+
+test("sources fetched ahead for a long chat go a few at a time, the newest answer's first, so a click is asked for at once, and one that fails lets the next go", async () => {
+	const { tutor, asked, answers, peeked, peek, settled } = slowSources();
+	passages(1, 20).forEach(peek);
+	assert.deepEqual(asked, passages(1, peeksAtOnce));
+
+	performOne({ call: "openSource", className: "Hydrology", passageId: "clicked" }, () => undefined, tutor, { writeText: () => Promise.resolve() });
+	assert.equal(asked.at(-1), "clicked");
+
+	answers[0]?.();
+	await settled();
+	assert.deepEqual(asked, [...passages(1, peeksAtOnce), "clicked", "p20"]);
+	for (let at = 1; at < answers.length; at += 1) {
+		answers[at]?.();
+		await settled();
+		assert.ok(asked.length - at - 1 <= peeksAtOnce + 1);
+	}
+	const inTurn = [...passages(1, peeksAtOnce), ...passages(peeksAtOnce + 1, 20).reverse()];
+	assert.deepEqual(asked.filter((each) => each !== "clicked"), inTurn);
+	assert.deepEqual(peeked, [unfinished, ...inTurn.slice(1)]);
+
+	passages(21, 40).forEach(peek);
+	assert.deepEqual(asked.slice(21), passages(21, 20 + peeksAtOnce));
+});
+
+test("a rename sends every source still waiting its turn before it, so they come under the old name, and the next chat's go a few at a time again", async () => {
+	for (const rename of [{ call: "renameFile", className: "Hydrology", fileId: "a", name: "Rivers" } as const, { call: "renameClass", name: "Hydrology", to: "Rivers" } as const]) {
+		const { tutor, asked, answers, peek, settled } = slowSources();
+		passages(2, 21).forEach(peek);
+		performOne(rename, () => undefined, tutor, { writeText: () => Promise.resolve() });
+		assert.equal(asked.length, 21);
+		assert.deepEqual(asked.slice(0, 20).toSorted(), passages(2, 21).toSorted());
+		assert.equal(asked[20], rename.call === "renameFile" ? "rename file" : "rename class");
+
+		passages(30, 49).forEach(peek);
+		assert.equal(asked.length, 21);
+		for (const answer of answers.slice(0, 20)) {
+			answer();
+			await settled();
+		}
+		assert.deepEqual(asked.slice(21).toSorted(), passages(50 - peeksAtOnce, 49));
+	}
 });

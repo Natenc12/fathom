@@ -222,3 +222,6 @@ def test_no_job_behind_desktop_can_be_left_without_its_work():
         step = tests.split("\n\n", 1)[0]
         assert "if:" not in step
         assert 'FATHOM_REQUIRE_BROWSER: "1"' in step, "or a machine without Chrome skips its checks"
+        [seconds] = re.findall(r'FATHOM_TEST_LIMIT_SECONDS: "(\d+)"', step)
+        [minutes] = re.findall(r"timeout-minutes: (\d+)", step)
+        assert int(seconds) < 60 * int(minutes), "or a run that hangs is ended without a word"
