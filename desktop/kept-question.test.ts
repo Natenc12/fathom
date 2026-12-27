@@ -826,6 +826,17 @@ test("a chat the library said it could not delete keeps its words at once, unles
 	assert.deepEqual(keeping(folder).drafts(), inChat4Words);
 });
 
+test("a reply read for another class or chat does not count as the answer to the kept question", async (t) => {
+	const { shown } = repliedWith(inChat4.question, askedAt);
+	assert.ok(shown.shown === "conversation");
+	const folder = appFolder(t);
+	for (const other of [{ className: "Cell Biology" }, { conversation: 5 }]) {
+		keeping(folder).keep(inChat4);
+		assert.deepEqual(await keeping(folder).unanswered(chats({ shown: { ...shown, ...other } })), inChat4);
+	}
+	assert.equal(await keeping(folder).unanswered(chats({ shown })), null);
+});
+
 const renameWords = { Hydrology: { words: "What is ba", files: ["d1"] }, ...inChat4Words, "Hydrology\u0000?7\u0000d1": "rain", "Hydrology 2": "snow" } satisfies KeptDrafts;
 
 const listing = (...names: string[]): Parameters<Keeping["unanswered"]>[0] => ({
