@@ -746,7 +746,7 @@ class TestProviderErrors:
     def test_persistent_transient_error_is_an_error_not_a_refusal(self, chunks, scripted):
         """The invariant the trust promise rests on: an outage is not a corpus judgment.
 
-        Reporting "your materials don't cover this" because OpenAI returned a 503 would be a
+        Reporting "your materials don't cover this" because the provider returned a 503 would be a
         dishonest conflation - and it would also poison the N3 refusal metric with events that
         have nothing to do with grounding.
         """
@@ -762,8 +762,7 @@ class TestProviderErrors:
 
     def test_terminal_provider_error_ends_the_ask_without_burning_the_retry(self, chunks, scripted):
         """A bad key or malformed request will fail identically on a second call, so retrying it
-        only adds latency - the same reasoning the OpenAI adapter uses when it declines to
-        classify terminal errors as transient. It still becomes an ERROR, not an exception
+        only adds latency. It still becomes an ERROR, not an exception
         escaping into `ask()`."""
         generator = scripted(RuntimeError("invalid api key"), GOOD_REPLY)
 
