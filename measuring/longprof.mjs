@@ -1,0 +1,17 @@
+import { createRequire } from "node:module"; import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+const require = createRequire("/opt/node22/lib/node_modules/"); const { _electron } = require("playwright");
+const tree = process.argv[2], S = "/home/user/scratch", W = `/tmp/w/${tree}`, dir = mkdtempSync(`${S}/run-`); mkdirSync(dir + "/home"); mkdirSync(dir + "/lib"); copyFileSync(`${S}/libraries/large.sqlite3`, dir + "/lib/lib.sqlite3");
+const env = { ELECTRON: W + "/node_modules/electron/dist/electron", PATH: process.env.PATH, DISPLAY: process.env.DISPLAY, XAUTHORITY: process.env.XAUTHORITY, HOME: dir + "/home", GCT_PROVIDERS: "standin", GCT_LIBRARY: dir + "/lib/lib.sqlite3", GCT_MODEL_DIR: S + "/models", UV_CACHE_DIR: "/root/.cache/uv", UV_OFFLINE: "1", TMPDIR: "/tmp" };
+const app = await _electron.launch({ executablePath: env.ELECTRON, args: ["--no-sandbox", `--user-data-dir=${dir}/data`, W + "/desktop/main.ts"], env, cwd: W });
+const page = await app.firstWindow(); await page.waitForSelector(".class-toggle", { timeout: 60000 }); const chat = JSON.parse(readFileSync(`${S}/libraries/large.json`));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); await sleep(1500);
+if (!(await page.$("[role=tab][aria-label=Files]"))) await page.evaluate(() => [...document.querySelectorAll(".class-toggle")].find((e) => e.textContent.includes("Hydrology")).click()); await sleep(1500);
+const cpu = (p) => { const f = readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" "); return (+f[11] + +f[12]) * 10; };
+const pid = app.process().pid; const rpid = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getOSProcessId());
+await app.evaluate(async () => { const { Session } = process.getBuiltinModule("node:inspector/promises"); globalThis.sess = new Session(); sess.connect(); await sess.post("Profiler.enable"); await sess.post("Profiler.start"); });
+const cdp = await page.context().newCDPSession(page); await cdp.send("Profiler.enable"); await cdp.send("Profiler.start"); const a = [cpu(pid), cpu(rpid)];
+await page.evaluate((q) => [...document.querySelectorAll(".chat-row")].find((e) => e.textContent.trim().startsWith(q)).click(), chat.question); await sleep(6000);
+console.log("cpu ms main", cpu(pid) - a[0], "window", cpu(rpid) - a[1]);
+const show = (name, { profile: p }) => { const self = {}, tot = {}; const by = new Map(p.nodes.map((n) => [n.id, n])); const par = {}; for (const n of p.nodes) for (const c of n.children ?? []) par[c] = n.id; p.samples.forEach((s, i) => { const d = p.timeDeltas[i] / 1000; const nm = (n) => `${n.callFrame.functionName || "anon"} ${n.callFrame.url.split("/").pop()}:${n.callFrame.lineNumber + 1}`; let n = by.get(s); self[nm(n)] = (self[nm(n)] ?? 0) + d; const seen = new Set(); while (n) { const k = nm(n); if (!seen.has(k)) { seen.add(k); tot[k] = (tot[k] ?? 0) + d; } n = by.get(par[n.id]); } }); const top = (o, c) => Object.entries(o).sort((x, y) => y[1] - x[1]).filter(([k]) => !/idle|\(root|\(program/.test(k)).slice(0, c).map(([k, v]) => `   ${Math.round(v)} ${k}`).join("\n"); console.log(`${name} self\n${top(self, 14)}\n${name} total\n${top(tot, 22)}`); };
+show("window", await cdp.send("Profiler.stop")); show("main", await app.evaluate(async () => await sess.post("Profiler.stop")));
+await app.close(); rmSync(dir, { recursive: true, force: true }); process.exit(0);

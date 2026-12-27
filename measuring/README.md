@@ -67,7 +67,27 @@ Run them with a worktree's `.venv/bin/python`.
 | `shares.sh <redraw> <layout> <n>` | the window checks in so many shares side by side |
 | `ci.sh <commit>` | how long each job on GitHub took |
 
+## Round 4
+
+`<tree>` is a worktree's name under `/tmp/w`. Put `taskset -c 0` in front for one busy processor.
+
+| Script | What it measures |
+|---|---|
+| `SC=busy ./sc.sh <tree> <size>` | a whole session in the real app (ask, cite, Map, Review, long chat, Guide me) while files are added; `ADD=0` without, `ROUNDS=n` |
+| `SC=busyp ./sc.sh <tree> <size>` | the same, with a profile of the window during the second question and what the page said when |
+| `SC=longprof ./sc.sh <tree>` | processor time and profiles of the app and the window while a 150-question chat opens |
+| `SC=firstapp`, `SC=click`, `SC=cls`, `SC=rename` | first day; a click right after a long chat; a class made, and a chat opened after a rename, during an import |
+| `cpuwho.py` | which part of Fathom uses the processor, twice a second |
+| `sampled.py`, `stall.py <worktree path> <seconds>` | what every helper thread is doing, ten times a second |
+| `mapsize.py`, `maplinks.py <worktree path>` | size and time of the Map's reply |
+| `beside.py`, `term.py`, `bigclass.py`, `firstday.py`, `srcs.py` | the helper alone: beside an import, a term, a 1 GB class, a first day, sources of a long chat |
+| `killpack.py <worktree path> [quit]` | the library after a kill or a quit while space is given back |
+| `deadlock.py` | requests that once made the helper wait for itself |
+
 ## Pitfalls
+
+- A stall is not always where the processor time goes. Look at what the page says when, and at what each thread waits for, before changing anything.
+- One big reply holds up every later one: they share one pipe.
 
 - Measure scrolling at 2x scale (`DPR=2`). At 1x, Linux repaints everything and the numbers mislead.
 - After adding files, quitting looks 1.5 s slower in a container: ended processes wait for PID 1.
