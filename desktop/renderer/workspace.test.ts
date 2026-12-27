@@ -3029,6 +3029,11 @@ test("reopening a long chat fetches pictures only for its two newest answers wit
 	assert.deepEqual(run(arrived, { kind: "open", reply: 3, citation: newer }).requests.filter((each) => each.call === "openSource"), []);
 	const opened = run(arrived, { kind: "open", reply: 0, citation: older });
 	assert.deepEqual(opened.requests.filter((each) => each.call === "openSource"), [{ call: "openSource", className: given.hydrology, passageId: "p-1" }]);
+	const shows = (now: Workspace): (string | number)[] => [texts(only(withClass(view(now), "cited-quote"))).length > 0 ? "quote" : "", withClass(view(now), "picture-wait").length, withClass(view(now), "page-picture").length];
+	assert.deepEqual(shows(opened.workspace), ["quote", 1, 0], "its words show at once, and its picture is on its way");
+	const failed = run(opened.workspace, { kind: "source", view: { shown: "problem", message: "No.", className: given.hydrology, passageId: "p-1" } }).workspace;
+	assert.deepEqual(shows(failed), ["quote", 0, 0], "without its picture the page's words are left");
+	assert.match(texts(only(withClass(view(failed), "source-body"))), new RegExp(page3.after.trim().split(/\s+/)[0] ?? "-"));
 	const read = run(opened.workspace, { kind: "source", view: { ...page3, passageId: "p-1", picture } }).workspace;
 	assert.equal(withClass(view(read), "page-picture").length, 1);
 	const late = run(read, words("p-1"), { kind: "back" }).workspace;

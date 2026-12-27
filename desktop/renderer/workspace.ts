@@ -1547,7 +1547,7 @@ function peeksFor(now: Workspace, className: string, replies: ({ citations: Cita
 		const known = now.peeks[peekKey(className, passageId)];
 		const picture = known?.picture ?? null;
 		const wordsOnly = !pictured.has(passageId);
-		return (picture !== null && picture.earlier !== true) || (wordsOnly && known?.wordsOnly === true) ? [] : [{ call: "peekSource", className, passageId, ...(wordsOnly ? { wordsOnly } : {}) }];
+		return (picture !== null && picture.earlier !== true) || (wordsOnly && known !== undefined) ? [] : [{ call: "peekSource", className, passageId, ...(wordsOnly ? { wordsOnly } : {}) }];
 	});
 }
 
@@ -1745,13 +1745,21 @@ function peeked(now: Workspace, view: SourceView): Workspace {
 	return view.shown === "source" ? { ...now, peeks: { ...now.peeks, [peekKey(view.className, view.passageId)]: view } } : now;
 }
 
+function withoutWaiting(source: SourceView): SourceView {
+	const settled = { ...source };
+	if (settled.shown === "source") {
+		delete settled.wordsOnly;
+	}
+	return settled;
+}
+
 function opened(now: Workspace, view: SourceReply): Workspace {
 	const { reading } = now;
 	if (reading?.className !== view.className || reading.citation.passageId !== view.passageId) {
 		return now;
 	}
 	if (reading.source !== undefined && (view.shown === "problem" || view.shown === "stopped")) {
-		return now;
+		return { ...now, reading: { ...reading, source: withoutWaiting(reading.source) } };
 	}
 	return { ...now, reading: { ...reading, source: view } };
 }
@@ -2828,12 +2836,16 @@ function renamedCitations(now: Workspace, className: string, from: string, to: s
 	const peeks = Object.fromEntries(Object.entries(now.peeks).map(([key, view]) => [key, key.startsWith(`${className}\u0000`) && view.file === from ? { ...view, file: to } : view]));
 	const named = (citation: Citation): Citation => (now.peeks[peekKey(className, citation.passageId)]?.file === from ? { ...citation, file: to } : citation);
 	const cited = <Held extends { citations: Citation[] }>(held: Held): Held => ({ ...held, citations: held.citations.map(named) });
+	const sourceNow = ({ citation, source }: NonNullable<Workspace["reading"]>): SourceView | undefined => {
+		const peek = peeks[peekKey(className, citation.passageId)];
+		return peek?.wordsOnly === true && source?.shown === "source" ? { ...source, file: source.file === from ? to : source.file } : (peek ?? source);
+	};
 	return {
 		...now,
 		peeks,
 		talks: talk === undefined ? now.talks : { ...now.talks, [className]: { ...talk, replies: talk.replies.map((said) => ({ ...said, reply: cited(said.reply) })) } },
 		guides: now.guides.map((each) => (each.className === className && each.step !== undefined ? { ...each, step: cited(each.step) } : each)),
-		reading: reading?.className === className ? { ...reading, citation: named(reading.citation), source: peeks[peekKey(className, reading.citation.passageId)] ?? reading.source } : reading,
+		reading: reading?.className === className ? { ...reading, citation: named(reading.citation), source: sourceNow(reading) } : reading,
 	};
 }
 
@@ -3521,7 +3533,7 @@ function sidebarRenameClosed(now: Workspace): Workspace {
 function reader(before: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
 	const now = sidebarRenameClosed(before);
 	const kept = now.peeks[peekKey(className, citation.passageId)];
-	const source = kept?.wordsOnly === true || (reply === -1 && kept?.picture === null) ? undefined : kept;
+	const source = reply === -1 && kept?.picture === null && kept.wordsOnly !== true ? undefined : kept;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], texts: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
@@ -3530,7 +3542,7 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 }
 
 function lookupFor({ className, citation, source }: NonNullable<Workspace["reading"]>): Request[] {
-	return source === undefined || (source.shown === "source" && source.picture?.earlier === true)
+	return source === undefined || (source.shown === "source" && (source.wordsOnly === true || source.picture?.earlier === true))
 		? [{ call: "openSource", className, passageId: citation.passageId }]
 		: [];
 }

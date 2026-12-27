@@ -79,7 +79,8 @@ it needs and draws what comes back.
   could not be drawn again is not asked for any more.
 - **An older answer's sources come without their pictures.** Opening a chat fetches every cited
   source ahead, so its words show on hover. Only the two newest answers with sources bring page
-  pictures too. Any other picture is fetched when its source is opened. A long chat would otherwise
+  pictures too. Any other picture is fetched when its source is opened: the quote shows
+  at once, with a waiting line in the picture's place. A long chat would otherwise
   hold hundreds of pictures nobody looks at. Sources that arrive are drawn together, and the wait
   before the next drawing grows with the time the last one took, up to two seconds.
 - **A file can be read by page number.** The file and source readers share one page box, "Page 60 of

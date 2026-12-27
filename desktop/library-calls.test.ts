@@ -1592,6 +1592,24 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 	await going;
 });
 
+test("the page can ask for a source's words alone, and nothing else in that place", async () => {
+	const helper = new StandInHelper();
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const open = page[channels.openSource];
+	assert.ok(open);
+	void open(event, "Hydrology", baseFlowPassage);
+	void open(event, "Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent.map(({ fields }) => fields), [
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true },
+	]);
+	for (const wrong of [false, "yes", 1, null]) {
+		await assert.rejects(open(event, "Hydrology", baseFlowPassage, wrong), /needs/, String(wrong));
+	}
+	assert.equal(helper.sent.length, 2);
+});
+
 test("the page's class calls tell the kept questions and the kept files of a rename and a delete once the helper has done them, and not of one it refused", async () => {
 	const helper = new StandInHelper();
 	const gone: unknown[] = [];
