@@ -1,19 +1,22 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen, shell } from "electron";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
 import { keepingImportsIn } from "./kept-import.ts";
 import { keepingIn } from "./kept-question.ts";
-import { removeLeftOver } from "./left-over.ts";
+import { removeLeftOver, removeLeftOverLater } from "./left-over.ts";
 import { usedBeforeIn } from "./library-before.ts";
 import { restartAfterCrash } from "./main-crash.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
-import { menuTemplate, contextTemplate } from "./menu.ts";
+import { menuTemplate, contextTemplate, type MenuSetup } from "./menu.ts";
+import { howToRemove, showButton, whatIsSent } from "./privacy.ts";
+import { onlyCopy, openOnceReady } from "./opening.ts";
 import { channels } from "./preload-bridge.ts";
+import { keepFile, preloadFile } from "./saved-files.ts";
 import { limitLookups, openLimited } from "./window-limits.ts";
 import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
 
@@ -26,10 +29,8 @@ if (sandboxFolder !== undefined) {
 }
 
 function writePreload(): string {
-	const folder = app.getPath("userData");
-	mkdirSync(folder, { recursive: true });
-	const file = path.join(folder, "preload.js");
-	writeFileSync(file, source("preload.ts", true));
+	const file = preloadFile(app.getPath("userData"));
+	keepFile(file, source("preload.ts", true));
 	return file;
 }
 
@@ -52,7 +53,9 @@ const appearance: Appearance = {
 	},
 };
 
-function openWindow(preload: string, setup: Setup, showLibrary: () => void): BrowserWindow {
+type Told = Pick<MenuSetup, "showLibrary" | "tellWhatIsSent" | "tellHowToRemove">;
+
+function openWindow(preload: string, setup: Setup, told: Told): BrowserWindow {
 	const folder = app.getPath("userData");
 	const remembered = readState(
 		folder,
@@ -130,7 +133,7 @@ function openWindow(preload: string, setup: Setup, showLibrary: () => void): Bro
 						Menu.sendActionToFirstResponder("undo:");
 					}
 				},
-				showLibrary,
+				...told,
 			}),
 		),
 	);
@@ -160,20 +163,41 @@ protocol.registerSchemesAsPrivileged([
 	{ scheme, privileges: { standard: true, secure: true } },
 ]);
 
-function start(setup: Setup): void {
+function start(setup: Setup): BrowserWindow {
 	protocol.handle(scheme, (request) => servePage(request));
 
 	nativeTheme.themeSource = readLook(app.getPath("userData")) ?? "system";
-	const window = openWindow(writePreload(), setup, () => {
-		void libraryCalls.showLibrary(
-			(file) => {
-				shell.showItemInFolder(file);
-			},
-			(message) => {
-				void dialog.showMessageBox(window, { message });
-			},
-		);
+	const window = openWindow(writePreload(), setup, {
+		showLibrary: () => {
+			void libraryCalls.showLibrary(
+				(file) => {
+					shell.showItemInFolder(file);
+				},
+				(message) => {
+					void dialog.showMessageBox(window, { message });
+				},
+			);
+		},
+		tellWhatIsSent: () => {
+			if (!window.isDestroyed()) {
+				void dialog.showMessageBox(window, whatIsSent());
+			}
+		},
+		tellHowToRemove: () => {
+			void tellHowToRemove();
+		},
 	});
+	const tellHowToRemove = async (): Promise<void> => {
+		const folder = app.getPath("userData");
+		const library = await libraryCalls.libraryFile();
+		if (window.isDestroyed()) {
+			return;
+		}
+		const { response } = await dialog.showMessageBox(window, howToRemove(folder, library));
+		if (response === showButton) {
+			shell.showItemInFolder(folder);
+		}
+	};
 
 	const helper = new Helper(setup.helper, (message) => {
 		if (!window.isDestroyed()) {
@@ -211,8 +235,10 @@ function start(setup: Setup): void {
 		ipcMain.handle(channel, call);
 	}
 	void libraryCalls.doQuietWork();
+	const dropSecondLook = removeLeftOverLater(app.getPath("userData"));
 
 	stopOnceWindowsClose(app, () => {
+		dropSecondLook();
 		questions.saveDrafts();
 		imports.closing();
 		return Promise.all([helper.stop(), listening.stop(), signIn.stop()]);
@@ -221,15 +247,17 @@ function start(setup: Setup): void {
 	app.on("window-all-closed", () => {
 		app.quit();
 	});
+	return window;
 }
 
 try {
 	const setup = chosenSetup();
 	app.setName(setup.name);
 	limitLookups(app);
-	void app.whenReady().then(() => {
-		start(setup);
-	});
+	const refused = (message: string): void => {
+		refuse(setup.name, message);
+	};
+	onlyCopy(app, app.getPath("userData"), () => openOnceReady(app.whenReady(), () => start(setup), refused), refused);
 } catch (error) {
 	if (!(error instanceof Refusal)) {
 		throw error;

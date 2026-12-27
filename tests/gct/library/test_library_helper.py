@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -329,6 +330,8 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
     result(helper.request("add-class", name="Hydrology")[1])
 
     progress, reply = helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])
+    [listed] = result(helper.request("list")[1])["classes"]
+    ids = {file["filename"]: file["id"] for file in listed["files"]}
 
     def steps(file: Path, unit: str, count: int, message: str, length: str) -> list[Reply]:
         return [
@@ -351,6 +354,7 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
                 "imported": True,
                 "message": message,
                 "length": length,
+                "added": ids[file.name],
             },
         ]
 
@@ -567,6 +571,31 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]
     assert str(second["message"]).startswith(f"Added {names[second['partly_read']]} (")
+
+
+def test_an_import_names_the_saved_file_only_when_it_added_one(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    newer = tmp_path / "newer" / pdf.name
+    newer.parent.mkdir()
+    page = canvas.Canvas(str(newer))
+    page.drawString(72, 700, "Corrected")
+    page.save()
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    files = [str(pdf), str(pdf), str(newer)]
+    progress, _ = helper.request("import", **HYDROLOGY, files=files)
+
+    first, again, corrected = (each for each in progress if each["step"] == "finished")
+    [listed] = result(helper.request("list")[1])["classes"]
+    names = {file["id"]: file["filename"] for file in listed["files"]}
+    assert names[first["added"]] == pdf.name
+    assert "added" not in again
+    assert names[corrected["added"]] == f"{pdf.stem} (2).pdf"
+    assert "name_taken_by" not in first
+    assert corrected["name_taken_by"] == first["added"]
 
 
 def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):
@@ -1063,9 +1092,7 @@ def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == (
-        f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
-    )
+    assert failed["error"] == (f"{WINDOW_NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}")
     assert out.strip() == (
         f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING} To turn search by "
         "meaning on, run: uv run python -m gct.search.model"
@@ -1081,9 +1108,22 @@ def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}"
+    assert failed["error"] == WINDOW_NOT_SIGNED_IN
     assert out.strip() == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
     assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
+
+
+@pytest.mark.parametrize("mode", ["answer", "example"])
+def test_a_failure_without_words_of_its_own_still_gives_a_reason(
+    course: tuple[Path, Path], tmp_path: Path, mode: str
+):
+    place = cli._place(str(imported(course, tmp_path)))
+    failing = Failing(RuntimeError(" "))
+    failed = in_process(place, lambda: failing)(
+        "ask", **HYDROLOGY, question="What is base flow?", mode=mode
+    )
+    assert failed["ok"] is False
+    assert str(failed["error"]).startswith("Something went wrong and this was not finished.")
 
 
 def imported(course: tuple[Path, Path], tmp_path: Path) -> Path:
@@ -1480,6 +1520,10 @@ def cited_numbers(text: object, plain_brackets: object) -> list[str]:
             "Gauge 4 read 5.4 m [S1]. So did gauge 24 [S2].",
             "Gauge 4 read 5.4 m [1]. So did gauge 24 [2].",
         ),
+        (
+            "Base flow [S1] and rain [S000000000001], then a gauge [S2].",
+            "Base flow [1] and rain [S000000000001], then a gauge [2].",
+        ),
     ],
 )
 def test_a_saved_answer_tells_its_citations_from_the_bracketed_numbers_in_its_own_words(
@@ -1843,8 +1887,24 @@ def test_a_guide_question_that_cannot_be_made_full_fails_in_an_asks_words_before
     guided = request("guide", **fields, move="next", turns=[])
 
     assert (guided["ok"], guided["result"], searched) == (False, {}, [])
-    assert asked["error"] == f"ERROR: no answer.\n\n{guided['error']}"
+    assert asked["error"] == guided["error"]
     assert guided.get("error_kind") == asked.get("error_kind")
+
+
+def test_an_unclear_follow_up_says_in_the_window_what_to_do_and_not_what_the_model_replied(
+    course: tuple[Path, Path], tmp_path: Path
+):
+    place = cli._place(str(imported(course, tmp_path)))
+    chat = result(in_process(place, StandInGeneration)("ask", **HYDROLOGY, question="Base flow?"))
+    fields = {**HYDROLOGY, "question": "How is it measured?", "conversation": chat["conversation"]}
+    request = in_process(place, lambda: Saying("One line.\nAnother line."))
+
+    for mode in ("answer", "example"):
+        assert request("ask", **fields, mode=mode)["error"] == (
+            "Fathom could not tell what this follow-up is about, so nothing was searched or saved. "
+            "Ask it as a full question by itself, without words like \u201cit\u201d or "
+            "\u201cthat\u201d."
+        )
 
 
 @pytest.mark.parametrize(
@@ -1956,12 +2016,11 @@ def test_an_answer_that_could_not_be_checked_reopens_as_a_notice_and_keeps_its_s
     assert [each.label for each in saved.citations] == ["S1"]
 
 
-def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide_hint(
+def test_a_guide_step_with_a_label_too_long_to_be_a_source_is_not_shown(
     course: tuple[Path, Path], tmp_path: Path
 ):
-    """A label too long to count is left as written, never read as a shorter label. An answer with
-    one is not checked and so not shown, but a guide step does not flag one, so its hint shows
-    it."""
+    """A label too long to count is never read as a shorter label. A guide step with one could not
+    be checked, so, like an answer with one, it is not shown."""
     pdf, _ = course
     library = tmp_path / "guide.sqlite3"
     assert terminal(library, "add-class", "Hydrology")[0] == 0
@@ -1979,13 +2038,9 @@ def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide
         request("guide", **HYDROLOGY, question="What is base flow?", move="next", turns=[])
     )
 
-    assert shown["shown"] == "hint"
-    assert shown["hint"] == (
-        "Look at what the notes say about base flow [1] and rain [S000000000001]."
-    )
-    citations = shown["citations"]
-    assert isinstance(citations, list)
-    assert [(each["number"], each["label"]) for each in citations] == [(1, "S1")]
+    assert shown["shown"] == "unchecked"
+    assert shown["hint"] is None
+    assert "too long to be one of the" in str(shown["unchecked_because"])
 
 
 def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_no_files(
@@ -2069,3 +2124,29 @@ print(*sorted(heavy & sys.modules.keys()))
     )
     assert '"name": "Hydrology"' in done.stderr
     assert (done.returncode, done.stdout) == (0, "\n"), "these were loaded before they were needed"
+
+
+def test_a_file_whose_first_page_is_lost_hides_no_class_and_is_listed_with_a_blank_cover(
+    tmp_path: Path,
+):
+    library = tmp_path / "damaged.sqlite3"
+    whole = write_pdf(tmp_path / "whole.pdf", ["Clay slows recharge."])
+    lost = write_pdf(tmp_path / "lost.pdf", ["Base flow is fed by groundwater."])
+    for name, file in (("Geology", whole), ("Hydrology", lost)):
+        assert terminal(library, "add-class", name)[0] == 0
+        assert terminal(library, "import", name, str(file))[0] == 0
+    with closing(sqlite3.connect(library)) as damaged, damaged:
+        damaged.execute(
+            "DELETE FROM pages WHERE document_id IN "
+            "(SELECT id FROM documents WHERE filename = 'lost.pdf')"
+        )
+    written: list[str] = []
+    asked = Helper(cli._place(str(library)), StandInGeneration, written.append)
+
+    asked.handle(json.dumps({"id": 1, "op": "list"}).encode())
+
+    listed = result(json.loads(written[-1]))["classes"]
+    assert [
+        (each["name"], [(file["filename"], file["first_page"]) for file in each["files"]])
+        for each in listed
+    ] == [("Geology", [("whole.pdf", "Clay slows recharge.")]), ("Hydrology", [("lost.pdf", "")])]

@@ -27,7 +27,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -39,7 +39,7 @@ from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, adding, cli, helper, importer, pictures, store
 from gct.library.helper import READS, Helper, _Reply, _Request
 from gct.library.store import Exchange, SavedCitation
-from gct.providers.base import Generation, Message, TransientGenerationError
+from gct.providers.base import Generation, Message, TellSign, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 from gct.search import combined, meaning
 from gct.search.meaning import PASSAGES_PER_STEP
@@ -177,6 +177,7 @@ class Served:
     def __init__(self, path: Path, generator: Callable[[], Generation]) -> None:
         self.replies: queue.Queue[Reply] = queue.Queue()
         self.lines: queue.Queue[bytes | None] = queue.Queue()
+        self.progress: list[Reply] = []
         self.helper = Helper(cli._place(str(path)), generator, self._sent, opener=lambda *_: None)
         self.thread = threading.Thread(
             target=self.helper.serve, args=(iter(self.lines.get, None),), daemon=True
@@ -187,6 +188,8 @@ class Served:
         message = json.loads(text)
         if message["type"] == "reply":
             self.replies.put(message)
+        else:
+            self.progress.append(message)
 
     def send(self, op: str, **fields: object) -> None:
         self.lines.put(json.dumps({"id": op, "op": op, **fields}).encode())
@@ -425,6 +428,32 @@ def test_stopping_a_question_ends_the_running_reply_asks_for_no_other_and_saves_
     assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
     assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
     assert questions_saved(course) == [1]
+
+
+class TellingModel(StandInGeneration):
+    """A model that says what Claude is doing before each reply, as Claude's does."""
+
+    def tell(self, tell_sign: TellSign) -> None:
+        self.tell_sign = tell_sign
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.tell_sign("thinking")
+        self.tell_sign("writing")
+        return super().generate(messages)
+
+
+@pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
+def test_what_claude_is_doing_is_passed_on_between_writing_and_the_reply(
+    op: str, fields: dict[str, object], course: Course, serve: Callable[..., Served]
+):
+    served = serve(TellingModel)
+    served.send(op, **HYDROLOGY, **fields)
+    assert served.next()["ok"] is True
+
+    assert {each["id"] for each in served.progress} == {op}
+    steps = [each.get("sign") or each["stage"] for each in served.progress]
+    at = steps.index("writing", steps.index("searching"))
+    assert steps[at : at + 3] == ["writing", "thinking", "writing"]
 
 
 @pytest.fixture
@@ -2803,6 +2832,89 @@ def test_an_import_waits_for_the_change_sent_before_it(
         ("import", True),
     ]
     assert files_of(course, "Geology") == ["rocks.pdf"]
+
+
+def test_files_never_go_to_a_class_made_after_they_were_sent(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    served.send("add-class", name="Geology")
+    served.next()
+    held = hold(monkeypatch, "pictures")
+    served.send("pictures")
+    assert held.started.wait(WAIT)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("delete-class", **{"class": "Geology"})
+    served.send("import", **{"class": "Geology"}, files=[str(rocks)])
+    served.send("add-class", name="Geology")
+    early = [served.next() for _ in range(2)]
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in early] == [
+        ("delete-class", True),
+        ("add-class", True),
+    ]
+    assert files_of(course, "Geology") == []
+    [refused] = [each for each in served.rest() if each["id"] == "import"]
+    assert (refused["ok"], refused["error"]) == (
+        False,
+        "The class Geology no longer exists. It may have been renamed or deleted.",
+    )
+    assert files_of(course, "Geology") == []
+
+
+@pytest.mark.parametrize("change", ["renamed", "deleted"])
+def test_files_that_wait_go_to_the_class_they_were_sent_to_whatever_another_window_does(
+    change: str,
+    course: Course,
+    serve: Serve,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    served = serve()
+    held = hold(monkeypatch, "pictures")
+    served.send("pictures")
+    assert held.started.wait(WAIT)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    served.send("add-class", name="Botany")
+    assert served.next()["id"] == "add-class"
+    with Library(course.path) as elsewhere:
+        [hydrology] = [each for each in elsewhere.list_classes() if each.name == "Hydrology"]
+        if change == "renamed":
+            elsewhere.rename_class(hydrology.id, "Water")
+        else:
+            elsewhere.delete_class(hydrology.id)
+        elsewhere.create_class("Hydrology")
+    held.release.set()
+
+    [imported] = [each for each in served.rest() if each["id"] == "import"]
+    assert files_of(course) == []
+    if change == "renamed":
+        assert (imported["ok"], cast(Any, imported["result"])["class"]) == (True, "Water")
+        assert files_of(course, "Water") == ["notes.pdf", "rocks.pdf"]
+    else:
+        assert (imported["ok"], imported["error"]) == (False, store.CLASS_GONE)
+
+
+def test_files_go_to_a_class_renamed_by_a_change_that_still_waits(
+    course: Course, serve: Serve, tmp_path: Path
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert model.started.wait(WAIT)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    served.send("import", **{"class": "Water"}, files=[str(rocks)])
+    served.send("add-class", name="Hydrology")
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.3)
+    model.release.set()
+
+    assert all(each["ok"] for each in served.rest())
+    assert files_of(course, "Water") == ["notes.pdf", "rocks.pdf"]
+    assert files_of(course) == []
 
 
 def test_a_change_under_way_as_the_app_quits_holds_the_next_back_until_it_is_done_and_no_longer(

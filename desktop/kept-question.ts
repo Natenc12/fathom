@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion, KeptQuestions } from "./preload-bridge.ts";
-import { chatOf, chatWords, followed, typedSince, withoutFile } from "./renderer/words.ts";
+import { writePrivate } from "./private-file.ts";
+import { chatOf, chatWords, followed, joined, renameNote, renameOf, typedSince, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
@@ -22,6 +22,7 @@ export interface Keeping {
 	saveDrafts: () => void;
 	classGone: (className: string, newName?: string) => void;
 	libraryStarted: () => void;
+	classRenaming: (className: string, newName: string) => () => void;
 	chatLeaving: (chat: string) => () => void;
 	chatMade: (chat: string) => void;
 	wordsGone: (from: string, to?: string) => void;
@@ -40,7 +41,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, notYet, chatGone, edited, newChat } = value;
+	const { className, conversation, question, mode, files, stopped, notYet, failed, chatGone, edited, newChat } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -50,6 +51,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		files.every((file) => typeof file === "string") &&
 		(stopped === undefined || stopped === true) &&
 		(notYet === undefined || notYet === true) &&
+		(failed === undefined || failed === true) &&
 		(chatGone === undefined || chatGone === true) &&
 		(edited === undefined || edited === true) &&
 		(newChat === undefined || isNumber(newChat))
@@ -190,22 +192,6 @@ function draftsSaved(file: string): Record<string, KeptDrafts> {
 	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
 }
 
-export function writePrivate(file: string, text: string): void {
-	const temporary = `${file}.${randomUUID()}.tmp`;
-	const handle = fs.openSync(temporary, "wx", 0o600);
-	try {
-		try {
-			fs.writeFileSync(handle, text, { flush: true });
-		} finally {
-			fs.closeSync(handle);
-		}
-		fs.renameSync(temporary, file);
-	} catch (error) {
-		rmSync(temporary, { force: true });
-		throw error;
-	}
-}
-
 function replace(file: string, all: [string, object][]): void {
 	if (all.length === 0) {
 		rmSync(file, { force: true });
@@ -231,7 +217,15 @@ function draftsIn(folder: string, library: string, isHeld: (key: string) => bool
 	const file = draftsFile(folder);
 	let waiting: { drafts: KeptDrafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
 	const saved = (): KeptDrafts => draftsSaved(file)[library] ?? {};
-	const held = (): KeptDrafts => Object.fromEntries(Object.entries(saved()).filter(([key]) => isHeld(key)));
+	const savedAtStart = (): KeptDrafts => {
+		try {
+			return saved();
+		} catch {
+			return {};
+		}
+	};
+	let before = savedAtStart();
+	const held = (): KeptDrafts => Object.fromEntries(Object.entries(before).filter(([key]) => isHeld(key)));
 	const write = (drafts: KeptDrafts): void => {
 		const others = Object.entries(draftsSaved(file)).filter(([each]) => each !== library);
 		const typed = Object.entries(drafts).filter(([, draft]) => (typeof draft === "string" ? draft : draft.words).trim() !== "");
@@ -248,7 +242,7 @@ function draftsIn(folder: string, library: string, isHeld: (key: string) => bool
 				const save = (): void => {
 					clearTimeout(waiting?.timer);
 					try {
-						write({ ...held(), ...(waiting?.drafts ?? drafts) });
+						write(joined(held(), waiting?.drafts ?? drafts));
 						waiting = undefined;
 						resolve();
 					} catch (error) {
@@ -259,17 +253,19 @@ function draftsIn(folder: string, library: string, isHeld: (key: string) => bool
 			}),
 		drafts: () => {
 			saveDrafts();
-			return Object.fromEntries(Object.entries(saved()).filter(([key]) => !isHeld(key)));
+			before = saved();
+			return Object.fromEntries(Object.entries(before).filter(([key]) => !isHeld(key)));
 		},
 		saveDrafts,
 		held,
 		changeDrafts: (change) => {
+			const left = change(held());
+			before = change(before);
 			if (waiting === undefined) {
 				write(change(saved()));
 			} else {
-				waiting.drafts = change({ ...held(), ...waiting.drafts });
-				const { drafts } = waiting;
-				write(drafts);
+				waiting.drafts = joined(Object.fromEntries(Object.entries(left).filter(([key]) => !isHeld(key))), change(waiting.drafts));
+				write(joined(held(), waiting.drafts));
 				saveDrafts();
 			}
 		},
@@ -302,7 +298,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		}
 	};
 	const noteFollows = (from: string, to: string | undefined): void => {
-		changeLeaving((chats) => Object.keys(followed(Object.fromEntries(chats.map((each) => [each, true])), from, to)));
+		changeLeaving((notes) => Object.keys(followed(Object.fromEntries(notes.map((each) => [each, true])), from, to)));
 	};
 	const lastTime = (): Saved[] => questionsSaved(file)[library] ?? [];
 	const write = (questions: Saved[]): void => {
@@ -329,7 +325,12 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		write([...notYetBack, ...kept]);
 	};
 	let unsure: string[] = atStart(leaving) ?? [];
-	const { changeDrafts, held, ...drafts } = draftsIn(folder, library, (key) => unsure.some((chat) => key.startsWith(`${chat}\u0000`)));
+	const isUnsure = (key: string): boolean =>
+		unsure.some((note) => {
+			const renaming = renameOf(note);
+			return renaming === undefined ? key.startsWith(`${note}\u0000`) : isOfClass(key, renaming.from);
+		});
+	const { changeDrafts, held, ...drafts } = draftsIn(folder, library, isUnsure);
 	const wordsFollow = (from: string, to: string | undefined) => (): void => {
 		changeDrafts((words) => followed(words, from, to));
 	};
@@ -358,7 +359,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 				}
 			})
 			.every(Boolean);
-	const noted = ({ className, conversation }: Saved): boolean => conversation !== null && unsure.includes(chatWords(className, conversation));
+	const noted = ({ className, conversation }: Saved): boolean => (conversation !== null && unsure.includes(chatWords(className, conversation))) || unsure.some((note) => renameOf(note)?.from === className);
 	const wordsGone = (from: string, to?: string): void => {
 		const chat = chatOf(from);
 		const all = gone(() => {
@@ -375,11 +376,72 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			wordsGone(chat);
 		}
 	};
+	const classFollows = (className: string, newName: string | undefined, words: () => void, notes: (all: string[]) => string[]): void => {
+		gone(
+			() => {
+				changeQuestions((saved) => saved.className === className, newName === undefined ? undefined : { className: newName });
+			},
+			words,
+			() => {
+				changeLeaving((all) => notes(all).flatMap((note) => noteOfClass(note, className, newName)));
+			},
+		);
+	};
+	const noteLeaving = (note: string): (() => void) => {
+		const unsureBefore = (atStart(leaving) ?? []).includes(note);
+		gone(() => {
+			writeLeaving([...new Set([...leaving(), note])]);
+		});
+		return () => {
+			if (!unsureBefore) {
+				gone(() => {
+					changeLeaving((notes) => notes.filter((each) => each !== note));
+				});
+			}
+		};
+	};
 	let released: KeptDrafts = {};
+	const release = (words: KeptDrafts): void => {
+		released = joined(released, Object.fromEntries(Object.entries(words).filter(([key]) => !isUnsure(key))));
+	};
+	const settleRename = async (chats: Chats, from: string): Promise<void> => {
+		const names = await classNames(chats);
+		const newNames = unsure.flatMap((each) => renameOf(each) ?? []).filter((each) => each.from === from);
+		if (names === undefined || newNames.length === 0) {
+			return;
+		}
+		const ofClass = (words: KeptDrafts, is: boolean): KeptDrafts => Object.fromEntries(Object.entries(words).filter(([key]) => isOfClass(key, from) === is));
+		const words = ofClass(held(), true);
+		if (names.includes(from)) {
+			gone(() => {
+				changeDrafts((all) => all);
+			});
+			unsure = unsure.filter((each) => renameOf(each)?.from !== from);
+			release(words);
+			return;
+		}
+		const newName = newNames.find((each) => names.includes(each.to))?.to;
+		const moved = (all: KeptDrafts): KeptDrafts => followed(ofClass(all, true), from, newName);
+		classFollows(from, newName, () => {
+			changeDrafts((all) => joined(ofClass(all, false), moved(all)));
+		}, (all) => all);
+		release(moved(words));
+	};
 	const settle = async (chats: Chats): Promise<void> => {
 		const looked = new Set<string>();
-		for (let chat = unsure[0]; chat !== undefined; chat = unsure.find((each) => !looked.has(each))) {
+		const next = (): string | undefined => {
+			const left = unsure.filter((each) => !looked.has(each));
+			const renames = left.filter((each) => renameOf(each) !== undefined);
+			const last = renames.find((each) => !renames.some((other) => renameOf(other)?.from === renameOf(each)?.to));
+			return last ?? renames[0] ?? left[0];
+		};
+		for (let chat = next(); chat !== undefined; chat = next()) {
 			looked.add(chat);
+			const renaming = renameOf(chat);
+			if (renaming !== undefined) {
+				await settleRename(chats, renaming.from);
+				continue;
+			}
 			const there = await isThere(chats, chat);
 			if (!unsure.includes(chat) || there === undefined) {
 				continue;
@@ -405,25 +467,10 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		...drafts,
 		keep,
 		classGone: (className, newName) => {
-			gone(() => {
-				changeQuestions((saved) => saved.className === className, newName === undefined ? undefined : { className: newName });
-			}, wordsFollow(className, newName), () => {
-				noteFollows(className, newName);
-			});
+			classFollows(className, newName, wordsFollow(className, newName), (all) => all.filter((note) => newName === undefined || !(isOfClass(note, newName) || renameOf(note)?.to === newName)));
 		},
-		chatLeaving: (chat) => {
-			const unsureBefore = (atStart(leaving) ?? []).includes(chat);
-			gone(() => {
-				writeLeaving([...new Set([...leaving(), chat])]);
-			});
-			return () => {
-				if (!unsureBefore) {
-					gone(() => {
-						noteFollows(chat, undefined);
-					});
-				}
-			};
-		},
+		classRenaming: (className, newName) => noteLeaving(renameNote(className, newName)),
+		chatLeaving: noteLeaving,
 		chatMade: (chat) => {
 			gone(() => {
 				chatMade(chat);
@@ -513,6 +560,27 @@ function parted({ askedAt, ...question }: Saved): { askedAt: string; question: K
 	return { askedAt, question };
 }
 
+function isOfClass(key: string, className: string): boolean {
+	return key.split("\u0000")[0] === className;
+}
+
+function noteOfClass(note: string, from: string, to: string | undefined): string[] {
+	const renaming = renameOf(note);
+	if (isOfClass(note, from)) {
+		return renaming !== undefined || to === undefined ? [] : [`${to}${note.slice(from.length)}`];
+	}
+	return renaming?.to !== from ? [note] : to === undefined ? [] : [renameNote(renaming.from, to)];
+}
+
+async function classNames(chats: Chats): Promise<string[] | undefined> {
+	try {
+		const listed = await chats.listClasses();
+		return listed.shown === "classes" ? listed.classes.map((each) => each.name) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 async function isThere(chats: Chats, chat: string): Promise<boolean | undefined> {
 	const { className, conversation } = chatOf(chat) ?? { className: "", conversation: 0 };
 	try {
@@ -530,7 +598,7 @@ async function isThere(chats: Chats, chat: string): Promise<boolean | undefined>
 async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {
 	const { askedAt, question } = parted(saved);
 	const wholeSecond = Math.floor(Date.parse(askedAt) / 1000) * 1000;
-	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question && Date.parse(at) >= wholeSecond;
+	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question.toWellFormed() && Date.parse(at) >= wholeSecond;
 	const { className, conversation } = question;
 	if (conversation === null) {
 		const listed = await chats.listConversations(className);
