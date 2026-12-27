@@ -47,6 +47,11 @@ Two study aids built from one class's files.
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
+- **One answer is counted once.** A check that was running when Fathom was force-quit still finishes.
+  The library saves a grade only if no other grade was saved for that question since the check began,
+  so the first one counts and the other check reports it. An answer sent again before its question is
+  due is not checked again when it was remembered, or when it is the same words that were missed: the
+  saved grade is shown. Different words after a miss, and any answer once the question is due, count.
 - **The start line gives the review's real length.** A review asks at most six of the questions that
   are due, and fills up to six with new ones while the class has pages left to ask about. The start
   line, shown when a question is due, and the review take their number from one function. While the
@@ -58,6 +63,27 @@ Two study aids built from one class's files.
   class list, Home and the class cards still count only what is due. When the review's length is
   another number, the line says how the two fit: "6 of the 40 questions due" or "2 due and 4 new
   questions". Home's Review button names no number.
+- **Review says what is left, not only what is due.** With nothing due and pages not asked about yet,
+  the start of Review says "Nothing due today", how many of the class's files have questions so far,
+  and when the next review is. Its button is New questions, also after a quiz from the Map. "All
+  caught up" stands only when nothing is due and nothing is left to write questions from; then there
+  is no button. A class whose files hold nothing to write questions from says so, also with no
+  button. A file that can never have a question is not counted. The end of a round says "Done for
+  now" while more is due or left and "Done for today" when nothing is. When more is due it says how
+  many; otherwise it gives the count of files, while some text has no questions yet. The words never
+  promise that a new question can be written: pages Claude found nothing worth asking on are
+  forgotten when the app quits, and count as left again.
+- **A file being deleted is in none of the numbers.** The helper says of each file how many questions
+  are due, today and in the week ahead, when its next review is and how many new questions could still
+  be written, up to six. While Undo is there the window works out the class's numbers from the files
+  that stay, in Review, the class list and Home. A deleted file is taken out of the last count at once,
+  because the helper counts again only after what it is writing.
+- **One file can be reviewed alone.** A file's row under "Review one file" in Review, or Review this file in its
+  ⋯ menu in Files, starts a review of all its pages: its due questions first, then new ones, in the
+  same rounds of six. It is the Map's quiz with every page of the file as its range, so grading and
+  the gaps are the same. The end says whether the file has more due or text without questions, and
+  then offers another round on it. A row with nothing to ask today is plain text; the others carry a
+  chevron. Asked from the ⋯ menu, a file with nothing to ask says so by name.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
   question. A passage with nothing worth asking is not sent to Claude again until the app restarts. A
   passage for which Claude's replies could not be used stays available, but goes to the back: it is
