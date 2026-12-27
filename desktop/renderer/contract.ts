@@ -390,7 +390,19 @@ export type Command =
 
 export type Drafts = Readonly<Record<string, string>>;
 
-export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] }>>;
+export interface KeptGuide {
+	shown: GuideTurn[];
+	step: GuideHint;
+	files?: string[];
+	fromAnswer: boolean;
+	followUp: boolean;
+	how: "choose" | "write";
+	typed: string;
+	box: string;
+	triedUnchecked?: true;
+}
+
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] } | { words: string; guide: KeptGuide }>>;
 
 export interface KeptQuestion {
 	className: string;
