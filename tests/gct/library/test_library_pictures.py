@@ -39,7 +39,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.enum.dml import MSO_THEME_COLOR
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pptx.util import Inches
+from pptx.util import Inches, Pt
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
@@ -128,6 +128,10 @@ def decoded(image: bytes) -> Image.Image:
     return picture
 
 
+def marks_of(library: Library, class_id: str, passage: str) -> list[drawing.Box]:
+    return library.marks_in_document(library.passage(class_id, passage).document_id, passage)
+
+
 def passages_of(library: Library, class_id: str, filename: str) -> list[str]:
     [document] = [each for each in library.list_documents(class_id) if each.filename == filename]
     return [
@@ -193,7 +197,7 @@ def test_a_passage_is_marked_at_the_lines_it_starts_and_ends_on(course, tmp_path
     first, second, third = passages_of(library, hydrology.id, "gauge-log.pdf")
 
     def lines_of(passage: str) -> list[drawing.Box]:
-        return library.passage_marks(hydrology.id, passage)
+        return marks_of(library, hydrology.id, passage)
 
     def top_of(line: int) -> float:
         baseline = FIRST_BASELINE_POINTS - LINE_PITCH_POINTS * line
@@ -228,7 +232,7 @@ def test_the_mark_lands_on_the_cited_words_in_the_picture(course, tmp_path: Path
     assert picture is not None
     page = decoded(picture.image).convert("L")
 
-    box = library.passage_marks(hydrology.id, second)[0]
+    box = marks_of(library, hydrology.id, second)[0]
     left, right = round(box.x0 * page.width), round(box.x1 * page.width)
     top, bottom = round(box.y0 * page.height), round(box.y1 * page.height)
     slack = 3
@@ -291,7 +295,7 @@ def test_what_was_typed_into_a_form_is_drawn_found_and_marked(
     [passage] = passages_of(library, hydrology.id, "lab.pdf")
     [hit] = keyword.search(library, hydrology.id, "seepage1word3")
     assert hit.chunk_id == passage
-    marks = library.passage_marks(hydrology.id, passage)
+    marks = library.marks_in_document(imported.document.id, passage)
     edges = sorted((round(box.y0 * PAGE_HEIGHT_POINTS), box) for box in marks)
     assert [y for y, _ in edges] == pytest.approx([43, 62, 103, 122], abs=2)
     picture = library.page_picture(imported.document.id, 1)
@@ -396,7 +400,7 @@ def test_a_passage_with_words_split_by_a_hyphen_at_a_line_end_is_marked(course, 
     import_into(library, hydrology.id, write_lines(tmp_path / "base-flow.pdf", *lines))
     [passage] = passages_of(library, hydrology.id, "base-flow.pdf")
 
-    boxes = library.passage_marks(hydrology.id, passage)
+    boxes = marks_of(library, hydrology.id, passage)
 
     assert [box.y0 for box in boxes] == [
         pytest.approx(
@@ -423,11 +427,11 @@ def test_an_unusual_character_costs_the_page_none_of_its_marks(
     import_into(library, hydrology.id, tmp_path / "unusual.pdf")
     [plain] = passages_of(library, hydrology.id, "plain.pdf")
     [unusual] = passages_of(library, hydrology.id, "unusual.pdf")
-    lines_marked = library.passage_marks(hydrology.id, plain)
+    lines_marked = marks_of(library, hydrology.id, plain)
 
     assert "q" not in library.passage(hydrology.id, unusual).text
     assert len(lines_marked) == len(lines)
-    assert library.passage_marks(hydrology.id, unusual) == lines_marked
+    assert marks_of(library, hydrology.id, unusual) == lines_marked
 
 
 def test_an_unreadable_character_in_a_passage_costs_it_no_mark(tmp_path: Path):
@@ -453,7 +457,7 @@ def test_a_slide_picture_carries_no_mark(course, tmp_path: Path):
     import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
 
     for passage in passages_of(library, hydrology.id, "recession.pptx"):
-        assert library.passage_marks(hydrology.id, passage) == []
+        assert marks_of(library, hydrology.id, passage) == []
 
 
 def test_a_passage_whose_middle_reads_differently_on_the_page_is_marked_from_start_to_end():
@@ -860,6 +864,75 @@ def test_a_slide_draws_words_on_either_side_of_a_line_break_apart(tmp_path: Path
     assert broken == drawn("spaces.pptx", "Peak flow", "Base flow\n\nEnd")
 
 
+def test_a_slide_draws_raised_and_lowered_characters_smaller_and_off_the_line(tmp_path: Path):
+    def ink(baseline: int) -> tuple[int, int]:
+        def add(slide) -> None:
+            box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+            paragraph = box.text_frame.paragraphs[0]
+            paragraph.add_run().text = "."
+            run = paragraph.add_run()
+            run.text = "H"
+            run.font.size = paragraph.runs[0].font.size = Pt(40)
+            run._r.get_or_add_rPr().set("baseline", str(baseline))
+
+        picture = drawn_with(tmp_path / f"script{baseline}.pptx", 6, add).convert("L")
+        dark = picture.point(lambda shade: 255 if shade < 128 else 0).crop((125, 0, 1000, 600))
+        found = dark.getbbox()
+        assert found is not None
+        return found[1], found[3]
+
+    top, bottom = ink(0)
+    raised_top, raised_bottom = ink(30000)
+    lowered_top, lowered_bottom = ink(-25000)
+
+    assert raised_bottom < bottom - 5
+    assert lowered_top > top + 5
+    assert lowered_bottom > bottom + 2
+    assert raised_bottom - raised_top == pytest.approx(0.65 * (bottom - top), abs=2)
+
+
+def test_a_slide_draws_an_equation_among_its_words(tmp_path: Path):
+    def drawn(name: str, *pieces: str) -> bytes:
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+        paragraph = box.text_frame.paragraphs[0]
+        for piece in pieces:
+            if piece.startswith("<"):
+                paragraph._p.append(etree.fromstring(piece))
+            else:
+                paragraph.add_run().text = piece
+        deck.save(tmp_path / name)
+        return drawn_slide(tmp_path / name).tobytes()
+
+    equation = (
+        '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:oMath>{}</m:oMath></a14:m>"
+    )
+    known = equation.format("<m:r><m:t>Q=KiA</m:t></m:r>")
+    strange = equation.format("<m:new/>")
+
+    assert drawn("known.pptx", "Flow ", known, " here") == drawn("a.pptx", "Flow Q = KiA here")
+    assert drawn("strange.pptx", "Flow ", strange, " here") == drawn(
+        "b.pptx", "Flow [equation] here"
+    )
+
+
+def test_a_raised_number_costs_a_pdf_passage_none_of_its_marks(tmp_path: Path):
+    path = write_lines(tmp_path / "plain.pdf", "about 10-15 m wide")
+
+    [plain, raised] = [
+        drawing.draw_pages(
+            path.read_bytes(), ".pdf", [1], [drawing.WantedPassage(1, 1, 0, words)]
+        ).marks
+        for words in ("about 10-15 m wide", "about 10⁻¹⁵ m wide")
+    ]
+
+    assert len(plain[1]) == 1
+    assert raised == plain
+
+
 def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):
     path = tmp_path / "lib.sqlite3"
     with Library(path) as library:
@@ -868,7 +941,7 @@ def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):
         import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
         _, second, _ = passages_of(library, hydrology.id, "gauge-log.pdf")
         [slide] = passages_of(library, hydrology.id, "recession.pptx")[:1]
-        stored = library.passage_marks(hydrology.id, second)
+        stored = marks_of(library, hydrology.id, second)
     request = asker(path)
 
     page = request("source", **{"class": "Hydrology"}, passage=second)["result"]["picture"]
@@ -1079,7 +1152,7 @@ def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark
 
     assert library.page_picture(document.id, 1) is not None
     assert (
-        library.passage_marks(hydrology.id, passages_of(library, hydrology.id, "gauge-log.pdf")[0])
+        marks_of(library, hydrology.id, passages_of(library, hydrology.id, "gauge-log.pdf")[0])
         == []
     )
 
@@ -1293,7 +1366,7 @@ def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(cours
 
     assert library.page_picture(document.id, 1) is not None
     assert library.picture_state(document.id) == "drawn"
-    boxes = library.passage_marks(hydrology.id, passage)
+    boxes = marks_of(library, hydrology.id, passage)
     assert len(boxes) == 1
     assert boxes[0].y0 == pytest.approx((792 - 700 - 6) / 792, abs=0.005)
 
