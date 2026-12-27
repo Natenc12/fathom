@@ -580,7 +580,7 @@ class TestExpectedPlacement:
     def test_tied_scores_give_a_measured_zero_margin_never_none(self):
         """The EXACT MIRROR of the last-row test - the pair IS the definition.
 
-        Two identical scores is a real shape (`retrieve()` orders by distance with no tiebreak),
+        Two identical scores is a real shape (search can score two passages the same),
         and the honest report is `0.0`: a measurement that came out zero. Returning `None` here
         would say "undefined" about a difference that was computed.
         """
@@ -647,7 +647,7 @@ class TestExpectedPlacement:
     @pytest.mark.parametrize("count", [3, 7], ids=["shorter-than-k", "longer-than-k"])
     def test_total_is_the_list_length_and_the_function_never_sees_k(self, count):
         """`k` is not a parameter. `total` is defined over the sequence handed in, so a short
-        list (normal - `retrieve()` returns <= k) and an over-long one (an upstream contract
+        list (normal - search returns <= k) and an over-long one (an upstream contract
         violation) both render rather than raising or being silently truncated."""
         assert "k" not in inspect.signature(expected_placement).parameters
 
@@ -1020,8 +1020,8 @@ class TestMeasureAttribution:
 
     def test_the_label_regex_is_a_string_identical_twin_of_the_grounders(self):
         """The Grounder OWNS the `[S#]` vocabulary; this module keeps a twin rather than importing
-        an underscore-private across a module boundary (`ask.py::_retrieval_error` refused that
-        same import and documented why, and issue #66 must leave `src/gct/grounder/` untouched).
+        an underscore-private across a module boundary (issue #66 must leave
+        `src/gct/grounder/` untouched).
 
         A twin is only safe if drift is LOUD. If the Grounder ever widens its regex — which it may
         only do alongside a prompt change, per its own comment — this fires, and that is exactly
