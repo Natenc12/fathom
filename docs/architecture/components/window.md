@@ -233,6 +233,15 @@ it needs and draws what comes back.
   "Hint ready" or "Not answered". It goes there, with the cursor on the answer when pressed from the
   keyboard, and goes away once the answer is in sight or the next question is sent. A page that only changed
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
+- **Each file can be used as soon as it is in.** After every file that goes in while more are to come, the
+  window asks for the class list again, one reading at a time and once more if files went in meanwhile, so
+  the file opens, can be picked and is searched from then on. A refusal or a guide that files are being added under changes its
+  words and buttons only once they are all in, so Stop adding keeps its place. In a library of 40 classes and 600 files a reading takes
+  about 25 ms. (`desktop/renderer/workspace.ts`)
+- **Files being added hold up only the class itself.** While they go in, renaming or deleting the class says to
+  wait. Its chats and its files can be renamed, deleted and moved meanwhile, as the helper takes those past an
+  import. While the class answers a question or checks an answer, all of them say to wait.
+  (`desktop/renderer/workspace.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
   for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
@@ -305,9 +314,10 @@ it needs and draws what comes back.
   bar gives reading the first half of a file and making it ready to search the second, so it only grows
   within one batch. The next batch that waits starts it again from the left. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
-  The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
+  What asks Claude does not wait for files being added, but files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
-  and for what, and Stop is there. A review that is starting says the same of an answer or files it waits for. Its one
+  and for what, and Stop is there. A review that is starting says the same of an answer it waits for, but not of files, since it starts while they are added. A question that
+  has not begun says in the same way that it waits for a check or for Review. The review's one
   button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When
@@ -400,9 +410,10 @@ it needs and draws what comes back.
   its own chat once Fathom has answered, refused or stopped, also from another page, which stays as it
   is. The answer that came stays in sight, with the next question below it. It goes only as it was left:
   a change to its words, mode or picked files, Don't send yet, another chat, a chat or class deleted or moved, or an
-  answer that failed takes it back, which is said once, and the words stay in the box. A renamed class keeps it. A quit
+  answer that failed takes it back, which is said once, and the words stay in the box. One not found while files are being added keeps its card, and the next goes on. A renamed class keeps it. A quit
   keeps the words, unsent. While a file deleted in its class can still be brought back, it waits on, so
-  that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is
+  that Undo stays, and goes once the file is gone or back. Meanwhile Search says of another question to open the chat and send it there. When it goes,
+  the other pages say that the next question is being answered, the notice that an answer is
   ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in
   another. For the length of a double click after that, Stop does nothing, and nor does the microphone
   once an answer has landed while Send next stood there. A cursor on Don't send yet or Send next goes to
@@ -716,7 +727,8 @@ it needs and draws what comes back.
   is in while the student is somewhere else is told in a notice that names the class, with Open, which goes
   there. The class, and the chat, say New in the list, and in the row's name for a screen reader, until it
   is opened. A question that failed or was stopped, and files that were refused or stopped, keep their own
-  words. The marks are not kept over a quit. A notice that a file was not added stays when more is told or
+  words. The marks are not kept over a quit. A file refused while more of its lot are to come is told then; the
+  next one changes the words to how many, and the end of the lot says it only when it is news. A notice that a file was not added, or that something is ready and not yet opened, stays when more is told or
   something is deleted: new words go into it, or beside a newer Undo, and its time starts again. It holds
   three messages at most. Files that are ready make room first, since the list marks them, then the oldest.
   (`ready`, `toldReady` and `withPart` in `desktop/renderer/workspace.ts`)

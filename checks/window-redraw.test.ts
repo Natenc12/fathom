@@ -4609,7 +4609,7 @@ test("while an answer is written in a narrow window or at 200% zoom, the line ab
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(answer);
-		await page.waitFor(`${q(".waiting")}?.textContent.includes("Waiting for something else to finish")`);
+		await page.waitFor(`${q(".waiting")}?.textContent.includes("Looking through your")`);
 		const seen = (element: string): string => `(() => { const box = ${element}.getBoundingClientRect(); const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]; return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && ${element}.contains(document.elementFromPoint(x, y)); })()`;
 		for (const [width, height] of [[380, 620], [550, 310]] as const) {
 			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
