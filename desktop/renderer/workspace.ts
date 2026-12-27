@@ -413,10 +413,13 @@ export interface Guided extends InChat {
 	unseen?: true | undefined;
 }
 
-export type Said = {
-	reply: SavedReply;
-	pickedIds?: string[];
+interface AskedAs {
 	mode?: "answer" | ExampleMode;
+	pickedIds?: string[];
+}
+
+export type Said = AskedAs & {
+	reply: SavedReply;
 	sourcesOpen?: boolean;
 	gapsOpen?: boolean;
 } & ({ unsaved: null; savedIndex: number } | { unsaved: string; localWork?: Worked });
@@ -557,6 +560,8 @@ export interface Workspace {
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	namesWaiting: string[];
+	asked: Readonly<Record<string, AskedAs>>;
+	movedChats: Readonly<Record<string, { home: string | undefined; until: string }>>;
 	nameOpen: boolean;
 	nameTyped: string | undefined;
 	namesSent: string[];
@@ -656,6 +661,8 @@ export const opening: Workspace = {
 	returnTo: undefined,
 	refusedName: undefined,
 	namesWaiting: [],
+	asked: {},
+	movedChats: {},
 	nameOpen: false,
 	nameTyped: undefined,
 	namesSent: [],
@@ -978,11 +985,11 @@ export function copyable(reply: SavedReply): boolean {
 	return !reply.nothingMatched && reply.state !== "INTEGRITY_FLAGGED" && reply.answer.trim() !== "";
 }
 
-export function copyText(reply: SavedReply): string {
+export function copyText(reply: SavedReply, filesMayDiffer = false): string {
 	const sources = reply.citations.map((citation) => `[${String(citation.number)}] ${citation.file}, ${where(citation)}`);
 	return [
 		exampleText(reply),
-		reply.gaps.length > 0 ? `${notCovered(reply)}:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
+		reply.gaps.length > 0 ? `${notCovered(reply, filesMayDiffer)}:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
 		sources.length > 0 ? `Sources:\n${sources.join("\n")}` : "",
 	]
 		.filter((part) => part !== "")
@@ -2107,8 +2114,8 @@ export function pickedFilesWords(picked: number): string {
 	return picked === 1 ? "the file you picked" : "the files you picked";
 }
 
-export function notCovered({ pickedFiles = [] }: SavedReply): string {
-	return `Not covered by ${pickedFiles.length === 0 ? "your files" : pickedFilesWords(pickedFiles.length)}`;
+export function notCovered({ pickedFiles = [] }: SavedReply, filesMayDiffer: boolean): string {
+	return `Not covered by ${pickedFiles.length === 0 ? (filesMayDiffer ? "the files it searched" : "your files") : pickedFilesWords(pickedFiles.length)}`;
 }
 
 export function refusalReason(reply: SavedReply): string | undefined {
@@ -2120,16 +2127,16 @@ export function noSolvedProblem({ reply, mode }: Said): boolean {
 	return !reply.nothingMatched && (mode === "example" || mode === "practice");
 }
 
-export function refusalText(said: Said, filesMayDiffer: boolean): string {
+export function refusalText(now: Workspace, className: string, said: Said): string {
 	const { reply, mode } = said;
 	const picked = reply.pickedFiles?.length ?? 0;
-	const searchedOthers = filesMayDiffer && picked === 0;
+	const searchedOthers = picked === 0 && mayFindMore(now, className, said);
 	if (searchedOthers && (reply.nothingMatched || mode === "answer")) {
 		return reply.nothingMatched ? "Nothing in the files Fathom searched matched this question." : "Fathom did not find what you asked for in the files it searched.";
 	}
 	if (!reply.nothingMatched && mode !== "answer") {
 		const files = picked > 0 ? pickedFilesWords(picked) : searchedOthers ? "the files it searched" : "your files for this class";
-		return noSolvedProblem(said) ? `Fathom found no solved problem on this in ${files}. Answer now may still answer it.` : `Fathom did not find what you asked for in ${files}.`;
+		return noSolvedProblem(said) ? `Fathom found no solved problem on this in ${files}.${filesToAnswerFrom(now, className, said) === undefined ? "" : " Answer now may still answer it."}` : `Fathom did not find what you asked for in ${files}.`;
 	}
 	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
 	return reply.nothingMatched ? `${reason} Nothing in ${picked > 0 ? pickedFilesWords(picked) : "them"} matched the question.` : reason;
@@ -2141,7 +2148,7 @@ export const uncheckedStep = "This step could not be checked against your pages,
 export function nothingToGuide(now: Workspace, guided: Guided): string {
 	const { answer, newFiles } = waysOnFrom(now, guided);
 	const files = guided.files !== undefined ? pickedFilesWords(guided.files.length) : newFiles ? "the files Fathom searched" : "your files for this class";
-	return `Nothing in ${files} covers this question, so there is nothing to guide you through.${answer === undefined ? "" : " Answer now may still answer it."}`;
+	return `Nothing in ${files} covers this question, so there is nothing to guide you through.${answer !== "offered" ? "" : " Answer now may still answer it."}`;
 }
 
 function filesAsked(now: Workspace, className: string, { reply, pickedIds }: Said): ShownFile[] {
@@ -2152,8 +2159,34 @@ function addedSince(now: Workspace, className: string, { askedAt }: SavedReply):
 	return filesOf(now, className).filter(({ addedAt }) => addedAt !== null && Date.parse(addedAt) > Date.parse(askedAt));
 }
 
-export function mayFindMore(now: Workspace, className: string, { reply, mode }: Said): boolean {
-	return mode === undefined || addedSince(now, className, reply).length > 0;
+function toSecond(time: string): string {
+	return time.slice(0, "2026-12-20T10:00:00".length);
+}
+
+function askedKey({ askedAt, question }: SavedReply): string {
+	return `${toSecond(askedAt)} ${question}`;
+}
+
+function noteMoved(now: Workspace, from: string, number: number, to: string, undoing: boolean): Workspace["movedChats"] {
+	const { conversation, replies } = talkOf(now, from);
+	const chat = chatsOf(now, from).find((each) => each.number === number);
+	const [first, last] = conversation === number && replies.length > 0 ? [replies[0]?.reply.askedAt, replies.at(-1)?.reply.askedAt] : [chat?.startedAt, chat?.lastAskedAt];
+	if (first === undefined || last === undefined) {
+		return now.movedChats;
+	}
+	const { [toSecond(first)]: before, ...others } = now.movedChats;
+	const until = toSecond(last);
+	return undoing && before?.home === to && until <= before.until ? others : { ...others, [toSecond(first)]: { home: before === undefined ? from : until <= before.until ? before.home : undefined, until } };
+}
+
+function mayBeElsewhere(now: Workspace, className: string, { reply, mode }: Said): boolean {
+	const started = toSecond(talkOf(now, className).replies[0]?.reply.askedAt ?? "");
+	const move = Object.hasOwn(now.movedChats, started) ? now.movedChats[started] : undefined;
+	return mode === undefined || (move !== undefined && toSecond(reply.askedAt) <= move.until);
+}
+
+export function mayFindMore(now: Workspace, className: string, said: Said): boolean {
+	return addedSince(now, className, said.reply).length > 0 || mayBeElsewhere(now, className, said);
 }
 
 function aimedAsAsked(now: Workspace, className: string, said: Said): Workspace {
@@ -2218,7 +2251,7 @@ function answered(now: Workspace, asked: AskView): Step {
 	const chat = now.asking?.away ?? talkOf(now, view.className);
 	const note = now.asking?.away !== undefined ? now.note : view.notice === null ? undefined : { className: view.className, text: view.notice };
 	const mode = now.asking?.mode ?? "answer";
-	const askedAs: { mode: "answer" | ExampleMode; pickedIds?: string[] } = { mode, ...(pickedIds === undefined ? {} : { pickedIds }) };
+	const askedAs: AskedAs = { mode, ...(pickedIds === undefined ? {} : { pickedIds }) };
 	const unanswerable = view.reply.state === "REFUSAL" || view.reply.state === "INTEGRITY_FLAGGED";
 	const words = unanswerable ? finishedWords : { lead: `Your ${mode === "practice" ? "practice problem" : mode === "example" ? "worked example" : "answer"} in`, tail: " is ready." };
 	if (view.shown === "unsaved") {
@@ -2231,7 +2264,7 @@ function answered(now: Workspace, asked: AskView): Step {
 	}
 	const last = chat.replies.findLast((each) => each.unsaved === null);
 	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, ...askedAs };
-	const step = listing({ ...endedAway(withReply(now, view.className, view.conversation, said)), note }, view.className, chat.conversation === null ? view.conversation : undefined);
+	const step = listing({ ...endedAway(withReply(now, view.className, view.conversation, said)), note, asked: { ...now.asked, [askedKey(view.reply)]: askedAs } }, view.className, chat.conversation === null ? view.conversation : undefined);
 	const withMap = joined(step, mapping(step.workspace, view.className));
 	const saved = { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
 	const { state, citations } = view.reply;
@@ -2272,7 +2305,7 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 	}
 	const opened: Talk =
 		view.shown === "conversation"
-			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex })), goTo: talk.goTo }
+			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex, ...(Object.hasOwn(now.asked, askedKey(reply)) ? now.asked[askedKey(reply)] : {}) })), goTo: talk.goTo }
 			: { ...talk, opening: undefined, failed: view.message };
 	const trouble = view.shown === "stopped" ? view.message : now.trouble;
 	const replies = view.shown === "conversation" ? view.replies : [];
@@ -2519,6 +2552,7 @@ export function pagesCitedIn(now: Workspace, className: string): number {
 
 export interface Chat {
 	number: number;
+	startedAt: string;
 	firstQuestion: string;
 	title: string | null;
 	questions: number;
@@ -3750,7 +3784,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	const along = <Held extends { className: string; conversation: number | null }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
 	const there = <Held extends { target: Target }>(held: Held | undefined): Held | undefined =>
 		held !== undefined && same(held.target, { kind: "chat", className: from, conversation: number }) ? { ...held, target: { kind: "chat", className: to, conversation: view.conversation } } : held;
-	let next: Workspace = { ...step.workspace, menu: there(now.menu), renaming: there(now.renaming), failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), unsavedAway: now.unsavedAway.map((each) => (each.className === from && each.talk.conversation === number ? { className: to, talk: { ...each.talk, conversation: view.conversation } } : each)), palette: withQuestions(now.palette, along), worked: carried(step.workspace.worked), drafts: carried(step.workspace.drafts), expanded: { ...step.workspace.expanded, [to]: true } };
+	let next: Workspace = { ...step.workspace, movedChats: noteMoved(now, from, number, to, undoing), menu: there(now.menu), renaming: there(now.renaming), failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), unsavedAway: now.unsavedAway.map((each) => (each.className === from && each.talk.conversation === number ? { className: to, talk: { ...each.talk, conversation: view.conversation } } : each)), palette: withQuestions(now.palette, along), worked: carried(step.workspace.worked), drafts: carried(step.workspace.drafts), expanded: { ...step.workspace.expanded, [to]: true } };
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
@@ -5002,8 +5036,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return chosen === undefined || file === undefined || busy(now.review.session) ? { workspace: now } : quizzed(now, chosen, wholeFile(file.filename, file.id, file.pageCount));
 		}
 		case "copy": {
-			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
-			return reply === undefined || !copyable(reply) ? { workspace: now } : { workspace: now, requests: [{ call: "copy", text: copyText(reply), reply: message.reply }] };
+			const said = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply];
+			return chosen === undefined || said === undefined || !copyable(said.reply) ? { workspace: now } : { workspace: now, requests: [{ call: "copy", text: copyText(said.reply, mayFindMore(now, chosen, said)), reply: message.reply }] };
 		}
 		case "copied":
 			if (!message.ok) {
@@ -5460,7 +5494,7 @@ function answerWords(now: Workspace, className: string, said: Said): string {
 	const sources = reply.citations.length === 0 ? "" : `, ${plural(reply.citations.length, "source")}`;
 	const outcome = (): string => {
 		if (reply.state === "REFUSAL") {
-			return `Not answered. ${refusalText(said, mayFindMore(now, className, said))}`;
+			return `Not answered. ${refusalText(now, className, said)}`;
 		}
 		if (reply.state === "INTEGRITY_FLAGGED") {
 			return `Not checked. ${uncheckedAnswer}`;
