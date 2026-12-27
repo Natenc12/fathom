@@ -466,7 +466,7 @@ test("Files, Map and Review come back where they were left, while Where this sit
 		await openChat(page, 2);
 		for (const [tab, ready] of [["Files", ".file-card"], ["Map", ".topic-row"], ["Review", ".rv-head"]] as const) {
 			await goTab(page, tab);
-			await page.waitFor(q(ready));
+			await page.waitFor(`${q(ready)} !== null && ${sidebarsRest}`);
 			await page.evaluate(`${q(pageScroll)}.scrollTop = 300`);
 			await goTab(page, "Ask");
 			await goTab(page, tab);
