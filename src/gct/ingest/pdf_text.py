@@ -119,6 +119,9 @@ def with_raised_numbers(
 ) -> Iterator[tuple[int, str]]:
     import pypdfium2 as pdfium
 
+    from gct.ingest.page_order import in_page_order
+
+    original = in_page_order(original)
     document = pdfium.PdfDocument(original)
     try:
         for number, text in pages.items():
