@@ -378,6 +378,7 @@ const tutor = {
 	},
 	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
 	leftImport: () => ready(null),
+	heldWords: () => ready({}),
 	noteWaiting: (waiting: WaitingFiles[]) => {
 		log("noteWaiting", waiting);
 		return ready(undefined);
