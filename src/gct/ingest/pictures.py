@@ -573,7 +573,8 @@ def _place_on_page(
         if reading is not None:
             words = _words_of([letter for letter, _ in reading.letters])
             for passage in passages:
-                span = None if passage.id in placed else _span_of_words(words, passage.text)
+                near = passage.ordinal / max(1, max(each.ordinal for each in passages) + 1)
+                span = None if passage.id in placed else _span_of_words(words, passage.text, near)
                 if span is not None:
                     cited = reading.letters[slice(*span)]
                     indexes = [at for letter, at in cited if at >= 0 and not letter.isspace()]
@@ -605,10 +606,12 @@ def _part_of_a_word(letter: str) -> str:
     return {"L": "letter", "M": "letter", "N": "number"}.get(kind, "")
 
 
-def _span_of_words(words: Sequence[tuple[str, int, int]], text: str) -> tuple[int, int] | None:
+def _span_of_words(
+    words: Sequence[tuple[str, int, int]], text: str, near: float
+) -> tuple[int, int] | None:
     wanted = Counter(word for word, *_ in _words_of(text))
     size = wanted.total()
-    best = _MOST_WORDS_MISSED * size
+    best = _MOST_WORDS_MISSED * size, 0.0
     best_end = 0
     missing, found = wanted.copy(), 0
     for end, (word, *_) in enumerate(words, 1):
@@ -618,8 +621,10 @@ def _span_of_words(words: Sequence[tuple[str, int, int]], text: str) -> tuple[in
             gone = words[end - size - 1][0]
             missing[gone] += 1
             found -= missing[gone] > 0
-        if size - found < best:
-            best, best_end = size - found, end
+        if size - found <= best[0]:
+            this = size - found, abs(end - size - near * len(words))
+            if not best_end or this < best:
+                best, best_end = this, end
     inside = [each for each in words[max(0, best_end - size) : best_end] if each[0] in wanted]
     return (inside[0][1], inside[-1][2]) if inside else None
 

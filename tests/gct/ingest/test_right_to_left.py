@@ -233,7 +233,7 @@ def test_a_page_not_written_from_right_to_left_reads_as_before(monkeypatch, line
 @pytest.mark.parametrize("gives", [None, right_to_left.Reading([("א", 0)], [])])
 def test_a_page_that_cannot_be_read_again_keeps_its_first_text(monkeypatch, gives):
     monkeypatch.setattr(parse, "in_reading_order", lambda *_: gives)
-    data = pdf(HEBREW)
+    data = pdf(HEBREW[:1])
     assert read(data) == [first_text(data)]
 
 
@@ -307,6 +307,8 @@ def test_a_page_with_too_many_letters_is_left_alone(monkeypatch):
         "המחיר הוא {50$} בלבד.",
         "נכתב בשפת {C++} כולו.",
         "{1.} השאלה הראשונה.",
+        "הערך {|-5| = 5} נכון.",
+        "הסדרה {1, 2, 3, ...} אינסופית.",
         "الفترة هي {(5, 6]} فقط.",
         "الناتج هو {5 - 3 = 2} دائما.",
         "الموعد هو {12/05/2024} صباحا.",
@@ -317,7 +319,15 @@ def test_a_formula_or_number_inside_a_line_keeps_its_own_order(line):
     assert read(pdf([line])) == [said(line)]
 
 
-@pytest.mark.parametrize("inside", ["1 000 000", "5 - 3 = 2", "8 / 4"])
+@pytest.mark.parametrize(
+    "line", ["בקטע {[−1, 1]} (אחרת אין מובן לטענה שהיא", "בקטע {[0, 1]} (אחרת אין מובן לטענה שהיא"]
+)
+def test_a_bracket_that_closes_on_the_next_line_leaves_the_interval_before_it_alone(line):
+    lines = [line, "חסומה שם). למשל הפונקציה רציפה."]
+    assert read(pdf(lines)) == ["\n".join(map(said, lines))]
+
+
+@pytest.mark.parametrize("inside", ["5 - 3 = 2", "8 / 4"])
 def test_a_formula_keeps_its_order_when_the_first_text_does_not_hold_it(inside):
     document = pdfium.PdfDocument(pdf([f"ידוע לכולם כי {{{inside}}} תמיד."]))
     reading = right_to_left.in_reading_order(document[0].get_textpage(), "")
@@ -345,11 +355,6 @@ def spoken(*cells: right_to_left._Cell) -> str:
     return "".join(token.text for token in reversed(tokens))
 
 
-def test_a_letter_stored_again_with_its_mark_is_read_once():
-    word = [cell("א", 520), cell("ר\u05b8", 526), cell("ר\u05b8", 527, 3), cell("ב", 532)]
-    assert spoken(*word) == "בר\u05b8א"
-
-
 def test_a_digit_next_to_the_number_of_a_fraction_stays_apart():
     assert spoken(cell("ב", 540), cell("n", 520), replace(cell("1", 527), word=1)) == "ב 1 n"
 
@@ -358,28 +363,11 @@ def test_letters_almost_on_one_spot_keep_the_order_they_are_drawn_in():
     assert spoken(cell("ש", 528), cell("ו", 522), cell("ל", 522.5), cell("ם", 516)) == "שולם"
 
 
-def test_a_holam_stays_on_the_letter_it_follows():
-    word = [("ב", 520, 700, 12), ("ל", 526, 700, 12), ("\u05b9", 524.9, 700, 12)]
-    data = drawn([*word, *glyphs(HEBREW[0], 670)])
-    assert read(data)[0].split("\n")[0] == "ל\u05b9ב"
-
-
-def test_a_fraction_inside_a_line_keeps_its_two_numbers():
+def test_a_fraction_inside_a_line_never_makes_another_number():
     line = [*glyphs("החלק של המים הוא"), *((c, 380 + 6 * at, 706, 9) for at, c in enumerate("12"))]
     line += [(c, 377 + 6 * at, 694, 9) for at, c in enumerate("345")]
-    [text] = read(drawn(line))
-    assert sorted(re.findall(r"\d+", text)) == ["12", "345"]
-    assert "החלק של המים הוא" in text
-
-
-def test_a_relation_beside_a_fraction_keeps_its_direction():
-    line = glyphs("נתון כי {≥ -1} תמיד")
-    left = next(x for letter, x, *_ in line if letter == "≥")
-    line = [each if each[1] >= left else (each[0], each[1] - 24, *each[2:]) for each in line]
-    line += [("x", left - 14, 708, 12), ("y", left - 14, 692, 12)]
-    [text] = read(drawn(line))
-    assert "≥ -1" in text
-    assert {"x", "y"} <= set(text.split())
+    data = drawn(line)
+    assert read(data) == [first_text(data)]
 
 
 def test_a_hyphen_at_the_end_of_a_line_reads_as_a_hyphen():
@@ -393,6 +381,20 @@ def test_brackets_a_file_stores_as_written_read_the_right_way_round(ends):
     stored = MIRRORED
     data = drawn([(letter.translate(stored), *place) for letter, *place in glyphs(line)])
     assert read(data) == [said(line)]
+
+
+def test_a_note_number_stored_as_written_reads_right_beside_words_stored_as_drawn():
+    line = "התא (קטן מאוד) הוא חלק {3} מרקמה."
+    placed = glyphs(line)
+    three = next(at for at, (letter, *_) in enumerate(placed) if letter == "3")
+    left, right = placed[three][1] - 6, placed[three][1] + 6
+    noted = [each for each in placed if not left - 4 <= each[1] <= right + 4 or each[0] == "3"]
+    noted += [(")", left, *placed[three][2:]), ("(", right, *placed[three][2:])]
+    assert "(3)" in read(drawn(noted, glyphs(HEBREW[0])))[0]
+
+
+def test_brackets_stored_as_written_around_an_english_line_open_and_close():
+    assert read(pdf([*HEBREW, "{]2[ )The wall( is thin.}"]))[0].endswith("[2] (The wall) is thin.")
 
 
 def test_an_english_line_on_a_page_from_the_right_keeps_its_order():
@@ -466,11 +468,29 @@ def test_a_box_on_a_page_on_its_side_comes_after_the_text():
 
 def test_a_page_whose_words_were_already_right_keeps_its_text(monkeypatch):
     data = pdf(HEBREW)
-    text = "התא מורכב מקרום ומגרעין גדול 5-3=2"
-    again = right_to_left.Reading([(letter, 0) for letter in text.replace("5-3=2", "2=3-5")], [])
+    text = "התא מורכב מקרום ומגרעין גדול (5)"
+    again = right_to_left.Reading([(letter, 0) for letter in text.replace("(5)", ")5(")], [])
     monkeypatch.setattr(parse, "in_reading_order", lambda *_: again)
     unit = ParsedUnit(text, "page.pdf", 1)
     assert list(with_right_to_left(FileSnapshot("page.pdf", data), [unit])) == [unit]
+
+
+@pytest.mark.parametrize(
+    "first, again, is_kept",
+    [
+        ("הסכום ידוע 1 + 2 = 3 תמיד", "הסכום תמיד 3 = 2 + 1 ידוע", True),
+        ("הסכום ידוע 1 + 2 = 3 תמיד", "הסכום תמיד 1+2=3 ידוע", False),
+        ("כתובת www.a.org/x=1&y=2 כאן", "כתובת כאן אתר של האוניברסיטה", False),
+        ("החלק 12 345 מהכל", "מהכל החלק 31425", True),
+        ("בשנת 9102 למדנו", "למדנו בשנת 2019", False),
+    ],
+)
+def test_a_page_that_would_change_a_formula_keeps_its_text(monkeypatch, first, again, is_kept):
+    reading = right_to_left.Reading([(letter, 0) for letter in again], [])
+    monkeypatch.setattr(parse, "in_reading_order", lambda *_: reading)
+    snapshot = FileSnapshot("page.pdf", pdf(HEBREW))
+    [unit] = with_right_to_left(snapshot, [ParsedUnit(first, "page.pdf", 1)])
+    assert unit.text == (first if is_kept else again)
 
 
 def test_a_page_with_a_very_long_line_is_left_alone(monkeypatch):
@@ -495,6 +515,23 @@ def test_a_passage_whose_formulas_were_stored_another_way_is_still_marked():
     assert box.x1 * WIDTH == pytest.approx(RIGHT_EDGE, abs=3)
 
 
+@pytest.mark.parametrize("ordinal, line", [(0, 0), (9, 5)])
+def test_words_that_stand_twice_are_marked_at_the_nearest_place(ordinal, line):
+    header = "אוניברסיטה המחלקה למתמטיקה"
+    data = pdf([header, *HEBREW, header])
+    wanted = WantedPassage(7, 1, ordinal, "למתמטיקה המחלקה אוניברסיטה")
+    others = [WantedPassage(20 + at, 1, at, "x") for at in range(10)]
+    [box] = draw_pages(data, ".pdf", [1], [wanted, *others]).marks[7]
+    middle = 1 - (HEIGHT - 100 - 30 * line + SIZE / 3) / HEIGHT
+    assert box.y0 < middle < box.y1
+
+
+def test_a_word_stored_with_another_form_of_its_letters_is_marked():
+    data = pdf(["في مبنى كبير هنا"])
+    text = "مبنی فی کبیر"
+    assert draw_pages(data, ".pdf", [1], [WantedPassage(7, 1, 0, text)]).marks[7]
+
+
 def test_words_that_are_not_on_the_page_are_not_marked():
     text = "המים זורמים בנהר הגדול אל הים מורכב מקרום"
     assert not draw_pages(pdf(HEBREW), ".pdf", [1], [WantedPassage(7, 1, 0, text)]).marks
@@ -517,6 +554,7 @@ def in_reading_order(page, told):
     return real(page, told)
 parse.in_reading_order = in_reading_order
 apart.TURN_PAGE_SECONDS = {limit}
+apart.MOST_MARK_MEMORY = 200_000_000
 apart.MARK_STUCK_TIMES = {2 if budget == 60 else 200}
 apart.main()
 """,
@@ -540,8 +578,39 @@ def test_a_page_that_ends_the_second_reading_keeps_its_first_text(how):
     assert [unit.text for unit in units] == [whole, first_text(data, 1), whole]
 
 
+def test_after_three_pages_that_end_it_the_second_reading_stops():
+    bad = [f"הפרק הוא {{7{at}}} בספר שלנו." for at in range(4)]
+    data = pdf(*([line, *HEBREW] for line in bad[:3]), HEBREW)
+    read = reader("os.abort()")
+    try:
+        units = read.read(FileSnapshot("page.pdf", data), lambda *_: None)
+    finally:
+        read.stop()
+    assert [unit.text for unit in units] == [first_text(data, at) for at in range(4)]
+
+
+def test_a_page_that_takes_much_memory_keeps_its_first_text():
+    data = pdf(*PAGES)
+    read = reader(
+        "kept = [bytearray(b'.') * 20_000_000 for _ in range(30)]; time.sleep(60)", limit=5
+    )
+    started = time.monotonic()
+    try:
+        units = read.read(FileSnapshot("page.pdf", data), lambda *_: None)
+    finally:
+        read.stop()
+    assert units[1].text == first_text(data, 1)
+    assert units[2].text.split("\n") == [said(line) for line in HEBREW]
+    assert time.monotonic() - started < 8
+
+
+def test_a_longer_file_has_longer_up_to_a_limit():
+    few, many = apart.seconds_to_turn(10), apart.seconds_to_turn(1000)
+    assert few < many < apart.seconds_to_turn(100_000) == apart.MOST_TURN_SECONDS
+
+
 def test_a_file_is_read_again_only_for_so_long(monkeypatch):
-    monkeypatch.setattr(apart, "MOST_TURN_SECONDS", 0)
+    monkeypatch.setattr(apart, "MOST_TURN_SECONDS", 0.0)
     data = pdf(*PAGES)
     read = reader("pass")
     try:

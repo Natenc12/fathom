@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from pypdf.generic import DictionaryObject, PdfObject, StreamObject
 
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
-from gct.ingest.right_to_left import Reading, in_reading_order, reads_the_same
+from gct.ingest.right_to_left import Reading, changes_a_formula, in_reading_order, reads_the_same
 from gct.ingest.scripts import Piece, joined, written
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
@@ -621,6 +621,7 @@ def with_right_to_left(snapshot: FileSnapshot, units: Iterable[ParsedUnit]) -> I
                     reading is None
                     or 2 * _length(reading.text) < _length(printed)
                     or reads_the_same(printed, reading.text)
+                    or changes_a_formula(printed, reading.text)
                 ):
                     yield unit
                 elif isinstance(unit, FormUnit):

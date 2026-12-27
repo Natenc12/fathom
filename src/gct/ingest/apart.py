@@ -32,7 +32,9 @@ MARK_PAGE_SECONDS = 0.02
 MOST_MARK_SECONDS = 15.0
 MARK_STUCK_TIMES = 4
 TURN_PAGE_SECONDS = 2.0
-MOST_TURN_SECONDS = 60.0
+TURN_SECONDS = 60.0
+TURN_SECONDS_A_PAGE = 0.25
+MOST_TURN_SECONDS = 600.0
 MOST_TURNS_LOST = 3
 MOST_MEMORY = 3 * 1024**3
 MOST_MARK_MEMORY = 512 * 1024**2
@@ -240,7 +242,7 @@ class Reader(_Apart):
         }
         turned: dict[int, ParsedUnit] = {}
         lost = 0
-        ends_at = time.monotonic() + MOST_TURN_SECONDS
+        ends_at = time.monotonic() + seconds_to_turn(len(waiting))
         with self._alone:
             while waiting and lost < MOST_TURNS_LOST and time.monotonic() < ends_at:
                 reused, begun, finished = self._process is not None, 0, False
@@ -361,6 +363,10 @@ class Reader(_Apart):
                     if not finished:
                         self.stop()
             raise ReadingStoppedError("Reading this file was stopped.")
+
+
+def seconds_to_turn(pages: int) -> float:
+    return min(TURN_SECONDS + TURN_SECONDS_A_PAGE * pages, MOST_TURN_SECONDS)
 
 
 def _to_turn(snapshot: FileSnapshot, units: Mapping[int, ParsedUnit]) -> tuple[_AskedToTurn, bytes]:
