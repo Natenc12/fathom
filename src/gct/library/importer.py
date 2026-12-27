@@ -36,6 +36,7 @@ from gct.library.store import (
     Library,
     LibraryError,
     UnknownClassError,
+    UnknownDocumentError,
 )
 
 if TYPE_CHECKING:
@@ -200,21 +201,28 @@ def import_file(
     except _Refusal as refusal:
         return refusal.refused
 
+    left_in_class = False
+
     def check() -> None:
+        nonlocal left_in_class
         if stop is not None:
             try:
                 stop()
             except BaseException:
-                _drop(library, class_id, imported)
+                left_in_class = not _drop(library, class_id, imported)
                 raise
 
     try:
         check()
     except Exception:
-        if imported.already_in_class:
+        if imported.already_in_class or left_in_class:
             return imported
         raise
-    _prepare_for_search_by_meaning(library, class_id, load_model, check, ready)
+    try:
+        _prepare_for_search_by_meaning(library, class_id, load_model, check, ready)
+    except Exception:
+        if not left_in_class:
+            raise
     return imported
 
 
@@ -297,9 +305,11 @@ def _import(
         try:
             imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
             _draw_pictures(library, saved.document, stop, ready)
-        except BaseException:
-            _drop(library, class_id, imported)
-            raise
+        except BaseException as exc:
+            if _drop(library, class_id, imported) or not isinstance(exc, Exception):
+                raise
+            if isinstance(exc, _Refusal):
+                imported = replace(imported, unsearchable=count)
     return imported
 
 
@@ -356,12 +366,15 @@ def _unmarked(text: str) -> list[str]:
     return unicodedata.normalize("NFKC", text).replace("\u2212", "-").split()
 
 
-def _drop(library: Library, class_id: str, imported: Imported) -> None:
+def _drop(library: Library, class_id: str, imported: Imported) -> bool:
     if not imported.already_in_class:
         try:
             library.delete_document(class_id, imported.document.id)
+        except UnknownDocumentError:
+            return True
         except LibraryError:
-            pass
+            return False
+    return True
 
 
 def _draw_pictures(

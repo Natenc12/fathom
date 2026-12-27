@@ -564,6 +564,23 @@ def test_only_short_lines_can_be_page_numbers(library, biology, files, line):
     assert time.monotonic() - started < 30
 
 
+def test_a_scan_that_could_not_be_taken_out_again_is_added_and_says_no_page_can_be_used(
+    library: Library, biology: str, files: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def locked(*_: object) -> None:
+        raise LibraryUnavailableError("The file was not deleted: the library is locked.")
+
+    monkeypatch.setattr(Library, "delete_document", locked)
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert [each.id for each in library.list_documents(biology)] == [result.document.id]
+    assert result.unsearchable == 3
+    assert "Answers cannot use 3 of its pages: scans and pictures have no text" in result.message
+
+
 def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
     library, biology, files, monkeypatch
 ):
