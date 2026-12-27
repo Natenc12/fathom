@@ -14801,7 +14801,7 @@ test("Explain it to me (issue 990): after a quit while the explanation is writte
 	for (const start of [inHydrology, inConversation1()]) {
 		const guiding = guidedWithWords(start);
 		const asking = run(guiding, { kind: "explain" }).workspace;
-		assert.deepEqual(draftsToKeep(asking), { ...draftsToKeep(guiding), [given.hydrology]: { words: "And quick flow?", files: [] } });
+		assert.deepEqual(draftsToKeep(asking), { ...draftsToKeep(guiding), [given.hydrology]: "And quick flow?" });
 		assert.equal(questionsToKeep(asking), null);
 		assert.deepEqual(guidesKept(newChatFrom(asking)).map((each) => each.conversation), [guiding.guides[0]?.conversation]);
 		const opened = openedGuide(startedAgain(asking).workspace);
