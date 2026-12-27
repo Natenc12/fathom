@@ -44,7 +44,7 @@ Two front doors to the same library code.
 - Saving a very large file can keep the library locked for a while, so whatever is asked for
   while files are being added waits up to a minute for it. At other times only what asks Claude does,
   and everything else waits five seconds.
-- Requests that only look something up, such as a chat, a source or the list of files, have a
+- Requests that only look something up, such as a chat, a source, the list of files or the pages for Search, have a
   second worker, so they are answered while an import or an answer is still running. A lookup sent
   after a change, such as a new class or a rename, waits for it. Each lookup also keeps its place in
   the order of changes, so a change never overtakes a lookup sent before it. When that place is
@@ -57,13 +57,17 @@ Two front doors to the same library code.
   helper then drops the questions, imports and lookups still waiting for their turn, and does
   the waiting changes on the lookups' worker, in order, after any lookups already there, while the
   others finish what they are doing. An import finishes the file it is adding, if it can in the three
-  seconds there are, and starts none after it. A change refused there, as when the library
-  is locked, is tried once more when the import and the question under way are done. A later change that names a class of a
-  refused change waits with it, and one that names a class of the change still running waits until
-  that one is done, so a class is not deleted while a chat is on its way out. Changes to other classes do not wait. From `quit` on,
-  Python's threads also take turns far more often than usual, so work that keeps Python busy
-  elsewhere does not hold up these changes. Input that closes without that line is not
-  a quit: everything sent is still done, in order.
+  seconds there are, and starts none after it. A later change that names a class of a refused change
+  waits with it, and one that names a class of a change still running waits until that one is done,
+  so a class is not deleted while a chat is on its way out. If the library refuses that chat's move
+  again, the class stays. Changes to other classes do not wait. A change refused there, as when the
+  library is locked, is tried once more. It waits at most a quarter of a second for an answer or an
+  import, and is then tried beside it, so quitting does not take as long as they do. The answer goes
+  on, and is saved if it ends before the bridge ends the helper. From `quit` on, Python's threads
+  also take turns far more often than usual, so work that keeps Python busy elsewhere does not hold
+  up these changes. Input that closes without that line is not a quit: what was sent is still done,
+  in order, except that adding files ends at the next thing it has to say about them, because nobody
+  is left to hear it.
 - Packing the library file after a large delete takes its turn in the line for long work, so it never
   runs while Claude answers or files are being added. It is put off if anything the person asked for
   is waiting when its turn comes, or arrives while SQLite gathers what is kept. Writing that back

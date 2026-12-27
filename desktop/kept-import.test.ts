@@ -457,3 +457,129 @@ test("files added while the classes are still being read at the start are kept, 
 	await left;
 	assert.deepEqual(await leftIn(folder, classes("Hydrology", "Geology")), [{ className: "Hydrology", files: ["new.pdf"] }, { className: "Geology", files: ["rocks.pdf"] }]);
 });
+
+test("files still to be added: the first class of a library", async (t) => {
+	const folder = appFolder(t);
+	keepingImportsIn(folder, "").waiting([lot("Hydrology", "/a/one.pdf")]);
+	const imports = keepingImportsIn(folder, "");
+	imports.libraryStarted();
+	assert.equal(existsSync(importFile(folder)), false);
+	assert.equal(await imports.left(classes("Hydrology")), null);
+	imports.waiting([lot("Hydrology", "/a/two.pdf")]);
+	imports.libraryStarted();
+	assert.deepEqual(await leftIn(folder, classes("Hydrology")), [{ className: "Hydrology", files: ["two.pdf"] }]);
+});
+
+test("files still to be added: the first class of a library, made while the classes are being listed", async (t) => {
+	const folder = appFolder(t);
+	keepingImportsIn(folder, "").waiting([lot("Hydrology", "/a/one.pdf")]);
+	const imports = keepingImportsIn(folder, "");
+	const left = imports.left(classes("Hydrology"));
+	imports.libraryStarted();
+	assert.equal(await left, null);
+	assert.equal(existsSync(importFile(folder)), false);
+});
+
+const isAScan = "scan.pdf is probably a scan.";
+const scans = { className: "Geology", files: [{ file: "scan.pdf", message: isAScan }] };
+const locked = { className: "Hydrology", files: [{ file: "locked.pdf", message: "locked.pdf is password-protected." }] };
+const starts = (folder: string, library = ""): Promise<Awaited<ReturnType<KeepingImports["left"]>>> => keepingImportsIn(folder, library).left(threeClasses);
+
+test("refused files are kept with their reasons over every start until the window says they are off, and beside files still being added", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	imports.refused([{ ...scans, files: [{ file: "/Users/someone/scan.pdf", message: isAScan }] }, locked]);
+	assert.equal(statSync(importFile(folder)).mode & 0o777, 0o600);
+	assert.ok(!readFileSync(importFile(folder), "utf8").includes("/Users/"));
+	for (let start = 0; start < 3; start += 1) {
+		assert.deepEqual(await starts(folder), { className: "", files: [], refused: [scans, locked] });
+	}
+	const going = keepingImportsIn(folder, "");
+	going.begin("Hydrology", paths, holding());
+	assert.deepEqual(await keepingImportsIn(folder, "").left(threeClasses), { className: "Hydrology", files: ["one.pdf", "two.pdf", "three.pptx"], refused: [scans, locked] }, "a start where files were added before the window asked lost the refused ones");
+	const next = keepingImportsIn(folder, "");
+	await next.left(threeClasses);
+	next.refused([locked]);
+	next.begin("Geology", ["/b/rocks.pdf"], holding()).ended({ shown: "done", className: "Geology", files: [], stopped: false });
+	assert.deepEqual((await starts(folder))?.refused, [locked]);
+	const last = keepingImportsIn(folder, "");
+	await last.left(threeClasses);
+	last.refused([]);
+	assert.equal(existsSync(importFile(folder)), false);
+});
+
+test("refused files are still there at the next start when the classes could not be read at this one", async (t) => {
+	const folder = appFolder(t);
+	keepingImportsIn(folder, "").refused([locked]);
+	const busy = keepingImportsIn(folder, "");
+	assert.equal(await busy.left({ listClasses: () => Promise.resolve({ shown: "problem", message: "Busy." }) }), null);
+	busy.refused([scans]);
+	assert.deepEqual((await starts(folder))?.refused, [locked, scans]);
+});
+
+test("refused files follow a renamed class, go with a deleted one also after the window has closed, and go with the library before a new one", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	imports.refused([scans, locked]);
+	imports.classGone("Geology", "Biology");
+	assert.deepEqual((await starts(folder))?.refused, [{ ...scans, className: "Biology" }, locked]);
+	const early = keepingImportsIn(folder, "");
+	early.classGone("Biology", "Geology");
+	assert.deepEqual((await starts(folder))?.refused, [scans, locked]);
+	const closed = keepingImportsIn(folder, "");
+	await closed.left(threeClasses);
+	closed.closing();
+	closed.classGone("Hydrology");
+	assert.deepEqual((await starts(folder))?.refused, [scans]);
+	const gone = keepingImportsIn(folder, "");
+	assert.equal(await gone.left(holding()), null, "refused files of a class that is gone came back");
+	assert.equal(existsSync(importFile(folder)), false);
+	keepingImportsIn(folder, "").refused([scans]);
+	keepingImportsIn(folder, "").libraryStarted();
+	assert.equal(existsSync(importFile(folder)), false);
+});
+
+test("refused files are kept apart for each library, and a damaged one, or a damaged import beside them, costs only itself", async (t) => {
+	const folder = appFolder(t);
+	keepingImportsIn(folder, "/one.sqlite3").refused([scans]);
+	keepingImportsIn(folder, "/two.sqlite3").refused([locked]);
+	assert.deepEqual((await starts(folder, "/one.sqlite3"))?.refused, [scans]);
+	assert.deepEqual((await starts(folder, "/two.sqlite3"))?.refused, [locked]);
+	const damaged = [7, { className: "Biology" }, { className: "Geology", files: [{ file: 7, message: isAScan }, ...scans.files] }, { className: "Biology", files: [null] }];
+	writeFileSync(importFile(folder), JSON.stringify({ "": { className: "Hydrology", files: ["one.pdf"], added: 0, refused: damaged } }));
+	assert.deepEqual(await starts(folder), { className: "Hydrology", files: ["one.pdf"], refused: [scans] });
+	writeFileSync(importFile(folder), JSON.stringify({ "": { className: 7, refused: [locked] } }));
+	assert.deepEqual(await starts(folder), { className: "", files: [], refused: [locked] });
+	writeFileSync(importFile(folder), JSON.stringify({ "": { className: "Hydrology", files: ["one.pdf"], added: 0, refused: "scan.pdf" } }));
+	assert.deepEqual(await starts(folder), { className: "Hydrology", files: ["one.pdf"] });
+});
+
+test("the files being added when their class is renamed are named under its new name after a quit, also when the rename is done as Fathom closes, and go with a deleted class", async (t) => {
+	for (const closed of [false, true]) {
+		const folder = appFolder(t);
+		const imports = keepingImportsIn(folder, "");
+		const kept = imports.begin("Hydrology", paths, holding());
+		await heldNoted();
+		kept.step(finished("one.pdf", true));
+		if (closed) {
+			imports.closing();
+			kept.step(finished("two.pdf", false));
+		}
+		imports.classGone("Geology", "Rocks");
+		imports.classGone("Hydrology", "Rivers");
+		if (!closed) {
+			imports.closing();
+			kept.step(finished("two.pdf", false));
+		}
+		const file = { id: "one.pdf", filename: "one.pdf", unit: "page" as const, pageCount: 1, length: "1 page", addedAt: longAgo, firstPage: "" };
+		const view: ClassesView = { shown: "classes", classes: [{ name: "Rivers", pair: 0, files: [file], pagesCited: 0 }] };
+		assert.deepEqual(await keepingImportsIn(folder, "").left({ listClasses: () => Promise.resolve(view) }), { className: "Rivers", files: ["two.pdf", "three.pptx"] });
+	}
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	const kept = imports.begin("Hydrology", paths, holding());
+	imports.closing();
+	imports.classGone("Hydrology");
+	kept.step(finished("one.pdf", false));
+	assert.equal(existsSync(importFile(folder)), false);
+});

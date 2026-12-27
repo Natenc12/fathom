@@ -15,7 +15,7 @@ import time
 import traceback
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, wait
-from contextlib import AbstractContextManager, ExitStack, suppress
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -40,6 +40,7 @@ from gct.library.store import (
     LibraryError,
     Passage,
     ReviewQuestion,
+    ReviewsComing,
     ReviewScope,
     SavedCitation,
     SavedFile,
@@ -62,7 +63,8 @@ from gct.providers.claude import (
 from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
-from gct.search import meaning, model
+from gct.search import meaning, model, pages
+from gct.text_forms import storable
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -86,6 +88,7 @@ READS = (
     "list",
     "conversations",
     "questions",
+    "find-pages",
     "show",
     "source",
     "map",
@@ -126,8 +129,10 @@ MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
 COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
+CHAT_NOT_MOVED = "Not deleted: a chat could not be moved out of this class first."
 STOPPED_READING = "Not added: stopped while reading this file."
 THREAD_SWITCH_SECONDS_AT_QUIT = 0.0001
+SLOW_WORK_SECONDS_AT_QUIT = 0.25
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 _BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
@@ -281,7 +286,21 @@ class _Request:
         given = [self.fields.get("class"), self.fields.get("to")]
         if self.fields.get("op") in ("add-class", "rename-class"):
             given.append(self.fields.get("name"))
-        return {name.strip().casefold() for name in given if isinstance(name, str)}
+        return {_class_name(name) for name in given if isinstance(name, str)}
+
+
+def _class_name(given: object) -> str:
+    return given.strip().casefold() if isinstance(given, str) else ""
+
+
+def _next(coming: ReviewsComing, today: date) -> Message | None:
+    if coming.next_on is None:
+        return None
+    return {
+        "date": coming.next_on.isoformat(),
+        "label": _next_label(coming.next_on, today),
+        "count": coming.next_count,
+    }
 
 
 def _next_label(day: date, today: date) -> str:
@@ -413,6 +432,7 @@ class Helper:
         self._clock = clock
         self._claude_state = claude_state
         self._search_problem = functools.cache(model.problem)
+        self._pages = pages.PageFinder()
         self._declined: set[str] = set()
         self._unusable: list[str] = []
         self._quitting = False
@@ -716,9 +736,9 @@ class Helper:
         for each in under_way:
             reader.submit(each.done.wait)
             reader.submit(self._save_or_hold_again, held)
-        reader.submit(worker.shutdown)
-        reader.submit(asker.shutdown)
-        reader.submit(adder.shutdown)
+        until = time.monotonic() + SLOW_WORK_SECONDS_AT_QUIT
+        for slow in (worker, asker, adder):
+            reader.submit(self._wait_for_slow_work, slow, held, until)
         reader.submit(self._save_held, held)
 
     def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
@@ -736,9 +756,28 @@ class Helper:
             self._save_or_hold(line, held, held_classes)
 
     def _save_held(self, held: Sequence[bytes]) -> None:
+        still_with_a_chat: set[str] = set()
         for line in held:
-            with suppress(OSError):
-                self.handle(line)
+            request = _parsed(line)
+            op = request.fields.get("op")
+            named = request.classes_named()
+            if op == "delete-class" and named & still_with_a_chat:
+                self._finished(request.id)
+                kept = _Reply(ok=False, error=CHAT_NOT_MOVED)
+                self._tell(request.id, kept, io.StringIO())
+                continue
+            done = self._done(line)
+            if op == "move-conversation" and not done:
+                still_with_a_chat |= named - {_class_name(request.fields.get("to"))}
+            elif op == "rename-class" and named & still_with_a_chat:
+                still_with_a_chat |= named
+
+    def _wait_for_slow_work(
+        self, working: ThreadPoolExecutor, held: Sequence[bytes], until: float
+    ) -> None:
+        ending = threading.Thread(target=working.shutdown)
+        ending.start()
+        ending.join(max(0.0, until - time.monotonic()) if held else None)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
@@ -748,7 +787,7 @@ class Helper:
             reply = _Reply(ok=False)
         if reply.ok:
             self._finished(request.id)
-            self._reply_to(request.id, reply, notices)
+            self._tell(request.id, reply, notices)
         return reply.ok
 
     def _finish_read(
@@ -795,24 +834,35 @@ class Helper:
             return request in self._stops
 
     def handle(self, line: bytes) -> None:
+        self._done(line)
+
+    def _done(self, line: bytes) -> bool:
         notices = io.StringIO()
         request: str | int | None = None
         try:
             parsed = _parsed(line)
             request = parsed.id
             if not self._begins(request):
-                return
+                return False
             reply = self._reply(parsed, notices)
         except _StoppedSearching:
             if self._quitting:
-                return
+                return False
             reply = _stopped_asking()
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
         if request is not None:
             self._finished(request)
-        self._reply_to(request, reply, notices)
+        self._tell(request, reply, notices)
+        return reply.ok
+
+    def _tell(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
+        try:
+            self._reply_to(request, reply, notices)
+        except OSError:
+            if not self._quitting:
+                raise
 
     def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
         message: Message = {
@@ -856,6 +906,7 @@ class Helper:
             "guide": self._guide,
             "conversations": self._conversations,
             "questions": self._questions,
+            "find-pages": self._find_pages,
             "show": self._show,
             "source": self._source,
             "check": self._check,
@@ -895,7 +946,8 @@ class Helper:
             for each in library.review_overviews(today):
                 with suppress(UnknownClassError):
                     total = session.size(library, each.class_id, each.due, self._declined)
-                    overviews.append((each, total))
+                    left = session.files_left(library, each, self._declined)
+                    overviews.append((each, total, left))
         return _Reply(
             result={
                 "classes": [
@@ -910,22 +962,26 @@ class Helper:
                             {"date": day.isoformat(), "label": day.strftime("%a"), "count": count}
                             for day, count in each.week
                         ],
-                        "next": None
-                        if each.next_on is None
-                        else {
-                            "label": _next_label(each.next_on, today),
-                            "count": each.next_count,
-                        },
+                        "next": _next(each.coming, today),
+                        "minutes_for": [
+                            estimated_minutes(count) for count in range(DAILY_QUESTIONS + 1)
+                        ],
                         "topics": [
                             {
+                                "document_id": topic.document_id,
                                 "file": topic.file,
+                                "pages": topic.pages,
                                 "questions": topic.questions,
                                 "strength": topic.strength,
+                                "due": topic.coming.due,
+                                "left": left[topic.document_id],
+                                "week": [count for _, count in topic.coming.week],
+                                "next": _next(topic.coming, today),
                             }
                             for topic in each.topics
                         ],
                     }
-                    for each, total in overviews
+                    for each, total, left in overviews
                 ]
             }
         )
@@ -1085,12 +1141,14 @@ class Helper:
         name = request.text("name")
         new = not self._place.path.exists()
         with cli._opened(self._place, notices, new=new, timeout=self._patience()) as library:
+            new = new or not library.list_classes()
             made = cli._new_class(library, name)
         return _Reply(result={"class": made.name, "pair": made.pair, "new_library": new})
 
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             covers = library.document_covers()
+            unfinished = adding.unfinished()
             classes = library.list_classes()
             cited = library.cited_page_counts(covers)
         return _Reply(
@@ -1113,6 +1171,7 @@ class Helper:
                                 "length": cli._units(document.filename, document.page_count),
                             }
                             for document in covers.get(found.id, [])
+                            if document.id not in unfinished
                         ],
                     }
                     for found in classes
@@ -1195,7 +1254,7 @@ class Helper:
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         conversation = request.number_or_none("conversation")
         mode = request.mode()
         if mode != "answer":
@@ -1312,7 +1371,7 @@ class Helper:
         class_name = request.text("class")
         number = request.number("conversation")
         position = request.number("reply")
-        given = request.text("answer").strip()
+        given = storable(request.text("answer")).strip()
         if not given:
             raise cli._Stop("Type your answer before checking it.")
         with self._beside_an_import(notices) as library:
@@ -1339,7 +1398,7 @@ class Helper:
 
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
         conversation = request.number_or_none("conversation")
@@ -1447,6 +1506,26 @@ class Helper:
                         "question": each.question,
                     }
                     for each in asked
+                ]
+            }
+        )
+
+    def _find_pages(self, request: _Request, notices: io.StringIO) -> _Reply:
+        query = request.text("query")
+        here = request.text("class") if "class" in request.fields else None
+        without = request.optional_texts("without") or []
+        with self._existing(notices) as library:
+            found = self._pages.find(library, query, here, without)
+        return _Reply(
+            result={
+                "pages": [
+                    {
+                        "file": each.document_id,
+                        "page_or_slide": each.page,
+                        "title": each.title,
+                        "snippet": each.snippet,
+                    }
+                    for each in found
                 ]
             }
         )
@@ -1849,7 +1928,8 @@ def _claude(found: SignInState | None) -> Message | None:
     if found is None:
         return None
     if found.state == "ready":
-        return {"state": "ready", "email": found.email, "plan": found.plan}
+        named = {} if found.address is None else {"address": found.address}
+        return {"state": "ready", "email": found.email, "plan": found.plan, **named}
     return {"state": found.state}
 
 

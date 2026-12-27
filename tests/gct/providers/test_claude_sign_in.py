@@ -2,12 +2,14 @@
 
 The window asks whether Claude is signed in on this Mac, and starts Claude's own sign-in when it is
 not. Both run the Claude program that answering uses. Here a small stand-in script plays that
-program, printing what the real one printed when it was probed; the real program never runs, and
-nothing signs in.
+program, printing what the real one printed when it was probed, and nothing signs in. One test runs
+the real program, for its status only, with a throwaway home and no way out, and never on a Mac,
+where it could still find the person's own login.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -53,7 +55,7 @@ def stand_in(folder: Path, body: str) -> str:
 def replying(folder: Path, reply: str, code: int) -> str:
     return stand_in(
         folder,
-        f'printf \'%s\\n\' "$@" > "{folder}/arguments"\n'
+        f'[ "$3" != --json ] || printf \'%s\\n\' "$@" > "{folder}/arguments"\n'
         f"cat <<'REPLY'\n{reply}\nREPLY\nexit {code}",
     )
 
@@ -69,6 +71,71 @@ def test_a_signed_in_mac_reads_as_ready_with_only_the_email_and_plan_kept(tmp_pa
     program = replying(tmp_path, SIGNED_IN_REPLY, 0)
 
     assert signed_in_state(program) == SignInState("ready", email="you@example.com", plan="max")
+
+
+def saying(folder: Path, text: str) -> str:
+    return stand_in(
+        folder,
+        f"if [ \"$3\" = --json ]; then cat <<'REPLY'\n{SIGNED_IN_REPLY}\nREPLY\n"
+        f"else cat <<'REPLY'\n{text}\nREPLY\nfi",
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "address"),
+    [
+        ("Anthropic base URL: https://Claude.school.example:8443/v1?x=y", "claude.school.example"),
+        ("Anthropic base URL: https://me:secret@claude.school.example", "claude.school.example"),
+        ("API provider: Google Vertex AI\nDefault region: us-east5", "Google Vertex AI"),
+        ("Anthropic base URL: https://api.anthropic.com/", None),
+        ("Anthropic base URL: https:///x", None),
+        ("Email: you@example.com", None),
+        ("", None),
+    ],
+)
+def test_where_questions_go_is_named_when_it_is_not_claudes_own_address(
+    tmp_path: Path, text: str, address: str | None
+):
+    """Questions follow Claude's own settings on the Mac, so the window says where they go."""
+    program = saying(tmp_path, f"Login method: Claude Max account\n{text}")
+
+    assert signed_in_state(program) == SignInState(
+        "ready", email="you@example.com", plan="max", address=address
+    )
+
+
+@pytest.mark.parametrize("instead", ["exec sleep 5", "echo 'Anthropic base URL: https://[broken'"])
+def test_claude_reads_as_ready_when_it_cannot_say_where_questions_go(tmp_path: Path, instead: str):
+    program = stand_in(
+        tmp_path,
+        f'if [ "$3" != --json ]; then {instead}; exit; fi\n'
+        f"cat <<'REPLY'\n{SIGNED_IN_REPLY}\nREPLY",
+    )
+
+    assert signed_in_state(program, time_limit=2).state == "ready"
+
+
+@pytest.mark.parametrize(
+    ("file", "address"),
+    [(".claude.json", "claude.school.invalid"), (".claude/settings.json", None)],
+    ids=["followed", "set-aside"],
+)
+def test_claudes_own_program_names_only_an_address_its_answers_follow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file: str, address: str | None
+):
+    """Answers leave the person's settings.json aside, so an address there is never used."""
+    program = claude.claude_program()
+    if sys.platform == "darwin":
+        pytest.skip("on a Mac the program could read the person's own login")
+    if program is None:
+        pytest.skip("needs the program that comes with the Claude Agent SDK")
+    settings = {"env": {"ANTHROPIC_BASE_URL": "http://claude.school.invalid:9"}}
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / file).write_text(json.dumps(settings), encoding="utf-8")
+    empty = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "HTTPS_PROXY": "http://127.0.0.1:9"}
+    monkeypatch.setattr(claude, "claude_environment", lambda: empty)
+
+    assert claude.another_address(program, time_limit=60) == address
 
 
 @pytest.mark.parametrize(
