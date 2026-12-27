@@ -15,7 +15,7 @@ import time
 import traceback
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, wait
-from contextlib import AbstractContextManager, ExitStack, suppress
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -723,8 +723,7 @@ class Helper:
             if op == "delete-class" and named & still_with_a_chat:
                 self._finished(request.id)
                 kept = _Reply(ok=False, error=CHAT_NOT_MOVED)
-                with suppress(OSError):
-                    self._reply_to(request.id, kept, io.StringIO())
+                self._tell(request.id, kept, io.StringIO())
                 continue
             done = self._done(line)
             if op == "move-conversation" and not done:
@@ -747,7 +746,7 @@ class Helper:
             reply = _Reply(ok=False)
         if reply.ok:
             self._finished(request.id)
-            self._reply_to(request.id, reply, notices)
+            self._tell(request.id, reply, notices)
         return reply.ok
 
     def _finish_read(
@@ -814,12 +813,15 @@ class Helper:
             reply = _Reply(ok=False, error=UNFINISHED)
         if request is not None:
             self._finished(request)
+        self._tell(request, reply, notices)
+        return reply.ok
+
+    def _tell(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
         try:
             self._reply_to(request, reply, notices)
         except OSError:
             if not self._quitting:
                 raise
-        return reply.ok
 
     def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
         message: Message = {

@@ -1345,6 +1345,39 @@ def test_every_change_held_back_as_the_app_quits_is_saved_when_the_app_is_alread
         assert library.list_documents(water.id) == []
 
 
+def test_every_change_behind_one_under_way_is_saved_when_the_app_is_already_gone(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    under_way = Held()
+    rename = Library.rename_class
+
+    def rename_class(*given):
+        under_way.wait()
+        return rename(*given)
+
+    monkeypatch.setattr(Library, "rename_class", rename_class)
+    served.send("list")
+    assert served.next()["ok"]
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    assert under_way.started.wait(WAIT)
+    served.send("rename-conversation", **{"class": "Water"}, number=1, name="Rivers")
+    served.send("delete-file", **{"class": "Water"}, file=course.file_id)
+
+    def gone(message: dict[str, object]) -> None:
+        raise BrokenPipeError
+
+    monkeypatch.setattr(served.helper, "_send", gone)
+    served.send("quit")
+    under_way.release.set()
+
+    assert served.rest() == []
+    with Library(course.path) as library:
+        [water] = library.list_classes()
+        assert [each.title for each in library.list_conversations(water.id)] == ["Rivers"]
+        assert library.list_documents(water.id) == []
+
+
 def test_a_class_is_deleted_after_its_chat_has_moved_out_when_the_app_is_already_gone(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):
