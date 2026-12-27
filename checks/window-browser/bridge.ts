@@ -309,9 +309,9 @@ const tutor = {
 			}
 			const target = classes.find((each) => each.name === className);
 			const own = path.split("/").pop() ?? path;
-			const taken = target?.files.some((each) => each.filename === own) === true;
-			const filename = taken ? own.replace(/(?=\.[^.]+$)/, " (2)") : own;
-			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : taken ? `Added ${filename}` : "Added", length: stopped ? null : `${String(of)} pages`, ...(stopped ? {} : { added: `d-new-${path}` }), batch });
+			const holder = target?.files.find((each) => each.filename === own);
+			const filename = holder !== undefined ? own.replace(/(?=\.[^.]+$)/, " (2)") : own;
+			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : holder !== undefined ? `Added ${filename}` : "Added", length: stopped ? null : `${String(of)} pages`, ...(stopped ? {} : { added: `d-new-${path}`, ...(holder === undefined ? {} : { nameTakenBy: holder.id }) }), batch });
 			done.push({ file: path, imported: !stopped, message: stopped ? "Stopped" : "Added" });
 			if (stopped) break;
 			target?.files.push({ ...fileAt(className, 0), id: `d-new-${path}`, filename, addedAt: new Date().toISOString() });

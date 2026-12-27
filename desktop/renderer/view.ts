@@ -1436,16 +1436,16 @@ function earlierNote(now: Workspace, className: string): Child {
 		"earlier",
 		h(
 			"div",
-			{ class: "earlier", role: "group", "aria-label": "Files that were already here" },
+			{ class: "earlier", role: "group", "aria-label": "Names that were taken" },
 			h("p", { id: "earlier-words" }, earlierWords(className, taken)),
-			h("p", { class: "muted", id: "earlier-lost" }, `Deleting ${many ? "an earlier file" : `the earlier ${name}`} also deletes its Review questions and your progress on them, and answers that cite it can no longer open its pages.`),
-			many && h("ul", { "aria-label": "Earlier files" }, ...targets.map((each, at) => keyed(`earlier-${taken[at]?.earlier.id ?? ""}`, h("li", {}, h("span", { class: "name", title: names[at] ?? "" }, names[at] ?? ""), press("Delete", { kind: "remove", target: each, others: [] }, { class: "quiet-button delete-earlier", "aria-label": `Delete the earlier ${names[at] ?? ""}` }))))),
+			h("p", { class: "muted", id: "earlier-lost" }, `Deleting ${many ? "a file" : "the one"} that was already here also deletes its Review questions and your progress on them, and answers that cite it can no longer open its pages.`),
+			many && h("ul", { "aria-label": "Files that were already here" }, ...targets.map((each, at) => keyed(`earlier-${taken[at]?.earlier.id ?? ""}`, h("li", {}, h("span", { class: "name", dir: direction(each.kind === "file" ? each.filename : "") }, names[at] ?? ""), press("Delete", { kind: "remove", target: each, others: [] }, { class: "quiet-button delete-earlier", "aria-label": `Delete the ${names[at] ?? ""} that was already here` }))))),
 			h(
 				"div",
 				{ class: "earlier-acts" },
 				many
-					? press(`Delete all ${String(targets.length)} earlier ones`, { kind: "remove", target, others }, { class: "quiet-button", ...described })
-					: press(`Delete the earlier ${name}`, { kind: "remove", target, others }, { class: "quiet-button delete-earlier", ...described }),
+					? press(`Delete the ${String(targets.length)} that were already here`, { kind: "remove", target, others }, { class: "quiet-button", ...described })
+					: press(`Delete the ${name} that was already here`, { kind: "remove", target, others }, { class: "quiet-button delete-earlier", ...described }),
 				press(many ? "Keep all" : "Keep both", { kind: "keep-earlier" }, { class: "quiet-button", ...described }),
 			),
 		),

@@ -277,8 +277,9 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`)
 - **A new file whose name was taken says so, and offers to delete the file that had it.** When a file
   got a number because its class already had a file of that exact name, the class's Files screen
-  names both, with "Delete the earlier Lecture 3.pdf" and "Keep both" (issue #1033). Fathom knows
-  which file was there first, not which is newer, so it only says "earlier". Several are one offer: a
+  names both, with "Delete the Lecture 3.pdf that was already here" and "Keep both" (issue #1033).
+  Fathom knows which file was there first, not which version is newer, so it says no more than that. The helper tells which
+  file had the name when the new one was added, and one renamed to it later is not offered. Several are one offer: a
   row with its own button for each file, in a list that scrolls by itself, then one button for all of
   them and "Keep all". Files added under an unanswered question say it there too. A file with another
   name is never offered, however alike its numbered name looks, nor is one added in the same lot.
@@ -289,8 +290,10 @@ it needs and draws what comes back.
   it, and Undo of the delete brings it back. A file that was kept is not offered again while the window
   is open. After a quit there is no offer, and both files stay. On another page the notice that the files
   are ready says that a name was taken. The offer stays at the top while the files scroll under it, and the
-  page keeps its measured height clear, so what the cursor is on is never under it. The new file
-  keeps its number once the earlier one is gone, because old answers still show that file's name.
+  page keeps its measured height clear, so what the cursor is on is not under it. In the smallest window, while an Undo notice is up too, a card may not
+  fit whole between them, and the cursor can be partly covered. The new file
+  keeps its number once the earlier one is gone, because old answers still show that file's name. So the plain name is free again: a further version gets
+  it, and there is no offer then.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The

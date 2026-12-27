@@ -2726,10 +2726,13 @@ kbd {
 
 .earlier .name {
 	flex: 1;
-	overflow: hidden;
+	min-width: 0;
+	overflow-wrap: anywhere;
 	font-weight: 500;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+}
+
+.earlier li .quiet-button {
+	flex: none;
 }
 
 .earlier-acts {

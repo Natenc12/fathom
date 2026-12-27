@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { after, before, mock, test } from "node:test";
@@ -181,6 +181,20 @@ test("real helper: classes are made and course files imported page by page, then
 	);
 	assert.ok(!Number.isNaN(Date.parse(notes?.addedAt ?? "")));
 	assert.deepEqual(classes.find((each) => each.name === "History")?.files.map((each) => [each.length, each.unit]), [["1 slide", "slide"]]);
+});
+
+test("real helper: a file whose name another file in the class has gets a number, and says which file had the name", async () => {
+	as(await calls.addClass("Rivers"), "made");
+	mkdirSync(course("new"));
+	copyFileSync(course("rivers.pdf"), course("new/notes.pdf"));
+	const ends: Extract<ImportStep, { step: "finished" }>[] = [];
+	as(await calls.importFiles("Rivers", [course("notes.pdf"), course("new/notes.pdf")], (step) => {
+		if (step.step === "finished") {
+			ends.push(step);
+		}
+	}), "done");
+	assert.deepEqual(ends.map((each) => [each.added, each.nameTakenBy]), [[await fileId("Rivers"), undefined], [await fileId("Rivers", "notes (2).pdf"), await fileId("Rivers")]]);
+	as(await calls.deleteClass("Rivers"), "done");
 });
 
 function busyWindow(library: LibraryCalls): TutorBridge {

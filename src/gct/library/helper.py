@@ -924,10 +924,12 @@ class Helper:
         length = None
         saved: dict[str, str] = {}
 
-        def added(document_id: str, partly: bool) -> None:
+        def added(document_id: str, partly: bool, name_taken_by: str | None) -> None:
             saved["added"] = document_id
             if partly:
                 saved["partly_read"] = document_id
+            if name_taken_by is not None:
+                saved["name_taken_by"] = name_taken_by
 
         try:
             imported, message, length = cli._import_one(

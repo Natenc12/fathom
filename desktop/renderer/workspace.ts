@@ -1843,7 +1843,7 @@ export interface NameTaken {
 function nameTaken(now: Workspace, className: string, step: ImportStep): NameTaken | undefined {
 	const files = filesOf(now, className);
 	const added = files.find(({ id, filename }) => step.step === "finished" && id === step.added && filename.normalize() === newNameOf(step));
-	const earlier = files.find(({ filename }) => asRead(filename) === asRead(lastPart(step.file)));
+	const earlier = files.find(({ id, filename }) => step.step === "finished" && id === step.nameTakenBy && asRead(filename) === asRead(lastPart(step.file)));
 	return added === undefined || earlier === undefined ? undefined : { earlier, added };
 }
 
@@ -1862,8 +1862,8 @@ export function earlierWords(className: string, taken: NameTaken[]): string {
 		return "";
 	}
 	return others.length === 0
-		? `${apart(first.earlier.filename)} was already in ${apart(className)}, so the one you just added is called ${apart(first.added.filename)}.`
-		: `${plural(taken.length, "file")} of the same names were already in ${apart(className)}, so the ones you just added have a number in their names.`;
+		? `${apart(first.earlier.filename)} was already in ${apart(className)}, so the new one is called ${apart(first.added.filename)}.`
+		: `${plural(taken.length, "file")} of the same names were already in ${apart(className)}, so the new ones have a number in their names.`;
 }
 
 export function summaryOf(now: Workspace, className: string, imports: readonly Importing[]): ReturnType<typeof importCounts> {
@@ -3451,7 +3451,7 @@ function removing(now: Workspace, target: Target, others?: Target[]): Step {
 	const id = now.ticket + 1;
 	const targets = [target, ...(others ?? [])];
 	const goes = (id: string): boolean => targets.some((each) => each.kind === "file" && each.id === id);
-	const label = others === undefined ? targetLabel(now, target) : targets.length === 1 ? `the earlier ${targetLabel(now, target)}` : `${String(targets.length)} earlier files`;
+	const label = others === undefined ? targetLabel(now, target) : targets.length === 1 ? `the ${targetLabel(now, target)} that was already there` : `${String(targets.length)} files that were already there`;
 	const waiting = target.kind === "class" ? queuedPaths(now, target.name).length : 0;
 	let next: Workspace = {
 		...now,
@@ -5292,7 +5292,7 @@ function earlierToDelete(before: Workspace, now: Workspace): string[] {
 	return [...new Set(listed)].flatMap((className) => {
 		const taken = earlierFiles(now, className);
 		const known = earlierFiles(before, className).map(({ added }) => added.id);
-		return taken.every(({ added }) => known.includes(added.id)) ? [] : [`${earlierWords(className, taken)} You can delete the earlier ${taken.length === 1 ? "one" : "ones"}.`];
+		return taken.every(({ added }) => known.includes(added.id)) ? [] : [`${earlierWords(className, taken)} You can delete the ${taken.length === 1 ? "one that was" : "ones that were"} already there.`];
 	});
 }
 
@@ -5462,8 +5462,10 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 			return filesTurnedOut(before, now);
 		case "stop":
 			return stopWords(before, now);
-		case "keep-earlier":
-			return { className: chosen, words: "Nothing was deleted." };
+		case "keep-earlier": {
+			const [first, ...others] = chosen === undefined ? [] : earlierFiles(before, chosen);
+			return first === undefined ? undefined : { className: chosen, words: others.length === 0 ? `${apart(first.earlier.filename)} stays.` : `The ${String(others.length + 1)} files that were already here stay.` };
+		}
 		case "off-list":
 			return { className: chosen, words: `\u201c${apart(lastPart(message.file))}\u201d is off the list.` };
 		case "kept": {

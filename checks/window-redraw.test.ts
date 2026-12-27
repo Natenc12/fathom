@@ -3106,7 +3106,7 @@ test("taking a file that was not added off the list by keyboard (issue 894) puts
 test("deleting an earlier file whose name a new one wanted (issue 1033) works by keyboard from the end of a long list, row by row, and nothing the cursor is on is under the offer in the smallest window", { skip }, (t: TestContext) =>
 	withWindow(t, "set=big", async (page) => {
 		await page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 600, deviceScaleFactor: 1, mobile: false });
-		const long = [1, 2, 3, 5, 6].map((week) => `Week ${String(week)} - Streamflow and base flow in small rivers and streams of the northern uplands.pdf`);
+		const long = [1, 2, 3, 5, 6].map((week) => `Week ${String(week)} - Streamflow and base flow in small rivers and streams of the northern uplands, part ${String(week)}.pdf`);
 		await page.evaluate(`(() => {
 			const list = tutor.listClasses;
 			const names = ${JSON.stringify(long)};
@@ -3128,6 +3128,7 @@ test("deleting an earlier file whose name a new one wanted (issue 1033) works by
 		await page.click(q(".add-tile"));
 		await page.waitFor(`document.querySelectorAll(".earlier li").length === 5`);
 		assert.equal(await page.evaluate(`(() => { const box = ${q(".earlier")}.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && ${q(".earlier")}.scrollWidth <= ${q(".earlier")}.clientWidth; })()`), true, "the offer is in sight");
+		assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(".earlier .name")].map((each) => { const [box, words] = [each.getBoundingClientRect(), document.createRange()]; words.selectNodeContents(each); const drawn = words.getBoundingClientRect(); return drawn.right <= box.right + 1 && drawn.bottom <= box.bottom + 1 && getComputedStyle(each).textOverflow !== "ellipsis"; })`), Array(5).fill(true), "each name is shown to its end");
 
 		const covered = `(() => {
 			const [offer, held] = [${q(".earlier")}, document.activeElement];
@@ -3145,8 +3146,8 @@ test("deleting an earlier file whose name a new one wanted (issue 1033) works by
 		await page.evaluate(`document.querySelectorAll(".delete-earlier")[1].focus()`);
 		await enter(page);
 		await page.waitFor(`document.querySelectorAll(".earlier li").length === 4`);
-		assert.match(await page.evaluate<string>("document.activeElement.getAttribute('aria-label') ?? ''"), /^Delete the earlier Week 3/, "the cursor goes to the next row");
-		await page.evaluate(`${byText(".earlier-acts button", "Delete all 4 earlier ones")}.focus()`);
+		assert.match(await page.evaluate<string>("document.activeElement.getAttribute('aria-label') ?? ''"), /^Delete the Week 3 /, "the cursor goes to the next row");
+		await page.evaluate(`${byText(".earlier-acts button", "Delete the 4 that were already here")}.focus()`);
 		await enter(page);
 		await page.waitFor(`${q(".earlier")} === null`);
 		assert.equal(await page.evaluate("document.activeElement.closest('.file-card') !== null"), true, "the cursor goes to a file");

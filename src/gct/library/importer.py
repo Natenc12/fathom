@@ -83,6 +83,7 @@ class Imported:
     cut_short: tuple[int, ...] = ()
     unsearchable: int = 0
     reads_differently_now: bool = False
+    name_taken_by: str | None = None
 
     @property
     def message(self) -> str:
@@ -289,6 +290,7 @@ def _import(
         saved.already_in_class,
         unreadable=tuple(page for page in broken if page not in with_text),
         cut_short=tuple(page for page in broken if page in with_text),
+        name_taken_by=saved.name_taken_by,
     )
     if not saved.already_in_class:
         try:

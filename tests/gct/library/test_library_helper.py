@@ -592,6 +592,8 @@ def test_an_import_names_the_saved_file_only_when_it_added_one(
     assert names[first["added"]] == pdf.name
     assert "added" not in again
     assert names[corrected["added"]] == f"{pdf.stem} (2).pdf"
+    assert "name_taken_by" not in first
+    assert corrected["name_taken_by"] == first["added"]
 
 
 def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):

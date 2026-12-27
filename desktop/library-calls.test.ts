@@ -297,7 +297,7 @@ test("an import passes on which saved file was only partly read, and nothing els
 	assert.deepEqual(steps, [{ ...finished, partlyRead: "d-77e1" }, finished]);
 });
 
-test("an import passes on the id of each file it saved, and nothing else in that field", async () => {
+test("an import passes on the id of each file it saved and of the one that had its name, and nothing else in those fields", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/notes.pdf"], (step) => {
@@ -305,12 +305,12 @@ test("an import passes on the id of each file it saved, and nothing else in that
 	});
 	await settled();
 	const finished = { step: "finished", file: "/notes.pdf", imported: true, message: "Added notes (2).pdf (4 pages).", length: "4 pages" } as const;
-	helper.sent[0]?.progress({ id: 1, type: "progress", ...finished, added: "d-2" });
-	helper.sent[0]?.progress({ id: 1, type: "progress", ...finished, added: 2 });
+	helper.sent[0]?.progress({ id: 1, type: "progress", ...finished, added: "d-2", name_taken_by: "d-1" });
+	helper.sent[0]?.progress({ id: 1, type: "progress", ...finished, added: 2, name_taken_by: 1 });
 	helper.answer(0, true, { class: "Hydrology", files: [{ file: "/notes.pdf", imported: true, message: "" }] });
 
 	assert.equal((await imported).shown, "done");
-	assert.deepEqual(steps, [{ ...finished, added: "d-2" }, finished]);
+	assert.deepEqual(steps, [{ ...finished, added: "d-2", nameTakenBy: "d-1" }, finished]);
 });
 
 test("Stop names the question that is running, an ask or a guide step, and sends nothing once it is answered", async () => {
