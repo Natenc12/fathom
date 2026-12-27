@@ -111,6 +111,22 @@ test("the words typed in each class are saved once typing pauses, for this libra
 	assert.equal(existsSync(questionFile(folder)), false);
 });
 
+test("the files picked for typed words are saved with them, follow a renamed class and go with a deleted one, beside words saved by an earlier Fathom", (t) => {
+	const folder = appFolder(t);
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(draftsFile(folder), JSON.stringify({ "/scratch/lib.sqlite3": { Hydrology: "What is ba" }, "": { Hydrology: { words: "What is base", files: [7] } } }));
+	const kept = keeping(folder, "/scratch/lib.sqlite3");
+	assert.deepEqual(kept.drafts(), { Hydrology: "What is ba" });
+	assert.deepEqual(keeping(folder, "").drafts(), { Hydrology: "What is base" }, "damaged picks are dropped, and the words stay");
+	const picked = { words: "What is base flow", files: ["d-notes", "d-slides"] };
+	void kept.keepDrafts({ Hydrology: picked, Biology: { words: " ", files: ["d-cells"] }, Rocks: "What is basalt" });
+	kept.saveDrafts();
+	assert.deepEqual(kept.drafts(), { Hydrology: picked, Rocks: "What is basalt" });
+	kept.classGone("Hydrology", "Rivers");
+	kept.classGone("Rocks");
+	assert.deepEqual(kept.drafts(), { Rivers: picked });
+});
+
 test("closing Fathom saves the last words at once, and the file is gone when nothing typed is left", (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const folder = appFolder(t);
@@ -122,6 +138,44 @@ test("closing Fathom saves the last words at once, and the file is gone when not
 	kept.saveDrafts();
 	assert.deepEqual(fs.readdirSync(folder), []);
 	kept.saveDrafts();
+});
+
+test("a class that is deleted takes its question and typed words with it, and one that is renamed takes them along, in this library only", async (t) => {
+	const folder = appFolder(t);
+	const [here, other] = [keeping(folder), keeping(folder, "/scratch/other.sqlite3")];
+	for (const each of [here, other]) {
+		each.keep(inNewChat);
+		void each.keepDrafts({ Hydrology: "What is ba", Biology: "What is a cell" });
+		each.saveDrafts();
+	}
+	here.classGone("Biology", "Cells");
+	assert.deepEqual(await here.unanswered(chats({})), inNewChat);
+	assert.deepEqual(here.drafts(), { Hydrology: "What is ba", Cells: "What is a cell" });
+	here.classGone("Hydrology", "Rivers");
+	assert.deepEqual(await here.unanswered(chats({})), { ...inNewChat, className: "Rivers" });
+	assert.deepEqual(here.drafts(), { Rivers: "What is ba", Cells: "What is a cell" });
+
+	void here.keepDrafts({ Rivers: "What is base", Cells: "What is a cell" });
+	here.classGone("Rivers");
+	assert.equal(await here.unanswered(chats({})), null);
+	assert.deepEqual(here.drafts(), { Cells: "What is a cell" });
+	assert.deepEqual(await other.unanswered(chats({})), inNewChat);
+	assert.deepEqual(other.drafts(), { Hydrology: "What is ba", Biology: "What is a cell" });
+
+	const lost = here.keepDrafts({ Cells: "What is a cell", Rocks: "What is basalt" });
+	const refused = t.mock.method(fs, "renameSync", () => {
+		throw new Error("ENOSPC");
+	});
+	here.classGone("Rocks");
+	await assert.rejects(lost);
+	refused.mock.restore();
+	here.saveDrafts();
+	assert.deepEqual(here.drafts(), { Cells: "What is a cell" }, "a save that failed does not bring a deleted class's words back");
+
+	other.classGone("Hydrology");
+	here.classGone("Cells");
+	other.classGone("Biology");
+	assert.deepEqual(fs.readdirSync(folder), []);
 });
 
 test("typed words that cannot be saved are refused, leave the file as it was and are saved on close, and a damaged file is read as empty", async (t) => {
@@ -295,6 +349,17 @@ test("a question whose answer was saved while Fathom was closing does not come b
 		keeping(folder).keep(asked);
 		assert.equal(await keeping(folder).unanswered(chats(answered)), null);
 		assert.equal(existsSync(questionFile(folder)), false);
+	}
+});
+
+test("a question that holds half a character does not come back once its answer was saved, though the library keeps a replacement mark instead", async (t) => {
+	const folder = appFolder(t);
+	for (const [kept, found] of [
+		[{ ...inNewChat, question: "Why \ud83d?" }, startedWith("Why \ufffd?", "2026-12-22T09:15:31Z")],
+		[{ ...inChat4, question: "Why \ud83d?" }, repliedWith("Why \ufffd?", "2026-12-22T09:15:31Z")],
+	] as const) {
+		keeping(folder).keep(kept);
+		assert.equal(await keeping(folder).unanswered(chats(found)), null);
 	}
 });
 

@@ -71,11 +71,32 @@ closed on.
   Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
   If the question changed during this check, Fathom leaves the new entry alone.
   (`desktop/kept-question.ts`)
+- **When the window's page crashes, Fathom quits and opens again.** What quitting already takes care
+  of then holds here too: a question without its answer is back in its box. Loading only the page
+  again would leave it out of step with the answers and imports that are still running. The
+  window is gone for as long as quitting takes, usually a second or two. If the page
+  crashes again within a minute of that, a message asks whether to try once more or quit, so Fathom
+  never opens in a loop. (`desktop/main-crash.ts`)
+- **Files that were not added when Fathom closed are named at the next start.** `import.json` sits
+  beside `question.json`, private in the same way, with an entry for each library. While files are
+  being added it holds the class and the names of those still to come, and of those the window has
+  waiting behind them for this or other classes, without their folders. Stop,
+  and an import that ends while Fathom is open with none waiting, delete the entry; quitting, a crash or a helper that
+  died leaves it. A Stop that does not get through brings it back for the lot that goes on. It also
+  holds which files the class had when the lot began, asked of the helper just before the lot is sent,
+  so a file that went in after all is known without comparing times. The next start deletes the entry,
+  leaves out such a file, and says the rest once, also when other files were dropped before that.
+  (`desktop/kept-import.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
-  with the words for each of its classes. The page hands them over as they change; Fathom writes them
+  with the words for each of its classes and the files picked for them. The page hands them over as they change; Fathom writes them
   once typing pauses for half a second, and at once when it closes. A save that failed is tried again
   when Fathom closes. The page asks for them before it
-  first draws. Words of a class the library no longer lists are dropped. (`desktop/kept-question.ts`)
+  first draws. Words of a class the library no longer lists are dropped. Files are kept by their id, so
+  a renamed one stays picked and a deleted one is left out. Words kept by an earlier version, without
+  files, still open. (`desktop/kept-question.ts`)
+- **Both files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
+  renames that class's question and typed words itself, whatever the page remembers, so a new class
+  with an old name never gets them. (`desktop/main-page.ts`, `desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is
@@ -102,8 +123,8 @@ closed on.
   anything else, or 10 minutes, means it did not finish. The bridge reads none of the program's
   output, so no sign-in code or token passes through it. (`desktop/main-sign-in.ts`)
 - **Claude being signed out is a kind of failure, not only words.** The helper marks such a
-  failure, and the bridge turns it into the window's own sentence with a flag the window uses to
-  offer Sign in, whatever the helper's text says.
+  failure, and the bridge turns it into the window's own sentence, which says what was not done, with
+  a flag the window uses to offer Sign in, whatever the helper's text says.
 
 ## Code files
 
@@ -113,6 +134,7 @@ closed on.
 - `desktop/main-listen.ts`: the voice listener's process (see [voice input](voice-input.md)).
 - `desktop/main-sign-in.ts`: Claude's sign-in process: one at a time, its time limit, Cancel and
   quit.
+- `desktop/main-crash.ts`: opens Fathom again after the window's page crashed, or asks first.
 - `desktop/main-process-group.ts`: ends a process together with everything it started.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
@@ -122,6 +144,8 @@ closed on.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
-- Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
+- `desktop/kept-import.ts`: keeps the names of the files still to be added.
+- Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
-  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`.
+  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`,
+  `desktop/kept-import.test.ts`.

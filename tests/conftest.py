@@ -13,7 +13,7 @@ import pytest
 
 
 def pytest_configure(config):
-    """Pin the search model's folder before any test moves HOME.
+    """Pin the search model's folder before any test moves HOME, and keep its library quiet.
 
     The merge check sets `GCT_MODEL_DIR=~/.cache/gct-models`, and many tests point HOME at a
     temporary folder. Left as written, `~` would then name the temporary home, and the model would
@@ -22,6 +22,7 @@ def pytest_configure(config):
     from gct.search import model
 
     os.environ[model.MODEL_DIR_ENV] = str(model.default_root().absolute())
+    os.environ[model.NO_REPORTS_ENV] = "1"
 
 
 def pytest_collection_modifyitems(items):
