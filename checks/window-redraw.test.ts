@@ -3103,12 +3103,13 @@ test("taking a file that was not added off the list by keyboard (issue 894) puts
 	}),
 );
 
-test("removing an older file of the same name (issue 1033) works by keyboard, the cursor stays on the page, Undo brings the offer back, and it stays until it is answered", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small", async (page) => {
+test("removing an older file of the same name (issue 1033) works by keyboard, the cursor stays on the page, Undo brings the offer back, and it stays in sight until it is answered, also from the end of a long list", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
 		await page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 600, deviceScaleFactor: 1, mobile: false });
 		await page.evaluate("Object.assign(__harness, { importPagesPerFile: 3, chosen: ['/new/hydrology-week-01.pdf'] })");
 		await openFiles(page);
-		await page.click(q(".files-head .quiet-button"));
+		await page.evaluate(`${q(".add-tile")}.scrollIntoView()`);
+		await page.click(q(".add-tile"));
 		const act = (words: string): string => byText(".older button", words);
 		await page.waitFor(`${q(".older")} !== null`);
 		assert.equal(await page.evaluate(`(() => { const box = ${q(".older")}.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && ${q(".older")}.scrollWidth <= ${q(".older")}.clientWidth; })()`), true, "all of it fits the smallest window");
@@ -3116,6 +3117,7 @@ test("removing an older file of the same name (issue 1033) works by keyboard, th
 		await enter(page);
 		await page.waitFor(`${q(".older")} === null`);
 		assert.equal(await page.evaluate("document.activeElement.closest('.file-card') !== null"), true, "the cursor goes to a file beside it");
+		assert.equal(await page.evaluate("(() => { const box = document.activeElement.closest('.file-card').getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; })()"), true, "and that file is in sight");
 		await commandZ(page);
 		await page.waitFor(`${q(".older")} !== null`);
 		await page.evaluate(`${act("Keep both")}.focus()`);

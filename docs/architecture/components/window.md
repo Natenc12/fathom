@@ -283,7 +283,7 @@ it needs and draws what comes back.
   with a removed file stands beside the button: its Review questions with their progress, and the pages
   behind older answers. One offer covers all such files in the class and names each older one once, up
   to five by name. It also counts "Lecture 3 (2).pdf" as older when the plain name was free
-  again, but not a file added in the same lot. The offer stays until it is answered or no such pair is
+  again, but not a file added in the same lot. The offer stays, at the top of the page while its files scroll under it, until it is answered or no such pair is
   left, so a rename or delete of either file ends it and Undo brings it back. It is not kept
   over a quit, and then both files stay. On another page the notice that the files are ready says that older ones are still there.
   The new file keeps its number after the older one is gone, because old answers still show the older

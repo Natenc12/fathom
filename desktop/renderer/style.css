@@ -2683,6 +2683,18 @@ kbd {
 	line-height: 1.45;
 }
 
+@media (min-height: 500px) {
+	.files-screen .older {
+		position: sticky;
+		top: var(--fade);
+		z-index: 1;
+	}
+
+	.files-screen .scroll:has(.older) {
+		scroll-padding-top: 184px;
+	}
+}
+
 .replies .older {
 	margin: 12px 0 0;
 }
