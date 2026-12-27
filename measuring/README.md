@@ -87,6 +87,22 @@ Run them with a worktree's `.venv/bin/python`.
 | `killpack.py <worktree path> [quit]` | the library after a kill or a quit while space is given back |
 | `deadlock.py` | requests that once made the helper wait for itself |
 
+## Round 5
+
+`<tree>` is a worktree's name under `/home/user/wt`. Every script here uses the free stand-in.
+
+| Script | What it does |
+|---|---|
+| `runs.sh <out> <rounds> <size> <tree>...` | a student's evening in the real app, the versions in turn; `<size>` is `evening` or `big` (made by `build.py`) |
+| `evtable.py <jsonl>...` | the medians of those runs, side by side |
+| `SC=clicks` | Map topic, Search and Review opened many times, alone |
+| `SC=slow` | what the window says while a made-up Claude is busy, thinks and writes slowly (`slow/sitecustomize.py`) |
+| `SC=idlewait` | processor time while a question waits |
+| `quitplain.mjs`, `quitadd.mjs <tree>` | how long quitting takes, with nothing added and after adding files |
+| `reaped.py <command>` | runs a command and clears away ended processes, so quitting is timed as on a Mac |
+| `SC=sleepy` | the app and its helper stopped and let go on, as in a sleep; written, never run |
+| `full.sh <worktree path> [base]` | every check in AGENTS.md, results in `/home/user/scratch/checks/<tree>` |
+
 ## Pitfalls
 
 - A stall is not always where the processor time goes. Look at what the page says when, and at what each thread waits for, before changing anything.

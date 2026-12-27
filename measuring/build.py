@@ -65,11 +65,21 @@ def main(out,shape):
                 for z in range(m*2):
                     row=z%len(cs); ln=cs[row][3].replace("\n"," ").split(". "); paras.append(f"{r.choice(ln).strip('. ')}, as **{topic(r)}** shows [S{row+1}].")
                 ans="\n\n".join(" ".join(paras[i:i+2]) for i in range(0,len(paras)-2,2))+"\n\n- "+"\n- ".join(paras[-2:])
-                used=tuple(SavedCitation(label=f"[S{i+1}]",file=x[1],page_or_slide=x[2],passage_id=x[0]) for i,x in enumerate(cs) if f"[S{i+1}]" in ans)
+                used=tuple(SavedCitation(label=f"S{i+1}",file=x[1],page_or_slide=x[2],passage_id=x[0]) for i,x in enumerate(cs) if f"[S{i+1}]" in ans)
                 num=lib.save_exchange(c.id,Exchange(asked_at=at,question=f"How does the {topic(r)} change the {topic(r)}?",state=GrounderState.GROUNDED,answer=ans,nothing_matched=False,gaps=(),unchecked_because=(),citations=used,answered_by="standin-quoted-sentence-v1"),conversation=num)
         print(names[ci],nfiles,len(rows),round(time.time()-t0),flush=True)
     lib.close()
 SHAPES={"small":[(4,12,[3,5,2])],
  "normal":[(18,28,[25]+[6]*11),(12,25,[8]*9),(10,20,[5]*9)],
+ "evening":[(40,20,[25]+[6]*11),(12,20,[8]*9),(10,20,[5]*9)],
+ "big":[(80,12,[60]+[8]*30)]*5,
  "large":[(200,12,[150]+[6]*59)]+[(45,10,[8]*25)]*8}
-main(sys.argv[1],SHAPES[sys.argv[2]])
+
+def extras(out):
+    r=random.Random(11); out=Path(out); out.mkdir(parents=True,exist_ok=True)
+    for i in range(12):
+        n=[8,14,20,30][i%4]; slide=i%4==3
+        (deck if slide else pdf)(out/f"Extra {i+1:02d} {topic(r)}.{'pptx' if slide else 'pdf'}",r,n)
+if __name__=="__main__":
+    if sys.argv[2]=="extras": extras(sys.argv[1])
+    else: main(sys.argv[1],SHAPES[sys.argv[2]])

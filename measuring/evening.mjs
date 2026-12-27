@@ -1,0 +1,50 @@
+import { appendFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { S, cpu, memory, open, scratch, sleep } from "./app.mjs";
+const [name, size, out] = process.argv.slice(2);
+const box = scratch(size), R = { tree: name, size, file: box.bytes() }; let step = "start", a;
+const peak = { python: 0, window: 0, total: 0 }; let watch;
+try {
+  a = await open(name, box); const { page, ev, timed } = a; R.open = a.opened;
+  watch = setInterval(() => { const m = memory(a.root); for (const k in m) peak[k] = Math.max(peak[k], m[k]); }, 500);
+  await sleep(1500); R.memOpen = memory(a.root).total;
+  const ready = `q("[role=tab][aria-label=Files]")!==null && qq(".chat-row").length>0`;
+  const answered = (n) => `qq(".replies > li").length>${n} && qq(".reply.pending,.waiting").length===0`;
+  const count = () => ev(() => qq(".replies > li").length);
+  const fresh = async () => { await ev(() => (q("[aria-label='New chat']") ?? text("button", "New chat")).click()); await sleep(300); };
+  const ask = async (words) => { await page.fill(".composer textarea", words); await sleep(150); const n = await count(); await page.focus(".composer textarea"); return a.press("Enter", answered(n), 120000); };
+  step = "class"; if (!(await ev(`${ready}`))) R.openClass = await timed(`text(".class-toggle","Hydrology")`, ready); await sleep(500);
+  step = "chat"; let t = await a.now(); R.longChat = await timed(`text(".chat-row",${JSON.stringify(box.chat.question)})`, `qq(".replies > li").length>=${box.chat.replies}`, 60000); await sleep(3000); R.longChatStall = await a.stall(t);
+  step = "add"; await ev(() => q("[role=tab][aria-label=Files]").click()); await sleep(500);
+  const files = readdirSync(`${S}/libraries/extra12`).map((f) => `${S}/libraries/extra12/${f}`); await a.pick(files);
+  const had = (() => { const d = new DatabaseSync(box.lib, { readOnly: true }); const n = d.prepare("select count(*) n from documents").get().n; d.close(); return n; })();
+  t = await a.now(); const c0 = cpu(a.root).total, ta = Date.now(); await ev(() => q(".add-tile, .add-files").click()); await sleep(1500);
+  const held = () => { try { const d = new DatabaseSync(box.lib, { readOnly: true }); try { return d.prepare("select count(*) n from documents").get().n; } finally { d.close(); } } catch { return 0; } };
+  let finished = false; const done = (async () => { while (held() < had + files.length && Date.now() - ta < 150000) await sleep(200); finished = true; R.add = Date.now() - ta; })();
+  step = "ask beside"; await fresh(); R.askBeside = await ask(box.chat.ask);
+  step = "type beside"; R.typeBeside = await a.type("Then what limits the storage in"); 
+  step = "follow beside"; R.followBeside = await ask("Then why does the quorum storage change it?");
+  await fresh(); R.askBeside2 = await ask(box.chat.ask.replace("How", "Why")); R.stillAdding = !finished;
+  step = "adding"; await done; R.addStall = await a.stall(t); await sleep(1500); R.memAdded = memory(a.root).total; R.cpuAdd = Math.round(cpu(a.root).total - c0);
+  step = "ask after"; await fresh(); R.ask = await ask(box.chat.ask.replace("How", "When")); await sleep(1500);
+  step = "cite"; R.cite = []; for (let i = 0; i < 2; i++) { R.cite.push(await timed(`qq(".replies > li .cite").at(${-1 - i})`, `q(".source-scroll .row.marked, .source-panel mark, .source-panel .passage-mark, .source-panel .page-picture")!==null`)); await ev(() => until(() => q(".source-panel .page-picture") !== null, 5000).catch(() => {})); await sleep(300); await ev(() => q("[aria-label='Close source']")?.click()); await sleep(500); }
+  step = "follow"; R.follow = await ask("Then what does it follow from?");
+  step = "search"; R.search = await timed(`q(".search")`, `q(".palette input")!==null`); R.searchType = await a.type("river balance"); await sleep(300); await page.keyboard.press("Escape"); await sleep(400);
+  step = "map"; R.map = await timed(`q("[role=tab][aria-label=Map]")`, `q(".topic-row")!==null`); await sleep(600); R.topic = await timed(`qq(".topic-row")[3]`, `q("#topic")!==null`); await sleep(400);
+  R.map2 = [await timed(`q("[role=tab][aria-label=Files]")`, `q("button.file-open")!==null`), await timed(`q("[role=tab][aria-label=Map]")`, `q(".topic-row")!==null`)]; await sleep(300);
+  step = "guide"; await fresh(); await ev(() => q(".mode-button").click()); await sleep(200); await ev(() => text(".mode-menu .menu-item", "Guide me").click()); await sleep(200);
+  await page.fill(".composer textarea", box.chat.ask); await page.focus(".composer textarea"); R.guide = await a.press("Enter", `q(".guide-card .choices, .guide-card textarea")!==null`, 60000);
+  R.guideStep = await timed(`q(".guide-card .choice:not([disabled])")`, `qq(".waiting").length===0`, 30000); await sleep(300);
+  step = "review"; R.review = await timed(`q("[role=tab][aria-label^=Review]")`, `q(".review-screen")!==null && qq(".review-screen button").length>0`); await sleep(400);
+  R.reviewStart = await timed(`qq(".review-screen button").find(e=>/start|review/i.test(e.textContent)&&!e.disabled)`, `q(".q-card textarea")!==null`, 60000); R.cards = []; R.next = [];
+  for (let i = 0; i < 10; i++) { step = "card " + i; await sleep(150); await page.focus(".q-card textarea").catch(() => {}); if (!(await ev(() => q(".q-card textarea")))) break; await page.fill(".q-card textarea", "storage river balance"); R.cards.push(await timed(`q(".q-card [type=submit]")`, `q(".q-card .feedback")!==null || q(".done")!==null || q(".q-card .trouble")!==null`)); await sleep(150); if (!(await ev(() => text(".q-card button", "Next") || text(".q-card button", "See")))) { R.stuck = await ev(() => q(".review-screen").innerText.slice(0, 300)); break; } R.next.push(await timed(`text(".q-card button","Next")??text(".q-card button","See")`, `q(".done")!==null || (q(".q-card .feedback")===null && q(".q-card textarea")!==null)`)); if (await ev(() => q(".done") !== null)) break; }
+  await ev(() => text(".review-screen button", "Back to Ask")?.click() ?? q("[aria-label='End review']")?.click()); await sleep(500);
+  step = "move"; await ev(() => { const row = qq(".chat-row").at(-1); const li = row.closest("li"); li.id = "victim"; li.querySelector("[aria-haspopup=menu]").click(); }); await sleep(300); const chats = await ev(() => qq(".chat-row").length); await ev(() => text(".menu-item", "Move").click()); await sleep(300);
+  R.move = await timed(`qq(".menu-item").at(-1)`, `qq(".chat-row").length!==${chats} || q(".toast-undo")!==null`); await sleep(500);
+  step = "rename"; await ev(() => { qq(".chat-row")[2].closest("li").querySelector("[aria-haspopup=menu]").click(); }); await sleep(300); await ev(() => text(".menu-item", "Rename").click()); await sleep(300); await page.fill("input[name=rename]", "Aquifers before the exam"); R.rename = await a.press("Enter", `text(".chat-row","Aquifers before")!==undefined`);
+  await sleep(1000); R.memEnd = memory(a.root).total; R.cpu = cpu(a.root);
+  step = "quit"; clearInterval(watch); R.quit = await a.quit(); R.fileEnd = box.bytes(); if (a.errors.length) R.errors = a.errors.slice(0, 3);
+  step = "again"; a = await open(name, box); R.openAgain = a.opened; await sleep(500);
+} catch (e) { R.failed = step + ": " + String(e).slice(0, 700); await a?.page.screenshot({ path: `${S}/fail-${name}-${size}.png` }).catch(() => {}); }
+clearInterval(watch); R.peak = peak; await a?.quit(); if (a?.errors.length) R.errors = a.errors.slice(0, 3); box.done();
+if (out) appendFileSync(out, JSON.stringify(R) + "\n"); else console.log(JSON.stringify(R, null, 0)); process.exit(0);
