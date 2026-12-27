@@ -114,6 +114,9 @@ pictures of pages and slides for the window.
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
   numbers have been revised since the first design; the principle stands.
+  A page or slide of over 4 million characters, or a file of over 30 million, is refused while it is
+  read. A small file can unpack to far more text than its size says, and saving a text cannot be
+  stopped part way. A dense textbook of 2,000 pages holds about 10 million.
 - **Drawing a slide has a ceiling too.** A slide picture is at most 1,000 pixels wide and 2,000 high,
   and only the part of an image that lies on the slide is resized. An image file with over 100 million
   pixels is drawn as the grey "Picture" box, unless it is a JPEG under about 179 million, which can be

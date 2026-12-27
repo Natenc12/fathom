@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
 from gct.ingest.equations import UNREAD
 from gct.ingest.parse import (
+    MOST_TEXT,
+    MOST_TEXT_ON_A_PAGE,
     FileSnapshot,
     FormUnit,
     ParsedUnit,
@@ -69,6 +71,7 @@ class RefusalReason(Enum):
     UNPARSEABLE = "unparseable"
     EMPTY = "empty"
     TOO_LONG = "too_long"
+    TOO_MUCH_TEXT = "too_much_text"
     DISK_FULL = "disk_full"
     NO_WORKING_COPY = "no_working_copy"
     CLASS_MISSING = "class_missing"
@@ -664,6 +667,13 @@ def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:
         )
     if reason is RefusalReason.TOO_LONG:
         return kind.too_long.format(name=name)
+    if reason is RefusalReason.TOO_MUCH_TEXT:
+        return (
+            f"{name} has more text than Fathom can add: the limits are "
+            f"{MOST_TEXT_ON_A_PAGE // 1_000_000} million characters on any one {kind.unit} and "
+            f"{MOST_TEXT // 1_000_000} million in all. Split off the {kind.unit}s you need and "
+            "add those."
+        )
     return (
         f"{name} could not be read. It may be damaged, only partly downloaded, or not really "
         f"a {kind.noun}. Download it again, or open it and save a fresh copy, then add that copy."
