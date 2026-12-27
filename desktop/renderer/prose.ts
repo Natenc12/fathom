@@ -251,3 +251,26 @@ export function inPieces(text: string): (string | { name: string; dir: Direction
 	}
 	return [...pieces, text.slice(from)].filter((piece) => piece !== "");
 }
+
+const startsAnItem = /^(?:[\u2022\u2023\u25aa\u25cf\u25e6\u27a2\uf0a7\uf0b7]|(?:[*o\u2013-]|\(?(?:\d{1,3}|[a-zA-Z])[.)])\s)/;
+
+export function quoteParts(text: string, from: "page" | "slide" | "notes"): string[] {
+	const lines = text.split("\n").map((line) => line.replace(/\s+/g, " ").trim());
+	const lengths = lines.filter((line) => line !== "").map((line) => line.length).sort((a, b) => a - b);
+	const full = (lengths[Math.floor(lengths.length * 0.75)] ?? 0) * 0.75;
+	const goesOn = (before: string, line: string): boolean => {
+		const continues = /^\p{Ll}/u.test(line) && !startsAnItem.test(line);
+		if (from !== "page") {
+			return from === "notes" && continues && before.endsWith(",");
+		}
+		return continues || (!startsAnItem.test(line) && (before.length >= full || /[-\u2010,]$/.test(before)));
+	};
+	const parts: string[] = [];
+	lines.forEach((line, at) => {
+		const before = lines[at - 1] ?? "";
+		if (line !== "") {
+			parts.push(before !== "" && goesOn(before, line) ? `${parts.pop() ?? ""} ${line}` : line);
+		}
+	});
+	return parts;
+}

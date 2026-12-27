@@ -8,7 +8,6 @@ stack trace.
 from __future__ import annotations
 
 import contextlib
-import functools
 import io
 import re
 import sqlite3
@@ -229,7 +228,7 @@ def test_a_damaged_list_of_classes_is_a_plain_message(run, library: Path, damage
 
 def test_a_library_open_in_another_window_is_a_plain_message(run, library: Path, monkeypatch):
     run("add-class", "Hydrology")
-    monkeypatch.setattr(cli, "Library", functools.partial(Library, timeout=0.05))
+    monkeypatch.setattr(cli, "Library", lambda path, **_: Library(path, timeout=0.05))
     other = sqlite3.connect(library, isolation_level=None)
     other.execute("BEGIN EXCLUSIVE")
     try:
@@ -541,6 +540,15 @@ def test_needs_the_model_an_uncovered_question_is_refused_with_no_fallback_line(
     assert out.startswith("\nREFUSAL:")
     assert "Nothing in your files" not in out
     assert KEYWORD_ONLY not in out
+
+
+def test_ask_answers_a_question_that_holds_half_a_character(run, hydrology: Path, search_model):
+    code, out, err = run("ask", "Hydrology", "What feeds the base flow of a river? \ud83d")
+
+    assert (code, err) == (0, "")
+    assert "The base flow of a river is the part of its flow fed by groundwater. [1]" in out
+    assert "keyword search only" not in out
+    assert "What feeds the base flow of a river? \ufffd" in run("show", "Hydrology", "1")[1]
 
 
 def test_ask_prints_what_a_partial_answer_leaves_out(run, hydrology: Path):

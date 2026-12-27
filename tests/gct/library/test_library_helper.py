@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -1240,7 +1241,7 @@ def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_i
         elif message["step"] == "read":
             page = message["number"]
 
-    assert deleted == [(number, True) for number in waiting]
+    assert sorted(deleted) == [(number, True) for number in waiting]
     assert page < pages
 
 
@@ -1452,6 +1453,10 @@ def cited_numbers(text: object, plain_brackets: object) -> list[str]:
         (
             "Gauge 4 read 5.4 m [S1]. So did gauge 24 [S2].",
             "Gauge 4 read 5.4 m [1]. So did gauge 24 [2].",
+        ),
+        (
+            "Base flow [S1] and rain [S000000000001], then a gauge [S2].",
+            "Base flow [1] and rain [S000000000001], then a gauge [2].",
         ),
     ],
 )
@@ -1913,12 +1918,11 @@ def test_an_answer_that_could_not_be_checked_reopens_as_a_notice_and_keeps_its_s
     assert [each.label for each in saved.citations] == ["S1"]
 
 
-def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide_hint(
+def test_a_guide_step_with_a_label_too_long_to_be_a_source_is_not_shown(
     course: tuple[Path, Path], tmp_path: Path
 ):
-    """A label too long to count is left as written, never read as a shorter label. An answer with
-    one is not checked and so not shown, but a guide step does not flag one, so its hint shows
-    it."""
+    """A label too long to count is never read as a shorter label. A guide step with one could not
+    be checked, so, like an answer with one, it is not shown."""
     pdf, _ = course
     library = tmp_path / "guide.sqlite3"
     assert terminal(library, "add-class", "Hydrology")[0] == 0
@@ -1936,13 +1940,9 @@ def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide
         request("guide", **HYDROLOGY, question="What is base flow?", move="next", turns=[])
     )
 
-    assert shown["shown"] == "hint"
-    assert shown["hint"] == (
-        "Look at what the notes say about base flow [1] and rain [S000000000001]."
-    )
-    citations = shown["citations"]
-    assert isinstance(citations, list)
-    assert [(each["number"], each["label"]) for each in citations] == [(1, "S1")]
+    assert shown["shown"] == "unchecked"
+    assert shown["hint"] is None
+    assert "too long to be one of the" in str(shown["unchecked_because"])
 
 
 def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_no_files(
@@ -1994,6 +1994,16 @@ def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(star
     assert reply["error"] == UNFINISHED
 
 
+def test_the_first_class_of_a_library(start):
+    helper = start()
+    assert helper.request("add-class", name=" ")[1]["ok"] is False
+
+    first = result(helper.request("add-class", name="Hydrology")[1])
+    second = result(helper.request("add-class", name="Geology")[1])
+
+    assert (first["new_library"], second["new_library"]) == (True, False)
+
+
 def test_opening_the_app_loads_nothing_that_only_adding_or_asking_needs(library_path: Path):
     with Library(library_path) as library:
         library.create_class("Hydrology")
@@ -2016,3 +2026,29 @@ print(*sorted(heavy & sys.modules.keys()))
     )
     assert '"name": "Hydrology"' in done.stderr
     assert (done.returncode, done.stdout) == (0, "\n"), "these were loaded before they were needed"
+
+
+def test_a_file_whose_first_page_is_lost_hides_no_class_and_is_listed_with_a_blank_cover(
+    tmp_path: Path,
+):
+    library = tmp_path / "damaged.sqlite3"
+    whole = write_pdf(tmp_path / "whole.pdf", ["Clay slows recharge."])
+    lost = write_pdf(tmp_path / "lost.pdf", ["Base flow is fed by groundwater."])
+    for name, file in (("Geology", whole), ("Hydrology", lost)):
+        assert terminal(library, "add-class", name)[0] == 0
+        assert terminal(library, "import", name, str(file))[0] == 0
+    with closing(sqlite3.connect(library)) as damaged, damaged:
+        damaged.execute(
+            "DELETE FROM pages WHERE document_id IN "
+            "(SELECT id FROM documents WHERE filename = 'lost.pdf')"
+        )
+    written: list[str] = []
+    asked = Helper(cli._place(str(library)), StandInGeneration, written.append)
+
+    asked.handle(json.dumps({"id": 1, "op": "list"}).encode())
+
+    listed = result(json.loads(written[-1]))["classes"]
+    assert [
+        (each["name"], [(file["filename"], file["first_page"]) for file in each["files"]])
+        for each in listed
+    ] == [("Geology", [("whole.pdf", "Clay slows recharge.")]), ("Hydrology", [("lost.pdf", "")])]

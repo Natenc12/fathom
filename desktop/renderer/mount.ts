@@ -2,8 +2,9 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
+import { boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
+import { bigFilesLast } from "./words.ts";
 
 interface PageEvent {
 	readonly target?: unknown;
@@ -156,7 +157,7 @@ function escEnds({ review: { session } }: Workspace): boolean {
 }
 
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit && next.toast === now.toast && next.earlier === now.earlier) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
+	return (message.kind === "draft" && !hearing(now) && next.next === now.next && next.leftByQuit === now.leftByQuit && next.toast === now.toast && next.earlier === now.earlier) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
 }
 
 interface Around {
@@ -731,7 +732,8 @@ function patch(made: PageElement, next: Node, at: Patching, form: Around): void 
 	wire(made, next, at.dispatch);
 	if (next.tag === "textarea" || next.tag === "input") {
 		const name = next.attrs["name"];
-		if (name !== undefined && name === at.cleared) {
+		const untouched = next.tag === "input" && before["value"] !== next.attrs["value"] && made.value === before["value"];
+		if ((name !== undefined && name === at.cleared) || untouched) {
 			made.value = fieldValue(next) ?? "";
 			if (next.tag === "textarea") {
 				at.grown.push(made);
@@ -845,7 +847,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "stopRefused":
 			return () => [...root.querySelectorAll(".stop-writing")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(before.review.session?.phase === "starting" ? ".rv-text .big-button" : ".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => (before.review.session?.phase === "starting" ? [`[data-review="${before.review.session.topic?.scope.documentId ?? ""}"]`, ".rv-text .big-button", ".rv-head h2"] : [".rv-head h2"]).flatMap((place) => [...root.querySelectorAll(place)]) : undefined;
 		default:
 			return undefined;
 	}
@@ -1155,6 +1157,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "reaskRefused":
 		case "answerInstead":
 		case "stopAsk":
+		case "notYet":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -1211,8 +1214,27 @@ function questionHere(before: Workspace, now: Workspace): Workspace["asking"] {
 	return question?.className === now.chosen && question?.away === undefined && guideShown ? question : undefined;
 }
 
-function followQuestion(root: PageRoot, before: Workspace, now: Workspace, reading: boolean): void {
+function lastAnswer(root: PageRoot): PageElement | undefined {
+	return [...root.querySelectorAll(".replies > li")].findLast((each) => each.getAttribute("data-coming") === null);
+}
+
+function showNextBelow(root: PageRoot): void {
+	const answer = lastAnswer(root);
+	root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
+	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
+	if ((answer?.getBoundingClientRect?.().top ?? 0) < chatStarts) {
+		(answer?.querySelector(".answer") ?? answer)?.scrollIntoView({ block: "start" });
+	}
+}
+
+function followQuestion(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, reading: boolean): void {
 	const question = questionHere(before, now);
+	if (message?.kind === "sendNext") {
+		if (question !== undefined && !reading) {
+			showNextBelow(root);
+		}
+		return;
+	}
 	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
 	if (!sentOrAnswered || question === undefined || (reading && now.asking === undefined)) {
 		return;
@@ -1222,7 +1244,7 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace, readi
 
 function showLatest(root: PageRoot, now: Workspace, question: { className: string; guide?: number | undefined }, answered: boolean): void {
 	const guiding = question.guide !== undefined;
-	const last = root.querySelector(".replies > li:last-child");
+	const last = answered ? lastAnswer(root) : root.querySelector(".replies > li:last-child");
 	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
 	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
 	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
@@ -1253,8 +1275,8 @@ function followReader(root: PageRoot): Reader {
 	let unread = new Set<string>();
 	const look = (page: PageElement): typeof last => ({ top: page.scrollTop ?? 0, width: page.clientWidth ?? 0 });
 	const latest = (now: Workspace): PageElement | null => {
-		const guiding = guideOnScreen(now) !== undefined;
-		return root.querySelector(".replies > li:last-child")?.querySelector(guiding ? ".guide-panel" : ".answer") ?? null;
+		const last = lastAnswer(root);
+		return last?.querySelector(guideOnScreen(now) !== undefined && last.getAttribute("data-reply") === "guide" ? ".guide-panel" : ".answer") ?? null;
 	};
 	const reading = (): boolean => {
 		const page = root.querySelector(".chat > .scroll");
@@ -1303,12 +1325,12 @@ function followReader(root: PageRoot): Reader {
 			const sent = now.asking !== undefined && before.asking === undefined;
 			if (page !== null && (sent || to !== (was === undefined ? undefined : after(was)))) {
 				last = look(page);
-				away = !sent && toEnd(page) > nearTheEnd;
+				away = (!sent || message?.kind === "sendNext") && toEnd(page) > nearTheEnd;
 			}
 			if (page !== null) {
 				whenResized(page, reading);
 			}
-			if (sent) {
+			if (sent && message?.kind !== "sendNext") {
 				unread.delete(to ?? "");
 			}
 			const answer = (message?.kind === "asked" || message?.kind === "guided") && message.view.shown !== "cancelled";
@@ -1426,6 +1448,10 @@ function rekeyed<Held>(places: Map<string, Held>, after: (place: string) => stri
 	);
 }
 
+function sizeOf(file: unknown): number {
+	return typeof file === "object" && file !== null && "size" in file && typeof file.size === "number" ? file.size : 0;
+}
+
 const showsItsOwnPlace = new Set(["sits", "drop", "chose"]);
 const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
@@ -1541,7 +1567,7 @@ function sameButton(first: PageElement, button: PageElement | null): boolean {
 }
 
 function sendsOrStops(button: PageElement | null): boolean {
-	return ["send", "stop-answer"].includes(button?.getAttribute("class") ?? "");
+	return ["send", "send-next", "stop-answer"].includes(button?.getAttribute("class") ?? "");
 }
 
 function pressOnce(root: PageRoot): void {
@@ -1559,7 +1585,7 @@ function pressOnce(root: PageRoot): void {
 		const time = event.timeStamp ?? 0;
 		const { clientX: x = 0, clientY: y = 0 } = event;
 		const unsteady = sendsOrStops(first) && time - began.time <= unsteadyDoubleClick.ms && Math.max(Math.abs(x - began.x), Math.abs(y - began.y)) <= unsteadyDoubleClick.px;
-		const over = ignored && first?.getAttribute("class") === "send" && time - began.time > unsteadyDoubleClick.ms;
+		const over = ignored && ["send", "send-next"].includes(first?.getAttribute("class") ?? "") && time - began.time > unsteadyDoubleClick.ms;
 		const again = !over && (unsteady || ((event.detail ?? 0) > 1 && time - last <= longestDoubleClick));
 		last = time;
 		if (!again) {
@@ -1634,6 +1660,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
 	let stopJustGone: PageElement | undefined;
+	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -1812,7 +1839,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if ((message?.kind === "chose" || message?.kind === "chooserFailed") && cursor()?.matches?.(".empty h2") === true) {
 				root.querySelector(".add-files")?.focus({ preventScroll: true });
 			}
-			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
+			if (cursor() === null && inside(held, ".stop-answer, .stop-writing, .not-yet, .send-next")) {
 				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
 			if (owed !== undefined) {
@@ -1825,7 +1852,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				});
 			}
 			returnToAnswer();
-			followQuestion(root, before, now, wasReading);
+			followQuestion(root, before, now, message, wasReading);
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
 			returnToResult(now, held);
@@ -1834,9 +1861,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		};
 		paint();
 	};
-	let kept = JSON.stringify(unanswered(now));
+	let kept = JSON.stringify(questionsToKeep(now));
 	const keepUnanswered = (dispatch: Dispatch): void => {
-		const question = unanswered(now);
+		const question = questionsToKeep(now);
 		const words = JSON.stringify(question);
 		if (words !== kept) {
 			kept = words;
@@ -1890,7 +1917,23 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			at.focus({ preventScroll: true });
 		}
 	};
+	const heldOff = (kind: "stopAsk" | "listen"): void => {
+		const held = { kind };
+		movedUnder = held;
+		later(clock, unsteadyDoubleClick.ms, () => {
+			movedUnder = movedUnder === held ? undefined : movedUnder;
+		});
+	};
+	root.addEventListener("mousedown", (event) => {
+		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
+		if (button !== null && movedUnder !== undefined && nodeOf(button)?.click?.kind === movedUnder.kind) {
+			event.preventDefault();
+		}
+	});
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === movedUnder?.kind) {
+			return;
+		}
 		if (message.kind === "command" && message.command === "focus-question") {
 			waitsInBox = undefined;
 		}
@@ -1908,7 +1951,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			drawTogether(message);
 			return;
 		}
-		if (message.kind === "listen" && !listeningNow(now)) {
+		if (message.kind === "listen" && !listeningNow(now) && !lastWordsDue(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
 		}
 		if (message.kind === "heard" && message.heard.heard === "text") {
@@ -1936,7 +1979,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			root.querySelector(`[data-edge="${message.edge}"]`)?.setAttribute("aria-valuenow", String(now.frame[message.edge]));
 			return;
 		}
-		const step = update(now, message);
+		const moved = update(now, message);
+		const step = moved.workspace.announcement === now.announcement ? moved : { ...moved, workspace: { ...moved.workspace, announcedAt: Date.now() } };
+		if (lastWordsDue(now) && listeningNow(step.workspace) && !lastWordsDue(step.workspace)) {
+			spokenOver = spacedForSpeech(questionField()?.value ?? "");
+		}
 		if (message.kind === "attend") {
 			now = step.workspace;
 			followNotices(root, now);
@@ -1952,8 +1999,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const requests = step.requests ?? [];
 		if (step.workspace !== now) {
 			const previous = now;
+			const couldSendNext = root.querySelector(".send-next") !== null && boxOf(previous, previous.chosen) !== "";
 			now = step.workspace;
 			redraw(dispatch, message);
+			if (message.kind === "sendNext") {
+				heldOff("stopAsk");
+			} else if (couldSendNext && previous.asking !== undefined && now.asking === undefined) {
+				heldOff("listen");
+			}
 			const field = questionField();
 			const before = boxOf(previous, previous.chosen);
 			const stays = message.kind === "renamed-class" || sameBox(previous, now);
@@ -1993,6 +2046,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (requests.length > 0) {
 			send(requests, dispatch);
 		}
+		if (nextGoes(now)) {
+			dispatch({ kind: "sendNext" });
+		}
 	};
 	const follow = (query: string, seen: (matches: boolean) => Message): void => {
 		const asked = root.ownerDocument.defaultView?.matchMedia?.(query);
@@ -2030,7 +2086,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	root.addEventListener("drop", (event) => {
 		if (carriesFiles(event)) {
 			event.preventDefault();
-			dispatch({ kind: "drop", paths: drops?.pathsOf(Array.from(event.dataTransfer?.files ?? [])) ?? [] });
+			dispatch({ kind: "drop", paths: drops?.pathsOf(bigFilesLast(Array.from(event.dataTransfer?.files ?? []), sizeOf)) ?? [] });
 		}
 	});
 	root.addEventListener("beforeinput", (event) => {
