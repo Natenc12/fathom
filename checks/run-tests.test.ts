@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { everyTestFile, partCalled, parts, partsOnAMac, partsOnLinux, sharesSideBySide, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
+import { everyTestFile, partCalled, parts, partsOnAMac, partsOnLinux, programs, redrawPartsOnAMac, rest, sharesSideBySide, startsPrograms, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
-import { inShare, needsAMac } from "./window-browser/share.ts";
+import { dealer, needsAMac } from "./window-browser/share.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -207,6 +208,67 @@ test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in
 	}
 });
 
+const neverComes = "waits for something that never comes";
+
+const holdsOnToItsProcess = (says: string): string => `test("ends", () => {});
+test(${JSON.stringify(says)}, async () => {
+	process.on("SIGTERM", () => {});
+	writeFileSync(process.env.READY_FILE, String(process.pid));
+	await new Promise((resolve) => setTimeout(resolve, ${String(waitingTestLastsMs)}));
+});`;
+
+const limitSeconds = 10;
+
+function stuckRun(where: Machine, bin?: string): { status: number | null; stdout: string; stderr: string; stuck: number } {
+	const ends = fixture(where, "ends", 'test("passes", () => {});');
+	const run = spawnSync(process.execPath, [runTests, ends, fixture(where, "stuck", holdsOnToItsProcess(neverComes))], {
+		cwd: repositoryRoot,
+		env: { ...environment(where), FATHOM_TEST_LIMIT_SECONDS: String(limitSeconds), ...(bin === undefined ? {} : { PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}` }) },
+		encoding: "utf8",
+		timeout: waitingTestLastsMs / 2,
+	});
+	return { ...run, stuck: Number(readFileSync(where.ready, "utf8")) };
+}
+
+test("a run that does not end within its limit fails, says which test and which processes were left, and ends them", async (t) => {
+	const where = machine(t);
+	const { status, stdout, stderr, stuck } = stuckRun(where);
+	t.after(() => {
+		killIfRunning(stuck);
+	});
+
+	assert.equal(status, 1, stderr);
+	assert.match(stderr, new RegExp(`had not ended after ${String(limitSeconds)} seconds[^]*\\n${String(stuck)} .*stuck\\.test\\.mjs`));
+	const [, unfinished = ""] = stdout.split("Started and not finished:");
+	assert.match(unfinished, new RegExp(`stuck\\.test\\.mjs: ${neverComes}`));
+	assert.doesNotMatch(unfinished, /ends\.test\.mjs|: ends$/m);
+	assert.ok(await happensWithin(stoppedTestMustEndWithinMs, () => !isAlive(stuck)), "the stuck test process was left running");
+	assert.deepEqual(leftBehind(where), []);
+});
+
+test("a run that does not end within its limit ends, and says so, also when the processes cannot be listed", (t) => {
+	const where = machine(t);
+	const bin = scratchFolder(t, "no-ps-");
+	writeFileSync(path.join(bin, "ps"), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
+	const { status, stdout, stderr, stuck } = stuckRun(where, bin);
+	t.after(() => {
+		killIfRunning(stuck);
+	});
+
+	assert.equal(status, 1, stderr);
+	assert.match(stderr, /no list of the others: .*ps/);
+	assert.match(stdout, new RegExp(`stuck\\.test\\.mjs: ${neverComes}`));
+});
+
+test("a run that ends within its limit is judged by its tests", (t) => {
+	const where = machine(t);
+	const limited = (body: string): number | null =>
+		spawnSync(process.execPath, [runTests, fixture(where, "limited", body)], { cwd: repositoryRoot, env: { ...environment(where), FATHOM_TEST_LIMIT_SECONDS: "60" }, stdio: "ignore", timeout: 30_000 }).status;
+
+	assert.equal(limited('test("passes", () => {});'), 0);
+	assert.equal(limited('test("fails", () => { throw new Error("no"); });'), 1);
+});
+
 test("a run killed outright leaves its folder, and the next run deletes it", async (t) => {
 	const where = machine(t);
 
@@ -234,23 +296,38 @@ test("every test file is in one of CI's parts, and a part that does not exist is
 	const tests = tracked.filter((file) => filesNodeRunsAsTests.some((each) => each.test(file)) && existsSync(path.join(repositoryRoot, file)));
 	assert.ok(tests.includes("checks/window-layout.test.ts") && tests.includes("desktop/renderer/workspace.test.ts"), "the test files are found");
 
-	const rest = partCalled("rest", repositoryRoot).files;
-	assert.deepEqual([...rest, ...windowChecks].sort(), tests.sort(), "every test file is in the rest or among the window checks");
+	const others = partCalled(rest, repositoryRoot).files.filter((file) => !windowChecks.includes(file));
+	assert.deepEqual(partCalled(programs, repositoryRoot).files, startsPrograms, "nothing else runs beside the ones that start programs");
+	assert.deepEqual([...others, ...startsPrograms, ...windowChecks].sort(), tests.sort(), "every test file is in the rest, among those that start programs or among the window checks");
 	assert.deepEqual(everyTestFile(repositoryRoot).sort(), tests, "a run without a part has every test file");
 	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
 });
 
+function timesDealt(shares: readonly string[]): number[] {
+	const deals = shares.map((share) => dealer(share.replace(whatOnlyAMacShows, "")));
+	return Array.from({ length: 100 }, (_, nth) => deals.filter((isMine) => isMine(1 + ((nth * 37) % 50))).length);
+}
+
+test("a check goes to the share with the least to do, so the slow ones are spread out", () => {
+	const seconds = [5, 40, 5, 5, 30, 5, 20, 5, 5, 5];
+	const mine = (share: string): number => {
+		const isMine = dealer(share);
+		return seconds.filter((each) => isMine(each)).reduce((sum, each) => sum + each, 0);
+	};
+	assert.deepEqual([mine("1/2"), mine("2/2")], [65, 60]);
+	assert.deepEqual([mine("1/2,1/2"), mine("1/2,2/2")], [30, 35]);
+});
+
 test("each window check of what the window does runs in one of the parts on Linux, and the layout checks run on a Mac", () => {
-	const redraw = partsOnLinux.map((part) => partCalled(part, repositoryRoot));
-	const onMacs = windowPartsOnAMac.map((part) => partCalled(part, repositoryRoot));
-	for (let nth = 0; nth < 100; nth += 1) {
-		assert.equal(redraw.filter(({ share }) => inShare(share ?? "", nth)).length, 1, `check ${String(nth)}`);
-		assert.equal(onMacs.filter(({ share }) => inShare((share ?? "").slice(whatOnlyAMacShows.length), nth)).length, 1, `check ${String(nth)} on the Macs`);
-	}
-	assert.deepEqual(new Set(redraw.flatMap(({ files }) => files)), new Set(["checks/window-redraw.test.ts"]));
-	for (const { files, share } of onMacs) {
-		assert.deepEqual(files, windowChecks);
-		assert.ok(share?.startsWith(whatOnlyAMacShows));
+	const sharesOf = (file: string, among: readonly string[]): string[] => among.map((part) => partCalled(part, repositoryRoot)).flatMap(({ files, shareOf }) => (files.includes(file) ? [shareOf(file)] : []));
+	const [layout = "", redraw = ""] = windowChecks;
+	const onLinux = sharesOf(redraw, partsOnLinux);
+	assert.deepEqual(sharesOf(layout, partsOnLinux), []);
+	const onMacs = [sharesOf(layout, partsOnAMac), sharesOf(redraw, partsOnAMac)];
+	assert.deepEqual(onMacs.map((each) => each.length), [windowPartsOnAMac.length, redrawPartsOnAMac.length]);
+	assert.ok(onMacs.flat().every((share) => share.startsWith(whatOnlyAMacShows)));
+	for (const shares of [onLinux, ...onMacs]) {
+		assert.deepEqual(timesDealt(shares), Array.from({ length: 100 }, () => 1));
 	}
 	assert.ok(needsAMac(path.join(repositoryRoot, "checks/window-layout.test.ts"), "a check", "async () => {}"));
 	for (const file of windowChecks) {
@@ -258,8 +335,8 @@ test("each window check of what the window does runs in one of the parts on Linu
 		assert.match(code, /^import \{ test \} from "\.\/window-browser\/share\.ts";$/m);
 		assert.match(code, /^import \{ type TestContext \} from "node:test";$/m, "every check goes through the share");
 	}
-	for (const wrong of ["", "0/2", "3/2", "1", "a/b"]) {
-		assert.throws(() => inShare(wrong, 0), /not a share/);
+	for (const wrong of ["", "0/2", "3/2", "1", "a/b", "1/2,", "1/2,3/2"]) {
+		assert.throws(() => dealer(wrong), /not a share/);
 	}
 });
 
@@ -341,10 +418,7 @@ test("with more than two idle processors each window check is in one of the proc
 			const shares = sharesSideBySide(file, 2.1, whole);
 			assert.ok(shares.length > 1, file);
 			assert.ok(shares.every((share) => share.startsWith(whatOnlyAMacShows) === whole.startsWith(whatOnlyAMacShows)));
-			const has = (share: string, nth: number): boolean => inShare(share.replace(whatOnlyAMacShows, ""), nth);
-			for (let nth = 0; nth < 100; nth += 1) {
-				assert.equal(shares.filter((share) => has(share, nth)).length, has(whole, nth) ? 1 : 0, `check ${String(nth)} of ${whole}`);
-			}
+			assert.deepEqual(timesDealt(shares), timesDealt([whole]), whole);
 		}
 	}
 	assert.deepEqual(sharesSideBySide("checks/scratch.test.ts", 8), ["1/1"]);
@@ -361,23 +435,28 @@ test("with more than two idle processors each window check is in one of the proc
 	assert.deepEqual(checksRunBy([runTests], "", windowChecks), all);
 	assert.deepEqual(checksRunBy([runTests, "--test-isolation=none"], "", windowChecks), all);
 	assert.deepEqual(inParts(partsOnLinux), checksRunBy(["--test"], "1/1", ["checks/window-redraw.test.ts"]));
-	assert.deepEqual(inParts(windowPartsOnAMac), checksRunBy(["--test"], `${whatOnlyAMacShows}1/1`, windowChecks));
+	const inRest = checksRunBy(["--test"], partCalled(rest, repositoryRoot).shareOf("checks/window-redraw.test.ts"), ["checks/window-redraw.test.ts"]);
+	assert.ok(inRest.length > 0);
+	assert.deepEqual([...inParts(windowPartsOnAMac), ...inRest].sort(), checksRunBy(["--test"], `${whatOnlyAMacShows}1/1`, windowChecks));
 });
 
-test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
+test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", async (t) => {
 	const where = machine(t);
 	const noChrome = withoutChrome(where);
-	const status = (required: string, ...wanted: string[]): number | null =>
-		spawnSync(process.execPath, [runTests, ...wanted], {
+	const status = async (required: string, wanted: string[]): Promise<number | null> => {
+		const run = spawn(process.execPath, [runTests, ...wanted], {
 			cwd: repositoryRoot,
 			env: { ...environment(where), NODE_OPTIONS: `--import=${noChrome}`, FATHOM_REQUIRE_BROWSER: required },
 			stdio: "ignore",
-		}).status;
-	const inRest = partCalled("rest", repositoryRoot).files.filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
-	assert.deepEqual(inRest, ["checks/window-browser.test.ts"]);
-	for (const wanted of [...parts.filter((part) => part !== "rest").map((part) => ["--part", part]), inRest]) {
-		assert.equal(status("1", ...wanted), 1, wanted.join(" "));
-		assert.equal(status("", ...wanted), 0, wanted.join(" "));
+		});
+		await once(run, "close");
+		return run.exitCode;
+	};
+	const opensAWindow = [...partCalled(rest, repositoryRoot).files.filter((file) => !windowChecks.includes(file)), ...startsPrograms].filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
+	assert.deepEqual(opensAWindow, ["checks/window-browser.test.ts"]);
+	assert.ok(!startsPrograms.some((file) => opensAWindow.includes(file)), "no Chrome has to answer in time beside the speech helper's compiler");
+	for (const wanted of [...parts.filter((part) => part !== programs && part !== rest).map((part) => ["--part", part]), opensAWindow]) {
+		assert.deepEqual(await Promise.all([status("1", wanted), status("", wanted)]), [1, 0], wanted.join(" "));
 	}
 });
 

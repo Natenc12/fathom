@@ -1296,6 +1296,19 @@ test("quit while Claude answered: a question on its own card stays saved while o
 	}
 });
 
+test("several kept questions are saved together, and removing one saves the rest", () => {
+	const open = started();
+	const lost = { className: given.hydrology, conversation: null, mode: "answer" as const, files: [], newChat: 1 };
+	open.dispatch({ kind: "home" });
+	open.dispatch({ kind: "kept", question: { ...lost, question: "What is base flow?", others: [{ ...lost, question: "What is recharge?" }] } });
+	const saved = (): string[][] => open.sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question === null ? [] : [each.question, ...(each.question.others ?? [])].map((one) => one.question)] : []));
+	assert.deepEqual(saved(), [["What is base flow?", "What is recharge?"]]);
+	const remove = open.root.querySelectorAll("button").find((each) => each.textContent === "Remove");
+	assert.ok(remove);
+	remove.fire("click");
+	assert.deepEqual(saved(), [["What is base flow?", "What is recharge?"], ["What is base flow?"]]);
+});
+
 test("quit while Claude answered: a question that came back is saved once more when it is first edited, typed or dictated, not at each letter", () => {
 	const kept = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer" as const, files: [] };
 	const typed = started();
@@ -1717,7 +1730,8 @@ test("question box: the first class of a library", () => {
 	const there = mountedAt(start);
 	there.dispatch({ kind: "classes", view: { shown: "problem", message: "Busy." } });
 	there.dispatch(made(false));
-	assert.equal(questionField(there.root)?.value, "What is ba");
+	assert.equal(questionField(there.root)?.value, "");
+	assert.deepEqual(drafts(there.sent).at(-1), { [given.cellBiology]: "What is a cell" }, "a class just made has no words from before it");
 
 	const open = mountedAt(start);
 	open.dispatch({ kind: "classes", view: given.library });
@@ -1785,8 +1799,8 @@ test("question box: words heard so far are saved while the dictation still runs,
 	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "Explain In rivers" });
 });
 
-test("question box: closing Fathom drops the words of a class whose delete is still held or being sent", () => {
-	for (const expired of [false, true]) {
+test("question box: closing Fathom drops the words of a class whose delete is still held or being sent once the library has deleted it, and keeps them if it could not", () => {
+	for (const [expired, refused] of [[false, false], [true, false], [false, true], [true, true]]) {
 		const { dispatch, root, sent } = started(false, { ...opening, drafts: { [given.cellBiology]: "What is a cell wall?" } });
 		typeQuestion(root, "What is base fl");
 		dispatch({ kind: "remove", target: { kind: "class", name: given.hydrology } });
@@ -1796,8 +1810,13 @@ test("question box: closing Fathom drops the words of a class whose delete is st
 			dispatch({ kind: "expired", id: held.id });
 			assert.equal(sent.at(-1)?.call, "deleteClass");
 		}
+		const both = { [given.cellBiology]: "What is a cell wall?", [given.hydrology]: "What is base fl" };
 		dispatch({ kind: "closing" });
-		assert.deepEqual(drafts(sent).at(-1), { [given.cellBiology]: "What is a cell wall?" });
+		assert.deepEqual(drafts(sent).at(-1), both);
+		const last = sent.findLast((each) => each.call === "deleteClass");
+		assert.ok(last);
+		dispatch({ kind: "removed", id: last.id, view: refused ? { shown: "problem", message: "The disk is full." } : { shown: "done" } });
+		assert.deepEqual(drafts(sent).at(-1), refused ? both : { [given.cellBiology]: "What is a cell wall?" });
 	}
 });
 
@@ -2188,6 +2207,10 @@ test("files dropped on the window (issue 590) reach the bridge as a plain list, 
 	root.fire("drop", { dataTransfer: { types: ["Files"], files: fileList } });
 
 	assert.deepEqual(handed, [["notes.pdf", "slides.pptx"]]);
+
+	const [book, lecture, atlas, notes] = [9_000_000, 40, 30_000_000, 20].map((size) => ({ size }));
+	root.fire("drop", { dataTransfer: { types: ["Files"], files: [atlas, lecture, book, notes] } });
+	assert.deepEqual(handed[1], [lecture, notes, book, atlas], "a textbook does not keep the lectures waiting");
 });
 
 test("held presses (review): a progress message arriving between the press and the release of Undo does not replace the button, so the click lands", () => {
