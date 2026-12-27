@@ -1547,6 +1547,20 @@ class Library:
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
 
+    def some_unprepared_passages(
+        self, model: str, dimensions: int, limit: int
+    ) -> list[tuple[int, str]]:
+        with self._reading("The passages could not be read"):
+            rows = self._connection.execute(
+                "SELECT passages.id, passages.text FROM passages "
+                "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
+                "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
+                "WHERE passage_vectors.passage_id IS NULL "
+                f"AND {schema.CURRENT} ORDER BY passages.id LIMIT ?",
+                (model, 4 * dimensions, limit),
+            ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
     def save_vectors(self, model: str, vectors: Sequence[tuple[int, str, bytes]]) -> None:
         with self._transaction("The class was not prepared for search by meaning"):
             self._connection.executemany(

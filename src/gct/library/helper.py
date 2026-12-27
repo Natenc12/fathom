@@ -125,6 +125,10 @@ class _StoppedReading(Exception):
     pass
 
 
+class _StoppedSearching(Exception):
+    pass
+
+
 @dataclass
 class _Reply:
     ok: bool = True
@@ -321,6 +325,7 @@ class Helper:
         self._declined: set[str] = set()
         self._unusable: list[str] = []
         self._quitting = False
+        self._started_quiet_work = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
         self._pending: set[str | int] = set()
@@ -349,13 +354,14 @@ class Helper:
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
-                asked.put(True)
                 if not line.strip():
                     continue
                 try:
                     parsed: _Request | None = _parsed(line)
                 except Exception:
                     parsed = None
+                if parsed is None or parsed.fields.get("op") not in IN_THE_BACKGROUND:
+                    asked.put(True)
                 if parsed is not None and parsed.fields.get("op") == "quit":
                     self._save_waiting_changes(worker, reader, changes)
                     break
@@ -468,10 +474,19 @@ class Helper:
         return self._unless_stopped(request, _failed_answer(model, error))
 
     def _unless_stopped(self, request: _Request, failed: _Reply) -> _Reply:
+        return _stopped_asking() if self._asking_stopped(request) else failed
+
+    def _asking_stopped(self, request: _Request) -> bool:
         with self._stopping:
             asked = self._asks.get(request.id)
-            stopped = asked is not None and asked.stopped
-        return _stopped_asking() if stopped else failed
+            return asked is not None and asked.stopped
+
+    def _while_wanted(self, request: _Request) -> Callable[[], None]:
+        def check() -> None:
+            if self._quitting or self._asking_stopped(request):
+                raise _StoppedSearching
+
+        return check
 
     def _failed_review(self, request: _Request, model: cli._Watched, exc: Exception) -> _Reply:
         if isinstance(exc, LibraryError) or model.failure is None:
@@ -564,6 +579,10 @@ class Helper:
             if not self._begins(request):
                 return
             reply = self._reply(parsed, notices)
+        except _StoppedSearching:
+            if self._quitting:
+                return
+            reply = _stopped_asking()
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -940,6 +959,7 @@ class Helper:
                 lambda: self._model_for(request),
                 self._stages(request),
                 request.optional_texts("files"),
+                self._while_wanted(request),
             )
             result = asked.result
             match result:
@@ -987,6 +1007,7 @@ class Helper:
                 earlier=earlier,
                 document_ids=request.optional_texts("files"),
                 on_stage=self._stages(request),
+                stop=self._while_wanted(request),
             )
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
@@ -1080,6 +1101,7 @@ class Helper:
                 earlier=earlier,
                 document_ids=request.optional_texts("files"),
                 on_stage=self._stages(request),
+                stop=self._while_wanted(request),
             )
             result = step.result
             if isinstance(result, Failed):
@@ -1471,11 +1493,16 @@ class Helper:
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
-            if not remaining:
+            if not remaining and not self._started_quiet_work:
+                remaining = 1
+            elif not remaining:
                 try:
-                    remaining = meaning.read_some_further(library)
+                    remaining = meaning.prepare_some(
+                        library, self._someone_waits
+                    ) or meaning.read_some_further(library)
                 except model.ModelError:
                     pass
+        self._started_quiet_work = True
         return _Reply(result={"remaining": remaining})
 
     def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:
