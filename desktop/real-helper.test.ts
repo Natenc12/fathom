@@ -481,13 +481,8 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	const more = as(await calls.moreReview("Hydrology", { ...scope, firstPage: 3 }), "more");
 	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
 
-<<<<<<< HEAD
-	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
-	const checking = calls.checkReview("Hydrology", card.id, "groundwater", passageId);
-=======
 	const waitsBehind = manyChanges("Checked");
-	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
->>>>>>> 5542602e (test(helper): give the other three stops the same time to arrive)
+	const checking = calls.checkReview("Hydrology", card.id, "groundwater", passageId);
 	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
 	await Promise.all(waitsBehind);
