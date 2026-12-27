@@ -253,6 +253,14 @@ class ConversationSummary:
 
 
 @dataclass(frozen=True)
+class AskedQuestion:
+    class_name: str
+    conversation: int
+    reply: int
+    question: str
+
+
+@dataclass(frozen=True)
 class ReviewQuestion:
     id: int
     class_id: str
@@ -978,6 +986,7 @@ class Library:
 
     def delete_class(self, class_id: str) -> None:
         def work() -> None:
+            self._keep_last_names("documents.class_id = ?", (class_id,))
             cursor = self._connection.execute("DELETE FROM classes WHERE id = ?", (class_id,))
             if cursor.rowcount == 0:
                 raise UnknownClassError(CLASS_GONE)
@@ -1320,8 +1329,26 @@ class Library:
             found.add((document_id, page, message))
         return found
 
+    def _keep_last_names(self, going: str, values: tuple[str, ...]) -> None:
+        self._connection.execute(
+            "UPDATE citations SET file = documents.filename "
+            "FROM passages JOIN documents ON documents.id = passages.document_id "
+            "WHERE passages.stable_id = citations.passage_id "
+            f"AND citations.file <> documents.filename AND {going}",
+            values,
+        )
+        self._connection.execute(
+            "UPDATE message_files SET filename = documents.filename FROM documents "
+            "WHERE documents.id = message_files.document_id "
+            f"AND message_files.filename <> documents.filename AND {going}",
+            values,
+        )
+
     def delete_document(self, class_id: str, document_id: str) -> None:
         def work() -> None:
+            self._keep_last_names(
+                "documents.id = ? AND documents.class_id = ?", (document_id, class_id)
+            )
             cursor = self._connection.execute(
                 "DELETE FROM documents WHERE id = ? AND class_id = ?", (document_id, class_id)
             )
@@ -1778,6 +1805,18 @@ class Library:
             )
             for row in rows
         ]
+
+    def asked_questions(self) -> list[AskedQuestion]:
+        with self._reading("The questions could not be read"):
+            rows = self._connection.execute(
+                "SELECT name, number, reply, question FROM ("
+                "SELECT classes.name, conversations.number, messages.question, messages.state, "
+                "row_number() OVER (PARTITION BY conversation_id ORDER BY position) AS reply "
+                "FROM messages JOIN conversations ON conversations.id = conversation_id "
+                "JOIN classes ON classes.id = conversations.class_id) "
+                "WHERE state <> 'MADE_UP' ORDER BY name, number, reply"
+            ).fetchall()
+        return [AskedQuestion(*row) for row in rows]
 
     def conversation(self, class_id: str, number: int) -> list[Exchange]:
         with self._reading("The chat could not be read"):

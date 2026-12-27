@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { draftOf, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, nothingSaid, signingIn, withWords } from "./workspace.ts";
+import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, unfinished } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -16,6 +16,7 @@ interface PageEvent {
 	readonly altKey?: boolean;
 	readonly repeat?: boolean;
 	readonly isComposing?: boolean;
+	readonly inputType?: string;
 	readonly clientX?: number;
 	readonly clientY?: number;
 	readonly pointerId?: number;
@@ -70,7 +71,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "beforeinput" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 		capture?: boolean,
 	) => void;
@@ -89,7 +90,7 @@ interface PageElement {
 	matches?: (selector: string) => boolean;
 	focus: (options: { preventScroll: boolean }) => void;
 	blur?: () => void;
-	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
+	scrollIntoView: (options: { block: "nearest" | "center" | "start" | "end" }) => void;
 	requestSubmit?: () => void;
 	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
 }
@@ -106,6 +107,7 @@ interface PageDocument {
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
+	execCommand?: (command: "undo") => boolean;
 	addEventListener?: (type: "keydown" | "wheel" | "pointerdown", listener: (event: PageEvent) => void) => void;
 	getSelection?: () => { readonly isCollapsed: boolean } | null;
 }
@@ -535,7 +537,7 @@ function create(node: Node, at: Patching, form: Around): PageElement {
 	for (const child of node.children) {
 		made.append(typeof child === "string" ? text(child, at) : create(child, at, own));
 	}
-	if (node.attrs["data-grow"] === "true") {
+	if (node.tag === "textarea") {
 		at.fresh.push(made);
 	}
 	return made;
@@ -756,13 +758,18 @@ function ownerAndHeading(root: PageRoot, target: Target): PageElement[] {
 	return [...(target.kind === "chat" ? rowOf(root, { kind: "class", name: target.className }, false) : []), ...root.querySelectorAll(".main h2")];
 }
 
-function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean): (() => PageElement[]) | undefined {
+function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean, opener: PageElement | null): (() => PageElement[]) | undefined {
+	const rowOrOpener = (target: Target): PageElement[] => [...rowOf(root, target, cards), ...(opener === null ? [] : [opener])];
 	const renamed = before.renaming?.target;
 	if (renamed !== undefined && now.renaming === undefined && message?.kind !== "remove") {
 		const target: Target = message?.kind === "renamed-class" && message.view.shown === "renamed" ? { kind: "class", name: message.view.name } : renamed;
 		return () => rowOf(root, target, cards);
 	}
 	switch (message?.kind) {
+		case "rename-start":
+			return now.renaming === before.renaming ? () => rowOrOpener(message.target) : undefined;
+		case "move-chat":
+			return () => [...root.querySelectorAll('[name="rename"]'), ...rowOrOpener({ kind: "chat", className: message.className, conversation: message.conversation })];
 		case "undo": {
 			const pressed = noticesOf(before).find((each) => each.id === (message.id ?? before.toast?.id));
 			const restored = before.pending.find((held) => held.id === pressed?.id)?.target;
@@ -776,6 +783,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 			const { view } = message;
 			return view.shown === "moved" ? () => rowOf(root, { kind: "chat", className: view.className, conversation: view.conversation }, false) : undefined;
 		}
+		case "topic":
 		case "sits":
 			return () => [...root.querySelectorAll(".topic-row[aria-current]")];
 		case "review":
@@ -785,6 +793,11 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	}
 }
 
+function placesOn(root: PageRoot, now: Workspace): PageElement[] {
+	const inSession = now.tab === "review" && now.review.session?.className === now.chosen;
+	return [...root.querySelectorAll('[name="question"]'), ...root.querySelectorAll(inSession ? ".review-session [data-autofocus]" : ".main h2")];
+}
+
 function neighbours(places: PageElement[], from: PageElement | null): PageElement[] {
 	const at = places.findIndex((each) => each === from);
 	return at === -1 ? [] : [...places.slice(at + 1), ...places.slice(0, at).reverse()];
@@ -792,12 +805,18 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
-	if (!["button", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
+	if (!["button", "input", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
 		spot.setAttribute("tabindex", "-1");
 	}
 	spot.focus({ preventScroll: true });
 	if (spot.matches?.(":focus-visible") === true) {
 		spot.scrollIntoView({ block: "nearest" });
+	}
+}
+
+function restOnTopicTitle(root: PageRoot): void {
+	for (const title of root.querySelectorAll(".topic-panel h2")) {
+		rest(title);
 	}
 }
 
@@ -858,7 +877,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	for (const field of at.fresh) {
 		const end = field.value?.length ?? 0;
 		field.setSelectionRange?.(end, end, "none");
-		grow(field);
+		if (nodeOf(field)?.attrs["data-grow"] === "true") {
+			grow(field);
+		}
 	}
 	followMessageBox(root);
 	startEntrances(root, message?.kind === "command");
@@ -898,7 +919,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "topic":
 		case "sits":
 			if (now.tight) {
-				focusPanel();
+				restOnTopicTitle(root);
 			}
 			return;
 		case "search":
@@ -916,18 +937,22 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
-			const name = field?.value ?? "";
-			field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			if (now.renaming?.target === message.target) {
+				const name = field?.value ?? "";
+				field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			}
 			return;
 		}
 		case "command": {
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
 			if (opens) {
 				focusWhatOpened(message.command === "back");
-			} else if (now.listOver) {
-				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
-			} else {
-				focusQuestion();
+			} else if (message.command !== "add-files") {
+				if (now.listOver) {
+					root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
+				} else {
+					focusQuestion();
+				}
 			}
 			return;
 		}
@@ -952,12 +977,16 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			(root.querySelector('[name="question"]') ?? root.querySelector(".empty h2"))?.focus({ preventScroll: true });
 			return;
 		case "workOut":
+		case "stopTry":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
 		case "typed":
-		case "move":
-			root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+		case "move": {
+			const row = root.querySelector('#palette-results [aria-selected="true"]');
+			const first = root.querySelector("#palette-results > li");
+			(row === null || row === root.querySelector('#palette-results [role="option"]') ? first : row)?.scrollIntoView({ block: "nearest" });
 			return;
+		}
 		case "choose":
 			if (pageOpened) {
 				focusPanel();
@@ -986,6 +1015,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
+			if (message.message.kind === "stopAdd") {
+				root.querySelector(`[data-adds="${String(message.message.reply)}"]`)?.focus({ preventScroll: true });
+			}
 			if (message.message.kind === "stopCheck") {
 				root.querySelector('.q-card [name="answer"]')?.focus({ preventScroll: true });
 			}
@@ -1078,6 +1110,21 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function keepPickedInSight(root: PageRoot, before: Workspace, now: Workspace): void {
+	const placeIn = (each: Workspace): number => paletteSelected(each) + (whyNotAsked(each) === undefined ? 0 : 1);
+	if (before.palette !== undefined && now.palette !== undefined && placeIn(before) !== placeIn(now) && root.querySelector(".palette:active") === null) {
+		root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+	}
+}
+
+function questionToShow(now: Workspace, shown: WeakSet<object>): { reply: number } | undefined {
+	if (now.chosen === undefined || now.tab !== "ask") {
+		return undefined;
+	}
+	const { goTo, opening, failed } = talkOf(now, now.chosen);
+	return goTo === undefined || opening !== undefined || failed !== undefined || shown.has(goTo) ? undefined : goTo;
+}
+
 function placeAfter(place: string, before: Workspace, message: Message | undefined): string | undefined {
 	const [tab = "", className = "", rest = ""] = place.split("\u0000");
 	if (message?.kind === "renamed-class" && message.view.shown === "renamed" && message.name === className) {
@@ -1110,6 +1157,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 	let left = new Map<string, { message: number; past: number }>();
 	let unseen = new Map<string, NonNullable<Workspace["asking"]>>();
 	let turn = 0;
+	const questionsShown = new WeakSet();
 	const messageTops = (): number[] => [...root.querySelectorAll(".replies > li")].map((each) => each.offsetTop ?? 0);
 	for (const kind of ["wheel", "pointerdown", "keydown"] as const) {
 		root.ownerDocument.addEventListener?.(kind, (event) => {
@@ -1147,8 +1195,9 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			}
 			const question = unseen.get(to);
 			unseen.delete(to);
-			const showsGuide = opensGuide(before, now);
-			if (!showsGuide && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
+			const goTo = questionToShow(now, questionsShown);
+			const showsGuide = goTo === undefined && opensGuide(before, now);
+			if (!showsGuide && goTo === undefined && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
 				return;
 			}
 			const place = left.get(to);
@@ -1157,15 +1206,19 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 				if (page === null || turn !== thisTurn) {
 					return;
 				}
-				if (showsGuide) {
+				if (goTo !== undefined) {
+					questionsShown.add(goTo);
+					const at = talkOf(now, now.chosen ?? "").replies.findIndex((said) => said.unsaved === null && said.savedIndex === goTo.reply - 1);
+					root.querySelector(`[data-reply="${String(at)}"]`)?.scrollIntoView({ block: "start" });
+				} else if (showsGuide) {
 					(root.querySelector(".guide-panel") ?? root.querySelector(".guide-card"))?.scrollIntoView({ block: "nearest" });
 				} else if (place !== undefined) {
 					page.scrollTop = (messageTops()[place.message] ?? 0) + place.past;
 				}
-				if (question !== undefined && !showsGuide) {
+				if (question !== undefined && !showsGuide && goTo === undefined) {
 					showLatest(root, now, question, true);
 				}
-				if ((place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
+				if ((goTo ?? place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
 					root.ownerDocument.defaultView?.requestAnimationFrame?.(show);
 				}
 			};
@@ -1258,6 +1311,8 @@ function moveByKey(root: PageRoot, dispatch: Dispatch): void {
 	});
 }
 
+const sinceFathomWrote = 0;
+const typedKept = 20_000_000;
 const signInButtons = "[data-sign-in], .banner.sign-in button, .claude-foot button";
 
 export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
@@ -1266,7 +1321,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
 	let owed: PageElement | undefined;
+	let waitsInBox: { box: PageElement; from: PageElement } | undefined;
 	let places: (() => PageElement[]) | undefined;
+	let landedOn: PageElement | null = null;
+	const typedSince = new WeakMap<object, Map<number, string[]>>();
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
@@ -1274,8 +1332,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
 	let renamed: string | undefined;
+	let pressedByKey = false;
 	const leavePlace = keepPlaces(root);
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
+	const forgetReplacedWords = (): void => {
+		for (const field of root.querySelectorAll("[name]")) {
+			if ([...(typedSince.get(field)?.values() ?? [])].some((typed) => typed.at(-1) !== field.value)) {
+				typedSince.delete(field);
+			}
+		}
+	};
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
 		drawn = now;
@@ -1301,6 +1367,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				waitsInReview = inside(held, ".review-screen");
 			}
 			const reply = held?.closest?.(".reply") ?? null;
+			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
 			const leavesBox = inside(held, ".toast, .aims");
@@ -1308,7 +1375,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			const returnToPlace = leavePlace(before, now, message);
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			forgetReplacedWords();
 			returnToPlace();
+			if (message?.kind === "topic" && pressedByKey) {
+				restOnTopicTitle(root);
+			}
 			const open = openInList(now);
 			const opens = open !== undefined && (goesFirst(before, now) || (open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message)));
 			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
@@ -1331,12 +1402,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 					rest(place);
 					if (cursor() !== null) {
 						places = undefined;
+						landedOn = cursor();
 						return;
 					}
 				}
 			};
 			if (cursor() === null) {
-				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? places;
+				const owedGone = now.tab === "files" && owed?.isConnected === false;
+				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || owedGone);
+				places = afterRemoving ?? placesAfter(root, before, now, message, cards, cameFrom) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });
 				}
@@ -1372,6 +1446,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 					rest(place);
 				}
 			}
+			if (cursor() === null && stopsIn !== null) {
+				stopsIn.querySelector(".tryi, [data-adds]")?.focus({ preventScroll: true });
+				owed = cursor() === null ? owed : undefined;
+			}
 			const answer = reply?.querySelector(".worked-answer") ?? null;
 			if (cursor() === null && answer !== null) {
 				rest(answer);
@@ -1386,6 +1464,21 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			} else if (held !== null && held === page.activeElement && held.getAttribute("disabled") !== null) {
 				owed = held;
 			}
+			if (waitsInBox !== undefined && (message?.kind === "guided" || waitsInBox.from.getAttribute("disabled") === null || !waitsInBox.from.isConnected)) {
+				const { box, from } = waitsInBox;
+				waitsInBox = undefined;
+				if (page.activeElement === box && box.selectionStart === box.selectionEnd && page.getSelection?.()?.isCollapsed !== false) {
+					(message?.kind === "guided" ? root.querySelector('.guide-free [name="answer"]') : from)?.focus({ preventScroll: true });
+				}
+			}
+			const stepAsked = now.asking?.guide !== undefined && before.asking === undefined;
+			const filesAsked = message?.kind === "addHere" && unfinished(now) && !unfinished(before);
+			const box = questionField();
+			if ((stepAsked || filesAsked) && held !== null && box !== null && (cursor() === null || cursor()?.getAttribute("disabled") !== null)) {
+				owed = undefined;
+				box.focus({ preventScroll: true });
+				waitsInBox = { box, from: held };
+			}
 			if (cursor() === null && inside(held, ".stop-answer")) {
 				questionField()?.focus({ preventScroll: true });
 			}
@@ -1393,6 +1486,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
 			followQuestion(root, before, now);
+			keepPickedInSight(root, before, now);
 		};
 		paint();
 	};
@@ -1405,11 +1499,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
-	let savedDrafts = now.drafts;
+	let savedDrafts = JSON.stringify(draftsToKeep(now));
 	const keepDrafts = (dispatch: Dispatch): void => {
-		if (now.drafts !== savedDrafts) {
-			savedDrafts = now.drafts;
-			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
+		const drafts = draftsToKeep(now);
+		const words = JSON.stringify(drafts);
+		if (words !== savedDrafts) {
+			savedDrafts = words;
+			send([{ call: "keepDrafts", drafts }], dispatch);
 		}
 	};
 	let waitsToBeDrawn = false;
@@ -1425,7 +1521,39 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 		});
 	};
+	const undoLast = (): void => {
+		const page = root.ownerDocument;
+		const at = page.activeElement;
+		const notice = offeredLast(now);
+		const typed = at === null ? undefined : typedSince.get(at)?.get(notice?.id ?? sinceFathomWrote);
+		if (typed !== undefined && typed.length > 1 && typed.at(-1) === at?.value) {
+			const before = String(typedFields(root));
+			page.execCommand?.("undo");
+			if (String(typedFields(root)) !== before) {
+				return;
+			}
+		}
+		if (notice === undefined) {
+			return;
+		}
+		dispatch({ kind: "menu-close" });
+		const goesBack = notice.undo?.kind === "restore" && at !== null && at === landedOn;
+		if (goesBack) {
+			at.blur?.();
+		}
+		dispatch({ kind: "undo", id: notice.id });
+		if (goesBack && page.activeElement === page.body) {
+			at.focus({ preventScroll: true });
+		}
+	};
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === "command" && message.command === "focus-question") {
+			waitsInBox = undefined;
+		}
+		if (message.kind === "command" && message.command === "undo") {
+			undoLast();
+			return;
+		}
 		const pageCount = message.kind === "progress" && message.progress.step === "read" && message.progress.number < message.progress.of;
 		if (message.kind === "peeked" || pageCount) {
 			now = update(now, message).workspace;
@@ -1478,10 +1606,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			now = step.workspace;
 			redraw(dispatch, message);
 			const field = questionField();
-			const before = draftOf(previous, previous.chosen);
-			const sameClass = now.chosen === previous.chosen;
-			const draft = draftOf(now, now.chosen);
-			if (field !== null && field.value !== draft && (!sameClass || field.value === before)) {
+			const before = boxOf(previous, previous.chosen);
+			const stays = message.kind === "renamed-class" || sameBox(previous, now);
+			const draft = boxOf(now, now.chosen);
+			const wordsStay = previous.chosen === now.chosen && draft !== "" && field?.value === draft;
+			if (field !== null && !stays && !wordsStay) {
+				typedSince.delete(field);
+			}
+			if (field !== null && field.value !== draft && (!stays || field.value === before)) {
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
 				grow(field);
@@ -1547,7 +1679,40 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			dispatch({ kind: "drop", paths: drops?.pathsOf(Array.from(event.dataTransfer?.files ?? [])) ?? [] });
 		}
 	});
+	root.addEventListener("beforeinput", (event) => {
+		const field = event.target as PageElement | null;
+		if (field?.value === undefined) {
+			return;
+		}
+		const { value } = field;
+		const since = typedSince.get(field);
+		typedSince.set(field, new Map([sinceFathomWrote, ...noticesOf(now).map(({ id }) => id)].map((id) => [id, since?.get(id) ?? [value]])));
+	});
+	root.addEventListener("input", (event) => {
+		waitsInBox = undefined;
+		const field = event.target as PageElement | null;
+		const { value } = field ?? {};
+		if (field === null || value === undefined) {
+			return;
+		}
+		for (const typed of typedSince.get(field)?.values() ?? []) {
+			if (event.inputType === "historyUndo") {
+				typed.splice(Math.max(typed.lastIndexOf(value, -2), 0));
+			}
+			typed.push(value);
+			let size = typed.reduce((sum, text) => sum + text.length, 0);
+			while (size > typedKept) {
+				size -= typed.shift()?.length ?? size;
+			}
+		}
+	}, true);
+	root.addEventListener("keydown", (event) => {
+		if (event.repeat !== true && event.target === waitsInBox?.box) {
+			waitsInBox = undefined;
+		}
+	}, true);
 	root.addEventListener("pointerdown", (event) => {
+		waitsInBox = undefined;
 		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
 		onSignIn &&= inside(event.target as PageElement | null, signInButtons);
@@ -1557,6 +1722,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		if (now.listOver && !inside(event.target as PageElement | null, ".sidebar, .sidebar-button, .popup, .menu-scrim, .toast")) {
 			dispatch({ kind: "list-away" });
+		}
+		if (!inside(event.target as PageElement | null, ".review-screen")) {
+			owed = inside(owed ?? null, ".review-screen") ? undefined : owed;
 		}
 	});
 	root.ownerDocument.addEventListener?.("keydown", (event) => {
@@ -1569,6 +1737,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	pressOnce(root);
+	root.addEventListener("click", (event) => {
+		pressedByKey = (event.detail ?? 0) === 0;
+	}, true);
 	root.addEventListener("click", (event) => {
 		selectPageNumber(event.target);
 	});
@@ -1598,10 +1769,17 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	root.addEventListener("focusin", (event) => {
 		owed = undefined;
+		if (event.target !== waitsInBox?.box) {
+			waitsInBox = undefined;
+		}
 		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
 		onSignIn &&= inside(event.target as PageElement | null, signInButtons);
 		placePreview(event.target);
+		const focused = event.target as PageElement;
+		if (focused.matches?.(".aim-x:focus-visible") === true) {
+			focused.closest?.(".aim")?.scrollIntoView({ block: "nearest" });
+		}
 		attend();
 	});
 	root.addEventListener("focusout", attend);

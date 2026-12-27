@@ -11,6 +11,7 @@ import base64
 import dataclasses
 import re
 import struct
+import time
 import tracemalloc
 import zipfile
 import zlib
@@ -18,6 +19,7 @@ import zlib
 import pypdf
 import pypdfium2 as pdfium
 import pytest
+from lxml import etree
 from pypdf import PdfReader, PdfWriter, get_configuration
 from pypdf.generic import (
     ArrayObject,
@@ -30,6 +32,7 @@ from pypdf.generic import (
 )
 
 import gct.ingest.parse as parse_mod
+from gct.ingest import apart
 from gct.ingest.parse import ParsedUnit, ParseError, _slide_notes, parse_file
 
 
@@ -439,9 +442,9 @@ class TestPptxHappyPath:
         [unit] = parse_file(path)
 
         assert unit.text.splitlines() == [
-            "Discharge  follows the gradient",
+            "Discharge Q follows the gradient",
             "Where K is conductivity",
-            "Row 1: Flux",
+            "Row 1: FluxQ",
         ]
 
     @pytest.mark.parametrize("wrapped", [False, True], ids=["bare", "as PowerPoint saves it"])
@@ -508,6 +511,62 @@ class TestPptxHappyPath:
             "Recharge zone",
         ]
 
+    def test_raised_and_lowered_characters_are_written_as_raised_and_lowered(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        frame = slide.shapes.add_textbox(0, 0, 100, 100).text_frame
+        for number, runs in enumerate(
+            [
+                [("6.02 × 10", 0), ("2", 30000), ("3", 30000), (" and 10", 0), ("-15 ", 30000)],
+                [("CO", 0), ("2", -25000), (" and SO", 0), ("4", -25000), ("2-", 30000)],
+                [("T", 0), ("max", -25000), (", K", 0), ("d", -25000), (", e", 0), ("Qt", 30000)],
+                [("the 1", 0), ("st", 30000), (" river", 0), ("1", 30000), ("2", 30000)],
+                [
+                    ("Acme", 0),
+                    ("®", 30000),
+                    (" lakes", 0),
+                    ("1,2", 30000),
+                    (" x", 0),
+                    ("x²", 30000),
+                ],
+                [("e", 0), ("st", 30000), (", 21", 0), ("ST", 30000), (", n", 0), ("th", 30000)],
+                [("a", 0), ("*", 30000), ("b", 0), ("*", -25000), (" word", 0), ("*", 30000)],
+                [("x²", 0), ("3", 30000)],
+                [("Only small words", 30000)],
+                [("odd", "high"), (" value", "0")],
+            ]
+        ):
+            paragraph = frame.paragraphs[0] if number == 0 else frame.add_paragraph()
+            _add_runs(paragraph, runs)
+        table = slide.shapes.add_table(1, 1, 0, 0, 100, 100).table
+        _add_runs(table.cell(0, 0).text_frame.paragraphs[0], [("m", 0), ("3", "30%")])
+        [said_first] = slide.notes_slide.notes_text_frame.paragraphs
+        _add_runs(said_first, [("Say 10", 0), ("5", 30000)])
+        said_first.add_line_break()
+        _add_runs(said_first, [("slowly", 0)])
+        path = tmp_path / "raised.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        own, _, said = unit.text.partition("\n\nSpeaker notes:\n")
+        assert own.split("\n") == [
+            "6.02 × 10²³ and 10⁻¹⁵ ",
+            "CO₂ and SO₄²⁻",
+            "Tₘₐₓ, K_(d), e^(Qt)",
+            "the 1st river¹²",
+            "Acme® lakes^(1,2) x^(x²)",
+            "eˢᵗ, 21ST, nth",
+            "a^(*)b_(*) word*",
+            "x²^(3)",
+            "Only small words",
+            "odd value",
+            "Row 1: m³",
+        ]
+        assert said == "Say 10⁵\vslowly"
+
     def test_a_slide_number_adds_no_text(self, tmp_path):
         from lxml import etree
         from pptx import Presentation as PresentationBuilder
@@ -554,6 +613,14 @@ _DGM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 _A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 _P_URI = "http://schemas.openxmlformats.org/presentationml/2006/main"
+
+
+def _add_runs(paragraph, runs):
+    for text, baseline in runs:
+        run = paragraph.add_run()
+        run.text = text
+        if baseline:
+            run._r.get_or_add_rPr().set("baseline", str(baseline))
 
 
 def _add_equation(paragraph):
@@ -712,6 +779,68 @@ class TestPptxGraphicFrames:
             "Categories: Africa, Asia",
             "Myths collected: 12, 30.5",
         ]
+
+    @pytest.mark.parametrize("kind", ["line", "scatter"])
+    def test_a_chart_of_ten_thousand_points_is_read_well_within_a_pages_time(self, tmp_path, kind):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData, XyChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        readings = [at % 7 + 0.5 for at in range(10_000)]
+        data = CategoryChartData() if kind == "line" else XyChartData()
+        gauge = data.add_series("Gauge")
+        for at, reading in enumerate(readings):
+            if kind == "line":
+                data.add_category(f"h{at}")
+                gauge.add_data_point(reading)
+            else:
+                gauge.add_data_point(at, reading)
+        kinds = {"line": XL_CHART_TYPE.LINE, "scatter": XL_CHART_TYPE.XY_SCATTER}
+        deck = PresentationBuilder()
+        _blank_slide(deck).shapes.add_chart(kinds[kind], 0, 0, 100, 100, data)
+        path = tmp_path / "gauge.pptx"
+        deck.save(str(path))
+
+        began = time.process_time()
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines()[-1] == "Gauge: " + ", ".join(map(str, readings))
+        assert time.process_time() - began < apart.READ_PAGE_SECONDS / 4
+
+    def test_a_point_a_chart_leaves_out_keeps_its_place(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        data = CategoryChartData()
+        data.categories = ["Mon", "Tue", "Wed"]
+        data.add_series("Rain", (3, None, 5))
+        deck = PresentationBuilder()
+        _blank_slide(deck).shapes.add_chart(XL_CHART_TYPE.LINE, 0, 0, 100, 100, data)
+        path = tmp_path / "rain.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Categories: Mon, Tue, Wed", "Rain: 3, , 5"]
+
+    def test_a_point_past_a_charts_own_count_does_not_cost_it_its_words(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        chart = _add_chart(_blank_slide(deck).shapes).chart
+        cache = chart.plots[0].series[0]._element.val.numRef[-1]
+        for number in ("1", "2"):
+            stray = etree.fromstring(etree.tostring(cache[-1]))
+            stray.set("idx", number)
+            stray[0].text = "#N/A"
+            cache.append(stray)
+        path = tmp_path / "stray.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Categories: Africa, Asia", "Myths collected: 12, 30.5"]
 
     def test_chart_inside_a_group_is_extracted(self, tmp_path):
         from pptx import Presentation as PresentationBuilder
@@ -2008,3 +2137,30 @@ class TestPptxArchiveLimits:
         units = parse_file(path)
 
         assert [u.page_or_slide for u in units] == [1, 2]
+
+
+@pytest.mark.parametrize("small", ["*", "th", "2"])
+def test_a_paragraph_of_very_many_raised_pieces_is_read_in_a_moment(small):
+    main = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    pair = (
+        f"<a:r><a:t>word</a:t></a:r><a:r><a:rPr baseline='30000'/><a:t>{small}</a:t></a:r>"
+        "<a:r><a:t/></a:r>"
+    )
+    paragraph = etree.fromstring(f"<a:p xmlns:a='{main}'>{pair * 25_000}</a:p>")
+    began = time.process_time()
+
+    text = parse_mod.written(parse_mod.paragraph_pieces(paragraph))
+
+    assert text.startswith("word") and text.count("word") == 25_000
+    assert time.process_time() - began < 5
+
+
+def test_a_paragraph_of_very_many_plain_pieces_is_read_in_a_moment():
+    main = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    pieces = f"<a:r><a:t>{'word ' * 20}</a:t></a:r>" * 80_000
+    paragraph = etree.fromstring(f"<a:p xmlns:a='{main}'>{pieces}</a:p>")
+    began = time.process_time()
+
+    assert parse_mod.written(parse_mod.paragraph_pieces(paragraph)) == "word " * 1_600_000
+
+    assert time.process_time() - began < 5

@@ -30,6 +30,8 @@ from reportlab.pdfgen import canvas
 
 import gct.ingest.parse as parse
 from gct.ingest import apart
+from gct.ingest.apart import ReadingStoppedError
+from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import count_with_pictures
 from gct.library import Imported, Library, RefusalReason, Refused, import_file, importer, pictures
 from gct.library.importer import MAX_FILE_BYTES, MAX_PDF_PAGES, MAX_SLIDES
@@ -562,6 +564,23 @@ def test_only_short_lines_can_be_page_numbers(library, biology, files, line):
     assert time.monotonic() - started < 30
 
 
+def test_a_scan_that_could_not_be_taken_out_again_is_added_and_says_no_page_can_be_used(
+    library: Library, biology: str, files: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def locked(*_: object) -> None:
+        raise LibraryUnavailableError("The file was not deleted: the library is locked.")
+
+    monkeypatch.setattr(Library, "delete_document", locked)
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert [each.id for each in library.list_documents(biology)] == [result.document.id]
+    assert result.unsearchable == 3
+    assert "Answers cannot use 3 of its pages: scans and pictures have no text" in result.message
+
+
 def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
     library, biology, files, monkeypatch
 ):
@@ -898,6 +917,292 @@ def test_importing_the_same_file_twice_gives_one_document(library, biology, file
     assert again.message == "Cells.pdf is already in this class, so nothing was added."
     assert library.list_documents(biology) == [first.document]
     assert library.check() == []
+
+
+class StopHereError(Exception):
+    pass
+
+
+def _as_read_before(library: Library, class_id: str, path: Path, pages: list[str]) -> None:
+    units = [
+        ParsedUnit(text, path.name, number) for number, text in enumerate(pages, start=1) if text
+    ]
+    library.save_document(class_id, path.name, path.read_bytes(), len(pages), units)
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param(["First", "Water rises"], id="fewer pages"),
+        pytest.param(["First", "Water rises", ""], id="other page numbers"),
+        pytest.param(["First", "", "Water"], id="other words"),
+        pytest.param(["First", "", "Water rises", ""], id="more pages"),
+    ],
+)
+def test_adding_a_file_again_says_when_it_would_be_read_differently(
+    library, biology, files, before
+):
+    path = write_pdf(files / "Trees.pdf", ["First", None, "Water rises"])
+    _as_read_before(library, biology, path, before)
+    [kept] = library.list_documents(biology)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.already_in_class
+    assert again.message == (
+        "Trees.pdf is already in this class, so nothing was added. Fathom reads this file "
+        "differently now. To use the new reading, delete it and add it again: its Review questions "
+        "go with it, and some old answers may no longer open their source."
+    )
+    assert library.list_documents(biology) == [kept]
+    assert [page.text for page in library.document_pages(biology, kept.id)] == before
+
+    library.delete_document(biology, kept.id)
+    fresh = import_file(library, biology, path)
+    once_more = import_file(library, biology, path)
+
+    assert isinstance(fresh, Imported) and not fresh.already_in_class
+    assert isinstance(once_more, Imported)
+    assert once_more.message == "Trees.pdf is already in this class, so nothing was added."
+
+
+@pytest.mark.parametrize(
+    ("name", "write", "before"),
+    [
+        ("Trees.pdf", write_pdf, ["First", "", "Water  rises\n"]),
+        ("Trees.pptx", write_pptx, ["First", "", "Water\nrises"]),
+    ],
+)
+def test_a_file_whose_kept_words_differ_only_in_spacing_is_only_already_in_the_class(
+    library, biology, files, name, write, before
+):
+    path = write(files / name, ["First", None, "Water rises"])
+    _as_read_before(library, biology, path, before)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported)
+    assert again.message == f"{name} is already in this class, so nothing was added."
+
+
+def _write_page_with_raised_numbers(path: Path, *, form: bool = False) -> Path:
+    page = canvas.Canvas(str(path), pagesize=(612, 792))
+    for y, before, small, after in [
+        (700, "The sample holds 10", "23", " particles"),
+        (650, "Area in km", "2", ""),
+        (600, "Depth in m", "3", " of water"),
+    ]:
+        page.setFont("Times-Roman", 12)
+        page.drawString(72, y, before)
+        end = 72 + page.stringWidth(before, "Times-Roman", 12)
+        page.setFont("Times-Roman", 8)
+        page.drawString(end, y + 4.5, small)
+        page.setFont("Times-Roman", 12)
+        page.drawString(end + 8, y, after)
+    if form:
+        for name, y, value in [("area", 645, "about 30 km2"), ("depth", 595, "10")]:
+            page.acroForm.textfield(name=name, x=200, y=y, width=99, height=18, value=value)
+    page.save()
+    return path
+
+
+MARKED = "The sample holds 10²³ particles Area in km² Depth in m³ of water"
+
+
+def _words(library: Library, class_id: str, document_id: str) -> str:
+    [page] = library.document_pages(class_id, document_id)
+    return " ".join(page.text.split())
+
+
+def test_a_raised_number_beside_an_answer_typed_into_a_form_is_marked(library, biology, files):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf", form=True)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert _words(library, biology, result.document.id) == (
+        "The sample holds 10²³ particles Area in km² about 30 km2 Depth in m³ of water 10"
+    )
+
+
+def test_a_raised_number_on_a_page_that_breaks_off_is_marked_and_the_page_named(
+    library, biology, files
+):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf")
+    writer = PdfWriter(clone_from=path)
+    whole = writer.pages[0]["/Contents"].get_object().get_data()
+    stream = DecodedStreamObject()
+    stream.set_data(whole + b" BT (and more) ")
+    writer.pages[0][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.cut_short == (1,) and result.unreadable == ()
+    assert _words(library, biology, result.document.id) == MARKED
+
+
+def test_a_file_kept_without_its_raised_numbers_is_said_to_read_differently_now(
+    library, biology, files
+):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf")
+    plain = "The sample holds 1023 particles Area in km2 Depth in m3 of water"
+    _as_read_before(library, biology, path, [plain])
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.reads_differently_now
+
+
+def test_a_file_whose_raised_numbers_are_not_marked_this_time_is_only_already_in_the_class(
+    library, biology, files, monkeypatch
+):
+    path = _write_page_with_raised_numbers(files / "Lab.pdf")
+    first = import_file(library, biology, path)
+    monkeypatch.setattr(
+        importer._reader, "_with_raised_numbers", lambda snapshot, units, stop: units
+    )
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(first, Imported) and isinstance(again, Imported)
+    assert _words(library, biology, first.document.id) == MARKED
+    assert again.already_in_class and not again.reads_differently_now
+
+
+def test_deleting_a_file_that_would_not_be_added_again_is_never_advised(library, biology, files):
+    path = write_pictures_and_lines(files / "Scan.pdf", [(WHOLE_PAGE, [FOOTER])] * 3)
+    _as_read_before(library, biology, path, [FOOTER, FOOTER])
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported)
+    assert again.message == "Scan.pdf is already in this class, so nothing was added."
+    library.delete_document(biology, again.document.id)
+    assert isinstance(import_file(library, biology, path), Refused)
+
+
+def test_a_file_already_in_the_class_is_read_once_to_say_so(library, biology, files, reads_here):
+    path = write_pdf(files / "Trees.pdf", ["First", None, "Water rises"])
+    _as_read_before(library, biology, path, ["First", "Water rises"])
+    reads = []
+
+    def parse_once(snapshot, *, read):
+        reads.append(snapshot.name)
+        return parse.parse_file(snapshot, read=read)
+
+    reads_here(parse=parse_once)
+
+    again = import_file(library, biology, path)
+
+    assert isinstance(again, Imported) and again.reads_differently_now
+    assert reads == ["Trees.pdf"]
+
+
+@pytest.fixture
+def read_before(library, biology, files, reads_here, monkeypatch):
+    """A file an ordinary import added while Fathom still read less of it."""
+    import gct.library.importer as importer
+
+    def first_page_only(snapshot, *, read):
+        return parse.parse_file(snapshot, read=read)[:1]
+
+    path = write_pdf(files / "Trees.pdf", ["First", None, "Water rises"])
+    reader = importer._reader
+    reads_here(parse=first_page_only)
+    added = import_file(library, biology, path)
+    monkeypatch.setattr(importer, "_reader", reader)
+    assert isinstance(added, Imported) and not added.already_in_class
+
+    def never(*_given, **_named):
+        raise AssertionError("a file already in the class is never saved again")
+
+    monkeypatch.setattr(Library, "save_document", never)
+    return path, added.document
+
+
+def test_a_file_an_ordinary_import_added_says_when_it_would_be_read_differently(
+    library, biology, read_before
+):
+    path, kept = read_before
+
+    again = import_file(library, biology, path)
+
+    assert again == Imported(kept, already_in_class=True, reads_differently_now=True)
+    assert library.list_documents(biology) == [kept]
+
+
+@pytest.mark.parametrize("ends", ["stopped", "slow", "too much", "damaged", "a fault"])
+def test_a_file_that_cannot_be_compared_is_only_already_in_the_class(
+    library, biology, read_before, reads_here, monkeypatch, ends
+):
+    import gct.library.importer as importer
+
+    path, kept = read_before
+    stopped = []
+
+    def parse_file(snapshot, *, read):
+        if ends == "too much":
+            raise ReadingStoppedError("Reading this file was stopped.")
+        if ends == "damaged":
+            raise parse.ParseError("unparseable", "damaged")
+        if ends == "a fault":
+            raise RuntimeError("a fault")
+        if ends == "stopped":
+            stopped.append(True)
+        return parse.parse_file(snapshot, read=read)
+
+    def stop():
+        if stopped:
+            raise StopHereError
+
+    reads_here(parse=parse_file)
+    if ends == "slow":
+        monkeypatch.setattr(importer, "COMPARE_SECONDS", -1.0)
+
+    again = import_file(library, biology, path, read=lambda *_: stop(), stop=stop)
+
+    assert again == Imported(kept, already_in_class=True)
+    assert library.list_documents(biology) == [kept]
+
+
+def test_a_long_file_is_compared_only_until_the_time_for_it_is_over(
+    library, biology, read_before, reads_here, monkeypatch
+):
+    path, kept = read_before
+    now, told = [0.0], []
+
+    def hundred_quick_pages(snapshot, *, read):
+        for page in range(1, 101):
+            now[0] += 1.0
+            read(page, 100)
+        return parse.parse_file(snapshot, read=lambda *_: None)
+
+    monkeypatch.setattr(importer.time, "monotonic", lambda: now[0])
+    reads_here(parse=hundred_quick_pages)
+
+    again = import_file(library, biology, path, read=lambda page, _: told.append(page))
+
+    assert again == Imported(kept, already_in_class=True)
+    assert told == list(range(1, int(importer.COMPARE_SECONDS) + 1))
+
+
+def test_a_file_deleted_while_it_is_compared_does_not_come_back(
+    library, biology, read_before, reads_here
+):
+    path, kept = read_before
+
+    def parse_file(snapshot, *, read):
+        library.delete_document(biology, kept.id)
+        return parse.parse_file(snapshot, read=read)
+
+    reads_here(parse=parse_file)
+
+    again = import_file(library, biology, path)
+
+    assert again == Imported(kept, already_in_class=True)
+    assert library.list_documents(biology) == []
 
 
 def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
@@ -1432,6 +1737,35 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
     )
     assert "word" not in (from_pdf.message + from_deck.message).lower()
     assert library.list_documents(biology) == []
+
+
+@pytest.mark.parametrize("limit", ["MOST_TEXT_ON_A_PAGE", "MOST_TEXT"])
+def test_a_file_with_more_text_than_can_be_added_is_refused_in_plain_words(
+    library, biology, files, monkeypatch, reads_here, limit
+):
+    assert (parse.MOST_TEXT_ON_A_PAGE, parse.MOST_TEXT) == (4_000_000, 30_000_000)
+    pages = ["A page about the cell. " * 10] * 3
+    pdf, deck = write_pdf(files / "Notes.pdf", pages), write_pptx(files / "Notes.pptx", pages)
+    size = sum if limit == "MOST_TEXT" else max
+    longest = max(size(len(unit.text) for unit in parse.parse_file(path)) for path in (pdf, deck))
+    reads_here()
+
+    monkeypatch.setattr(parse, limit, 100)
+    refused = [import_file(library, biology, path) for path in (pdf, deck)]
+    listed = library.list_documents(biology)
+    monkeypatch.setattr(parse, limit, longest)
+    added = [import_file(library, biology, path) for path in (pdf, deck)]
+
+    assert refused == [
+        Refused(
+            RefusalReason.TOO_MUCH_TEXT,
+            f"{name} has more text than Fathom can add: the limits are 4 million characters on any "
+            f"one {unit} and 30 million in all. Split off the {unit}s you need and add those.",
+        )
+        for name, unit in (("Notes.pdf", "page"), ("Notes.pptx", "slide"))
+    ]
+    assert listed == []
+    assert all(isinstance(each, Imported) for each in added)
 
 
 def test_every_parser_reason_has_a_refusal():

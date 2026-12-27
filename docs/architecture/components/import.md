@@ -52,10 +52,31 @@ pictures of pages and slides for the window.
   slide's picture use the first version that holds a shape python-pptx can open, never two, so its
   words appear once. A newer chart opens but cannot be read, so it is drawn as the grey "Diagram" box,
   even when PowerPoint kept a picture of it. Ink itself is left out, because python-pptx fails on it.
-  An equation's own symbols are not read or drawn, so the words around it stand with a gap. A drawn
+  An equation is read as one line, `Q = −KA(dh/dl)`, and drawn as that line. Brackets are added wherever
+  the line could be read another way: a fraction, a stack of lines and a matrix go without them only
+  when alone on their line, and cases that open with a brace get one that closes them, `{1; 2}+1`. An
+  equation with a part Fathom does not know becomes `[equation]`, whole, in both the text and the
+  picture, so a formula is never half read. So does one nested over 100 elements deep, and every
+  equation after the first 50,000 elements of equations on a slide. A drawn
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **A raised or lowered character stays raised or lowered in the text.** Otherwise 10²³ reads as 1023.
+  Where every character has a raised or lowered form in Unicode it is written with those (`10²³`,
+  `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `1st` and marks such as ® stay plain. On a slide
+  PowerPoint says what is raised, and the slide's picture draws it so. A PDF does not say, so the reader
+  looks at where the words are drawn, and changes a number of up to three digits, with or without a
+  sign, only where the page leaves no doubt: it is clearly smaller, starts where its base ends, sits
+  clearly above or below the line, and nothing stands over it, under it or after it at its height.
+  A number beside a root sign, or beside a line drawn over what follows, stays plain. This is a step
+  of its own after the file is read, in the same separate process, with small limits (5 seconds of
+  work and 0.05 for each page, at most 60, four times that in all, and 512 MB). When it runs over them or stops,
+  the pages it finished keep their marks and the rest keep the text as it was read. A page of over 10,000 separately placed pieces of
+  text is not looked at. Fractions, longer exponents, letters, answers typed into a form and the unseen
+  text layer of a scan keep the text as it was. A
+  form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
+  `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added
+  earlier keep the text they were read with until they are deleted and added again.
 - **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
@@ -92,6 +113,9 @@ pictures of pages and slides for the window.
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
   numbers have been revised since the first design; the principle stands.
+  A page or slide of over 4 million characters, or a file of over 30 million, is refused while it is
+  read. A small file can unpack to far more text than its size says, and saving a text cannot be
+  stopped part way. A dense textbook of 2,000 pages holds about 10 million.
 - **Drawing a slide has a ceiling too.** A slide picture is at most 1,000 pixels wide and 2,000 high,
   and only the part of an image that lies on the slide is resized. An image file with over 100 million
   pixels is drawn as the grey "Picture" box, unless it is a JPEG under about 179 million, which can be
@@ -101,6 +125,13 @@ pictures of pages and slides for the window.
   pypdf may need to scan the whole file. During that step the declared stream limit can grow
   to the size of the open file. Page extraction and progress callbacks use the usual limits
   again. The 16 MB stream limit also covers ASCII85 decoding.
+- **A file is never read again by itself.** It keeps the words and page numbers it was added with. When it
+  is added again and is now read with other words or page numbers, the message says that it is read
+  differently now, that deleting it and adding it again gives the new reading, and that its Review
+  questions and some old answers' sources are lost by it. A file that would now be refused gets no such
+  advice, and differences in spacing alone are not mentioned. The file is known by its contents, so it is
+  read only to compare it and never saved again. When that reading is stopped, fails or takes over
+  20 seconds, the message only says that the file is already in the class.
 - **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
   helper, so the window stays responsive and the helper can answer other requests.
 - **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
@@ -128,6 +159,9 @@ pictures of pages and slides for the window.
 - **Stopping an import removes a file saved after the stop request.** The importer checks for a
   stop between steps while preparing passages for search, and several times a second while pages are
   read or drawn, so one slow page does not hold the stop up.
+  A file that cannot be removed at that moment, as when the disk is full, is still in the class, so
+  it is reported as added. The same goes for a file of scans found out only after it was saved; its
+  message then says that answers can use none of its pages.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
@@ -141,6 +175,9 @@ pictures of pages and slides for the window.
 - `src/gct/library/importer.py`: the import pipeline and its refusals.
 - `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits, and splits a
   slide's stored text at its notes heading.
+- `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
+- `src/gct/ingest/equations.py`: reads a PowerPoint equation as one line.
+- `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
@@ -148,6 +185,8 @@ pictures of pages and slides for the window.
   to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
+  `tests/gct/ingest/test_pdf_text.py`,
+  `tests/gct/ingest/test_equations.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.
