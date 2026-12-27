@@ -1776,10 +1776,6 @@ function nextStays(now: Workspace, next: NonNullable<Workspace["next"]>): boolea
 	return asLeft && inSameChat(next, talk) && talk.failed === undefined && !nextChatGone(now, next) && !noFiles(now, className) && !guiding(there, className);
 }
 
-function stillAsks(words: string, question: string): boolean {
-	return words.trim() !== "" && (sharesWord(words, question) || words.startsWith(question) || (question.startsWith(words) && words.length > 1));
-}
-
 function onlyAsLeft(step: Step, message: Message): Step {
 	const now = step.workspace;
 	const { next } = now;
@@ -1788,15 +1784,11 @@ function onlyAsLeft(step: Step, message: Message): Step {
 	}
 	const { className, question } = next;
 	const elsewhere = !nextIsOpen(now) && !nextChatGone(now, next);
-	const draft = draftOf(now, className);
-	const changed = ["draft", "heard", "mode"].includes(message.kind);
-	if (now.chosen === className && now.tab === "ask" && elsewhere && changed && stillAsks(draft, question)) {
-		return { ...step, workspace: toNextChat(now, next) };
+	const opens = elsewhere && ["draft", "heard", "mode"].includes(message.kind);
+	if (now.chosen === className && now.tab === "ask" && (opens || !elsewhere || draftOf(now, className) !== question)) {
+		return { ...step, workspace: opens ? toNextChat(now, next) : { ...now, next: undefined } };
 	}
-	if (now.chosen === className && now.tab === "ask" && !(elsewhere && draft === question)) {
-		return { ...step, workspace: { ...now, next: undefined } };
-	}
-	const { back, words } = nextNotSent(now, next);
+	const { back, words } = nextNotSent(opens ? { ...toNextChat(now, next), next } : now, next);
 	return joined(step, toasted(back, words));
 }
 

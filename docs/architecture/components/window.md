@@ -397,8 +397,9 @@ it needs and draws what comes back.
   a change to its words, mode or picked files, Don't send yet, its chat or class deleted or moved, or an
   answer that failed takes it back, which is said once, and the words stay in the box. Looking at another chat does
   not: the box there says "Sends in its own chat when …" and names the question's files, and that chat stays on show when it goes.
-  Don't send yet, another mode or an edit of its words there opens the question's own chat, with the words, the mode and
-  the files in the box; new words typed over it belong to the chat on show. If the answer fails or a picked file is deleted
+  Don't send yet there, another mode or any change to its words, typed, pasted over, erased or spoken, opens the
+  question's own chat, with the words, the mode and the files in the box and the cursor where it was. A mode changed in another
+  class opens that chat in its own class only, for when the student goes back. If the answer fails or a picked file is deleted
   meanwhile, the chat on show stays, the question is on a card in its own chat with Ask again, and the notice says so.
   A renamed class keeps it. A quit keeps the words, unsent, also those on that card. While a file deleted in its class can still be brought back, it waits on, so
   that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is

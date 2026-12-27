@@ -5771,6 +5771,58 @@ test("next question: a question typed while an answer is being written waits and
 	}),
 );
 
+test("next question: a change typed, pasted over or put in with an input method while another chat is on show opens its own chat, with the cursor where it was and the composition whole", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const shownChat = `(${q(".chat-row[aria-current]")}?.textContent ?? "New chat")`;
+		const box = `[${questionBox}.value, ${questionBox}.selectionStart, ${questionBox}.selectionEnd, ${cursorOn(questionBox)}]`;
+		await page.evaluate("(() => { tutor.ask = () => new Promise(() => {}); })()");
+		await openChat(page, 12);
+		await sendQuestion(page);
+		const visit = async (chat: string): Promise<void> => {
+			await page.click(chat === "New chat" ? `document.querySelector('.class [aria-label^="New chat"]')` : byText(".chat-row", chat));
+			await page.waitFor(`${shownChat}.includes(${JSON.stringify(chat)}) && document.querySelector("textarea[name=question]:not([disabled])") !== null`);
+			await page.wait(100);
+		};
+		const other = await page.evaluate<string>(`[...document.querySelectorAll(".chat-row:not([aria-current])")].map((each) => each.textContent.trim()).filter((each) => each.includes("(Hydrology"))[0]`);
+		for (const [own, onShow] of [["New chat", other], [other, "New chat"]] as const) {
+			const waitThere = async (): Promise<void> => {
+				await visit(own);
+				await page.evaluate(`(() => { ${questionBox}.focus(); ${questionBox}.select(); })()`);
+				await page.type("And downstream?");
+				await page.key("Enter", "Enter", 13);
+				await page.waitFor(`${waitingLine} !== null`);
+				await visit(onShow);
+				assert.match(await page.evaluate(waitingLine), /^Sends in its own chat/);
+				await page.evaluate(`(() => { window.__box = ${questionBox}; window.__ended = 0; __box.__counted ??= [__box.addEventListener("compositionend", () => { window.__ended += 1; })]; __box.focus(); __box.setSelectionRange(4, 4); })()`);
+			};
+			const isOpen = async (words: string, caret: number): Promise<void> => {
+				await page.waitFor(`${waitingLine} !== null && !${waitingLine}.startsWith("Sends")`);
+				assert.deepEqual(await page.evaluate(`[${shownChat}.includes(${JSON.stringify(own)}), window.__box === ${questionBox}, ${box}]`), [true, true, [words, caret, caret, true]]);
+			};
+			await waitThere();
+			await page.type("x");
+			await isOpen("And xdownstream?", 5);
+			await page.type("y");
+			await isOpen("And xydownstream?", 6);
+
+			await waitThere();
+			await page.evaluate(`${questionBox}.select()`);
+			await page.type("Where is the delta?");
+			await isOpen("Where is the delta?", 19);
+
+			await waitThere();
+			await page.compose("に");
+			await isOpen("And にdownstream?", 5);
+			await page.compose("にほん");
+			await isOpen("And にほんdownstream?", 7);
+			assert.equal(await page.evaluate("window.__ended"), 0, "the composition goes on");
+			await page.type("日本");
+			await isOpen("And 日本downstream?", 6);
+			assert.equal(await page.evaluate("window.__ended"), 1);
+		}
+	}),
+);
+
 test("next question: a double click on Send next only makes it wait, Don’t send yet takes it back, and a double click on Stop stops the answer and not the question that then goes", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		const middle = (selector: string): Promise<[number, number]> => page.evaluate(`(() => { const r = ${q(selector)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
