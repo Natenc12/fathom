@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import takewhile
 from pathlib import Path
@@ -54,6 +54,7 @@ class _Asked(TypedDict):
     suffix: str
     pages: list[int]
     passages: list[tuple[int, int, int, str]]
+    compare: bool
 
 
 class _AskedToRead(TypedDict):
@@ -102,6 +103,8 @@ class _Told(TypedDict, total=False):
     width: int
     height: int
     marks: list[tuple[int, list[tuple[float, float, float, float]]]]
+    looking: bool
+    words: bool
     done: bool
     failed: str
     missing: str
@@ -133,6 +136,7 @@ class Attempt:
     tried: list[int] = field(default_factory=list)
     stopped_at: int | None = None
     stopped_among: list[int] = field(default_factory=list)
+    stopped_looking: bool = False
 
 
 def _read_exactly(file: int, count: int) -> bytes:
@@ -402,6 +406,7 @@ class Drawer(_Apart):
         super().__init__(command)
         self._holds: str | None = None
         self._alone_in: tuple[str, set[int]] = ("", set())
+        self._stopped_looking_in: str | None = None
 
     def draw(
         self,
@@ -411,6 +416,7 @@ class Drawer(_Apart):
         pages: Sequence[int],
         passages: Sequence[WantedPassage] = (),
         stop: Callable[[], None] | None = None,
+        words: Callable[[], Mapping[int, str]] | None = None,
     ) -> Attempt:
         with self._alone:
             while True:
@@ -422,17 +428,22 @@ class Drawer(_Apart):
                     "suffix": suffix,
                     "pages": self._together(document_id, pages),
                     "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
+                    "compare": words is not None and self._stopped_looking_in != document_id,
                 }
                 self._holds = None
-                attempt = self._ask(note, data, stop)
+                attempt = self._ask(note, data, stop, words or dict)
                 if self._process is not None:
                     self._holds = document_id
                     return attempt
                 if attempt.stopped_among:
                     before = self._alone_in[1] if self._alone_in[0] == document_id else set()
                     self._alone_in = document_id, before | {*attempt.stopped_among}
+                if attempt.stopped_looking:
+                    self._stopped_looking_in = document_id
                 if attempt.tried:
                     return attempt
+                if attempt.stopped_looking:
+                    continue
                 if not reused and not attempt.stopped_among:
                     raise DrawingStoppedError(
                         "Drawing this file was stopped before its first page."
@@ -442,9 +453,16 @@ class Drawer(_Apart):
         among = self._alone_in[1] if self._alone_in[0] == document_id else set()
         return [*takewhile(lambda page: page not in among, pages)] or [*pages[:1]]
 
-    def _ask(self, note: _Asked, data: bytes, stop: Callable[[], None] | None) -> Attempt:
+    def _ask(
+        self,
+        note: _Asked,
+        data: bytes,
+        stop: Callable[[], None] | None,
+        words: Callable[[], Mapping[int, str]],
+    ) -> Attempt:
         attempt = Attempt()
         begun: list[int] = []
+        looking = False
         try:
             for text, picture in self._replies(note, data, stop):
                 told: _Told = json.loads(text)
@@ -456,6 +474,11 @@ class Drawer(_Apart):
                     if told["done"]:
                         attempt.tried = note["pages"]
                     return attempt
+                if "looking" in told:
+                    looking = told["looking"]
+                    if told.get("words"):
+                        self._tell(words)
+                    continue
                 if "page" in told:
                     begun.append(int(told["page"]))
                     continue
@@ -473,12 +496,26 @@ class Drawer(_Apart):
             raise _Ended
         except _Ended, ValueError, KeyError, TypeError:
             self.stop()
-            if len(begun) == 1:
+            if looking:
+                attempt.stopped_looking = True
+            elif len(begun) == 1:
                 attempt.stopped_at = begun[0]
                 attempt.tried += begun
             else:
                 attempt.stopped_among = begun
             return attempt
+
+    def _tell(self, words: Callable[[], Mapping[int, str]]) -> None:
+        try:
+            told = json.dumps(dict(words())).encode()
+        except BaseException:
+            self.stop()
+            raise
+        assert self._process is not None and self._process.stdin is not None
+        try:
+            _send(self._process.stdin.fileno(), {}, told)
+        except OSError as exc:
+            raise _Ended from exc
 
     def stop(self) -> None:
         super().stop()
@@ -636,6 +673,7 @@ def main() -> None:
         os.dup2(nothing.fileno(), 0)
         os.dup2(nothing.fileno(), 1)
     try:
+        from gct.ingest.own_page import OwnPages
         from gct.ingest.pictures import Original, draw_each
     except Exception as exc:
         _receive(requests, sys.maxsize)
@@ -659,6 +697,19 @@ def main() -> None:
             _send(replies, {"page": page})
             yield page
 
+    @contextmanager
+    def looking() -> Iterator[None]:
+        _allow(PAGE_SECONDS, STUCK_SECONDS)
+        _send(replies, {"looking": True})
+        yield
+        _send(replies, {"looking": False})
+        _allow(PAGE_SECONDS, STUCK_SECONDS)
+
+    def words() -> dict[int, str]:
+        _send(replies, {"looking": True, "words": True})
+        told = json.loads(_receive(requests, sys.maxsize)[1])
+        return {int(page): text for page, text in told.items()}
+
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
         text, data = _receive(requests, sys.maxsize)
         step = next((each for name, each in _STEPS.items() if name in json.loads(text)), None)
@@ -671,7 +722,9 @@ def main() -> None:
         asked: _Asked = json.loads(text)
         if not asked["same"]:
             original.close()
-            original = Original(data)
+            original = Original(data, OwnPages(words, looking))
+        if not asked["compare"]:
+            original.own_pages = None
         del data
         passages = [WantedPassage(*each) for each in asked["passages"]]
         _allow(PAGE_SECONDS, STUCK_SECONDS)
