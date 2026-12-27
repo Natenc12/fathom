@@ -1251,11 +1251,12 @@ function answerSaved(before: Workspace, answer: string, view: SaveAnswerView): S
 	const saved: Talk = { ...talk, conversation, newChat: undefined, replies };
 	const askedAs: AskedAs = { ...(said.mode === undefined ? {} : { mode: said.mode }), ...(said.pickedIds === undefined ? {} : { pickedIds: said.pickedIds }) };
 	const numbered = chatNumbered(placed(saved, replies.some((each) => each.unsaved !== null)), className, talk, saved);
-	const { waiting } = numbered;
+	const { waiting, next } = numbered;
 	const waitsHere = talk.conversation === null && namedIn(now.talks, className) === talk && waiting?.className === className && waiting.conversation === null;
 	const step = listing(
 		{
 			...numbered,
+			next: next?.away !== undefined && next.className === className && inSameChat(next, saved) ? { ...next, away: saved } : next,
 			waiting: waitsHere ? { ...waiting, conversation } : waiting,
 			asked: { ...now.asked, [askedKey(said.reply)]: askedAs },
 			worked: localWork === undefined ? now.worked : { ...now.worked, [workedKey(className, conversation, savedIndex)]: localWork },

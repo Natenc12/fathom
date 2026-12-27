@@ -14768,6 +14768,20 @@ test("an answer being saved when its chat is left is saved there, said with its 
 	assert.deepEqual([there.unsavedAway, there.changing], [[], []]);
 });
 
+test("an answer saved after its chat was left, while another question waits in that chat, is there as saved when the waiting question is answered", () => {
+	for (const [start, number] of [[inConversation1(), 1], [listedHydrology, 4]] as const) {
+		const unsaved = run(ask(start, "And in winter?").workspace, unsavedAs("u1", "And in winter?")).workspace;
+		const elsewhere = run(unsaved, { kind: "pick", className: given.cellBiology }, { kind: "ask", question: "What is a cell?" }, { kind: "pick", className: given.hydrology }).workspace;
+		const waits = typeAndSend(elsewhere, "And in summer?").workspace;
+		const reply = talkOf(waits, given.hydrology).replies.length - 1;
+		const saved = run(openedChat(run(waits, { kind: "saveAnswer", reply }).workspace, 2), savedAs("u1", number)).workspace;
+		const next = thenNext(saved, cellAnswer);
+		assert.deepEqual(next.requests.flatMap((each) => (each.call === "ask" ? [[each.question, each.conversation]] : [])), [["And in summer?", number]]);
+		const talk = next.workspace.asking?.away;
+		assert.deepEqual([talk?.conversation, talk?.replies.filter((each) => each.unsaved !== null)], [number, []]);
+	}
+});
+
 test("a class is not renamed, and its chats are not moved or deleted, while one of its answers is being saved", () => {
 	const pressed = run(unsavedInNewChat("What is base flow?"), { kind: "saveAnswer", reply: 0 }).workspace;
 	const renaming = run(pressed, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
