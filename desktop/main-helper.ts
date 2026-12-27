@@ -94,6 +94,7 @@ interface Reply {
 	error: string | null;
 	signedOut?: true;
 	cancelled?: true;
+	notYet?: true;
 }
 
 export type Outcome = { reply: Reply } | { stopped: string };
@@ -128,6 +129,7 @@ function parsedLine(line: string): Line | undefined {
 			error: typeof error === "string" ? error : null,
 			...(found["error_kind"] === "claude-signed-out" ? { signedOut: true as const } : {}),
 			...(found["error_kind"] === "stopped" ? { cancelled: true as const } : {}),
+			...(found["error_kind"] === "not-found-yet" ? { notYet: true as const } : {}),
 		},
 	};
 }
@@ -371,7 +373,7 @@ function failed(outcome: Outcome): Trouble {
 	}
 	return outcome.reply.signedOut === true
 		? { shown: "problem", message: claudeSignedOut, signedOut: true }
-		: { shown: "problem", message: outcome.reply.error ?? unfinished };
+		: { shown: "problem", message: outcome.reply.error ?? unfinished, ...(outcome.reply.notYet === true ? { notYet: true } : {}) };
 }
 
 function notDone(outcome: Outcome, what: string): Trouble {

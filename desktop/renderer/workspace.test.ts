@@ -12722,6 +12722,18 @@ test("next question: when the answer fails it stays in the box, and the one anno
 	assert.deepEqual([askedOf(other.requests), other.workspace.next, inBox(other.workspace)], [[], undefined, "What is a cell?"]);
 });
 
+test("next question: it goes on when the answer was not found in the files that are in while more are added, and the first question keeps its card (issue 1039)", () => {
+	const words = "Not found in the files that are already in Hydrology. Some files are still being added, so ask again once they are in.";
+	const notYet: Message = { kind: "asked", view: { shown: "problem", message: words, notYet: true } };
+	const waiting = typeAndSend(askingInConversation1(), "And in summer?").workspace;
+	const here = thenNext(waiting, notYet);
+	assert.deepEqual([askedOf(here.requests), inBox(here.workspace), toastWords(here.workspace), here.told], [["Hydrology 1: And in summer?"], "", [], `${words} Your next question was sent.`]);
+	assert.deepEqual(failedHere(here.workspace, given.hydrology).map((each) => [each.question, each.message]), [["And in winter?", words]]);
+
+	const away = thenNext(pick(waiting, given.cellBiology).workspace, notYet);
+	assert.deepEqual([askedOf(away.requests), toastWords(away.workspace)], [["Hydrology 1: And in summer?"], ["Your question in Hydrology was not answered. Go back to it to try again."]]);
+});
+
 test("next question: a guide's step holds it up from another chat, a try at a step being written is told to wait, and a step that could not be checked lets it go", () => {
 	const guiding = started().workspace;
 	const early = run(guiding, { kind: "draft", question: "It seeps up" }, { kind: "send", question: "It seeps up" }).workspace;

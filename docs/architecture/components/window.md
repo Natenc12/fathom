@@ -399,7 +399,7 @@ it needs and draws what comes back.
   its own chat once Fathom has answered, refused or stopped, also from another page, which stays as it
   is. The answer that came stays in sight, with the next question below it. It goes only as it was left:
   a change to its words, mode or picked files, Don't send yet, another chat, a chat or class deleted or moved, or an
-  answer that failed takes it back, which is said once, and the words stay in the box. A renamed class keeps it. A quit
+  answer that failed takes it back, which is said once, and the words stay in the box. One not found while files are being added keeps its card, and the next goes on. A renamed class keeps it. A quit
   keeps the words, unsent. While a file deleted in its class can still be brought back, it waits on, so
   that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is
   ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in

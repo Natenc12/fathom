@@ -1244,9 +1244,9 @@ function nextNotSent(now: Workspace, { className, question }: NonNullable<Worksp
 	return { back: { ...now, next: undefined, questionsBack: [...now.questionsBack.filter((each) => each.className !== className), { className, question, here, words }] }, words };
 }
 
-function notAnsweredNorNext(now: Workspace, className: string, what: "question" | "practice problem", chatOpen = true): Step {
+function notAnsweredNorNext(now: Workspace, view: Trouble, className: string, what: "question" | "practice problem", chatOpen = true): Step {
 	const { next } = now;
-	if (next === undefined) {
+	if (next === undefined || (view.shown === "problem" && view.notYet === true)) {
 		return saidIfAway(now, className, what, chatOpen);
 	}
 	const { back, words } = nextNotSent(now, next, className);
@@ -1418,16 +1418,16 @@ function guided(now: Workspace, view: GuideView): Step {
 	if (view.shown === "problem" || view.shown === "stopped") {
 		const ended = { ...now, asking: undefined, trouble: view.shown === "stopped" ? view.message : now.trouble };
 		if (current.step !== undefined) {
-			return notAnsweredNorNext(afterFailure(ended, current, view.message), className, "question", here);
+			return notAnsweredNorNext(afterFailure(ended, current, view.message), view, className, "question", here);
 		}
 		const { question, fromAnswer, followUp, files = [] } = current;
 		const { closed, ...ahead } = here ? { closed: closedGuide(ended, current) } : closedToCard(ended, current);
 		const failed = { question, message: view.message, mode: "guide" as const, files, fromAnswer, followUp, ...ahead };
 		if (here) {
 			const boxed = fromAnswer ? closed : backInBox(closed, className, question);
-			return notAnsweredNorNext(withFailed(boxed === closed ? closed : { ...boxed, mode: "guide" }, className, failed), className, "question");
+			return notAnsweredNorNext(withFailed(boxed === closed ? closed : { ...boxed, mode: "guide" }, className, failed), view, className, "question");
 		}
-		return notAnsweredNorNext(withFailed(closed, className, failed, current), className, "question", false);
+		return notAnsweredNorNext(withFailed(closed, className, failed, current), view, className, "question", false);
 	}
 	const note = here ? undefined : now.note;
 	const notice = view.notice ?? undefined;
@@ -2264,7 +2264,7 @@ function answered(now: Workspace, asked: AskView): Step {
 				return mode === "practice" ? toldIn(ended, "Stopped. No practice problem was made.") : cancelledQuestion(ended, className, { question, mode, files }, chat);
 			}
 			const failed = withFailed(mode === "practice" || away !== undefined ? ended : backInBox(ended, className, question), className, { question, message: view.message, mode, files, signedOut: view.shown === "problem" && view.signedOut === true }, chat);
-			return notAnsweredNorNext(failed, className, mode === "practice" ? "practice problem" : "question", away === undefined);
+			return notAnsweredNorNext(failed, view, className, mode === "practice" ? "practice problem" : "question", away === undefined);
 		}
 		return { workspace: view.shown === "stopped" ? { ...now, trouble: view.message } : now };
 	}

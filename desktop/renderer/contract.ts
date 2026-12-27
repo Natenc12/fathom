@@ -20,7 +20,7 @@ export interface ShownClass {
 }
 
 export type Trouble =
-	| { shown: "problem"; message: string; signedOut?: true }
+	| { shown: "problem"; message: string; signedOut?: true; notYet?: true }
 	| { shown: "stopped"; message: string };
 
 export interface Cancelled {

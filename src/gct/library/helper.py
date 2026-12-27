@@ -67,6 +67,7 @@ from gct.search import meaning, model, pages
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
+NOT_FOUND_YET = "not-found-yet"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
 ASKS = (
     "ask",
@@ -317,6 +318,10 @@ class _Change:
     done: threading.Event = field(default_factory=threading.Event)
 
 
+class _NotFoundYet(cli._Stop):
+    pass
+
+
 @dataclass(frozen=True)
 class _Searched:
     class_name: str
@@ -325,7 +330,7 @@ class _Searched:
 
     def refuse_unfinished(self, result: object) -> None:
         if self.some_still_being_added and isinstance(result, Refusal):
-            raise cli._Stop(
+            raise _NotFoundYet(
                 f"Not found in the files that are already in {self.class_name}. "
                 "Some files are still being added, so ask again once they are in."
             )
@@ -815,6 +820,8 @@ class Helper:
             )
         try:
             return run(request, notices)
+        except _NotFoundYet as exc:
+            return _Reply(ok=False, error=exc.window, error_kind=NOT_FOUND_YET)
         except cli._Stop as exc:
             return _Reply(ok=False, error=exc.window)
         except LibraryError as exc:

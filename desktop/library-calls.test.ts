@@ -202,7 +202,9 @@ test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude b
 		const lines = require("node:readline").createInterface({ input: process.stdin });
 		lines.on("line", (line) => {
 			const { id, op } = JSON.parse(line);
-			const reply = op === "guide"
+			const reply = op === "guide" && id === 1
+				? { type: "reply", ok: false, result: {}, error: "Not found yet.", error_kind: "not-found-yet" }
+				: op === "guide"
 				? { type: "reply", ok: false, result: null, error: "Claude stopped before it finished." }
 				: { type: "reply", ok: false, result: null, error: "ERROR: no answer.\\n\\n" + ${JSON.stringify(terminalWords)}, error_kind: "claude-signed-out" };
 			process.stdout.write(JSON.stringify({ id, ...reply }) + "\\n");
@@ -211,6 +213,7 @@ test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude b
 	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env }, () => undefined);
 	try {
 		const calls = new LibraryCalls(helper);
+		assert.deepEqual(await calls.guide("Hydrology", "What is base flow?", "next", []), { shown: "problem", message: "Not found yet.", notYet: true });
 		const why = "Claude isn’t signed in on this Mac, or its sign-in has expired.";
 		const signedOut = { shown: "problem", message: `Fathom couldn’t answer: ${why}`, signedOut: true };
 		const inReview = (what: string): unknown => ({ shown: "problem", message: `${what}: ${why} Sign in to Claude, then try again.`, signedOut: true });

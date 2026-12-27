@@ -1753,6 +1753,7 @@ def test_not_found_is_never_saved_while_the_answer_may_be_in_a_file_still_being_
     served.rest()
 
     assert (early["ok"], early["result"], early["error"]) == (False, {}, NOT_YET)
+    assert early["error_kind"] == "not-found-yet"
     assert questions_saved(course) == [1]
 
 
@@ -1799,6 +1800,7 @@ def test_not_found_is_never_saved_while_more_files_wait_to_be_sent(
     served.rest()
 
     assert (early["ok"], early["result"], early["error"]) == (False, {}, NOT_YET)
+    assert early["error_kind"] == "not-found-yet"
     assert picked["ok"] is True
     assert "still being added" not in str(picked)
     result = answered["result"]
