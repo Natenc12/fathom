@@ -1658,8 +1658,8 @@ function sameButton(first: PageElement, button: PageElement | null): boolean {
 	return first === button || (repeats !== null && repeats === button?.getAttribute("data-repeats"));
 }
 
-function sendsOrStops(button: PageElement | null): boolean {
-	return ["send", "send-next", "stop-answer"].includes(button?.getAttribute("class") ?? "");
+function givesWay(button: PageElement | null): boolean {
+	return ["send", "send-next", "stop-answer", "quiet-button delete-earlier"].includes(button?.getAttribute("class") ?? "");
 }
 
 function pressOnce(root: PageRoot): void {
@@ -1676,7 +1676,7 @@ function pressOnce(root: PageRoot): void {
 		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
 		const time = event.timeStamp ?? 0;
 		const { clientX: x = 0, clientY: y = 0 } = event;
-		const unsteady = sendsOrStops(first) && time - began.time <= unsteadyDoubleClick.ms && Math.max(Math.abs(x - began.x), Math.abs(y - began.y)) <= unsteadyDoubleClick.px;
+		const unsteady = givesWay(first) && time - began.time <= unsteadyDoubleClick.ms && Math.max(Math.abs(x - began.x), Math.abs(y - began.y)) <= unsteadyDoubleClick.px;
 		const over = ignored && ["send", "send-next"].includes(first?.getAttribute("class") ?? "") && time - began.time > unsteadyDoubleClick.ms;
 		const again = !over && (unsteady || ((event.detail ?? 0) > 1 && time - last <= longestDoubleClick));
 		last = time;
@@ -2174,7 +2174,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const couldSendNext = root.querySelector(".send-next") !== null && boxOf(previous, previous.chosen) !== "";
 			now = step.workspace;
 			redraw(dispatch, message);
-			if (["classes", "made", "removed"].includes(message.kind) && offered(previous) !== offered(now)) {
+			if (["classes", "made", "removed", "renamed-file"].includes(message.kind) && offered(previous) !== offered(now)) {
 				const change = {};
 				offerChanged = change;
 				later(clock, unsteadyDoubleClick.ms, () => {

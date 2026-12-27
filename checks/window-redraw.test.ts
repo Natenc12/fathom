@@ -3460,6 +3460,31 @@ test("a letter typed on a button of the offer to delete an earlier file (issue 1
 	}),
 );
 
+test("a double click on a row's Delete in the offer (issue 1033) deletes that file and not the next one, which moves under the pointer, while a quick click on another row counts", { skip }, async (t: TestContext) => {
+	for (const secondCounts of [1, 2]) {
+		await t.test(`the second click counts as ${String(secondCounts)}`, (each) =>
+			withWindow(each, "set=big", async (page) => {
+				const left = "[...document.querySelectorAll('.earlier li .name')].map((each) => each.textContent.slice(-6, -4)).join()";
+				const row = (at: number): string => `document.querySelectorAll(".earlier li button")[${String(at)}]`;
+				await page.evaluate(`Object.assign(__harness, { importPagesPerFile: 1, chosen: [1, 2, 3, 5, 6].map((week) => "/new/hydrology-week-0" + week + ".pdf") })`);
+				await openFiles(page);
+				await page.click(byText(".files-head button", "Add files"));
+				await page.waitFor(`${left} === "01,02,03,05,06"`);
+				await page.evaluate("new Promise((done) => setTimeout(done, 750))");
+				const { x, y } = await page.centreOf(row(0));
+				const began = Date.now() / 1000;
+				await pressStamped(page, x, y, began);
+				await page.waitFor(`${left} === "02,03,05,06"`);
+				await pressStamped(page, x + 1, y + 1, began + 0.2, secondCounts);
+				assert.equal(await page.evaluate(left), "02,03,05,06");
+				const other = await page.centreOf(row(1));
+				await pressStamped(page, other.x, other.y, began + 0.5);
+				await page.waitFor(`${left} === "02,05,06"`);
+			}),
+		);
+	}
+});
+
 test("a class that is made while another name is being typed leaves the words and the cursor where they are (issue 894)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const nameBox = q("input[name=name]");
