@@ -89,6 +89,7 @@ class Imported:
     unread_equations: tuple[int, ...] = ()
     unsearchable: int = 0
     reads_differently_now: bool = False
+    name_taken_by: str | None = None
 
     @property
     def message(self) -> str:
@@ -345,6 +346,7 @@ def _import(
         unread_equations=tuple(
             unit.page_or_slide for unit in texts if is_slide_deck(name) and UNREAD in unit.text
         ),
+        name_taken_by=saved.name_taken_by,
     )
     if not saved.already_in_class:
         try:

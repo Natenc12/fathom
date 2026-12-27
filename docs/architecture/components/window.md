@@ -235,7 +235,10 @@ it needs and draws what comes back.
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
 - **Each file can be used as soon as it is in.** After every file that goes in while more are to come, the
   window asks for the class list again, one reading at a time and once more if files went in meanwhile, so
-  the file opens, can be picked and is searched from then on. A refusal or a guide that files are being added under changes its
+  the file opens, can be picked and is searched from then on. The Map is read again with it while it is on screen: the row with the cursor or under the pointer, or else the top row, stays in place, and so does the topic beside the list. An answer
+  keeps which files its class listed when it was asked, so a part it did not cover offers Ask again as soon as another file is in.
+  What the helper says about an answer, such as that files were still being added, stands under that answer, also when it came
+  while another chat was open, until Fathom is closed. A refusal or a guide that files are being added under changes its
   words and buttons only once they are all in, so Stop adding keeps its place. In a library of 40 classes and 600 files a reading takes
   about 25 ms. (`desktop/renderer/workspace.ts`)
 - **Files being added hold up only the class itself.** While they go in, renaming or deleting the class says to
@@ -309,6 +312,32 @@ it needs and draws what comes back.
   waiting; the window tells the bridge which wait each time that changes, so the next start can name them with those
   that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
+- **A new file whose name was taken says so, and offers to delete the file that had it.** When a file
+  got a number because its class already had a file of that exact name, the class's Files screen
+  names both, with "Delete the Lecture 3.pdf that was already there" and "Keep both" (issue #1033).
+  Fathom knows which file was there first, not which version is newer, so it says no more than that. The helper tells which
+  file had the name when the new one was added, and one renamed to it later is not offered. When two files
+  of an older library had the name, there is no offer. Several are one offer: a
+  row with its own button for each file, in a list that scrolls by itself, then one button for all of
+  them and "Keep all". Files added under an unanswered question say it there too. A file with another
+  name is never offered, however alike its numbered name looks, nor is one added in the same lot.
+  Nothing is deleted without a press, and the press is an ordinary delete with its seven seconds of Undo.
+  Files deleted together come back together, and one that could not be deleted is named. What
+  goes with a deleted file stands in the offer: its Review questions with their progress, and the pages behind
+  answers that cite it. The offer for a file comes when the whole of its batch
+  is in, at the moment it is spoken, and one from an earlier batch stays as it is until then. Its delete goes ahead while files are being
+  added, and waits only while the class answers a question, checks an answer, or is being renamed, or a chat moves into or out of it.
+  The button for one file never turns into the one for several, nor that into one for more: when the offer grows under the
+  cursor, the cursor goes to the same file's own Delete, or to the offer's words, and for 0.7 seconds after it changed by itself a click or Return in it does nothing,
+  since it was meant for what stood there before. A double click on a row's Delete deletes that file only, though the next row moves under the pointer. The offer stays until it is answered; a rename or delete of either file ends
+  it, and Undo of the delete brings it back. A file that was kept is not offered again while the window
+  is open. After a quit there is no offer, and both files stay. On another page the notice that the files
+  are ready says that a name was taken. The offer stays at the top while the files scroll under it, and the
+  page keeps its measured height clear, so what the cursor is on is not under it. In the smallest window, while an Undo notice is up too, a card may not
+  fit whole between them, and the cursor can be partly covered. The new file
+  keeps its number once the earlier one is gone, because old answers still show that file's name. So the plain name is free again: a further version gets
+  it, and there is no offer then.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. Its
   bar gives reading the first half of a file and making it ready to search the second, so it only grows
@@ -316,8 +345,9 @@ it needs and draws what comes back.
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   What asks Claude does not wait for files being added, but files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
-  and for what, and Stop is there. A review that is starting says the same of an answer it waits for, but not of files, since it starts while they are added. A question that
-  has not begun says in the same way that it waits for a check or for Review. The review's one
+  and for what, and Stop is there. A review that is starting says the same of an answer, a check, another review or an adding to Review that was sent before it, but not of files, since it starts while they are added. A question that
+  has not begun says in the same way that it waits for a check or for Review. Each names only work sent before it, the first of it,
+  since the helper asks Claude in the order things were sent. The review's one
   button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When

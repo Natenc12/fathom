@@ -1240,7 +1240,15 @@ class Helper:
 
         report("started")
         length = None
-        partly: dict[str, str] = {}
+        saved: dict[str, str] = {}
+
+        def added(document_id: str, partly: bool, name_taken_by: str | None) -> None:
+            saved["added"] = document_id
+            if partly:
+                saved["partly_read"] = document_id
+            if name_taken_by is not None:
+                saved["name_taken_by"] = name_taken_by
+
         try:
             imported, message, length = cli._import_one(
                 library,
@@ -1251,12 +1259,12 @@ class Helper:
                 stop=check,
                 ready=ready,
                 incomplete=_cannot_open,
-                partly_read=lambda document_id: partly.update(partly_read=document_id),
+                added=added,
                 deleted=lambda sha256: self._deleted_meanwhile(request, target, sha256),
             )
         except _StoppedReading:
             imported, message = False, STOPPED_READING
-        report("finished", imported=imported, message=message, length=length, **partly)
+        report("finished", imported=imported, message=message, length=length, **saved)
         return imported, message
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -1732,6 +1740,8 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             documents = library.list_documents(target.id)
+            unfinished = adding.unfinished()
+            documents = [each for each in documents if each.id not in unfinished]
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)
