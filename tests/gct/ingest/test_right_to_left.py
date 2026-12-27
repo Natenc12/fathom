@@ -211,17 +211,6 @@ def test_the_letter_forms_a_file_draws_read_as_plain_letters():
     assert read(pdf(["\ufe8d\ufedf\ufea8\ufee0\ufef4\ufe94 \ufea3\ufef4\ufe94"])) == ["الخلية حية"]
 
 
-def test_a_page_after_a_wrongly_listed_one_is_still_read_again_as_itself():
-    writer = PdfWriter(clone_from=BytesIO(pdf(HEBREW, ARABIC)))
-    writer.pages[0][NameObject("/Kids")] = ArrayObject()
-    damaged = BytesIO()
-    writer.write(damaged)
-
-    assert [each.text for each in units_of(damaged.getvalue())] == [
-        each.text for each in units_of(pdf(HEBREW, ARABIC))
-    ]
-
-
 def test_each_page_keeps_its_number_beside_a_page_in_english():
     data = pdf(ARABIC, ["{The cell has a wall.}"], HEBREW)
     units = units_of(data)

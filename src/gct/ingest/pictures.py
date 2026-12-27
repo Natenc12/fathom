@@ -30,7 +30,6 @@ from pptx.shapes.picture import Picture
 
 from gct.ingest.drawing_order import holds_right_to_left, in_drawing_order
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
-from gct.ingest.page_order import in_page_order
 from gct.ingest.parse import (
     MOST_BOXES_PLACED,
     MOST_OPTIONS,
@@ -126,7 +125,7 @@ class Original:
 
     def pdf(self) -> pdfium.PdfDocument:
         if self._pdf is None:
-            self._pdf = pdfium.PdfDocument(in_page_order(self._data))
+            self._pdf = pdfium.PdfDocument(self._data)
             with suppress(pdfium.PdfiumError):
                 self._pdf.init_forms()
         return self._pdf
@@ -174,7 +173,7 @@ def count_with_pictures(
         slides = list(Presentation(io.BytesIO(original)).slides)
         trees = (slides[page - 1].shapes._spTree for page in pages)
         return sum(bool(tree.xpath(_PICTURE_SHAPES)) for tree in trees)
-    document = pdfium.PdfDocument(in_page_order(original))
+    document = pdfium.PdfDocument(original)
     try:
         least = COVERING_SHARE if covering else 0.0
         return sum(_page_holds_image(document, page, least) for page in pages)

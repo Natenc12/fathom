@@ -697,9 +697,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
 def with_right_to_left(snapshot: FileSnapshot, units: Iterable[ParsedUnit]) -> Iterator[ParsedUnit]:
     import pypdfium2 as pdfium
 
-    from gct.ingest.page_order import in_page_order
-
-    document = pdfium.PdfDocument(in_page_order(snapshot.data))
+    document = pdfium.PdfDocument(snapshot.data)
     try:
         for unit in units:
             printed = unit.printed if isinstance(unit, FormUnit) else unit.text

@@ -141,14 +141,6 @@ pictures of pages and slides for the window.
   it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
   passes a limit. pypdf also reports some plain damage, such as a broken font table, as a passed limit; that
   costs only its page, as does a page packed in a way this copy of pypdf cannot unpack.
-- **A page's picture is the page its words came from.** pypdf reads the words and PDFium draws, and the two
-  can count the pages of a damaged list differently. So before PDFium opens a PDF, `in_page_order` walks
-  the list with pypdf. When every entry is an ordinary page or list, named once and rightly counted, and
-  PDFium finds as many pages, the last one included, PDFium gets the file's own bytes. Otherwise it gets
-  a copy in memory with a new list at its end that names pypdf's pages in pypdf's order, with an empty
-  place for each missing one, which has no picture. Marks for cited passages, raised numbers, the second
-  reading of Arabic and Hebrew pages and the count of pages with only a picture use the same order. Pictures
-  drawn before this step stay as they are until the file is deleted and added again.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
@@ -220,7 +212,6 @@ pictures of pages and slides for the window.
 - `src/gct/library/importer.py`: the import pipeline and its refusals.
 - `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits, and splits a
   slide's stored text at its notes heading.
-- `src/gct/ingest/page_order.py`: gives PDFium a damaged PDF's pages in the order pypdf reads them.
 - `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
 - `src/gct/ingest/equations.py`: reads a PowerPoint equation as one line.
 - `src/gct/ingest/right_to_left.py`: puts the letters of an Arabic or Hebrew PDF page in reading order.
@@ -236,6 +227,6 @@ pictures of pages and slides for the window.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pdf_text.py`, `tests/gct/ingest/test_right_to_left.py`,
   `tests/gct/ingest/test_equations.py`, `tests/gct/ingest/test_drawing_order.py`,
-  `tests/gct/ingest/test_page_order.py`, `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
+  `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.
