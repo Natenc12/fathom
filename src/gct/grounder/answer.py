@@ -137,6 +137,9 @@ _GAPS_PREFIX_RE = re.compile(r"^gaps\s*:\s*(?P<gaps>.+)$", re.IGNORECASE | re.S)
 
 _LABEL_RE = re.compile(r"\[S(?P<ordinal>\d+)\]")
 _MAX_LABEL_DIGITS = 10
+_WRAPPED_LABEL_RE = re.compile(r"[`'\"“‘~\[]{0,8}\[S\d+\][`'\"”’~\]]*")
+_NOTHING_BUT_MARKS_RE = re.compile(r"[\s\u200b.,;:!?…*_()#>/•–—-]*")
+_NOTHING_BUT_DASHES_RE = re.compile(r"[\s\u200b.…–—]*")
 
 
 @dataclass(frozen=True)
@@ -190,6 +193,12 @@ def _labels(text: str) -> tuple[list[int], list[str]]:
     )
 
 
+def says_nothing(text: str) -> bool:
+    rest = _WRAPPED_LABEL_RE.sub("", text)
+    marks = _NOTHING_BUT_DASHES_RE if rest == text else _NOTHING_BUT_MARKS_RE
+    return marks.fullmatch(rest) is not None
+
+
 def _parse(raw: str) -> _ParsedAnswer:
     matches = list(_COVERAGE_RE.finditer(raw))
     prose = _COVERAGE_RE.sub("", raw).strip()
@@ -223,6 +232,8 @@ def _validate(parsed: _ParsedAnswer, n_sources: int) -> list[str]:
 
     if parsed.prose and not parsed.ordinals:
         reasons.append("answer prose asserts claims with no citation labels at all")
+    elif parsed.prose and says_nothing(parsed.prose):
+        reasons.append("the answer has citation labels but no words")
 
     if parsed.marker_count > 1:
         reasons.append(
