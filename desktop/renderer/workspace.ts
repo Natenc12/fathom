@@ -1610,7 +1610,7 @@ export function waitingLine(now: Workspace, className: string): string {
 		return "Stopping…";
 	}
 	if (asking.begun !== true && importing !== undefined && importing.result === undefined && importing.steps.length > 0) {
-		return `Waiting for the files being added to ${apart(importing.className)}…`;
+		return "Waiting for something else to finish…";
 	}
 	if (asking.late) {
 		return "Still working…";
