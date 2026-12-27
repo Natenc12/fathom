@@ -283,3 +283,117 @@ test("page numbers are those of the page meant: the page to go to in the file op
 	assert.equal(texts(only(withClass(only(withClass(view(press(drawn, row)), "topic-panel")), "where"))), "springs.pdf · page 9");
 	assert.deepEqual(withClass(view(drawn), "outline-head").map((each) => texts(only(withClass(each, "muted")))), ["1 of 3 topics asked about", "1 of 3 topics asked about", "0 of 1 topics asked about"]);
 });
+
+test("Home's line to pick up again names the class of the chat it opens, and how long ago it was asked", () => {
+	const at = (iso: string): Workspace => run(listed, { kind: "home" }, { kind: "clock", clock: { at: Date.parse(iso), hour: 12 } }).workspace;
+	const line = (now: Workspace): Node => only(withClass(view(now), "resume"));
+	const latest = chats(given.hydrologyConversations);
+	const biologyLast = withLists(latest, { ...chats(given.cellBiologyConversations), conversations: chats(given.cellBiologyConversations).conversations.map((each) => ({ ...each, lastAskedAt: "2026-12-18T09:00:00+00:00" })) });
+	for (const [now, className, question] of [[listed, given.hydrology, given.flagged.question], [biologyLast, given.cellBiology, given.membrane.question]] as const) {
+		const home = run(now, { kind: "home" }).workspace;
+		assert.ok(texts(line(home)).startsWith(`Pick up ${className}${question}`), texts(line(home)));
+		assert.equal(press(home, line(home)).chosen, className);
+	}
+	const ago = (iso: string): string => texts(line(at(iso))).split(" \u00b7 ")[1]?.replace("Resume", "") ?? "";
+	assert.deepEqual(["2026-12-16T09:32:00Z", "2026-12-16T14:12:00Z", "2026-12-17T10:12:00Z", "2026-12-19T09:12:00Z"].map(ago), ["20 min ago", "5 h ago", "1 day ago", "3 days ago"]);
+});
+
+test("Copied is said only of what was copied: not of the cited words when the answer was, nor of an answer in another chat", () => {
+	const answers = openChat(listed, given.hydrology, 1, given.hydrologyConversation1);
+	const source = press(answers, only(withClass(replyAt(answers, 0), "cite").filter((each) => texts(each) === "1")));
+	const open = run(source, { kind: "source", view: given.page3 }).workspace;
+	const says = (now: Workspace): string[] => nodes(view(now), (each) => each.tag === "button" && ["Copied", "Copy", "Copy quote"].includes(each.attrs["data-tip"] ?? "")).map((each) => each.attrs["data-tip"] ?? "");
+	assert.deepEqual(says(open), ["Copy", "Copy", "Copy quote"]);
+	assert.deepEqual(says(run(open, { kind: "copied", reply: 0, ok: true }).workspace), ["Copied", "Copy", "Copy quote"]);
+	assert.deepEqual(says(run(open, { kind: "copied", reply: 1, ok: true }).workspace), ["Copy", "Copied", "Copy quote"]);
+	assert.deepEqual(says(run(open, { kind: "copied", reply: -1, ok: true }).workspace), ["Copy", "Copy", "Copied"]);
+	const copied = run(answers, { kind: "copied", reply: 0, ok: true }).workspace;
+	assert.deepEqual(says(openChat(copied, given.hydrology, 2, given.hydrologyConversation2)), ["Copy"]);
+	assert.deepEqual(says(openChat(copied, given.cellBiology, 1, given.cellBiologyConversation1)), ["Copy"]);
+});
+
+test("Review that cannot be opened says why instead of opening for ever, and is there once it can be", () => {
+	const onReview = run(loaded, { kind: "reviewTab", className: given.hydrology }).workspace;
+	const words = (now: Workspace): string => texts(only(withClass(view(now), "review-screen")));
+	assert.equal(words(onReview), "Opening Review…");
+	const message = "The library is busy with another program. Try again in a moment.";
+	assert.equal(words(run(onReview, { kind: "review", message: { kind: "overview", view: { shown: "problem", message } } }).workspace), message);
+});
+
+test("a Review answer that was wrong is marked wrong and a right one right, on the answer and in the row of questions, whichever came first", () => {
+	const { passageId, file, unit, pageOrSlide } = given.notesPage3;
+	const page = { passageId, file, unit, pageOrSlide };
+	const cards = [11, 12, 13].map((id) => ({ ...page, id, question: `Question ${String(id)}` }));
+	const begun = run(loaded, { kind: "reviewTab", className: given.hydrology }, { kind: "review", message: { kind: "begin", className: given.hydrology } });
+	const start = begun.requests.find((each) => each.call === "startReview");
+	assert.ok(start);
+	const asking = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: start.ticket, view: { shown: "started", className: given.hydrology, cards, total: 3, trouble: null } } }).workspace;
+	const answered = (now: Workspace, question: number, outcome: "remembered" | "missed"): Workspace => {
+		const checking = run(now, sent(only(withClass(view(now), "q-card")), { answer: "groundwater" }));
+		const check = checking.requests.find((each) => each.call === "checkReview");
+		assert.ok(check);
+		return run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: check.ticket, view: { shown: "result", className: given.hydrology, question, outcome, quote: "Base flow comes from groundwater.", ...page, days: 1 } } }).workspace;
+	};
+	const marks = (now: Workspace): (string | undefined)[] => only(withClass(view(now), "pip-strip")).children.map((each) => (typeof each === "string" ? each : each.attrs["class"]));
+	const wrong = "feedback no";
+	const right = "feedback ok";
+	for (const [outcomes, pips, feedback] of [
+		[["missed", "remembered"], ["no", "ok"], [wrong, right]],
+		[["remembered", "missed"], ["ok", "no"], [right, wrong]],
+	] as const) {
+		assert.deepEqual(marks(asking), ["cur", "", ""]);
+		const one = answered(asking, 11, outcomes[0]);
+		assert.equal(only(withClass(view(one), "feedback")).attrs["class"], feedback[0]);
+		assert.deepEqual(marks(one), [pips[0], "", ""]);
+		const next = run(one, { kind: "review", message: { kind: "next" } }).workspace;
+		assert.deepEqual(marks(next), [pips[0], "cur", ""]);
+		const two = answered(next, 12, outcomes[1]);
+		assert.equal(only(withClass(view(two), "feedback")).attrs["class"], feedback[1]);
+		assert.deepEqual(marks(two), [pips[0], pips[1], ""]);
+	}
+});
+
+test("files that could not be added under a question the files did not cover say why there, and not under another question or in another class", () => {
+	const twoRefused = showing(given.refusal, { ...given.refusal, question: "Who drew the first river map?" });
+	const message = "The library is busy with another program. Try again in a moment.";
+	for (const at of [0, 1]) {
+		const choosing = press(twoRefused, button(replyAt(twoRefused, at), "Add files that cover it"));
+		for (const shown of ["problem", "stopped"] as const) {
+			const failed = run(choosing, { kind: "chose", paths: ["/course/rivers-lab.pdf"] }, { kind: "imported", view: { shown, message } }).workspace;
+			assert.deepEqual(withClass(replyAt(failed, at), "trouble").map(texts), [message]);
+			assert.deepEqual(withClass(replyAt(failed, 1 - at), "trouble"), []);
+			const elsewhere = openChat(failed, given.cellBiology, 1, { shown: "conversation", className: given.cellBiology, conversation: 1, replies: [given.refusal, given.refusal] });
+			assert.deepEqual(withClass(replyAt(elsewhere, at), "trouble"), []);
+		}
+	}
+});
+
+test("Guide me says what its files did not cover of the files it searched: all of the class, those it had before one was added, or the ones picked", () => {
+	assert.ok(given.library.shown === "classes");
+	const { classes } = given.library;
+	const added = { id: "d-7b2e", filename: "field-notes.pdf", length: "2 pages", unit: "page", pageCount: 2, addedAt: "2026-12-19T17:30:00+00:00", firstPage: "Field notes" } as const;
+	const withNewFile = (now: Workspace, name: string): Workspace => run(now, { kind: "classes", view: { shown: "classes", classes: classes.map((each) => (each.name === name ? { ...each, files: [...each.files, added] } : each)) } }).workspace;
+	const notCovered = (picked: string[]): Workspace => run(pick(listed, given.hydrology), ...picked.map((id): Message => ({ kind: "aim", className: given.hydrology, id })), { kind: "guideStart", question: "volcanoes" }, { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } }).workspace;
+	const says = (now: Workspace): string | undefined => /Not covered by [^:]*/.exec(texts(only(withClass(view(now), "guide-card"))))?.[0];
+	const all = notCovered([]);
+	assert.equal(says(all), "Not covered by your files");
+	assert.equal(says(withNewFile(all, given.hydrology)), "Not covered by the files it searched");
+	assert.equal(says(withNewFile(all, given.cellBiology)), "Not covered by your files");
+	const one = notCovered(["d-1c0a"]);
+	assert.equal(says(one), "Not covered by the file you picked");
+	assert.equal(says(withNewFile(one, given.hydrology)), "Not covered by the file you picked");
+	assert.equal(says(notCovered(["d-1c0a", "d-9f42"])), "Not covered by the files you picked");
+});
+
+test("the line that asks to choose files is shown in Files of the class they will go to, not in another class", () => {
+	const line = "Choose PDF or PowerPoint files to add\u2026";
+	const onFiles = (now: Workspace, name: string): Workspace => run(now, { kind: "pick", className: name }, { kind: "tab", tab: "files" }).workspace;
+	const lines = (now: Workspace): string[] => nodes(only(withClass(view(now), "files-screen")), (each) => each.attrs["role"] === "status").map(texts);
+	for (const [name, other] of [[given.hydrology, given.cellBiology], [medieval, given.hydrology], [given.cellBiology, medieval]] as const) {
+		const files = onFiles(listed, name);
+		const choosing = press(files, button(only(withClass(view(files), "files-screen")), "Add filesPDF or PowerPoint, or drop them anywhere"));
+		assert.deepEqual(lines(choosing), [line]);
+		assert.deepEqual(lines(onFiles(choosing, other)), []);
+		assert.deepEqual(lines(onFiles(onFiles(choosing, other), name)), [line]);
+	}
+});

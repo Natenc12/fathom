@@ -882,6 +882,68 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 	]);
 });
 
+type Bridge = Record<string, (...args: unknown[]) => unknown>;
+
+function preloaded(invoke: (...args: unknown[]) => Promise<unknown>): { bridge: Bridge; hear: (channel: string, value: unknown) => void } {
+	const exposed: Bridge[] = [];
+	const listened = new Map<string, (event: unknown, value: unknown) => void>();
+	const electron = {
+		contextBridge: { exposeInMainWorld: (_name: string, value: Bridge) => exposed.push(value) },
+		ipcRenderer: { invoke, on: (channel: string, listener: (event: unknown, value: unknown) => void) => listened.set(channel, listener) },
+	};
+	runInNewContext(stripTypeScriptTypes(readFileSync(path.join(import.meta.dirname, "preload.ts"), "utf8")), { require: () => electron });
+	const [bridge] = exposed;
+	assert.ok(bridge);
+	const hear = (channel: string, value: unknown): void => {
+		listened.get(channel)?.({ sender: "main" }, value);
+	};
+	return { bridge, hear };
+}
+
+test("the preload says an import ended only once the page was told its own last step, not that of another import, whether the end or the last step comes first", async () => {
+	const { bridge, hear } = preloaded(() => Promise.resolve("answered"));
+	const happened: string[] = [];
+	bridge["onImportProgress"]?.((progress: { file: string }) => happened.push(progress.file));
+	const importing = (file: string, batch: number): void => {
+		void (bridge["importFiles"]?.("Hydrology", [file], batch) as Promise<unknown>).then(() => happened.push(`${file} ended`));
+	};
+	const settle = (): Promise<void> => new Promise((resolve) => {
+		setImmediate(resolve);
+	});
+
+	importing("/a.pdf", 7);
+	importing("/b.pdf", 8);
+	await settle();
+	assert.deepEqual(happened, []);
+	hear(channels.importProgress, { file: "/b.pdf", batch: 8 });
+	hear(channels.importTold, 8);
+	await settle();
+	assert.deepEqual(happened, ["/b.pdf", "/b.pdf ended"]);
+	hear(channels.importProgress, { file: "/a.pdf", batch: 7 });
+	hear(channels.importTold, 7);
+	await settle();
+	assert.deepEqual(happened, ["/b.pdf", "/b.pdf ended", "/a.pdf", "/a.pdf ended"]);
+
+	importing("/c.pdf", 9);
+	hear(channels.importTold, 9);
+	await settle();
+	assert.deepEqual(happened.slice(4), ["/c.pdf ended"]);
+});
+
+test("the preload passes on the files a guide was asked about when the guide has no chat yet", async () => {
+	const invoked: unknown[][] = [];
+	const { bridge } = preloaded((...args) => {
+		invoked.push(args);
+		return Promise.resolve("answered");
+	});
+	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", [], ["d1"]);
+	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", [], ["d2", "d1"]);
+	assert.deepEqual(invoked, [
+		["tutor:guide", "Hydrology", "What is base flow?", "next", [], ["d1"]],
+		["tutor:guide", "Hydrology", "What is base flow?", "next", [], ["d2", "d1"]],
+	]);
+});
+
 test("an ask passes on each stage the helper reports, the checking stage with its citation count, and ignores anything else", async () => {
 	const helper = new StandInHelper();
 	const stages: AskStage[] = [];

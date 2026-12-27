@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GuideHint, KeptDrafts } from "./contract.ts";
+import type { AskView, GuideHint, KeptDrafts } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { mount } from "./mount.ts";
 import type { PageRoot } from "./mount.ts";
@@ -107,12 +107,13 @@ class FakeElement {
 	}
 
 	scrollIntoView(): void {
-		return undefined;
+		this.ownerDocument.scrolledTo.push(this);
 	}
 }
 
 class FakeDocument {
 	activeElement: FakeElement | null = null;
+	scrolledTo: FakeElement[] = [];
 	createElement(tag: string): FakeElement {
 		return new FakeElement(this, tag);
 	}
@@ -254,4 +255,30 @@ test("Return that picks a word of a language written with an input method, such 
 	assert.equal(named(page, "question").value, "\u57fa\u5e95\u6d41");
 	field.fire("keydown", { key: "Enter", isComposing: false });
 	assert.deepEqual(questionsSent(page), ["\u57fa\u5e95\u6d41"]);
+});
+
+test("a question picked in Search is the one gone to in a chat where an answer that was not saved stands between the saved ones", () => {
+	const page = started();
+	page.dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	const loading = page.sent.findLast((each) => each.call === "showConversation");
+	assert.ok(loading);
+	page.dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.grounded] } });
+	const { notSaved } = given;
+	assert.ok(notSaved.shown === "unsaved");
+	const answers: [string, (question: string) => AskView][] = [
+		["Is it measured in winter?", (question) => ({ ...notSaved, reply: { ...given.grounded, question } })],
+		["What is recharge?", (question) => given.answered({ ...given.grounded, question }, 1)],
+		["What is a spring?", (question) => given.answered({ ...given.grounded, question }, 1)],
+	];
+	for (const [question, answer] of answers) {
+		type(page, "question", question);
+		named(page, "question").fire("keydown", { key: "Enter" });
+		page.dispatch({ kind: "asked", view: answer(question) });
+	}
+	for (const [reply, question] of [[1, given.grounded.question], [2, "What is recharge?"], [3, "What is a spring?"]] as const) {
+		page.root.ownerDocument.scrolledTo = [];
+		page.dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply });
+		const went = only(page.root.ownerDocument.scrolledTo.filter((each) => each.getAttribute("data-reply") !== null));
+		assert.ok(went.textContent.startsWith(question), `${String(reply)} went to ${went.textContent}`);
+	}
 });
