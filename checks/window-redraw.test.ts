@@ -24,7 +24,9 @@ import {
 	pressEsc,
 	q,
 	questionBox,
+	recordLiveRegions,
 	releaseReply,
+	saidSince,
 	scrollChatTo,
 	scrollOf,
 	settledUnderPointer,
@@ -4232,17 +4234,6 @@ test("sign-in to Claude: signing in outside Fathom with the cursor on Sign in to
 	}
 });
 
-const recordLiveRegions = `(() => {
-	const live = '[role=status], [role=alert], [aria-live]';
-	window.__said = [];
-	new MutationObserver((changes) => {
-		const added = changes.flatMap((change) => [...change.addedNodes]).filter((node) => node instanceof Element);
-		const touched = changes.map(({ target }) => (target instanceof Element ? target : target.parentElement)?.closest(live) ?? null);
-		const regions = new Set([...touched, ...added.flatMap((element) => [element.closest(live), ...element.querySelectorAll(live)])]);
-		for (const region of regions) if (region !== null && region.isConnected && region.textContent.trim() !== "") window.__said.push(region.textContent.trim());
-	}).observe(document.body, { subtree: true, childList: true, characterData: true });
-})()`;
-const saidSince = (page: WindowPage): Promise<string[]> => page.evaluate<string[]>("window.__said.splice(0)");
 const focusedInTree = async (page: WindowPage): Promise<{ role: unknown; name: unknown; description: unknown } | undefined> => {
 	interface Value {
 		value: unknown;
