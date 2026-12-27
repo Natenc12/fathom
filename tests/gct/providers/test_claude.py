@@ -667,6 +667,19 @@ def test_stopping_from_another_thread_ends_the_running_call_and_sends_none_after
         model.generate(MESSAGES)
 
 
+def test_a_stop_before_the_call_starts_ends_it_at_once(fake):
+    stub = fake(_init(), HANG)
+    model = ClaudeGeneration()
+    model.stop()
+
+    started = time.monotonic()
+    with pytest.raises(ClaudeError, match=claude.STOPPED):
+        model.generate(MESSAGES)
+
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
+    assert stub.closed
+
+
 def test_a_stop_after_the_answer_is_in_does_nothing(fake):
     fake(_init(), _result("Rain falls [S1]."))
     model = ClaudeGeneration()
