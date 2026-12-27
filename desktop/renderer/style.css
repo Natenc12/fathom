@@ -4381,6 +4381,7 @@ mark {
 /* A change to one row, or to the topic beside it, leaves the rest of a long list alone. */
 .map-screen .scroll {
 	contain: strict;
+	overflow-anchor: none;
 }
 
 .outline {
