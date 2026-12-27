@@ -566,7 +566,7 @@ test("the hint words in an empty field stand out at least 4.5 to 1, in light and
 			await page.key("Escape", "Escape", 27);
 			await openHydrology(page);
 			await page.waitFor(q("textarea[name=question]"));
-			await page.evaluate(`${q(".ghost")}?.remove()`);
+			await page.evaluate(`${q(".ghost")}?.remove(), ${q("textarea[name=question]")}.removeAttribute("data-suggests")`);
 			await readable("the message box", q("textarea[name=question]"));
 			await startReviewOfOneCard(page);
 			await readable("Review", q(".q-card textarea"));
@@ -1834,6 +1834,15 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 			await cursor(listButton, "Esc in the class list puts the cursor on its button");
 			await page.click(listButton);
 			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
+			const command = (name: string): Promise<void> => page.evaluate(`__harness.listeners.command.forEach((listener) => { listener("${name}"); })`);
+			await page.evaluate(`${q(".chat-row")}.focus()`);
+			await command("add-files");
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(q(".chat-row"))), true, "Add files closed without files leaves the cursor in the class list");
+			await command("tab-files");
+			await cursor(q(".main h2"), "a page opened by shortcut from the class list takes the cursor to its heading");
+			await page.click(listButton);
+			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
 			await page.click(byText(".nav-row", "Home"));
 			await cursor(listButton, "so does opening Home from it");
 
@@ -1843,9 +1852,26 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 			await page.evaluate(`${q(".topic-panel .back")}?.click()`);
 			await page.waitFor(`${q(".topic-panel")} === null`);
 			await page.evaluate(`(() => { const row = ${q(".topic-row")}; row.focus(); row.click(); })()`);
-			await cursor(q(".topic-panel .back"), "a topic opened with the keyboard takes the cursor");
+			const title = q(".topic-panel h2");
+			const returnKey = (): Promise<unknown> => page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+			await cursor(title, "a topic opened with the keyboard takes the cursor");
+			await returnKey();
+			assert.equal(await page.evaluate(cursorOn(title)), true, "a second Return does not shut it");
 			await pressEsc(page);
 			await cursor(q(".topic-row"), "and gives it back");
+			await page.click(q(".topic-row"));
+			await cursor(title, "a click takes it there too, as the list is out of sight");
+
+			await pressEsc(page);
+			await page.waitFor(`${q(".topic-panel")} === null`);
+			await page.click(q("[role=tab][aria-label^=Ask]"));
+			const sits = q('.replies > li:last-child [aria-label="Where this sits"]');
+			await page.waitFor(sits);
+			await page.evaluate(`${sits}.focus()`);
+			await returnKey();
+			await cursor(title, "Where this sits does the same");
+			await returnKey();
+			assert.equal(await page.evaluate(cursorOn(title)), true, "a second Return does not shut it");
 		},
 		{ width: 600, height: smallest.height },
 	),
@@ -2073,6 +2099,53 @@ test("in the smallest window the typing line and Send stay on screen and the top
 	}
 });
 
+test("in a low window the picked files stand in one row, each comes into view whole for the keyboard, and one taken off leaves the cursor on a neighbour in view; at the usual size they wrap", { skip }, async (t: TestContext) => {
+	for (const size of [{ width: 640, height: 400 }, smallest, { width: 1280, height: 800 }]) {
+		const low = size.height < 620;
+		await withWindow(
+			t,
+			"set=big&replies=2",
+			async (page) => {
+				const inWindow = `at ${String(size.width)}x${String(size.height)}`;
+				const boxHeight = `${q(".composer .box")}.getBoundingClientRect().height`;
+				const wholeInView = (e: string): string => `(() => { const [at, row] = [${e}, ${q(".aims")}].map((each) => each.getBoundingClientRect()); return at.left >= row.left - 1 && at.right <= row.right + 1 && at.top >= row.top - 1 && at.bottom <= row.bottom + 1; })()`;
+				const rows = `new Set([...document.querySelectorAll(".aim")].map((each) => each.getBoundingClientRect().top)).size`;
+				await openChat(page, 2);
+				const before = await page.evaluate<number>(boxHeight);
+				await page.click(q(".plus-button"));
+				await page.click(byText(".plus .menu-item", "Ask about specific files"));
+				await page.waitFor(q(".menu.files .menu-item"));
+				await page.evaluate("[...document.querySelectorAll('.menu.files .menu-item')].slice(0, 6).forEach((each) => { each.click(); })");
+				await pressEsc(page);
+				await page.waitFor(`${q(".menu")} === null && document.querySelectorAll(".aim").length === 6`);
+				const taken = (await page.evaluate<number>(boxHeight)) - before;
+				assert.equal(await page.evaluate(rows), low ? 1 : 3, `the rows of files ${inWindow}`);
+				assert.ok(low ? taken <= 50 : taken === 98, `the files take ${String(taken)}px from the chat ${inWindow}`);
+				assert.equal(await page.evaluate(wholeInView(q(".aim"))), true);
+				assert.equal(await page.evaluate("[...document.querySelectorAll('.aim-name')].every((each) => each.title === each.textContent && each.title !== '')"), true, "the pointer on a name shows all of it");
+				const alike = await page.evaluate<boolean[]>(`[1, 2].map((part) => { const name = document.querySelectorAll(".aim-name")[part - 1]; const was = name.textContent; name.textContent = "Lecture 07 - Groundwater and aquifers part " + part + ".pdf"; const whole = name.scrollWidth <= name.clientWidth; name.textContent = was; return whole; })`);
+				if (size.width >= smallest.width) assert.deepEqual(alike, [true, true], `two names that differ only at their end can be told apart ${inWindow}`);
+
+				for (const [shift, order] of [[false, [0, 1, 2, 3, 4, 5]], [true, [4, 3, 2, 1, 0]]] as const) {
+					if (!shift) await page.evaluate(`${q(".aim-x")}.focus()`);
+					for (const at of order) {
+						if (shift || at > 0) await page.key("Tab", "Tab", 9, shift ? 8 : 0);
+						const x = `document.querySelectorAll(".aim-x")[${String(at)}]`;
+						assert.equal(await page.evaluate(cursorOn(x)), true, `the cursor is on file ${String(at + 1)} ${inWindow}`);
+						assert.equal(await page.evaluate(wholeInView(`${x}.closest(".aim")`)), true, `file ${String(at + 1)} is in view ${inWindow}`);
+					}
+				}
+				await page.evaluate(`document.querySelectorAll(".aim-x")[5].focus()`);
+				await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+				assert.equal(await page.evaluate("document.querySelectorAll('.aim').length"), 5);
+				assert.equal(await page.evaluate(cursorOn(q(".aims .aim:last-child"))), true);
+				assert.equal(await page.evaluate(wholeInView(q(".aims .aim:last-child"))), true, `the neighbour is in view ${inWindow}`);
+			},
+			size,
+		);
+	}
+});
+
 test("in the smallest window a long question on a new chat scrolls inside the message box, however many files are picked, so the line being typed and Send stay on screen, also when zoomed in or under a banner", { skip }, async (t: TestContext) => {
 	const places = [
 		{ place: "the smallest window", query: "", size: smallest },
@@ -2085,6 +2158,7 @@ test("in the smallest window a long question on a new chat scrolls inside the me
 			`set=big${query}`,
 			async (page) => {
 				await openHydrology(page);
+				let withoutFiles = 0;
 				for (const files of [0, 1, 4, 14]) {
 					if (files > 0) {
 						await page.click(q(".plus-button"));
@@ -2096,6 +2170,9 @@ test("in the smallest window a long question on a new chat scrolls inside the me
 					}
 					await page.evaluate(`(() => { ${questionBox}.focus(); ${questionBox}.select(); })()`);
 					await page.type(Array.from({ length: 12 }, (_, line) => `line ${String(line + 1)}`).join("\n"));
+					const shown = await page.evaluate<number>(`${questionBox}.clientHeight`);
+					withoutFiles = files === 0 ? shown : withoutFiles;
+					assert.equal(shown, withoutFiles, `the picked files take no lines from the question, ${String(files)} files picked, ${place}`);
 					const seen = await page.evaluate<{ box: number; send: number; hiddenBelow: number; bar: number; heading: number }>(
 						`(() => { const typed = ${questionBox}; return { box: ${q(".composer .box")}.getBoundingClientRect().top, send: ${q(".composer .send")}.getBoundingClientRect().bottom, hiddenBelow: typed.scrollHeight - typed.scrollTop - typed.clientHeight, bar: ${q(".head")}.getBoundingClientRect().bottom, heading: ${q(".empty .holds")}.getBoundingClientRect().bottom }; })()`,
 					);
@@ -2135,6 +2212,27 @@ test("sending the first question slides the message box to the bottom, the same 
 			await page.waitFor(q(".begin .box"));
 			await page.evaluate(`${questionBox}.select()`);
 		}
+	}),
+);
+
+test("the page on a file's card moves up under the pointer, and with less motion nothing on the card moves, nor does an arrow turn", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		const places = `[".file-card", ".file-card .cover-page"].map((each) => document.querySelector(each).getBoundingClientRect().top)`;
+		const settled = `${q(".file-card")}.getAnimations({ subtree: true }).length === 0`;
+		for (const moves of [true, false]) {
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: moves ? "no-preference" : "reduce" }] });
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+			await page.waitUntil(settled);
+			const rest = await page.evaluate<number[]>(places);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await page.centreOf(q(".file-card .cover-page"))) });
+			await page.waitFor(`${q(".file-card")}.matches(":hover")`);
+			await page.waitUntil(settled);
+			const hovered = await page.evaluate<number[]>(places);
+			assert.deepEqual(hovered.map((top, i) => top < (rest[i] ?? 0)), [moves, moves]);
+		}
+		await openChat(page, 4);
+		assert.equal(await page.evaluate(`getComputedStyle(${q(".sources-line .icon")}).transitionProperty`), "none");
 	}),
 );
 

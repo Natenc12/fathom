@@ -16,7 +16,12 @@ if TYPE_CHECKING:
     from pypdf import PageObject, PdfReader
     from pypdf.generic import DictionaryObject, PdfObject, StreamObject
 
-TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
+from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
+from gct.ingest.scripts import Piece, joined, written
+
+TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long", "too_much_text")
+MOST_TEXT_ON_A_PAGE = 4_000_000
+MOST_TEXT = 30_000_000
 
 _OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
@@ -69,6 +74,17 @@ _PPTX_READ_CHUNK_BYTES = 1024 * 1024
 Read = Callable[[int, int], None]
 
 
+class _Room:
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._taken = 0
+
+    def take(self, text: str) -> None:
+        self._taken += len(text)
+        if len(text) > MOST_TEXT_ON_A_PAGE or self._taken > MOST_TEXT:
+            raise ParseError("too_much_text", f"{self._name} holds more text than can be added")
+
+
 def _unread(number: int, total: int) -> None:
     pass
 
@@ -94,6 +110,7 @@ class ParsedUnit:
 @dataclass(frozen=True)
 class FormUnit(ParsedUnit):
     printed: str
+    typed_lines: tuple[int, ...] = ()
 
 
 def is_slide_deck(filename: str) -> bool:
@@ -349,7 +366,7 @@ def _end_of_line(start: Words, words: list[Words]) -> int:
     return last.at
 
 
-def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str]:
+def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str, tuple[int, ...]]:
     parts: list[str] = []
     words: list[Words] = []
 
@@ -368,18 +385,28 @@ def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str]:
         or len(typed) > MOST_BOXES_PLACED
         or len(words) > _MOST_WORDS_PLACED
     ):
-        return "\n".join([text, *(each.text for each in typed)]), text
+        first = text.count("\n") + 1
+        added = tuple(range(first, first + len(typed)))
+        return "\n".join([text, *(each.text for each in typed)]), text, added
     boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
     after: dict[int, list[str]] = {}
     for each, box in zip(typed, boxes, strict=True):
         place = place_after(box, boxes, words)
         after.setdefault(min(place, len(parts) - 1), []).append(each.text)
-    lines = [""]
+    lines: list[tuple[list[str], bool]] = [([], False)]
     for at, part in enumerate(["", *parts], start=-1):
-        lines[-1] += part
+        lines[-1][0].append(part)
         if at in after:
-            lines += [*after[at], ""]
-    return "\n".join(line.strip("\n") for line in lines if line.strip()), text
+            lines += [*(([each], True) for each in after[at]), ([], False)]
+    whole: list[str] = []
+    typed_lines: list[int] = []
+    for pieces, is_typed in lines:
+        line = "".join(pieces)
+        if line.strip():
+            if is_typed:
+                typed_lines.append(len(whole))
+            whole += line.strip("\n").split("\n")
+    return "\n".join(whole), text, tuple(typed_lines)
 
 
 def _is_flate_closed(stream: StreamObject, packed: bytes) -> bool:
@@ -526,14 +553,16 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
     failures: list[Exception] = []
+    room = _Room(path.name)
     for at, i in enumerate(numbers):
         try:
             page = reader.pages[at]
             typed = _typed_on(page) if has_form else []
             if typed:
-                text, printed = _text_with_typed(page, typed)
+                text, printed, typed_lines = _text_with_typed(page, typed)
             else:
                 text = printed = page.extract_text() or ""
+                typed_lines = ()
             damaged = _is_damaged(page)
             if damaged and not text.strip():
                 raise ValueError(f"page {i} is damaged")
@@ -543,12 +572,13 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             failures.append(exc)
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
             text, damaged = "", False
+        room.take(text)
         read(i, total)
         if damaged:
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
         if text.strip():
             units.append(
-                FormUnit(text, path.name, i, printed)
+                FormUnit(text, path.name, i, printed, typed_lines)
                 if typed
                 else ParsedUnit(text=text, file=path.name, page_or_slide=i)
             )
@@ -583,6 +613,7 @@ def split_slide(stored: str) -> tuple[str, str]:
 
 def slide_shapes(slide):
     _unwrap_shapes(slide.shapes._spTree)
+    keep_within_bounds(slide.shapes._spTree)
     return slide.shapes
 
 
@@ -619,7 +650,11 @@ def _slide_notes(slide) -> str:
     notes_text_frame = slide.notes_slide.notes_text_frame
     if notes_text_frame is None:
         return ""
-    return notes_text_frame.text
+    keep_within_bounds(notes_text_frame._txBody)
+    return "\n".join(
+        written(paragraph_pieces(paragraph._p, line_break="\v", fields=True))
+        for paragraph in notes_text_frame.paragraphs
+    )
 
 
 def _load_slides(path: _Source) -> list:
@@ -740,6 +775,8 @@ def _check_declared_sizes(path: _Source, parts: list[zipfile.ZipInfo], xml: froz
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _DGM = "{http://schemas.openxmlformats.org/drawingml/2006/diagram}"
+_CHART = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+_MOST_ROWS_IN_A_SHEET = 1_048_576
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -747,15 +784,44 @@ _DGM_LAYOUT_POINTS = {"parTrans", "sibTrans", "pres", "doc"}
 _SHAPE_TAGS = {f"{_P}{name}" for name in ("sp", "grpSp", "graphicFrame", "cxnSp", "pic")}
 
 
-def paragraph_text(paragraph) -> str:
-    parts = paragraph._p.iterchildren(f"{_A}r", f"{_A}br")
-    return "".join(" " if part.tag == f"{_A}br" else part.text for part in parts)
+def paragraph_pieces(paragraph, *, line_break: str = " ", fields: bool = False) -> list[Piece]:
+    tags = [f"{_A}r", f"{_A}br", EQUATION] + ([f"{_A}fld"] if fields else [])
+    pieces: list[Piece] = []
+    alone = sum(_says_something(each) for each in paragraph) == 1
+    for part in paragraph.iterchildren(*tags):
+        if part.tag == EQUATION:
+            beside = part.getprevious()
+            pieces += [("; ", 0)] if beside is not None and beside.tag == EQUATION else []
+            pieces += equation_pieces(part, alone=alone)
+        elif part.tag == f"{_A}br":
+            pieces.append((line_break, 0))
+        else:
+            pieces.append((part.findtext(f"{_A}t") or "", _script_level(part)))
+    if not any(text.strip() for text, level in pieces if level == 0):
+        pieces = [(text, 0) for text, _ in pieces]
+    return joined(pieces)
+
+
+def _says_something(part) -> bool:
+    if part.tag in (EQUATION, f"{_A}br"):
+        return True
+    return bool((part.findtext(f"{_A}t") or "").strip())
+
+
+def _script_level(run) -> int:
+    properties = run.find(f"{_A}rPr")
+    baseline = "0" if properties is None else properties.get("baseline", "0")
+    try:
+        height = float(baseline.removesuffix("%"))
+    except ValueError:
+        return 0
+    return (height > 0) - (height < 0)
 
 
 def _frame_lines(text_frame) -> list[str]:
     lines = []
     for paragraph in text_frame.paragraphs:
-        line = paragraph_text(paragraph)
+        line = written(paragraph_pieces(paragraph._p))
         if line.strip():
             lines.append(line)
     return lines
@@ -787,6 +853,7 @@ def _table_lines(table) -> list[str]:
 def _chart_lines(chart) -> list[str]:
     lines = []
     if chart.has_title and chart.chart_title.has_text_frame:
+        keep_within_bounds(chart.chart_title.text_frame._txBody)
         title = " ".join(_frame_lines(chart.chart_title.text_frame)).strip()
         if title:
             lines.append(f"Chart: {title}")
@@ -795,10 +862,21 @@ def _chart_lines(chart) -> list[str]:
         if categories:
             lines.append("Categories: " + ", ".join(categories))
         for series in plot.series:
-            values = ", ".join(_number(v) for v in series.values)
+            values = ", ".join(_number(v) for v in _series_values(series))
             name = series.name or "Series"
             lines.append(f"{name}: {values}" if values else name)
     return lines
+
+
+def _series_values(series) -> list[float | None]:
+    data = series._element.val
+    if data is None:
+        data = series._element.yVal
+    if data is None:
+        return []
+    points = {point.get("idx"): point for point in reversed(list(data.iter(f"{_CHART}pt")))}
+    count = min(data.ptCount_val, _MOST_ROWS_IN_A_SHEET)
+    return [None if (point := points.get(str(at))) is None else point.value for at in range(count)]
 
 
 def _number(value) -> str:
@@ -820,13 +898,13 @@ def _smartart_lines(shape) -> list[str]:
     if len(blob) > _PPTX_MAX_XML_BYTES:
         return []
     data = parse_xml(blob)
+    keep_within_bounds(data)
     lines = []
     for point in data.iter(f"{_DGM}pt"):
         if point.get("type", "node") in _DGM_LAYOUT_POINTS:
             continue
         for paragraph in point.iterfind(f"{_DGM}t/{_A}p"):
-            parts = paragraph.iter(f"{_A}t", f"{_A}br")
-            line = "".join(" " if part.tag == f"{_A}br" else part.text or "" for part in parts)
+            line = written(paragraph_pieces(paragraph, fields=True))
             if line.strip():
                 lines.append(line)
     return lines
@@ -836,6 +914,7 @@ def _parse_pptx(path: _Source, read: Read) -> list[ParsedUnit]:
     slides = _load_slides(path)
 
     units: list[ParsedUnit] = []
+    room = _Room(path.name)
     for i, slide in enumerate(slides, start=1):
         try:
             lines = []
@@ -857,6 +936,7 @@ def _parse_pptx(path: _Source, read: Read) -> list[ParsedUnit]:
             notes = ""
 
         text = slide_text(text, notes)
+        room.take(text)
 
         read(i, len(slides))
         if text.strip():
