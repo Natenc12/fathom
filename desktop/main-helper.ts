@@ -613,7 +613,7 @@ function sourceView(outcome: Outcome): SourceView {
 		isText(before) &&
 		isText(marked) &&
 		isText(after)
-		? { shown: "source", className, passageId, ...(documentId === undefined ? {} : { documentId }), file, unit, pageOrSlide, pageCount, ...partOf(part), before, marked, after, picture: sourcePicture(picture) }
+		? { shown: "source", className, passageId, ...(documentId === undefined ? {} : { documentId }), file, unit, pageOrSlide, pageCount, ...partOf(part), before, marked, after, picture: sourcePicture(picture), ...(result["words_only"] === true ? { wordsOnly: true } : {}) }
 		: failed(outcome);
 }
 
@@ -1211,8 +1211,8 @@ export class LibraryCalls {
 		await this.#giveSpaceBack();
 	}
 
-	async openSource(className: string, passageId: string): Promise<SourceView> {
-		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId }));
+	async openSource(className: string, passageId: string, wordsOnly?: boolean): Promise<SourceView> {
+		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId, ...(wordsOnly === true ? { words_only: true } : {}) }));
 	}
 
 	async pagePicture(className: string, passageId: string, page: number): Promise<PictureView> {

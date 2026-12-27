@@ -366,6 +366,7 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.deepEqual(source, { shown: "source", className: "Hydrology", passageId, documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, before: "", marked: baseFlow, after: "" });
 	assert.match(picture?.src ?? "", fromAPicture);
 	assert.equal(picture?.marks.length, 1);
+	assert.deepEqual(await calls.openSource("Hydrology", passageId, true), { ...source, picture: null, wordsOnly: true });
 	const pageTwo = as(await calls.pagePicture("Hydrology", passageId, 2), "picture").picture.src;
 	assert.match(pageTwo, fromAPicture);
 	assert.notEqual(pageTwo, picture.src);
