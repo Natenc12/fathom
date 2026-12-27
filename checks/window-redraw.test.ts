@@ -4246,6 +4246,12 @@ test("Stop is reached with Tab, puts the question back with the cursor in the bo
 		await page.waitFor(`${stop} === null && ${typed} === "What is base flow?"`);
 		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Stopped. Your question is back in the message box.");
+		await page.type("!");
+		await page.waitFor(`${typed} === "What is base flow?!"`);
+		await page.waitFor(`${q(".toast-text")} === null`);
+		await page.key("Backspace", "Backspace", 8);
+		await page.waitFor(`${typed} === "What is base flow?"`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 
 		await enter();
 		await page.waitFor(`${stop} !== null`);

@@ -721,7 +721,9 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 	assert.equal(await bridge["listClasses"]?.(), "answered");
 	await bridge["addClass"]?.("Hydrology");
 	await bridge["chooseFiles"]?.();
-	await bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
+	const imported = bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
+	listened[channels.importTold]?.({ sender: "main" }, 7);
+	assert.equal(await imported, "answered");
 	await bridge["listConversations"]?.("Hydrology");
 	await bridge["askedQuestions"]?.();
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
@@ -1613,8 +1615,8 @@ test("every page call is refused from any other page or with malformed arguments
 		senderFrame: url === null ? null : { url },
 		sender: {
 			isDestroyed: () => false,
-			send: (channel: string, progress: ImportProgress | AskStage) => {
-				toPage.push([channel, progress]);
+			send: (channel: string, told: ImportProgress | AskStage | number) => {
+				toPage.push([channel, told]);
 			},
 		},
 	});
@@ -1858,6 +1860,7 @@ test("every page call is refused from any other page or with malformed arguments
 	helper.sent[33]?.progress({ id: 34, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[13]?.progress({ id: 14, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
+		[channels.importTold, 7],
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
 		[channels.askStage, { stage: "writing" }],
 	]);

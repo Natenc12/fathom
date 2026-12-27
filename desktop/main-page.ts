@@ -71,7 +71,7 @@ export interface PageEvent {
 	readonly senderFrame: { readonly url: string } | null;
 	readonly sender: {
 		isDestroyed: () => boolean;
-		send: (channel: string, progress: ImportProgress | AskStage) => void;
+		send: (channel: string, told: ImportProgress | AskStage | number) => void;
 	};
 }
 
@@ -197,6 +197,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				}
 			}).then((view) => {
 				kept.ended(view);
+				if (!event.sender.isDestroyed()) {
+					event.sender.send(channels.importTold, batch);
+				}
 				return view;
 			});
 		},
