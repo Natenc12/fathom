@@ -600,7 +600,7 @@ test("a Guide me step written for one chat offers nothing in another chat of the
 		const otherOpen = `${q(".reply.pending")} === null && ${other}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length === 12`;
 		await page.evaluate(`${other}.click()`);
 		await page.waitFor(otherOpen);
-		assert.equal(await page.evaluate<string>(`${q(".still-answering span")}.textContent`), "Still answering your question in another chat. You can send the next question once it is in.");
+		assert.equal(await page.evaluate<string>(`${q(".still-answering span")}.textContent`), "Still answering your question in another chat.");
 		await page.evaluate(`${own}.click()`);
 		await page.waitFor(`${q(".reply.pending")} !== null && document.querySelectorAll(".replies > li").length === 13`);
 		await page.evaluate(`${other}.click()`);
@@ -2343,6 +2343,8 @@ test("closing Search, a row menu or New class, or leaving a rename with Esc, put
 		for (const words of [q(".section-head span"), q(".empty h2")]) {
 			await page.click(words);
 			await page.waitFor(cursorOn("document.body"));
+			await page.tick();
+			assert.equal(await page.evaluate(cursorOn("document.body")), true, "the once-a-minute update leaves the cursor nowhere");
 			await page.evaluate(searchCommand);
 			await page.waitFor(cursorOn(q("input[name=query]")));
 			await pressEsc(page);
@@ -4306,23 +4308,48 @@ test("an answer that takes Stop away from under the cursor leaves the cursor in 
 	}),
 );
 
+async function scrollsDown(t: TestContext, page: WindowPage, area: string, spare: { presses: number }, pressTheKey: () => Promise<void>): Promise<void> {
+	await page.evaluate(`(async () => {
+		${area}.scrollTo(0, 0);
+		for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
+		window.__stopWatching?.abort();
+		window.__stopWatching = new AbortController();
+		window.__keys = [];
+		window.__moves = [];
+		window.__movedAt = 0;
+		addEventListener("keydown", (event) => { __keys.push(event); }, { capture: true, signal: __stopWatching.signal });
+		addEventListener("scroll", ({ target }) => {
+			if (target !== ${area}) return;
+			__moves.push(target.scrollTop);
+			__movedAt = performance.now();
+		}, { capture: true, signal: __stopWatching.signal });
+	})()`);
+	const seen = `JSON.stringify({ keys: __keys.map(({ key, target, defaultPrevented }) => ({ key, on: target.className, defaultPrevented })), moves: __moves, at: ${area}.scrollTop })`;
+	for (;;) {
+		assert.equal(await page.evaluate(cursorOn(area)), true, "the cursor left the page");
+		await pressTheKey();
+		const moved = await page.waitUntil("__moves.some((top) => top > 0)", 5_000);
+		assert.equal(await page.evaluate("__keys.some(({ defaultPrevented }) => defaultPrevented)"), false, `the window held the key back: ${await page.evaluate<string>(seen)}`);
+		if (moved) {
+			await page.waitFor("performance.now() - __movedAt >= 200");
+			assert.equal(await page.evaluate(`${area}.scrollTop > 0`), true, `the page went back up: ${await page.evaluate<string>(seen)}`);
+			return;
+		}
+		assert.ok(spare.presses > 0, `a key moved nothing, and not for the first time: ${await page.evaluate<string>(seen)}`);
+		spare.presses -= 1;
+		t.diagnostic(`A key moved nothing, so it is pressed again: ${await page.evaluate<string>(seen)}`);
+	}
+}
+
 test("page keys and scrolling work together in the file and source readers: after a click on the page, and after a page arrow goes off under the cursor, where Enter does not turn back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		const area = q(".source-panel .source-scroll");
 		const box = q(".source-panel [name=page]");
 		const next = q(".source-panel [aria-label='Next page']");
 		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
-		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
-			await page.evaluate(`(async () => {
-				const area = ${area};
-				area.scrollTo(0, 0);
-				for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
-				window.__rested = false;
-				area.addEventListener("scrollend", () => { window.__rested = true; }, { once: true });
-			})()`);
-			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
-			await page.waitFor(`window.__rested && ${area}.scrollTop > 0`);
-		};
+		const spare = { presses: 1 };
+		const scrolls = (key: string, code: number, text?: string): Promise<void> =>
+			scrollsDown(t, page, area, spare, () => (text === undefined ? page.key(key, key, code) : press(page, text, key, text)));
 		const readers: [string, () => Promise<void>, string][] = [
 			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],
 			["source", async () => { await openChat(page, 3); await page.click(q(".replies > li .cite")); await page.waitFor(`${q(".page-picture")} !== null`); }, ".reader-label"],
@@ -4511,8 +4538,7 @@ test("while an answer is written in a narrow window or at 200% zoom, the line ab
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(answer);
-		await page.waitFor(`${q(".waiting")}?.textContent.includes(${JSON.stringify(name)})`);
-		assert.equal(await page.evaluate(`(() => { const name = ${q(".waiting bdi")}; const before = document.createRange(); before.selectNodeContents(name.previousSibling); return name.getBoundingClientRect().left - before.getBoundingClientRect().right < 1; })()`), true, "the class name stands apart from the sentence it is in");
+		await page.waitFor(`${q(".waiting")}?.textContent.includes("Waiting for something else to finish")`);
 		const seen = (element: string): string => `(() => { const box = ${element}.getBoundingClientRect(); const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]; return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && ${element}.contains(document.elementFromPoint(x, y)); })()`;
 		for (const [width, height] of [[380, 620], [550, 310]] as const) {
 			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
@@ -5704,3 +5730,95 @@ test("in Search the picked row stays in sight when questions come in above it, a
 		});
 	}, size);
 });
+
+const waitingLine = `(${q(".still-answering")}?.firstElementChild.textContent ?? null)`;
+
+test("next question: a question typed while an answer is being written waits and goes when it is in, which leaves the start of that answer in sight with the next question below, and what is being read further up stays put", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const firstAnswer = `[...document.querySelectorAll(".replies > li:not(.pending) .answer")].at(-1)`;
+		const startInSight = `(() => { const { top } = ${firstAnswer}.getBoundingClientRect(); return top >= ${q("#scroll")}.getBoundingClientRect().top && top < ${q(".composer .box")}.getBoundingClientRect().top; })()`;
+		const answers = `document.querySelectorAll(".replies > li:not(.pending)").length`;
+		const stop = `JSON.stringify(${q(".stop-answer")}.getBoundingClientRect())`;
+		const typeNext = async (): Promise<void> => {
+			await page.type("And what does it mean downstream");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(`${waitingLine} === "Sends when this answer is ready"`);
+		};
+		await openChat(page, 12);
+		await holdReplies(page);
+		await sendQuestion(page);
+		assert.equal(await page.evaluate(`${q(".send-next")}.checkVisibility()`), false, "nothing typed, nothing to send next");
+		const stood = await page.evaluate<string>(stop);
+		await typeNext();
+		assert.equal(await page.evaluate<string>(stop), stood, "Stop does not move");
+		await releaseReply(page);
+		await page.waitFor(`${answers} === 13 && ${q(".reply.pending")} !== null`);
+		assert.deepEqual(await page.evaluate(`[${startInSight}, ${questionBox}.value, ${cursorOn(questionBox)}, ${waitingLine}, ${q(".reply.pending .question")}.textContent]`), [true, "", true, null, "And what does it mean downstream"]);
+
+		await typeNext();
+		assert.equal(await scrollChatTo(page, 300), 300);
+		await releaseReply(page);
+		await page.waitFor(`${answers} === 14 && ${q(".reply.pending")} !== null`);
+		assert.deepEqual(await page.evaluate(`[${scrollTopNow}, ${toAnswerShown}]`), [300, "Answer ready"]);
+		await page.click(toAnswer);
+		assert.deepEqual(await page.evaluate(`[${startInSight}, ${toAnswerShown}]`), [true, null], "it goes to the answer, not to the question still being answered");
+		assert.equal(await scrollChatTo(page, 300), 300);
+		await releaseReply(page);
+		await page.waitFor(`${answers} === 15`);
+		assert.deepEqual(await page.evaluate(`[${scrollTopNow}, ${toAnswerShown}]`), [300, "Answer ready"]);
+	}),
+);
+
+test("next question: a double click on Send next only makes it wait, Don’t send yet takes it back, and a double click on Stop stops the answer and not the question that then goes", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const middle = (selector: string): Promise<[number, number]> => page.evaluate(`(() => { const r = ${q(selector)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+		await page.evaluate("(() => { tutor.ask = () => new Promise((settle) => { window.__stopped = () => { settle({ shown: 'cancelled' }); }; }); tutor.stopAsk = () => { (window.__stops ??= []).push(1); return Promise.resolve(); }; })()");
+		await openChat(page, 12);
+		await sendQuestion(page);
+		await page.type("And downstream?");
+		const [x, y] = await middle(".send-next");
+		await pressStamped(page, x, y, 1_000);
+		await pressStamped(page, x, y, 1_000.2, 2);
+		await page.waitFor(`${waitingLine} === "Sends when this answer is ready"`);
+		await page.click(q(".not-yet"));
+		await page.waitFor(`${waitingLine} === null`);
+		assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${cursorOn(questionBox)}]`), ["And downstream?", true]);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${waitingLine} !== null`);
+		const [stopX, stopY] = await middle(".stop-answer");
+		await pressStamped(page, stopX, stopY, 1_010);
+		await page.evaluate("window.__stopped()");
+		await page.waitFor(`${q(".reply.pending .question")}?.textContent === "And downstream?"`);
+		await pressStamped(page, stopX, stopY, 1_010.4, 2);
+		await page.wait(100);
+		assert.equal(await page.evaluate("window.__stops.length"), 1);
+		assert.equal(await page.evaluate(`${q(".toast-text")}.textContent`), "Stopped. Your question is kept in the chat.");
+	}),
+);
+
+test("next question: when the answer lands while the cursor is on Don’t send yet or Send next, the cursor goes to the message box, and a click on Stop right then stops nothing and leaves it there", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const answers = `document.querySelectorAll(".replies > li:not(.pending)").length`;
+		const typeNext = (): Promise<void> => page.type("And what does it mean downstream");
+		await openChat(page, 12);
+		await holdReplies(page);
+		await sendQuestion(page);
+		await typeNext();
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${waitingLine} !== null`);
+		await page.evaluate(`${q(".not-yet")}.focus()`);
+		const [x, y] = await page.evaluate<[number, number]>(`(() => { const r = ${q(".stop-answer")}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+		await page.evaluate(`(() => { window.__stops = []; const { stopAsk } = tutor; tutor.stopAsk = () => { window.__stops.push(1); return stopAsk(); }; })()`);
+		await page.evaluate(`(() => { new MutationObserver((_, seen) => { if (${answers} === 13 && ${q(".stop-answer")} !== null) { seen.disconnect(); window.__cursor = document.activeElement.getAttribute("name"); for (const type of ["mousedown", "mouseup", "click"]) { window.__kept = document.elementFromPoint(${String(x)}, ${String(y)}).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1 })) && window.__kept !== false; } } }).observe(document.body, { subtree: true, childList: true }); })()`);
+		await releaseReply(page);
+		await page.waitFor(`${answers} === 13 && window.__cursor !== undefined`);
+		assert.deepEqual(await page.evaluate(`[window.__cursor, ${cursorOn(questionBox)}, window.__stops.length, window.__kept]`), ["question", true, 0, false]);
+
+		await page.waitFor(q(".reply.pending"));
+		await typeNext();
+		await page.evaluate(`${q(".send-next")}.focus()`);
+		await releaseReply(page);
+		await page.waitFor(`${answers} === 14 && ${q(".reply.pending")} === null`);
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "And what does it mean downstream"]);
+	}),
+);

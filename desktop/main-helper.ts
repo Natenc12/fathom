@@ -1,11 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { lstatSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
 import { endGroup } from "./main-process-group.ts";
 import { isDocumentId } from "./preload-bridge.ts";
+import { bigFilesLast } from "./renderer/words.ts";
 import type {
 	AddClassView,
 	AnswerState,
@@ -842,7 +844,11 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 		properties: ["openFile", "multiSelections"],
 		filters: [{ name: "PDF and PowerPoint", extensions: ["pdf", "pptx"] }],
 	});
-	return chosen.canceled ? [] : chosen.filePaths;
+	const files = chosen.canceled ? [] : chosen.filePaths;
+	const sizes = new Map<string, number>();
+	const looked = Promise.allSettled(files.map(async (file) => sizes.set(file, (await stat(file)).size)));
+	await Promise.race([looked, pauseFor(longestLookAtSizes)]);
+	return bigFilesLast(files, (file) => sizes.get(file) ?? 0);
 }
 
 interface Quitting {
@@ -874,8 +880,10 @@ const pauseFor = (milliseconds: number): Promise<void> =>
 const pauseForOthers = (): Promise<void> => pauseFor(50);
 
 const waitBeforePacking = 5000;
+const longestLookAtSizes = 1000;
 const mostLettersToFind = 300;
 const answeredBesideTheRest = "status";
+const deletes: readonly unknown[] = ["delete-class", "delete-file", "delete-conversation"];
 
 const reviewing = (work: ReviewWork, className: string): string => `review-${work}\u0000${className}`;
 const answerCheck = (className: string, conversation: number, reply: number): string => `check-answer\u0000${className}\u0000${String(conversation)}\u0000${String(reply)}`;
@@ -906,6 +914,7 @@ export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
 	readonly #usedBefore: UsedBefore;
+	readonly #classesListed = Promise.withResolvers<undefined>();
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
 	#asking: number | undefined;
@@ -943,7 +952,9 @@ export class LibraryCalls {
 	}
 
 	async listClasses(): Promise<ClassesView> {
-		return this.#classes(await this.#helper.request({ op: "list" }));
+		const listed = await this.#helper.request({ op: "list" });
+		this.#classesListed.resolve(undefined);
+		return this.#classes(listed);
 	}
 
 	#classes(listed: Outcome): ClassesView {
@@ -1184,6 +1195,7 @@ export class LibraryCalls {
 	}
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {
+		await this.#classesListed.promise;
 		for (;;) {
 			const result = answered(await this.#helper.request({ op: "pictures" }));
 			if (result === undefined || result["remaining"] === 0) {
@@ -1191,6 +1203,11 @@ export class LibraryCalls {
 			}
 			await pause();
 		}
+	}
+
+	async doQuietWork(): Promise<void> {
+		await this.fillPictures();
+		await this.#giveSpaceBack();
 	}
 
 	async openSource(className: string, passageId: string): Promise<SourceView> {
@@ -1291,7 +1308,7 @@ export class Helper {
 		void this.request({ op: "quit" });
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
-			await this.#packed();
+			await this.#deletedAndPacked();
 			await Promise.race([this.#exited, pauseFor(this.#graces.beforeTerm)]);
 		}
 		await this.#endHelperAndWhatItStarted();
@@ -1303,10 +1320,16 @@ export class Helper {
 		return this.#groupEnded;
 	}
 
-	async #packed(): Promise<void> {
-		const oldest = [...this.#pending.values()].find((each) => each.op !== answeredBesideTheRest);
-		if (oldest?.op === "pack") {
-			await Promise.race([oldest.outcome, pauseFor(this.#graces.forPacking)]);
+	async #deletedAndPacked(): Promise<void> {
+		const longEnough = pauseFor(this.#graces.forPacking).then(() => true);
+		const unfinished = (): Waiting | undefined => {
+			const open = [...this.#pending.values()].filter((each) => each.op !== answeredBesideTheRest);
+			return open.find((each) => deletes.includes(each.op)) ?? open.find((each, place) => place === 0 && each.op === "pack");
+		};
+		for (let next = unfinished(); next !== undefined; next = unfinished()) {
+			if (await Promise.race([next.outcome.then(() => false), longEnough])) {
+				return;
+			}
 		}
 	}
 
