@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, RefusedFiles, ShownClass, ShownFile, TutorBridge, WaitingFiles } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -336,7 +336,10 @@ const tutor = {
 		const file = classes.find((each) => each.name === className)?.files.find((each) => each.id === fileId);
 		return later(5, { shown: "page", className, id: fileId, file: file?.filename ?? "?", unit: file?.unit ?? "page", pageOrSlide: number, pageCount: file?.pageCount ?? 12, text: pageText(file?.filename ?? "?", number) });
 	},
-	renameConversation: (_class: string, _conversation: number, name: string) => ready({ shown: "renamed", name }),
+	renameConversation: (className: string, conversation: number, name: string) => {
+		chats[className] = (chats[className] ?? []).map((each) => (each.number === conversation ? { ...each, title: name } : each));
+		return ready({ shown: "renamed", name });
+	},
 	deleteConversation: () => ready({ shown: "done" }),
 	moveConversation: (_from: string, conversation: number, to: string) => ready({ shown: "moved", className: to, conversation: 100 + conversation }),
 	listConversations: (className: string) => {
@@ -375,8 +378,13 @@ const tutor = {
 	},
 	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
 	leftImport: () => ready(null),
+	heldWords: () => ready({}),
 	noteWaiting: (waiting: WaitingFiles[]) => {
 		log("noteWaiting", waiting);
+		return ready(undefined);
+	},
+	noteRefused: (refused: RefusedFiles[]) => {
+		log("noteRefused", refused);
 		return ready(undefined);
 	},
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),

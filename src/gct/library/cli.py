@@ -36,6 +36,7 @@ from gct.library.importer import (
     unless_stopped,
 )
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -53,6 +54,7 @@ from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, s
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
 from gct.search.combined import NEEDS_THE_MODEL
+from gct.text_forms import storable
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
@@ -577,6 +579,7 @@ def _import_one(
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if unless_stopped(file.is_dir, stop):
         return (
@@ -586,7 +589,9 @@ def _import_one(
         )
     if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
+    outcome = import_file(
+        library, target.id, file, read=read, stop=stop, ready=ready, deleted=deleted
+    )
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
@@ -596,13 +601,14 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
-    if outcome.unsearchable and partly_read is not None:
+    partly = outcome.unsearchable or outcome.unreadable or outcome.cut_short
+    if partly and partly_read is not None:
         partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 
 
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:
-    question = " ".join(arguments.question).strip()
+    question = storable(" ".join(arguments.question)).strip()
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         asked, model = _asked(
