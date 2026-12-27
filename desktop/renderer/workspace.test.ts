@@ -358,7 +358,7 @@ test("several files added to a class with no files: the first one in is listed a
 	assert.deepEqual(cards(early), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"], "the list can come just before the word that a file is in");
 
 	const second = run(ready, isIn(paths[1]));
-	assert.equal(asksForList(second), false);
+	assert.equal(asksForList(second), true);
 	assert.deepEqual(cards(second.workspace), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"]);
 	const deleted = run(second.workspace, { kind: "classes", view: listing([]) }).workspace;
 	assert.deepEqual(cards(deleted), ["tides.pdf", "rocks.pdf"], "a file deleted meanwhile does not come back as added");
@@ -1235,7 +1235,7 @@ test("files tab (brief): Add files imports into the chosen class, cancelling the
 	}
 	const done = run(ended.workspace, { kind: "imported", view: given.mixedImportDone });
 	assert.match(texts(view(done.workspace)), /1 of 2 files added\./);
-	assert.deepEqual(done.requests, [{ call: "listClasses", ticket: 1 }, { call: "reviewOverview" }]);
+	assert.deepEqual(done.requests, [{ call: "listClasses", ticket: done.workspace.classTicket }, { call: "reviewOverview" }]);
 
 	const refused = run(adding, { kind: "imported", view: { shown: "problem", message: "The library file is locked by another program." } });
 	assert.match(texts(view(refused.workspace)), /The library file is locked by another program\./);
@@ -1480,6 +1480,32 @@ test("a review that waits for an answer says so instead of that questions are be
 	const late: Message = { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "This was stopped before it was finished, and nothing was saved." } } };
 	assert.equal(run(cancelled.workspace, late).workspace.review.session, undefined);
 	assert.equal(run(cancelled.workspace, late).workspace.toast, undefined);
+});
+
+test("the list is read again after every file that goes in while more are to come, so each can be opened and picked at once, one reading at a time and the newest last (issue 1039)", () => {
+	const paths = ["/a/one.pdf", "/a/two.pdf", "/a/scan.pdf", "/a/three.pdf", "/a/four.pdf", "/a/five.pdf"];
+	const reads = (step: { requests: Request[] }): number[] => step.requests.flatMap((each) => (each.call === "listClasses" ? [each.ticket] : []));
+	const ends = (file: string, imported = true): Message => ({ kind: "progress", progress: { batch: 1, step: "finished", file, imported, message: "", length: imported ? "1 page" : null } });
+	const held = given.library.shown === "classes" ? given.library.classes : [];
+	const listed = (ticket: number, ...files: string[]): Message => ({
+		kind: "classes",
+		ticket,
+		view: { shown: "classes", classes: held.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, ...files.map((filename) => ({ id: filename, filename, length: "1 page", unit: "page" as const, pageCount: 1, firstPage: "", addedAt: null }))] } : each)) },
+	});
+	const first = run(dropping(loaded, given.hydrology, ...paths).workspace, ends("/a/one.pdf"));
+	const [ticket = assert.fail("the list was not read")] = reads(first);
+	const second = run(first.workspace, ends("/a/two.pdf"), ends("/a/scan.pdf", false));
+	assert.deepEqual(reads(second), [], "one reading at a time");
+	const behind = run(second.workspace, listed(ticket, "one.pdf"));
+	assert.deepEqual(reads(behind), [ticket + 1], "what went in meanwhile is read next");
+	assert.ok(filesOf(behind.workspace, given.hydrology).some((file) => file.filename === "one.pdf"));
+	const even = run(behind.workspace, listed(ticket + 1, "one.pdf", "two.pdf"));
+	assert.deepEqual(reads(even), []);
+	const third = run(even.workspace, ends("/a/three.pdf"));
+	assert.deepEqual(reads(third), [ticket + 2]);
+	const problem = run(third.workspace, { kind: "classes", ticket: ticket + 2, view: { shown: "problem", message: "The library is busy." } }, ends("/a/four.pdf"));
+	assert.deepEqual(reads(problem), [ticket + 3], "a list that could not be read holds no later one up");
+	assert.deepEqual(reads(run(problem.workspace, ends("/a/five.pdf"))), [], "the end of the import reads it after the last file");
 });
 
 test("files dropped while others are read wait their turn, each for the class it was dropped on, show as waiting there, and one already on its way is not added twice", () => {

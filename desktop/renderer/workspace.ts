@@ -501,6 +501,7 @@ export interface Importing extends Batch {
 	result: ImportView | undefined;
 	listing?: boolean;
 	listed?: string[];
+	reading?: { ticket: number; added: number } | undefined;
 	earlier?: true;
 	told?: true;
 	takenOff?: string[];
@@ -1066,6 +1067,29 @@ function withFilesInListed(now: Workspace): Workspace {
 	const names = new Set(filesOf(now, importing.className).map((file) => file.filename.normalize()));
 	const listed = importing.steps.filter((step) => newlyAdded(step) && names.has(newNameOf(step) ?? lastPart(step.file).normalize())).map((step) => step.file);
 	return { ...now, importing: { ...importing, listed: [...new Set([...(importing.listed ?? []), ...listed])] } };
+}
+
+function moreComing({ steps, paths, result }: Importing): boolean {
+	return result === undefined && steps.filter((step) => step.step === "finished").length < paths.length;
+}
+
+function listedAsAdded(now: Workspace): Step {
+	const { importing } = now;
+	if (importing === undefined || !moreComing(importing) || importing.reading?.ticket === now.classTicket) {
+		return { workspace: now };
+	}
+	const step = classList(now, "progress");
+	const reading = { ticket: step.workspace.classTicket, added: importing.steps.filter(newlyAdded).length };
+	return { ...step, workspace: { ...step.workspace, importing: { ...importing, reading } } };
+}
+
+function listedWhatCameMeanwhile(now: Workspace, ticket: number | undefined): Step {
+	const { importing } = now;
+	if (importing?.reading === undefined || importing.reading.ticket !== ticket) {
+		return { workspace: now };
+	}
+	const workspace = { ...now, importing: { ...importing, reading: undefined } };
+	return importing.steps.filter(newlyAdded).length > importing.reading.added ? listedAsAdded(workspace) : { workspace };
 }
 
 function progressChanged(step: Step): Step {
@@ -5105,12 +5129,13 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const listed = listedAfterImport({ ...now, openingAgain: false }, message.view);
 			if (message.view.shown !== "classes") {
-				return listFailed({ ...listed, homeProgress: "stale" }, message.view);
+				return listFailed({ ...listed, importing: listed.importing && { ...listed.importing, reading: undefined }, homeProgress: "stale" }, message.view);
 			}
 			const { classes } = message.view;
 			const workspace: Workspace = { ...wordsOfListed(listed, classes), classes: message.view, homeProgress: now.homeProgress === "refreshing" ? "current" : now.homeProgress };
 			const withFiles = withFilesInListed(workspace);
-			return now.classes?.shown !== "classes" ? { workspace: withFiles, requests: [{ call: "reviewOverview" }] } : { workspace: withFiles };
+			const next = listedWhatCameMeanwhile(withFiles, message.ticket);
+			return now.classes?.shown !== "classes" ? { ...next, requests: [{ call: "reviewOverview" }, ...(next.requests ?? [])] } : next;
 		}
 		case "launch": {
 			if (now.begun || now.classes?.shown !== "classes") {
@@ -5159,9 +5184,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const stepped = (each: Importing): Importing => (each.batch === progress.batch ? { ...each, steps: withProgress(each.steps, progress) } : each);
 			const read = { ...now, importing: now.importing && stepped(now.importing), imported: now.imported.map(stepped) };
 			const workspace = newlyAdded(progress) ? withFilesInListed(read) : read;
-			const { importing } = workspace;
-			const moreToRead = importing?.batch === progress.batch && importing.steps.filter((step) => step.step === "finished").length < importing.paths.length;
-			return moreToRead && newlyAdded(progress) && noFiles(now, importing.className) ? classList(workspace, "progress") : { workspace };
+			return newlyAdded(progress) && workspace.importing?.batch === progress.batch ? listedAsAdded(workspace) : { workspace };
 		}
 		case "imported": {
 			const { importing } = now;

@@ -227,6 +227,10 @@ it needs and draws what comes back.
   "Hint ready" or "Not answered". It goes there, with the cursor on the answer when pressed from the
   keyboard, and goes away once the answer is in sight or the next question is sent. A page that only changed
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
+- **Each file can be used as soon as it is in.** After every file that goes in while more are to come, the
+  window asks for the class list again, one reading at a time and once more if files went in meanwhile, so
+  the file opens, can be picked and is searched from then on. In a library of 40 classes and 600 files a reading takes
+  about 25 ms. (`desktop/renderer/workspace.ts`)
 - **Files being added hold up only the class itself.** While they go in, renaming or deleting the class says to
   wait. Its chats and its files can be renamed, deleted and moved meanwhile, as the helper takes those past an
   import. While the class answers a question or checks an answer, all of them say to wait.
