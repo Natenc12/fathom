@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, heldOnCard, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue } from "./workspace.ts";
+import { boxOf, questionReturned, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -156,7 +156,7 @@ function escEnds({ review: { session } }: Workspace): boolean {
 }
 
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.next === now.next && next.leftByQuit === now.leftByQuit && next.toast === now.toast && next.earlier === now.earlier) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
+	return (message.kind === "draft" && !hearing(now) && next.next === now.next && next.leftByQuit === now.leftByQuit && next.toast === now.toast && next.earlier === now.earlier) || message.kind === "tried" || message.kind === "boxUsed" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
 }
 
 interface Around {
@@ -1677,8 +1677,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
-	let lastPress: { key?: string | undefined; inComposer?: boolean } = {};
-	let leftWithWindow: unknown;
+	let lastKey: string | undefined;
 	let justLeft: { answer: PageElement | null } | undefined;
 	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
 	let waitsOn: PageElement | undefined;
@@ -1693,6 +1692,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	const reader = followReader(root);
 	let wasReading = false;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
+	const selectReturned = (): void => {
+		const box = questionField();
+		if (box !== null && box === root.ownerDocument.activeElement && questionReturned(now)) {
+			box.setSelectionRange?.(0, box.value?.length ?? 0, "none");
+		}
+	};
 	const forgetReplacedWords = (): void => {
 		for (const field of root.querySelectorAll("[name]")) {
 			if ([...(typedSince.get(field)?.values() ?? [])].some((typed) => typed.at(-1) !== field.value)) {
@@ -1883,7 +1888,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			returnToAnswer();
 			const stopGone = stopHeld !== undefined && (!stopHeld.isConnected || (stopHeld === held && page.activeElement !== held));
-			const toAnswer = lastPress.key !== "Escape" && inside(held, "button") && page.activeElement !== held && inside(page.activeElement, '[name="answer"], .tryi');
+			const toAnswer = lastKey !== "Escape" && inside(held, "button") && page.activeElement !== held && inside(page.activeElement, '[name="answer"], .tryi');
 			if (stopGone || toAnswer) {
 				const left = { answer: stopGone ? null : page.activeElement };
 				justLeft = left;
@@ -1991,7 +1996,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			return;
 		}
 		if (message.kind === "listen" && !listeningNow(now) && !lastWordsDue(now)) {
-			spokenOver = spacedForSpeech(questionField()?.value ?? "");
+			spokenOver = questionReturned(now) ? "" : spacedForSpeech(questionField()?.value ?? "");
 		}
 		if (message.kind === "heard" && message.heard.heard === "text") {
 			if (!wantsWords(now, message.heard)) {
@@ -2020,7 +2025,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		const step = update(now, message);
 		if (lastWordsDue(now) && listeningNow(step.workspace) && !lastWordsDue(step.workspace)) {
-			spokenOver = spacedForSpeech(questionField()?.value ?? "");
+			spokenOver = questionReturned(now) ? "" : spacedForSpeech(questionField()?.value ?? "");
 		}
 		if (message.kind === "attend") {
 			now = step.workspace;
@@ -2062,12 +2067,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
 				grow(field);
-				if ((message.kind === "asked" || message.kind === "guided") && heldOnCard(now) && field === root.ownerDocument.activeElement) {
-					field.setSelectionRange?.(0, draft.length, "none");
-				}
+				selectReturned();
 				if (!wasReading && (message.kind === "asked" || message.kind === "guided")) {
 					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
 				}
+			}
+			if (previous.chosen === now.chosen && questionReturned(previous) && !questionReturned(now)) {
+				field?.setSelectionRange?.(draft.length, draft.length, "none");
 			}
 			const nameBox = root.querySelector('[name="name"]');
 			const end = nameBox?.value?.length ?? 0;
@@ -2089,6 +2095,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		if (nextGoes(now)) {
 			dispatch({ kind: "sendNext" });
+		}
+	};
+	const boxUsed = (): void => {
+		if (questionReturned(now)) {
+			dispatch({ kind: "boxUsed" });
 		}
 	};
 	const follow = (query: string, seen: (matches: boolean) => Message): void => {
@@ -2164,7 +2175,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	}, true);
 	root.addEventListener("keydown", (event) => {
-		lastPress = { key: event.key };
+		lastKey = event.key;
+		if (event.target === questionField() && /^(Arrow|Home|End)/.test(event.key ?? "")) {
+			boxUsed();
+		}
 		if (event.key !== "Enter") {
 			justLeft = undefined;
 		} else if (justLeft !== undefined && (justLeft.answer ?? event.target) === event.target) {
@@ -2181,7 +2195,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	}, true);
 	root.addEventListener("pointerdown", (event) => {
-		lastPress = { inComposer: inside(event.target as PageElement | null, ".composer") };
+		lastKey = undefined;
+		if (event.target === questionField()) {
+			boxUsed();
+		}
 		waitsInBox = undefined;
 		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
@@ -2248,9 +2265,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		attend();
 	});
 	root.addEventListener("focusin", (event) => {
-		const box = questionField();
-		if (event.target === box && box !== leftWithWindow && lastPress.inComposer !== true && heldOnCard(now) && box?.value === boxOf(now, now.chosen)) {
-			box.setSelectionRange?.(0, box.value.length, "none");
+		if (event.target === questionField()) {
+			selectReturned();
 		}
 		owed = undefined;
 		if (event.target !== waitsInBox?.box) {
@@ -2265,9 +2281,6 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			focused.closest?.(".aim")?.scrollIntoView({ block: "nearest" });
 		}
 		attend();
-	});
-	root.addEventListener("focusout", (event) => {
-		leftWithWindow = event.target === root.ownerDocument.activeElement ? event.target : undefined;
 	});
 	root.addEventListener("focusout", attend);
 	send([{ call: "listClasses", ticket: now.classTicket }, { call: "status" }, { call: "look" }], dispatch);

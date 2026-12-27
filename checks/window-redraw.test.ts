@@ -4324,49 +4324,96 @@ test("a question that failed comes back in the box selected, so that the next wo
 	}),
 );
 
-test("a failed question still in the box is selected on every way into it by key, until a click, an arrow key or an edit, so that the next question takes its place (issue 964)", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small&replies=2&pictures=1", async (page) => {
-		const failed = "What is base flow made of?";
-		const box = `[${cursorOn(questionBox)}, ${questionBox}.value, ${questionBox}.value.slice(${questionBox}.selectionStart, ${questionBox}.selectionEnd)]`;
-		const cite = q(".replies > li .cite");
-		await openChat(page, 2);
-		await page.evaluate("tutor.ask = () => new Promise((done) => { window.__fail = () => done({ shown: 'problem', message: 'Claude is busy.' }); })");
-		const failAway = async (): Promise<void> => {
-			await page.evaluate(`(${questionBox}.focus(), ${questionBox}.select())`);
-			await page.type(failed);
-			await enter(page);
-			await page.waitFor(q(".stop-answer"));
-			await page.evaluate(`${cite}.focus()`);
-			await page.evaluate("__fail()");
-			await page.waitFor(`${questionBox}.value === ${JSON.stringify(failed)} && !(${cursorOn(questionBox)})`);
-		};
-		await failAway();
-		for (let presses = 0; presses < 20 && !(await page.evaluate<boolean>(cursorOn(questionBox))); presses += 1) {
-			await page.key("Tab", "Tab", 9);
+test("on every way into the box the next words typed or spoken take the place of a question that a card holds, and never of one that only the box holds (issue 964)", { skip }, async (t: TestContext) => {
+	const back = "What is base flow made of?";
+	const cite = q(".replies > li .cite");
+	const heard = (text: string): string => `__harness.listeners.heard.forEach((listener) => { listener(${text}); })`;
+	const typed = "And why";
+	const ways: [string, (page: WindowPage) => Promise<void>, string, string][] = [
+		["Tab", async (page) => {
+			for (let presses = 0; presses < 20 && !(await page.evaluate<boolean>(cursorOn(questionBox))); presses += 1) {
+				await page.key("Tab", "Tab", 9);
+			}
+		}, typed, `${back}${typed}`],
+		["Files and back", async (page) => {
+			await sendCommand(page, "tab-files");
+			await page.waitFor(cursorOn(q(".main h2")));
+			await sendCommand(page, "tab-ask");
+		}, typed, `${back}${typed}`],
+		["another class and back through the class list", async (page) => {
+			const other = "[...document.querySelectorAll('.class-toggle')].find((each) => each.getAttribute('aria-current') === null)";
+			const own = "[...document.querySelectorAll('.class-toggle')].find((each) => each.textContent.includes('Hydrology'))";
+			await pressByKey(page, other);
+			await page.waitFor(`${questionBox}?.value !== ${JSON.stringify(back)}`);
+			await pressByKey(page, own);
+		}, typed, `${back}${typed}`],
+		["New chat", (page) => sendCommand(page, "new-chat"), typed, `${back}${typed}`],
+		["dictation", async (page) => {
+			await page.evaluate(`${q(".mic")}.click()`);
+			await page.evaluate(heard("{ heard: 'listening' }"));
+			await page.evaluate(heard("{ heard: 'text', text: 'In rivers,', final: true }"));
+			await page.evaluate(`${questionBox}.focus()`);
+		}, `In rivers,${typed}`, `${back} In rivers,${typed}`],
+		["a letter typed on a button", async (page) => {
+			await press(page, "S", "KeyS", "S");
+		}, `S${typed}`, `${back}S${typed}`],
+	];
+	for (const [name, comes, onCard, onlyInBox] of ways) {
+		for (const [view, held, expected] of [["{ shown: 'problem', message: 'Claude is busy.' }", "on a card", onCard], ["{ shown: 'cancelled' }", "only in the box", onlyInBox]] as const) {
+			await t.test(`${name}, ${held}`, (each) =>
+				withWindow(each, "set=small&replies=2&pictures=1", async (page) => {
+					await openChat(page, 2);
+					await page.evaluate(`tutor.ask = () => new Promise((done) => { window.__end = () => done(${view}); })`);
+					await page.click(questionBox);
+					await page.type(back);
+					await enter(page);
+					await page.waitFor(q(".stop-answer"));
+					await page.evaluate(`${cite}.focus()`);
+					await page.evaluate("__end()");
+					await page.waitFor(`${questionBox}.value === ${JSON.stringify(back)}`);
+					assert.equal(await page.evaluate(cursorOn(cite)), true);
+					await comes(page);
+					await page.waitFor(cursorOn(questionBox));
+					await page.type(typed);
+					assert.equal(await page.evaluate(`${questionBox}.value`), expected);
+				}),
+			);
 		}
-		assert.deepEqual(await page.evaluate(box), [true, failed, failed], "by Tab");
-		await page.key("Tab", "Tab", 9);
-		await press(page, "W", "KeyW", "W");
-		await page.type("hy");
-		assert.deepEqual(await page.evaluate(box), [true, "Why", ""], "a letter typed on a button");
+	}
+});
 
-		await failAway();
-		await sendCommand(page, "tab-files");
-		await page.waitFor(cursorOn(q(".main h2")));
-		await sendCommand(page, "tab-ask");
-		await page.waitFor(cursorOn(questionBox));
-		assert.deepEqual(await page.evaluate(box), [true, failed, failed], "after a look at Files");
-		await page.key("ArrowRight", "ArrowRight", 39);
-		await page.type(" x");
-		await page.evaluate(`${cite}.focus()`);
-		await press(page, "y", "KeyY", "y");
-		assert.deepEqual(await page.evaluate(box), [true, `${failed} xy`, ""], "an edit ends it");
-
-		await failAway();
-		await page.click(questionBox);
-		assert.deepEqual(await page.evaluate(box), [true, failed, ""], "a click puts the caret");
-	}),
-);
+test("an arrow key or a click in the box, or another mode, keeps a failed question for editing, and coming back to it selects nothing (issue 964)", { skip }, async (t: TestContext) => {
+	const back = "What is base flow made of?";
+	const uses: [string, (page: WindowPage) => Promise<void>][] = [
+		["an arrow key", (page) => page.key("ArrowRight", "ArrowRight", 39)],
+		["a click", (page) => page.click(questionBox)],
+		["another mode", async (page) => {
+			await page.click(q(".mode-button"));
+			await page.click(byText("[role=menuitemradio]", "Worked example"));
+		}],
+	];
+	for (const [name, use] of uses) {
+		await t.test(name, (each) =>
+			withWindow(each, "set=small&replies=2&pictures=1", async (page) => {
+				const selected = `${questionBox}.value.slice(${questionBox}.selectionStart, ${questionBox}.selectionEnd)`;
+				await openChat(page, 2);
+				await page.evaluate("tutor.ask = () => Promise.resolve({ shown: 'problem', message: 'Claude is busy.' })");
+				await page.click(questionBox);
+				await page.type(back);
+				await enter(page);
+				await page.waitFor(`${selected} === ${JSON.stringify(back)}`);
+				await use(page);
+				await page.evaluate(`${q(".replies > li .cite")}.focus()`);
+				await sendCommand(page, "focus-question");
+				await page.waitFor(cursorOn(questionBox));
+				await page.evaluate(`${questionBox}.focus()`);
+				assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${selected}]`), [back, ""]);
+				await page.type("!");
+				assert.equal(await page.evaluate(`${questionBox}.value.length`), back.length + 1);
+			}),
+		);
+	}
+});
 
 test("a failed try in a Guide me step comes back without being selected, because only the box holds it (issue 964)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {

@@ -1221,7 +1221,7 @@ test("question box (goal): a question sent from the box does not come back after
 	}
 });
 
-test("question box (review): a question that failed is back in the box, grown to fit it, still there after opening another chat, and Enter sends it again", () => {
+test("question box (review): a question that failed is back in the box, grown to fit it, still there after opening another chat, and left on its card by a new chat, where Ask again sends it", () => {
 	for (const failed of [given.askProblem, { shown: "stopped", message: "Fathom stopped working." }] as const) {
 		const open = started();
 		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
@@ -1234,10 +1234,12 @@ test("question box (review): a question that failed is back in the box, grown to
 		assert.equal(questionField(open.root)?.value, "What is base flow?", failed.shown);
 		assert.equal(questionField(open.root)?.style.height, "105px", failed.shown);
 		open.dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
-		open.dispatch({ kind: "fresh" });
 		assert.equal(questionField(open.root)?.value, "What is base flow?", failed.shown);
+		open.dispatch({ kind: "fresh" });
+		assert.equal(questionField(open.root)?.value, "", "a new chat leaves it on its card");
 
-		questionField(open.root)?.fire("keydown", { key: "Enter" });
+		open.root.querySelector(".draft-row")?.fire("click");
+		pressAskAgain(open.root);
 		assert.deepEqual(askCalls(open.sent), ["What is base flow?", "What is base flow?"], failed.shown);
 		assert.equal(questionField(open.root)?.value, "", failed.shown);
 	}
@@ -1426,7 +1428,7 @@ test("question box (review): a question that fails after another class, or Home,
 
 const guideBusy: Message = { kind: "guided", view: { shown: "problem", message: "Claude is busy." } };
 
-test("question box (review): a question that could not start Guide me is back in the box, grown to fit it, still there after opening another chat, and Enter starts Guide me with it again", () => {
+test("question box (review): a question that could not start Guide me is back in the box, grown to fit it, still there after opening another chat, and left on its card by a new chat, where Ask again starts Guide me with it", () => {
 	for (const failed of [guideBusy, { kind: "guided", view: { shown: "stopped", message: "Fathom stopped working." } }] satisfies Message[]) {
 		const open = started();
 		open.dispatch({ kind: "mode", mode: "guide" });
@@ -1440,10 +1442,12 @@ test("question box (review): a question that could not start Guide me is back in
 		assert.equal(questionField(open.root)?.value, "How is it measured?", failed.view.shown);
 		assert.equal(questionField(open.root)?.style.height, "105px", failed.view.shown);
 		open.dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
-		open.dispatch({ kind: "fresh" });
 		assert.equal(questionField(open.root)?.value, "How is it measured?", failed.view.shown);
+		open.dispatch({ kind: "fresh" });
+		assert.equal(questionField(open.root)?.value, "", "a new chat leaves it on its card");
 
-		questionField(open.root)?.fire("keydown", { key: "Enter" });
+		open.root.querySelector(".draft-row")?.fire("click");
+		pressAskAgain(open.root);
 		assert.deepEqual(open.sent.flatMap((each) => (each.call === "guide" ? [each.question] : [])), ["How is it measured?", "How is it measured?"], failed.view.shown);
 		assert.equal(questionField(open.root)?.value, "", failed.view.shown);
 	}
@@ -1537,7 +1541,7 @@ test("Ask again under a refusal and under an answer that could not be checked le
 	}
 });
 
-test("question box (review): Ask again, after signing in, takes the failed question out of the box, also with the microphone on, and keeps words spoken or typed there", () => {
+test("question box (review): Ask again, after signing in, takes the failed question out of the box, also with the microphone on, and keeps words spoken in its place or typed there", () => {
 	const askedAgain = (typed: string, meanwhile: Message[] = []): Opened => {
 		const open = started();
 		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
@@ -1560,19 +1564,19 @@ test("question box (review): Ask again, after signing in, takes the failed quest
 	assert.ok(!questionBox(listening.root).includes("What is base flow?"));
 
 	const speaking = askedAgain("What is base flow?", [...micOn, spoken(false)]);
-	assert.equal(questionField(speaking.root)?.value, "What is base flow? In rivers");
+	assert.equal(questionField(speaking.root)?.value, "In rivers");
 	speaking.dispatch({ kind: "heard", heard: { heard: "stopped" } });
 	awayAndBack(speaking, "map");
-	assert.equal(questionField(speaking.root)?.value, "What is base flow? In rivers");
+	assert.equal(questionField(speaking.root)?.value, "In rivers");
 });
 
-test("question box (review): Ask again on an answer that could not be checked takes a question that failed out of the box, in Answer now, in Guide me and with the microphone on, and keeps words spoken after it", () => {
+test("question box (review): Ask again on an answer that could not be checked takes a question that failed out of the box, in Answer now, in Guide me and with the microphone on, and keeps words spoken in its place", () => {
 	const flagged = { ...given.flagged, question: "How is it measured?", understoodAs: "How is base flow measured?" };
 	const cases: { meanwhile: Message[]; left: string; asks: string }[] = [
 		{ meanwhile: [], left: "", asks: "How is it measured?" },
 		{ meanwhile: [{ kind: "mode", mode: "guide" }], left: "", asks: "How is base flow measured?" },
 		{ meanwhile: micOn, left: "", asks: "How is it measured?" },
-		{ meanwhile: [...micOn, spoken(false)], left: "How is it measured? In rivers", asks: "How is it measured?" },
+		{ meanwhile: [...micOn, spoken(false)], left: "In rivers", asks: "How is it measured?" },
 	];
 	for (const { meanwhile, left, asks } of cases) {
 		const { dispatch, root, sent } = started();

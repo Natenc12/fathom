@@ -143,7 +143,7 @@ it needs and draws what comes back.
   guide. While it is under way, Ask again, Answer now under a refusal and Guide me through this
   in that chat only say to stop it first. In that chat the mode in the message box shows Guide me and is locked, because what is typed
   is a try at the step. Its menu says so and has Stop guiding. After the guide the mode is the one
-  chosen before it, or since then in another chat, except that Explain it to me turns Guide me into
+  chosen before it, or since then in another chat of the class, except that Explain it to me turns Guide me into
   Answer now. The locked button hides that mode, so it is not used: Explain it to me, and a question
   from search or the Map, get a plain answer. A question from search, Ask about it on the Map and Guide me on another topic open a new
   chat instead, and Guide me on the same topic goes back to its guide. Explain it to me
@@ -349,19 +349,21 @@ it needs and draws what comes back.
   The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A failed question that is back in the box says so.** When its words could go back, a notice and the hidden
-  line say "Your question is back in the message box.", until it is changed, erased or sent. As long as
-  the box has the same words as a card of the open chat, they are selected when the cursor is or comes there from the
-  keyboard, also by a letter typed elsewhere, so the next words typed replace them. A click puts the caret where it is
-  made, an arrow key goes on from there, and any edit ends it. A question that was stopped, and a try in a Guide me
-  step that failed, are not selected, because the box may be the only place that has them. When another class's waiting
-  question was not sent because of the failure, the same notice says both. The reason starts with what happened. Only the Terminal puts "ERROR: no answer." before it, and
+  line say "Your question is back in the message box.", until it is changed, erased or sent.
+  Its card remembers that the box has it (`inBox`), until the words, the mode or a picked file is changed, or an arrow
+  key or a click in the box shows that the student is using it. Until then it is selected whenever the cursor is or
+  comes in the box, so the next words typed, or spoken, take its place, and New chat leaves it on its card. A question
+  that was stopped, one from before a quit, and a try in a Guide me step that failed are never selected, because only
+  the box has them; New chat takes such a question along. When another class's waiting question was not sent because
+  of the failure, the same notice says both. The reason starts with what happened. Only the Terminal puts "ERROR: no answer." before it, and
   only there does an unclear follow-up speak of the model's reply.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`, `src/gct/library/helper.py`)
-- **A new chat starts in Answer now.** That holds only for New chat, or a press on the open class, which does the same.
-  Going to another class or chat changes no mode, so unsent words, a failed question and one that waits keep theirs. A
-  mode picked in the empty chat stays, and so does one that goes with unsent words in the box, or with a question
-  that waits.
-  (`desktop/renderer/workspace.ts`)
+- **Each class has its own mode, kept with its unsent words.** A class not asked yet starts in Answer now, and so does
+  a new chat, also one opened because the open chat was deleted, unless a mode was picked in the empty chat or unsent
+  words go along. What is chosen or opened in one class changes nothing in another. A question that failed or was
+  stopped goes back in its class with its own mode. A question from Search in a class that is not open gets a plain
+  answer, and unsent words there keep their mode. A renamed class keeps its mode. After a quit it is Answer now.
+  (`modeIn` in `desktop/renderer/workspace.ts`)
 - **A shown step is said and has the cursor.** Show step and Show the answer say the words that came, not only
   that they came. From the keyboard the cursor is then on the step, so a second Return shows nothing more and Tab
   goes on through its sources to the next button. After a click it stays on the button.
@@ -370,7 +372,7 @@ it needs and draws what comes back.
   being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter stops
   nothing, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
-  another class is open in another mode, or its chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  its chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
   leaves the guide where it was and gives back a typed try. A notice says what happened. That a
   question is back in the box is said only while it is: the words go once it is changed, erased or sent, and
   when they name no class, once another class or Home is opened. An answer

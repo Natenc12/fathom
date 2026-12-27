@@ -5,10 +5,12 @@ import type { CheckView, ClassesView, ConversationSummary, ConversationsView, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, withWords, askingElsewhere, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, chatsOf } from "./workspace.ts";
-import type { Message, Request, Target, Workspace } from "./workspace.ts";
+import { aimedFiles, modeOf, questionReturned, withWords, askingElsewhere, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, chatsOf } from "./workspace.ts";
+import type { Message, Mode, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
+
+const modeHere = (now: Workspace): Mode => modeOf(now, now.chosen ?? assert.fail("no class is open"));
 
 function texts(node: Child): string {
 	return typeof node === "string" ? node : node.children.map(texts).join("");
@@ -1810,8 +1812,8 @@ const askAgainButtons = (now: Workspace): Node[] => nodes(view(now), (each) => e
 const unsavedChat = (now: Workspace, name: string): Node => only(withClass(view(now), "draft-row").filter((each) => texts(each) === name));
 
 test("failed ask: every failed question has Ask again, which sends the same words, mode and picked files in the same chat, and is off while Fathom answers another question", () => {
-	const inMode = (mode: Workspace["mode"]): Workspace => run(inConversation1(), { kind: "mode", mode }, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
-	const ways: [Workspace["mode"], Message][] = [
+	const inMode = (mode: Mode): Workspace => run(inConversation1(), { kind: "mode", mode }, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const ways: [Mode, Message][] = [
 		["answer", askFailed],
 		["example", askFailed],
 		["guide", { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }],
@@ -2051,7 +2053,7 @@ test("failed ask: of two files with one name only the picked one is asked about 
 
 	const refused = withNewFile(run(asking.workspace, { kind: "mode", mode: "example" }, { kind: "asked", view: given.answered(lateRefusal) }).workspace);
 	assert.deepEqual(run(refused, clicked(againUnder(refused))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId, "d-field"]], "Ask again under a refusal knows them apart too");
-	const example = run(ask({ ...asking.workspace, asking: undefined, mode: "example" }, "base flow").workspace, { kind: "asked", view: given.answered(declined) }).workspace;
+	const example = run(ask({ ...asking.workspace, asking: undefined, modeIn: { [given.hydrology]: "example" } }, "base flow").workspace, { kind: "asked", view: given.answered(declined) }).workspace;
 	assert.deepEqual(run(example, clicked(button(view(example), "Answer now"))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId]], "and so does Answer now");
 
 	const gone = run(asking.workspace, withFiles((files) => files.filter((file) => file.id !== notesId)), askFailed).workspace;
@@ -4120,7 +4122,7 @@ test("worked example not found: Answer now asks the same question as a plain ans
 	const refused = run(ask(example, "base flow").workspace, { kind: "asked", view: given.answered({ ...declined, pickedFiles: ["watershed-notes.pdf"] }) }, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
 	const again = run(refused, clicked(button(view(refused), "Answer now")));
 	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "base flow", conversation: 4, files: [notesId] }]);
-	assert.equal(again.workspace.mode, "example", "the message box keeps its mode");
+	assert.equal(modeHere(again.workspace), "example", "the message box keeps its mode");
 	const renamed = run(refused, { kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: "notes.pdf" } }).workspace;
 	assert.deepEqual(run(renamed, clicked(button(view(renamed), "Answer now"))).requests, again.requests, "a renamed file is still the one it was asked about");
 	const deleted = run(refused, { kind: "remove", target: { kind: "file", className: given.hydrology, id: notesId, filename: "watershed-notes.pdf" } }).workspace;
@@ -4871,7 +4873,7 @@ test("Guide me (issue 846): a guide that ends after a step also offers Answer no
 	const answering = run(refused, clicked(button(guideCard(refused), "Answer now")));
 	assert.deepEqual(answering.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
 	assert.equal(withClass(view(answering.workspace), "guide-card").length, 0);
-	assert.equal(answering.workspace.mode, "guide", "the mode chosen for the next question stays");
+	assert.equal(modeHere(answering.workspace), "guide", "the mode chosen for the next question stays");
 
 	const onPicked = ended(run(inGuideMode, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "guideStart", question: "What is base flow?" }).workspace);
 	assert.deepEqual(run(onPicked, clicked(button(guideCard(onPicked), "Answer now"))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId]]);
@@ -5714,7 +5716,7 @@ test("map (goal): the topic panel offers Ask about it, Guide me and Quiz me in t
 	assert.equal(row.attrs["class"], "topic-actions");
 	const asked = run(chosen, clicked(button(topicActions(chosen), "Ask about it")));
 	assert.equal(asked.workspace.tab, "ask");
-	assert.equal(asked.workspace.mode, "answer");
+	assert.equal(modeHere(asked.workspace), "answer");
 	assert.deepEqual(asked.requests, [{ call: "ask", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", conversation: null }]);
 
 	const answering = run(asked.workspace, { kind: "tab", tab: "map" }).workspace;
@@ -5767,9 +5769,9 @@ test("map (your choice on a second Guide me press): Guide me on the same topic r
 
 test("map (goal): Quiz me in the topic panel opens Review with questions on that topic's pages only, and Ask is left as it was", () => {
 	const chosen = chosenOnMap("Infiltration");
-	const quiz = run({ ...chosen, mode: "guide" }, clicked(button(topicActions(chosen), "Quiz me")));
+	const quiz = run({ ...chosen, modeIn: { [given.hydrology]: "guide" } }, clicked(button(topicActions(chosen), "Quiz me")));
 	assert.equal(quiz.workspace.tab, "review");
-	assert.equal(quiz.workspace.mode, "guide");
+	assert.equal(modeHere(quiz.workspace), "guide");
 	assert.deepEqual(quiz.requests, [{ call: "reviewOverview" }, { call: "startReview", className: given.hydrology, ticket: 1, scope: infiltrationPages }]);
 	assert.equal(quiz.workspace.review.session?.topic?.title, "Infiltration");
 
@@ -6974,7 +6976,7 @@ const gradedNow: Message = {
 const answerCard: Message = { kind: "review", message: { kind: "answer", answer: "soil" } };
 
 test("everything Claude writes from a class's files is asked for after a file delete still waiting in that class, so it uses only the files on screen, and the Undo of that delete goes away", () => {
-	const inMode = (mode: Workspace["mode"], now = inHydrology): Workspace => run(now, { kind: "mode", mode }).workspace;
+	const inMode = (mode: Mode, now = inHydrology): Workspace => run(now, { kind: "mode", mode }).workspace;
 	const guiding = run(inMode("guide"), { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
 	const tried = run(guiding, { kind: "say", text: "The aquifer" }, { kind: "guided", view: nextStep }).workspace;
 	const signedOut: Message = { kind: "asked", view: { shown: "problem", message: "Claude isn\u2019t signed in.", signedOut: true } };
@@ -8405,7 +8407,7 @@ test("Guide me (issue 761): while a guide runs in the open chat the mode shows G
 		assert.match(texts(only(withClass(view(menu), "mode-menu"))), /Stop guidingThe mode is locked while you are being guided$/);
 		const other = run(menu, { kind: "mode", mode: mode === "answer" ? "example" : "answer" }).workspace;
 		assert.deepEqual(modeSeen(other), locked);
-		assert.equal(other.mode, mode, "no other way to a mode gets past the lock");
+		assert.equal(modeHere(other), mode, "no other way to a mode gets past the lock");
 		assert.equal(texts(only(withClass(view(other), "toast-text"))), "You are being guided in this chat. Press Stop guiding first, or start a new chat.");
 
 		const stopped = run(menu, clicked(button(only(withClass(view(menu), "mode-menu")), "Stop guidingThe mode is locked while you are being guided"))).workspace;
@@ -8423,13 +8425,13 @@ test("Guide me (issue 761): a guide in one chat leaves the mode free in a new ch
 	assert.ok(guide?.newChat);
 	for (const away of [{ kind: "fresh" }, { kind: "chat", className: given.hydrology, conversation: 4 }, { kind: "pick", className: given.cellBiology }] satisfies Message[]) {
 		const elsewhere = run(guiding, away).workspace;
-		assert.deepEqual(modeSeen(elsewhere), unlockedIn(away.kind === "fresh" ? "Answer now" : "Guide me"), away.kind);
+		assert.deepEqual(modeSeen(elsewhere), unlockedIn(away.kind === "chat" ? "Guide me" : "Answer now"), away.kind);
 		const chosen = run(elsewhere, { kind: "mode", mode: "example" }).workspace;
 		assert.deepEqual(modeSeen(chosen), unlockedIn("Worked example"), away.kind);
 		const back: Workspace = run(chosen, { kind: "unsaved-chat", className: given.hydrology, newChat: guide.newChat }).workspace;
 		assert.equal(guideHere(back, given.hydrology)?.id, guide.id);
 		assert.equal(modeMenu(back).says, "Mode: Guide me, locked while you are being guided", away.kind);
-		assert.deepEqual(modeSeen(run(back, { kind: "stopGuide" }).workspace), unlockedIn("Worked example"), away.kind);
+		assert.deepEqual(modeSeen(run(back, { kind: "stopGuide" }).workspace), unlockedIn(away.kind === "pick" ? "Guide me" : "Worked example"), away.kind);
 	}
 });
 
@@ -8465,14 +8467,18 @@ test("Guide me (issue 761): a question from Search or Ask about it on the Map ge
 	assert.deepEqual(asksIn(run(back, { kind: "home" }).workspace, search), [["answer"], "Answer now"]);
 	assert.deepEqual(asksIn(run(back, { kind: "home" }).workspace, { ...search, className: given.cellBiology }), [["answer"], "Answer now"]);
 	const elsewhere = run(back, { kind: "pick", className: given.cellBiology }).workspace;
-	assert.equal(modeMenu(elsewhere).shows, "Worked example");
-	assert.deepEqual(asksIn(elsewhere, search), [["example"], "Worked example"]);
+	assert.equal(modeMenu(elsewhere).shows, "Answer now");
+	assert.deepEqual(asksIn(elsewhere, search), [["answer"], "Answer now"]);
+	const seen = run(listedHydrology, { kind: "mode", mode: "example" }).workspace;
+	assert.deepEqual(asksIn(seen, search), [["example"], "Worked example"]);
+	const withWords = run(seen, { kind: "draft", question: "Darcy flux" }, { kind: "home" }).workspace;
+	assert.deepEqual(asksIn(withWords, search), [["answer"], "Worked example"], "unsent words keep their mode");
 
 	const guiding = run(chosenOnMap("Infiltration"), { kind: "mode", mode: "example" }, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }, { kind: "tab", tab: "map" }).workspace;
 	assert.deepEqual(asksIn(guiding, clicked(button(topicActions(guiding), "Ask about it"))), [["answer"], "Answer now"]);
 
 	const writing = run(guidedWithExampleHidden("What is base flow?"), { kind: "say", text: "Groundwater" }).workspace;
-	assert.equal(run(writing, search).workspace.mode, "example", "a question that cannot be asked yet changes no mode");
+	assert.equal(modeHere(run(writing, search).workspace), "example", "a question that cannot be asked yet changes no mode");
 });
 
 test("Guide me (issue 761): after a guide started on the Map the mode is the one from before, and one whose first step fails puts its question back in Guide me", () => {
@@ -8497,7 +8503,7 @@ test("Guide me (issue 761): stopping a step keeps the lock while the guide goes 
 	const guiding = run(writing, { kind: "guided", view: baseFlowStep }).workspace;
 	const later = run(guiding, clicked(choiceAt(guiding, 0)), { kind: "stopAsk" }, guideCancelled).workspace;
 	assert.equal(modeMenu(later).says, "Mode: Guide me, locked while you are being guided");
-	assert.equal(later.mode, "example");
+	assert.equal(modeHere(later), "example");
 });
 
 test("Guide me (issue 761): while a step is being written the greyed Stop guiding in the mode menu says what to do instead", () => {
@@ -9033,7 +9039,7 @@ test("quit while Claude answered: what cannot come back is said beside the quest
 test("quit while Claude wrote a practice problem: the next start opens that chat and says to press the button again, once, with nothing in the box", () => {
 	const back = broughtBack({ ...leftByQuit, conversation: 1, mode: "practice" });
 	assert.equal(inBox(back.workspace), "");
-	assert.equal(back.workspace.mode, "answer");
+	assert.equal(modeHere(back.workspace), "answer");
 	const shown = run(back.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(back.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample] } }).workspace;
 	assert.equal(leftWords(shown), "Fathom closed before this practice problem was ready. Press Practice problem to ask for it again.");
 	button(view(shown), "Practice problem");
@@ -9456,7 +9462,7 @@ test("quit while Claude answered: an edited question comes back once also when a
 		assert.deepEqual(ask(there, edit).requests.map((each) => each.call === "ask" && each.files), [[notesId]]);
 		assert.equal(unanswered(run(there, { kind: "draft", question: "" }).workspace), null);
 	}
-	assert.equal(broughtBack({ ...kept, mode: "example" }, pick({ ...loaded, drafts: { [given.hydrology]: edit } }, given.hydrology).workspace).workspace.mode, "example");
+	assert.equal(modeHere(broughtBack({ ...kept, mode: "example" }, pick({ ...loaded, drafts: { [given.hydrology]: edit } }, given.hydrology).workspace).workspace), "example");
 	const pickedSince = { ...loaded, drafts: { [given.hydrology]: edit }, aimed: { [given.hydrology]: [slidesId] } };
 	assert.deepEqual(broughtBack(kept, pick(pickedSince, given.cellBiology).workspace).workspace.aimed[given.hydrology], [slidesId], "files picked since are kept");
 	const emptied = broughtBack(kept, pick(loaded, given.cellBiology).workspace).workspace;
@@ -9837,17 +9843,16 @@ test("stop: other words in the box stay, and the question is kept on a card with
 	assert.deepEqual(run(typed, clicked(only(askAgainButtons(typed)))).requests.flatMap((each) => (each.call === "ask" ? [each.question] : [])), ["What is base flow?"]);
 });
 
-test("stop: from another class a question asked in another mode than the one shown is kept on its card, which asks again in its own mode", () => {
+test("stop: from another class a question goes back in its own class's box in its own mode, and the open class keeps the mode it has", () => {
 	const exampleAsked = ask(run(inHydrology, { kind: "mode", mode: "example" }).workspace, "Sediment loss").workspace;
 	const guideAsked = ask(inGuideMode, "Sediment loss").workspace;
 	for (const [mode, asking, ends] of [["example", exampleAsked, cancelled], ["guide", guideAsked, guideCancelled]] as const) {
 		const away = run(asking, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "answer" }, { kind: "stopAsk" }, ends).workspace;
-		assert.equal(away.mode, "answer", mode);
-		assert.deepEqual(toastWords(away), ["Stopped. Your question is kept in Hydrology."], mode);
-		assert.deepEqual(unanswered(away), { ...leftByQuit, question: "Sediment loss", mode, stopped: true }, mode);
+		assert.equal(modeHere(away), "answer", mode);
+		assert.deepEqual(toastWords(away), ["Stopped. Your question is back in the message box in Hydrology."], mode);
 		const back = run(away, { kind: "pick", className: given.hydrology }).workspace;
-		assert.equal(inBox(back), "", mode);
-		const again = run(back, clicked(only(askAgainButtons(back)))).requests.filter((each) => each.call === "ask" || each.call === "guide");
+		assert.deepEqual([inBox(back), modeHere(back), back.failedAsks], ["Sediment loss", mode, []], mode);
+		const again = run(back, { kind: "send", question: "Sediment loss" }).requests.filter((each) => each.call === "ask" || each.call === "guide");
 		assert.deepEqual(again.map((each) => (each.call === "ask" ? each.mode : each.call)), [mode]);
 	}
 });
@@ -9900,7 +9905,7 @@ test("stop: an answer that was finished when Stop was pressed is shown as usual"
 test("stop: the first step of Guide me puts its question back in the box, and one started from an answer leaves the box alone", () => {
 	const back = run(ask(inGuideMode, "What is base flow?").workspace, { kind: "stopAsk" }, guideCancelled).workspace;
 	assert.equal(inBox(back), "What is base flow?");
-	assert.equal(back.mode, "guide");
+	assert.equal(modeHere(back), "guide");
 	assert.deepEqual(withClass(view(back), "guide-card"), []);
 	const fromAnswer = run(afterAnswers(given.grounded), { kind: "guideStart", question: "What is base flow?", fromAnswer: true }, { kind: "stopAsk" }, guideCancelled).workspace;
 	assert.equal(inBox(fromAnswer), "");
@@ -10027,29 +10032,57 @@ test("a failed question is said to be back in the message box only when it is, i
 	button(view(removed), "Undo");
 });
 
-test("a fresh chat starts in Answer now, unless the mode was picked in it or the box holds unsent words, and a chat asked before keeps the mode in the box (issue 964)", () => {
+test("a fresh chat starts in Answer now, unless the mode was picked in it or the box holds unsent words, and each class keeps its own mode (issue 964)", () => {
 	const inExample = run(afterAnswers(given.solvedExample), { kind: "mode", mode: "example" }).workspace;
-	for (const message of [{ kind: "fresh" }, { kind: "command", command: "new-chat" }, { kind: "fresh", className: given.cellBiology }] satisfies Message[]) {
+	const biology: Message = { kind: "pick", className: given.cellBiology };
+	const hydrology: Message = { kind: "pick", className: given.hydrology };
+	const fresh: Message[] = [{ kind: "fresh" }, { kind: "command", command: "new-chat" }, { kind: "fresh", className: given.cellBiology }, biology, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 4 } }];
+	for (const message of fresh) {
 		const opened = run(inExample, message).workspace;
-		assert.equal(opened.mode, "answer", message.kind);
+		assert.equal(modeHere(opened), "answer", message.kind);
 		const chosen = run(opened, { kind: "mode", mode: "guide" }).workspace;
-		assert.equal(run(chosen, { kind: "tab", tab: "map" }, { kind: "tab", tab: "ask" }, { kind: "fresh" }).workspace.mode, "guide", `${message.kind}: picked in the empty chat`);
+		assert.equal(modeHere(run(chosen, { kind: "tab", tab: "map" }, { kind: "tab", tab: "ask" }, { kind: "fresh" }).workspace), "guide", `${message.kind}: picked in the empty chat`);
 	}
-	assert.equal(run(inExample, { kind: "draft", question: "Darcy flux" }, { kind: "fresh" }).workspace.mode, "example", "unsent words go along with their mode");
-	assert.equal(run(inExample, { kind: "chat", className: given.hydrology, conversation: 2 }).workspace.mode, "example", "a chat asked before");
-	const looksAtAnEmptyClass: Message[] = [{ kind: "pick", className: given.cellBiology }, { kind: "pick", className: given.hydrology }];
-	for (const begun of [inExample, run(inExample, { kind: "draft", question: "Darcy flux" }).workspace]) {
-		assert.equal(run(begun, ...looksAtAnEmptyClass).workspace.mode, "example", "a look at an empty class");
-	}
-	const failed = run(inExample, { kind: "send", question: "Darcy flux" }, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
-	const back = run(failed, ...looksAtAnEmptyClass).workspace;
-	assert.deepEqual([back.mode, inBox(back)], ["example", "Darcy flux"], "a failed question in the box");
+	assert.equal(modeHere(run(inExample, { kind: "chat", className: given.hydrology, conversation: 2 }).workspace), "example", "a chat asked before");
+	const withWords = run(inExample, { kind: "draft", question: "Darcy flux" }).workspace;
 	const waiting = run(inExample, { kind: "send", question: "What is base flow?" }, { kind: "draft", question: "Darcy flux" }, { kind: "send", question: "Darcy flux" }).workspace;
 	assert.ok(waiting.next);
-	for (const message of [{ kind: "pick", className: given.cellBiology }, { kind: "fresh", className: given.cellBiology }] satisfies Message[]) {
-		const elsewhere = run(waiting, message).workspace;
-		assert.deepEqual([elsewhere.mode, elsewhere.next, toastWords(elsewhere)], ["example", waiting.next, []], `${message.kind}: the waiting question still waits`);
+	for (const message of [fresh[0], fresh[1], fresh[4]].filter((each) => each !== undefined)) {
+		assert.equal(modeHere(run(withWords, message).workspace), "example", `${message.kind}: unsent words keep their mode`);
 	}
+	for (const [begun, words] of [[inExample, ""], [withWords, "Darcy flux"], [waiting, "Darcy flux"]] as const) {
+		const away: Workspace = run(begun, biology, { kind: "mode", mode: "guide" }, { kind: "fresh" }, { kind: "fresh", className: given.cellBiology }).workspace;
+		const back: Workspace = run(away, hydrology).workspace;
+		assert.deepEqual([modeHere(away), modeHere(back), inBox(back), back.next, toastWords(back)], ["guide", "example", words, begun.next, []], "New chat in another class");
+	}
+	const failing = run(inExample, { kind: "send", question: "Darcy flux" }, biology, { kind: "fresh" }, hydrology, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	assert.deepEqual([modeHere(failing), inBox(failing)], ["example", "Darcy flux"], "a worked example that fails after it");
+	const renamed = run(withWords, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual([renamed.chosen, modeHere(renamed)], ["Rivers", "example"]);
+	assert.equal(modeOf(inExample, "constructor"), "answer");
+});
+
+test("a failed question is known to be back in the box until it is used, and only while its card is there (issue 964)", () => {
+	const failed = run(ask(inConversation1(), "What is base flow?").workspace, askFailed).workspace;
+	assert.equal(questionReturned(failed), true);
+	const away: Message[][] = [[{ kind: "tab", tab: "files" }, { kind: "tab", tab: "ask" }], [{ kind: "pick", className: given.cellBiology }, { kind: "pick", className: given.hydrology }], [{ kind: "chat", className: given.hydrology, conversation: 2 }]];
+	for (const messages of away) {
+		assert.equal(questionReturned(run(failed, ...messages).workspace), true);
+	}
+	const uses: Message[] = [{ kind: "boxUsed" }, { kind: "draft", question: "What is base flow? And" }, { kind: "mode", mode: "example" }, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } }];
+	for (const message of uses) {
+		const used = run(failed, message).workspace;
+		assert.deepEqual([questionReturned(used), inBox(used).startsWith("What is base flow?")], [false, true], message.kind);
+		const again = run(used, { kind: "draft", question: "What is base flow?" }).workspace;
+		assert.equal(questionReturned(again), false, `${message.kind}: the same words typed again are the student's`);
+	}
+	const fresh = run(failed, { kind: "fresh" }).workspace;
+	assert.deepEqual([inBox(fresh), fresh.failedAsks.map((each) => each.question)], ["", ["What is base flow?"]]);
+	assert.equal(inBox(run(failed, { kind: "boxUsed" }, { kind: "fresh" }).workspace), "What is base flow?", "a question in use goes along");
+	const stopped = run(ask(inConversation1(), "What is base flow?").workspace, { kind: "stopAsk" }, cancelled, { kind: "fresh" }).workspace;
+	assert.deepEqual([inBox(stopped), questionReturned(stopped)], ["What is base flow?", false], "the only copy goes along");
+	const kept = run(broughtBack({ ...leftByQuit, conversation: 1 }).workspace).workspace;
+	assert.deepEqual([inBox(kept), questionReturned(kept)], ["What is base flow?", false]);
 });
 
 test("screen reader: a question that failed and is back in the box is said once, and so is one Fathom closed on", () => {
@@ -10289,7 +10322,7 @@ test("Guide me kept: seeing one guide's failure does not count as seeing another
 	const failure: Message = { kind: "guided", view: { shown: "problem", message: "Claude is busy." } };
 	const first = twoSteps(started().workspace);
 	const failedFirst = run(newChatFrom(run(first, clicked(choiceAt(first, 0))).workspace), failure).workspace;
-	const second = twoSteps(ask({ ...failedFirst, mode: "guide" }, "What is runoff?").workspace);
+	const second = twoSteps(ask({ ...failedFirst, modeIn: { [given.hydrology]: "guide" } }, "What is runoff?").workspace);
 	const both = run(second, clicked(choiceAt(second, 0)), { kind: "fresh" }, failure).workspace;
 	const unseen = (now: Workspace): string[] => now.guides.flatMap((each) => (each.unseen === true ? [each.question] : []));
 	for (const [seen, other] of [["What is base flow?", "What is runoff?"], ["What is runoff?", "What is base flow?"]] as const) {
@@ -10729,7 +10762,7 @@ test("a Hebrew class is kept apart in the words about work in another class: wha
 	assert.deepEqual(toastWords(run(refused, { kind: "stopAsk" }).workspace), [], "and those words still go when Stop is pressed again");
 	assert.equal(said(run(pressed.workspace, cancelled).workspace), `Stopped. Your question is back in the message box in ${waterTheoryApart}.`);
 	const guideFromBiology = run(firstStep, toBiology, { kind: "mode", mode: "answer" }, { kind: "stopAsk" }, guideCancelled).workspace;
-	assert.equal(said(guideFromBiology), `Stopped. Your question is kept in ${waterTheoryApart}.`);
+	assert.equal(said(guideFromBiology), `Stopped. Your question is back in the message box in ${waterTheoryApart}.`);
 	for (const leave of [toBiology, { kind: "tab", tab: "files" }] satisfies Message[]) {
 		assert.equal(said(run(nextOne, leave, { kind: "stopAsk" }, guideCancelled).workspace), `Stopped. The guide in ${waterTheoryApart} is where it was.`);
 	}
@@ -12076,7 +12109,7 @@ test("next question: a guide's step holds it up from another chat, a try at a st
 	const guiding = started().workspace;
 	const early = run(guiding, { kind: "draft", question: "It seeps up" }, { kind: "send", question: "It seeps up" }).workspace;
 	assert.deepEqual([toastWords(early), early.next, inBox(early)], [["Wait for this step first."], undefined, "It seeps up"]);
-	const waiting = typeAndSend({ ...newChatFrom(guiding), mode: "answer" }, "And in summer?").workspace;
+	const waiting = typeAndSend({ ...newChatFrom(guiding), modeIn: {} }, "And in summer?").workspace;
 	assert.equal(nextLines(waiting)[0], "Sends when the next step of your guide in another chat is ready");
 	const { requests } = thenNext(waiting, { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: [] } });
 	assert.deepEqual(askedOf(requests), ["Hydrology null: And in summer?"]);
@@ -12130,13 +12163,14 @@ test("next question: it goes only as it was left, so other picked files, a picke
 		["another file picked", run(waiting, aim(slides)).workspace, noLonger, []],
 		["the file no longer picked", run(waiting, aim(notes)).workspace, noLonger, []],
 		["another mode", run(waiting, { kind: "mode", mode: "example" }).workspace, noLonger, []],
-		["another mode, picked in another class", run(waiting, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "example" }).workspace, "Your next question in Hydrology was not sent.", ["Your next question in Hydrology was not sent."]],
 		["the picked file deleted", run(nextInConversation1(aim(notes)), { kind: "tab", tab: "files" }, { kind: "remove", target: file }).workspace, "watershed-notes.pdf was removed, so questions search all files again. Your next question was not sent. Undo is available.", ["watershed-notes.pdf was removed, so questions search all files again. Your next question was not sent."]],
 	];
 	for (const [how, back, told, notices] of ways) {
 		assert.deepEqual([back.next, draftOf(back, given.hydrology), back.announcement, toastWords(back)], [undefined, "And in summer?", told, notices], how);
 		assert.deepEqual(askedOf(thenNext(back, back.asking?.className === given.hydrology ? winterAnswer : cellAnswer).requests), [], how);
 	}
+	const otherMode = run(waiting, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "example" }).workspace;
+	assert.deepEqual([otherMode.next, toastWords(otherMode)], [waiting.next, []], "the mode of another class is its own");
 	const unpickedGone = run(nextInConversation1(aim(notes)), { kind: "remove", target: { ...file, id: slides, filename: "groundwater-week-5.pptx" } }).workspace;
 	const held = thenNext(unpickedGone, cellAnswer).workspace;
 	assert.equal(held.next?.question, "And in summer?", "a file it was not limited to does not take it back");
