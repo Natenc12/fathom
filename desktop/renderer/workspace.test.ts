@@ -1747,18 +1747,26 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	assert.equal(run(answered, { kind: "late" }).workspace, answered);
 });
 
-test("ask: a question sent while files are being added says it waits until the tutor starts it, in each way of asking and from another class", () => {
+test("ask: a question sent while Review, a check or an adding to Review is under way says it waits for that until the tutor starts it, in each way of asking and from another class; files being added hold it up in none (issue 1039)", () => {
 	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
-	const adding = run(addingToHydrology(afterAnswers(given.solvedExample)), { kind: "tab", tab: "ask" }).workspace;
-	const inMode = (mode: "example" | "guide"): Workspace => ask(run(adding, { kind: "mode", mode }).workspace, "What is base flow?").workspace;
-	const waiting = {
-		"Answer now": ask(adding, "What is base flow?").workspace,
-		"Worked example": inMode("example"),
-		"Guide me": inMode("guide"),
-		"a practice problem": run(adding, { kind: "practice", reply: 0 }).workspace,
-		"another class": ask(pick(adding, given.cellBiology).workspace, "What is a cell wall?").workspace,
+	const askedEachWay = (now: Workspace): Record<string, Workspace> => {
+		const inMode = (mode: "example" | "guide"): Workspace => ask(run(now, { kind: "mode", mode }).workspace, "What is base flow?").workspace;
+		return {
+			"Answer now": ask(now, "What is base flow?").workspace,
+			"Worked example": inMode("example"),
+			"Guide me": inMode("guide"),
+			"a practice problem": run(now, { kind: "practice", reply: 0 }).workspace,
+			"another class": ask(pick(now, given.cellBiology).workspace, "What is a cell wall?").workspace,
+		};
 	};
-	const words = "Waiting for something else to finish…";
+	const solved = afterAnswers(given.solvedExample);
+	const adding = run(addingToHydrology(solved), { kind: "tab", tab: "ask" }).workspace;
+	for (const [way, asked] of Object.entries(askedEachWay(adding))) {
+		assert.match(waitingLine(asked), /^Looking through your \d files?…$/, way);
+		assert.equal(waitingLine(run(asked, { kind: "late" }).workspace), "Still working…", way);
+	}
+	const waiting = askedEachWay(run(solved, { kind: "review", message: { kind: "begin", className: given.hydrology } }, { kind: "tab", tab: "ask" }).workspace);
+	const words = "Waiting for Review to finish…";
 	const begins: Message = { kind: "stage", stage: { stage: "searching" } };
 	for (const [way, asked] of Object.entries(waiting)) {
 		assert.equal(waitingLine(asked), words, way);
@@ -1766,9 +1774,12 @@ test("ask: a question sent while files are being added says it waits until the t
 		assert.match(waitingLine(run(asked, begins).workspace), /^Looking through your \d files?…$/, way);
 		assert.equal(waitingLine(run(asked, { kind: "late" }, begins).workspace), "Still working…", way);
 	}
-	const asked = waiting["Answer now"];
-	assert.equal(waitingLine(run(asked, { kind: "imported", view: given.mixedImportDone }).workspace), "Looking through your 2 files…");
+	const asked = waiting["Answer now"] ?? assert.fail();
 	assert.equal(waitingLine(run(asked, begins, { kind: "asked", view: given.askProblem }, { kind: "askAgain" }).workspace), words);
+	const checking = run(solved, { kind: "check", reply: 0, answer: "3" }).workspace;
+	assert.equal(waitingLine(ask(checking, "What is base flow?").workspace), "Waiting for a check to finish…");
+	const toReview: Workspace = { ...inHydrology, review: { ...inHydrology.review, adding: { "p-a1": { className: given.hydrology, stopping: undefined } } } };
+	assert.equal(waitingLine(ask(toReview, "What is base flow?").workspace), words);
 
 	const choosing = run(ask(inHydrology, "What is base flow?").workspace, { kind: "add" }, { kind: "tab", tab: "ask" }).workspace;
 	assert.equal(waitingLine(choosing), "Looking through your 2 files…");

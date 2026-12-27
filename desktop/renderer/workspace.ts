@@ -1714,15 +1714,16 @@ export function plural(count: number, noun: string): string {
 }
 
 export function waitingLine(now: Workspace, className: string): string {
-	const { asking, importing } = now;
+	const { asking } = now;
 	if (asking === undefined) {
 		return "";
 	}
 	if (asking.stopping !== undefined) {
 		return "Stopping…";
 	}
-	if (asking.begun !== true && importing !== undefined && importing.result === undefined && importing.steps.length > 0) {
-		return "Waiting for something else to finish…";
+	const before = asking.begun === true ? undefined : checkOrReview(now);
+	if (before !== undefined) {
+		return `Waiting for ${before} to finish…`;
 	}
 	if (asking.late) {
 		return "Still working…";
@@ -1759,12 +1760,15 @@ function reviewing(now: Workspace): boolean {
 	return [now.review.session, ...now.review.aside].some((session) => session !== undefined && (session.fetching || session.phase === "starting" || session.phase === "checking" || session.phase === "writing"));
 }
 
+function checkOrReview(now: Workspace): string | undefined {
+	return checkingAnswer(now) ? "a check" : reviewing(now) || Object.keys(now.review.adding).length > 0 ? "Review" : undefined;
+}
+
 export function filesWaitFor(now: Workspace): string | undefined {
 	if (!unfinished(now) || now.stopping !== undefined || now.importing?.steps.length !== 0) {
 		return undefined;
 	}
-	const adding = Object.keys(now.review.adding).length > 0;
-	return beingWritten(now) ?? (checkingAnswer(now) ? "a check" : reviewing(now) || adding ? "Review" : undefined);
+	return beingWritten(now) ?? checkOrReview(now);
 }
 
 export function reviewWaitsFor(now: Workspace): string | undefined {
