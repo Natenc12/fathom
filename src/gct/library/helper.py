@@ -1049,7 +1049,7 @@ class Helper:
         unfinished = adding.unfinished()
         picked = request.optional_texts("files")
         if picked is None:
-            files, waiting = None, adding_here
+            files, waiting = None, adding_here or request.fields.get("files_waiting") is True
             nothing_yet = held <= unfinished
         else:
             files = [each for each in picked if each not in unfinished]

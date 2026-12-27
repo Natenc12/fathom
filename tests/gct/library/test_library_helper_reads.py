@@ -1777,6 +1777,49 @@ def test_not_found_is_not_saved_while_a_file_is_still_being_read(
     assert questions_saved(course) == [1, 1]
 
 
+@pytest.mark.parametrize(
+    ("op", "mode"), [("ask", "answer"), ("ask", "example"), ("ask", "practice"), ("guide", None)]
+)
+def test_not_found_is_never_saved_while_more_files_wait_to_be_sent(
+    op: str, mode: str | None, course: Course, serve: Serve
+):
+    """The window holds those files, so the helper only knows of them from the question itself."""
+    served = serve()
+    fields: dict[str, object] = {"question": "What does a karst spring drain?"}
+    fields |= {"move": "hint", "turns": []} if op == "guide" else {"mode": mode}
+
+    served.send(op, **HYDROLOGY, **fields, files_waiting=True)
+    early = served.next()
+    served.send(op, **HYDROLOGY, **fields, files_waiting=True, files=[ids(course)["notes.pdf"]])
+    picked = served.next()
+    served.send("ask", **QUESTION, files_waiting=True)
+    answered = served.next()
+    served.send("ask", **QUESTION)
+    whole = served.next()
+    served.rest()
+
+    assert (early["ok"], early["result"], early["error"]) == (False, {}, NOT_YET)
+    assert picked["ok"] is True
+    assert "still being added" not in str(picked)
+    result = answered["result"]
+    assert isinstance(result, dict) and MISSED in str(result["notice"])
+    assert MISSED not in str(whole["result"])
+
+
+def test_a_class_whose_files_all_wait_to_be_sent_says_they_are_being_added(serve: Serve):
+    served = serve()
+    served.send("add-class", name="Geology")
+    served.next()
+    served.send("ask", **{"class": "Geology"}, question="What is basalt?", files_waiting=True)
+    refused = served.next()
+    served.rest()
+
+    assert refused["error"] == (
+        "The files to answer from are still being added to Geology. "
+        "Ask again once one of them is in."
+    )
+
+
 class HalfAnswer(StandInGeneration):
     def generate(self, messages: Sequence[Message]) -> str:
         return "Groundwater feeds base flow. [S1]\nCOVERAGE: gaps: what springs drain"

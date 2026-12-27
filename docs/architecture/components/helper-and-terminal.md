@@ -37,7 +37,9 @@ Two front doors to the same library code.
   file that is not in yet: the student is told to ask again once they are in. Any other answer carries a
   notice that it may not use all the files, and what it says the files do not cover is saved with
   the words that some files were still being added. A picked file that is still being added isn't listed with
-  the saved answer. From the moment an import is sent, its class counts as having files being added.
+  the saved answer. From the moment an import is sent, its class counts as having files being added. The window
+  sends one lot at a time, so files of the class that still wait for their turn are told with the question
+  (`files_waiting`), and count the same.
 - Saving a very large file can keep the library locked for a while, so whatever is asked for
   while files are being added waits up to a minute for it. At other times only what asks Claude does,
   and everything else waits five seconds.

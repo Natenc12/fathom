@@ -1100,8 +1100,9 @@ export class LibraryCalls {
 		onStage: (stage: AskStage) => void = () => undefined,
 		mode?: ExampleMode,
 		files?: string[],
+		filesWait = false,
 	): Promise<AskView> {
-		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, onStage));
+		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }), ...(filesWait ? { files_waiting: true } : {}) }, onStage));
 	}
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
@@ -1123,10 +1124,11 @@ export class LibraryCalls {
 		onStage: (stage: AskStage) => void = () => undefined,
 		files?: string[],
 		conversation?: number,
+		filesWait = false,
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#asked({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, onStage),
+			await this.#asked({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }), ...(filesWait ? { files_waiting: true } : {}) }, onStage),
 		);
 	}
 

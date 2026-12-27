@@ -22,7 +22,7 @@ interface Sent {
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, wordsGone: () => undefined, fileGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined };
-const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, stopping: () => () => undefined, closing: () => undefined, waitsFor: () => false, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -1615,6 +1615,7 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 		refused: () => undefined,
 		classGone: () => undefined,
 		libraryStarted: () => undefined,
+		waitsFor: () => false,
 		left: () => Promise.resolve(null),
 	};
 	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
@@ -2306,6 +2307,19 @@ test("moving a chat back passes the original number as want only when asked, a w
 	const refused = calls.renameFile("Hydrology", "d1", "x.pdf");
 	helper.answer(3, false, null, "A file is already called x.pdf.");
 	assert.deepEqual(await refused, { shown: "problem", message: "A file is already called x.pdf." });
+});
+
+test("a question or a guided step in a class whose files still wait for their turn tells the helper so, and one in another class does not", async () => {
+	const helper = new StandInHelper({ stopped: stoppedWorking });
+	const imports: KeepingImports = { ...noImports, waitsFor: (className) => className === "Hydrology" };
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
+	for (const className of ["Hydrology", "Geology"]) {
+		void calls[channels.ask]?.(event, className, "What is base flow?", null, "example");
+		void calls[channels.guide]?.(event, className, "What is base flow?", "next", []);
+	}
+	await settled();
+	assert.deepEqual(helper.sent.map(({ fields }) => [fields["op"], fields["class"], fields["files_waiting"]]), [["ask", "Hydrology", true], ["guide", "Hydrology", true], ["ask", "Geology", undefined], ["guide", "Geology", undefined]]);
 });
 
 test("asking about picked files (AS-11): the file IDs go to the helper as files, a question with none sends no files field, and a file list that is not text is refused", async () => {
