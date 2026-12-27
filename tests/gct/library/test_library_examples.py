@@ -771,6 +771,46 @@ def test_an_upgrade_that_would_leave_a_source_without_its_answer_is_undone_with_
     assert sorted(each.name for each in tmp_path.iterdir()) == beside
 
 
+def _add_a_source_whose_answer_is_gone(path: Path) -> None:
+    connection = sqlite3.connect(path)
+    [columns] = connection.execute("SELECT * FROM citations LIMIT 1")
+    names = [each[1] for each in connection.execute("PRAGMA table_info(citations)")]
+    row = {**dict(zip(names, columns, strict=True)), "message_id": 999_999}
+    marks = ", ".join("?" for _ in names)
+    with connection:
+        connection.execute(f"INSERT INTO citations VALUES ({marks})", tuple(row.values()))
+    connection.close()
+
+
+def test_a_source_that_had_already_lost_its_answer_does_not_stop_an_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """#667: the same source in a library of this version never stops it from opening."""
+    path = tmp_path / "tutor.sqlite3"
+    _version_10_library(path, monkeypatch)
+    _add_a_source_whose_answer_is_gone(path)
+
+    with Library(path) as upgraded:
+        assert upgraded.upgraded is not None
+        [hydrology] = upgraded.list_classes()
+        assert upgraded.conversation(hydrology.id, 1)
+
+
+def test_an_upgrade_that_loses_an_answer_is_undone_also_when_one_was_already_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "tutor.sqlite3"
+    _version_10_library(path, monkeypatch)
+    _add_a_source_whose_answer_is_gone(path)
+    original = path.read_bytes()
+    monkeypatch.setattr(schema, "UPGRADES", {**schema.UPGRADES, 11: LOSES_THE_FIRST_ANSWER})
+
+    with pytest.raises(UpgradeError, match="lost what it belongs to. The library is unchanged."):
+        Library(path)
+
+    assert path.read_bytes() == original
+
+
 def test_a_new_practice_problem_is_saved_made_up_and_the_terminal_says_made_up(
     call, library_path: Path
 ):
