@@ -2138,6 +2138,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
 		onCited && pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: "picture-note" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
 		!pictured && textPage(source),
+		onCited && source.wordsOnly === true && h("div", { "data-enter": `words-${citation.passageId}`, "data-enter-delay": "200" }, textPage(source)),
 		...(onCited ? [] : turnedWords(reading)),
 	);
 }

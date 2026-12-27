@@ -1746,11 +1746,16 @@ function peeked(now: Workspace, view: SourceView): Workspace {
 }
 
 function withoutWaiting(source: SourceView): SourceView {
-	const settled = { ...source };
-	if (settled.shown === "source") {
-		delete settled.wordsOnly;
+	const words = { ...source };
+	if (words.shown === "source") {
+		delete words.wordsOnly;
 	}
-	return settled;
+	return words;
+}
+
+function settled(reading: NonNullable<Workspace["reading"]>, source: SourceView): NonNullable<Workspace["reading"]> {
+	const canTurn = source.shown === "source" && source.picture !== null;
+	return { ...reading, source, page: canTurn ? reading.page : reading.citation.pageOrSlide };
 }
 
 function opened(now: Workspace, view: SourceReply): Workspace {
@@ -1759,9 +1764,9 @@ function opened(now: Workspace, view: SourceReply): Workspace {
 		return now;
 	}
 	if (reading.source !== undefined && (view.shown === "problem" || view.shown === "stopped")) {
-		return { ...now, reading: { ...reading, source: withoutWaiting(reading.source) } };
+		return { ...now, reading: settled(reading, withoutWaiting(reading.source)) };
 	}
-	return { ...now, reading: { ...reading, source: view } };
+	return { ...now, reading: settled(reading, view) };
 }
 
 function same(a: Target, b: Target): boolean {
