@@ -663,7 +663,8 @@ def _parse(
             f"Fathom could not start reading {name}. "
             "Try again; if it keeps happening, restart the Mac.",
         ) from exc
-    return count, units
+    count = min(max([count, *(unit.page_or_slide for unit in units)]), kind.max_units)
+    return count, [unit for unit in units if unit.page_or_slide <= count]
 
 
 def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:
