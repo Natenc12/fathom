@@ -64,6 +64,7 @@ from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import meaning, model, pages
+from gct.text_forms import storable
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -1268,7 +1269,7 @@ class Helper:
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         conversation = request.number_or_none("conversation")
         mode = request.mode()
         if mode != "answer":
@@ -1385,7 +1386,7 @@ class Helper:
         class_name = request.text("class")
         number = request.number("conversation")
         position = request.number("reply")
-        given = request.text("answer").strip()
+        given = storable(request.text("answer")).strip()
         if not given:
             raise cli._Stop("Type your answer before checking it.")
         with self._beside_an_import(notices) as library:
@@ -1412,7 +1413,7 @@ class Helper:
 
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
         conversation = request.number_or_none("conversation")
@@ -1739,6 +1740,8 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             documents = library.list_documents(target.id)
+            unfinished = adding.unfinished()
+            documents = [each for each in documents if each.id not in unfinished]
             outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
         built = course_map.counted(outline, [document.id for document in documents], cited)
