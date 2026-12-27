@@ -343,6 +343,33 @@ def test_a_variable_is_found_and_marked_whole_with_and_without_its_script(
 
 
 @pytest.mark.parametrize(
+    ("written", "query"),
+    [
+        ("SO_(4)", "SO4"),
+        ("C_(6)H_(12)O_(6)", "C6H12O6"),
+        ("H_(2)SO_(4)", "H2SO4"),
+        ("C_(2)H_(5)OH", "c2h5oh"),
+        ("Na_(2)CO_(3)", "Na2CO"),
+        ("k_(1)k_(2)", "k1k2"),
+    ],
+)
+def test_a_formula_with_several_scripts_is_found_and_marked_whole(
+    library: Library, written: str, query: str
+):
+    add(library, "Chemistry", "a.pdf", [f"Formulas\n\nHere {written} is made."])
+
+    (found,) = PageFinder(missing).find(library, query)
+    assert found.snippet == ["Here ", written, " is made."]
+
+
+def test_a_formula_with_a_charge_above_its_subscript_is_found_without_the_charge(library: Library):
+    add(library, "Chemistry", "a.pdf", ["Ions\n\nHere SO_(4)^(2-) and Ca^(2+) meet."])
+
+    (found,) = PageFinder(missing).find(library, "SO4")
+    assert found.snippet == ["Here ", "SO_(4)", "^(2-) and Ca^(2+) meet."]
+
+
+@pytest.mark.parametrize(
     ("query", "marked"),
     [
         ("transpiration", ["transpira- tion"]),

@@ -74,7 +74,7 @@ of pages to open, never an answer, and it is a way of its own through the same w
   every word, small words aside; the last one may be unfinished, so "kreb" finds Krebs. Words match as
   in keyword search: by their stem, in one Unicode form, without accents ("resume" finds "Résumé" and
   the other way round). A page is also found by what it holds in two pieces: a variable without the mark of its
-  subscript, as in the search for questions ("KM" finds "K_(M)", and so does "K M"), and a word broken by a hyphen at
+  subscript, as in the search for questions ("KM" finds "K_(M)", and so does "K M"; "C6H12O6" finds "C_(6)H_(12)O_(6)"), and a word broken by a hyphen at
   the end of a line ("transpira-" and "tion"), whole or by its halves. In writing without spaces between words, as in Chinese, Japanese, Thai, Lao, Khmer and
   Burmese, a word is found inside the run of letters it stands in, unless a line of the page breaks it in two.
   In every other script a word has to start as the typed one does. An Arabic word is also found behind its

@@ -50,8 +50,10 @@ _BETWEEN_WORDS = re.compile(f"(?:[^\\w{_MARKS}]|_)+")
 _PRINTED_BETWEEN = re.compile(f"[^\\w\x00-\x7f{_MARKS}]+")
 _ASCII_WORDS = {code: " " for code in range(128) if not chr(code).isalnum()}
 _PRINTED_WORD = re.compile(f"{_RUN.pattern}|(?:[^\\W_{_WITHOUT_SPACES}]|{_MARK.pattern})+")
-_WITH_SCRIPTS = re.compile(r"\w+(?:[\^_]\(\w+\)\w*|\^\w+)+")
-_BROKEN_WORD = r"(?<![^\W\d_])([^\W\d_]+)[-\u2010]{}([^\W\d_]+)"
+_WITH_SCRIPTS = re.compile(
+    r"(?<![^\W_])[^\W_]++(?=[\^_])(?:(?:[\^_]\(\w++\)|\^)[^\W_]++)*+(?:[\^_]\(\w++\))?"
+)
+_BROKEN_WORD = r"(?<![^\W\d_])([^\W\d_]++)[-\u2010]{}([^\W\d_]+)"
 _BROKEN_AT_LINE_END = re.compile(_BROKEN_WORD.format(r"[^\S\n]*\n\s*"))
 _BROKEN_ON_ONE_LINE = re.compile(_BROKEN_WORD.format(" "))
 _ARABIC = re.compile("[\u0620-\u064a]+")
