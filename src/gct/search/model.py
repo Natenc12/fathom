@@ -11,18 +11,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
-import numpy as np
-import numpy.typing as npt
-from tokenizers import Tokenizer
-
 from gct.app_folder import app_folder
 from gct.sandbox import library_refusal, sandbox
 from gct.text_forms import comparable
 
 if TYPE_CHECKING:
+    import numpy as np
+    import numpy.typing as npt
     import onnxruntime
 
 MODEL_DIR_ENV = "GCT_MODEL_DIR"
+NO_REPORTS_ENV = "ORT_DISABLE_TELEMETRY"
 REPOSITORY = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 NAME = f"all-MiniLM-L6-v2@{REVISION[:12]}"
@@ -213,6 +212,7 @@ def quietly[T](action: Callable[[], T]) -> T:
 
 
 def _start_session(model: bytes) -> onnxruntime.InferenceSession:
+    os.environ[NO_REPORTS_ENV] = "1"
     import onnxruntime
 
     options = onnxruntime.SessionOptions()
@@ -225,6 +225,8 @@ def _start_session(model: bytes) -> onnxruntime.InferenceSession:
 class Embedder:
     def __init__(self, model: bytes, tokenizer: str) -> None:
         try:
+            from tokenizers import Tokenizer
+
             self._session = quietly(lambda: _start_session(model))
             self._tokenizer = Tokenizer.from_str(tokenizer)
             self._tokenizer.enable_truncation(MAX_TOKENS)
@@ -233,6 +235,8 @@ class Embedder:
             raise ModelRunError(f"The search model could not be started: {exc}") from exc
 
     def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+        import numpy as np
+
         if isinstance(texts, str):
             raise TypeError("Pass a list of texts, not one string.")
         result = np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
@@ -253,6 +257,8 @@ class Embedder:
         return len(self._tokenizer.encode(comparable(text)).ids) > EARLIER_MAX_TOKENS
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:
+        import numpy as np
+
         encoding = self._tokenizer.encode(comparable(text))
         (tokens,) = self._session.run(
             ["last_hidden_state"],

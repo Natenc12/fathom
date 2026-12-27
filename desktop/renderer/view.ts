@@ -1213,9 +1213,14 @@ function conversation(now: Workspace, className: string): Node {
 	);
 }
 
+function badgeOf(name: string): string {
+	const ending = /\.(?=\d*[a-z])([a-z0-9]{1,4})$/i.exec(name)?.[1]?.toUpperCase();
+	return ending === "PPTX" ? "PPT" : (ending ?? "FILE");
+}
+
 function fileRow(kind: string, file: string, state: string): Node {
 	const name = file.split("/").pop() ?? file;
-	const type = name.toLowerCase().endsWith(".pptx") ? "PPT" : "PDF";
+	const type = badgeOf(name);
 	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name", dir: direction(name) }, name), h("span", { class: "muted" }, state)));
 }
 
@@ -1223,7 +1228,7 @@ function partlyRead(now: Workspace, className: string): Child {
 	const steps = now.importing?.steps ?? [];
 	const files = filesOf(now, className);
 	const rows = steps.flatMap((step) => (step.step === "finished" ? files.filter((file) => file.id === step.partlyRead).map((file) => fileRow("partly", file.filename, step.message)) : []));
-	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages the tutor cannot search" }, ...rows));
+	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages Fathom cannot search" }, ...rows));
 }
 
 function typeOf(filename: string): string {
@@ -1283,12 +1288,12 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	const name = step.file.split("/").pop() ?? step.file;
 	const done = step.step === "finished";
 	const allRead = step.step === "read" && step.number === step.of;
-	const fraction = step.step === "read" ? step.number / step.of : done ? 1 : 0;
-	const state = allRead ? "Getting it ready to search\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
+	const percent = step.step === "read" ? Math.round((step.number / step.of) * 100) : step.step === "ready" ? step.percent : done ? 100 : 0;
+	const state = step.step === "ready" ? `Getting it ready to search, ${String(percent)}%` : allRead ? "Getting it ready to search\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
 	return h(
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
-		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name", dir: direction(name) }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
+		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name", dir: direction(name) }, name), h("small", { role: "status" }, ...(now.stopping && !done ? ["Stopping\u2026"] : step.step === "ready" ? ["Getting it ready to search", h("span", { "aria-hidden": "true" }, `, ${String(percent)}%`)] : [state]))), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(percent)}%` }))),
 	);
 }
 
@@ -2144,7 +2149,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide, false),
 						loaded.picture !== undefined && loaded.text.trim() !== "" && h("p", { class: "reader-label" }, `Text on this ${loaded.unit}`),
 						loaded.text.trim() === ""
-							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
+							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan, a picture or damaged.`)
 							: textPage({ before: loaded.text, marked: "", after: "" }),
 					);
 	return withBehaviour(
