@@ -11,6 +11,8 @@ const shared = (kind: string, among: number): readonly string[] => Array.from({ 
 
 export const partsOnLinux: readonly string[] = shared("redraw", 2);
 
+export const othersOnMainsMacs: readonly string[] = shared("others", 2);
+
 export const windowPartsOnAMac: readonly string[] = shared("windows", 3);
 
 export const programs = "programs";
@@ -23,9 +25,11 @@ export const partsOnAMac: readonly string[] = [...redrawPartsOnAMac, programs];
 
 export const whatOnlyAMacShows = "mac ";
 
+export const whatLinuxShowsToo = "others ";
+
 export const alwaysOnAMac = (file: string): boolean => file.endsWith(layout);
 
-export const parts: readonly string[] = [...partsOnLinux, ...partsOnAMac];
+export const parts: readonly string[] = [...partsOnLinux, ...othersOnMainsMacs, ...partsOnAMac];
 
 export interface Part {
 	files: readonly string[];
@@ -58,13 +62,17 @@ export function partCalled(name: string, root: string): Part {
 	}
 	const share = (among: readonly string[]): string => `${String(among.indexOf(name) + 1)}/${String(among.length)}`;
 	const onLinux = partsOnLinux.includes(name);
+	const onMainsMacs = othersOnMainsMacs.includes(name);
 	const shareOf = (file: string): string => {
 		if (!windowChecks.includes(file)) {
 			return "1/1";
 		}
+		if (onMainsMacs) {
+			return `${whatLinuxShowsToo}${share(othersOnMainsMacs)}`;
+		}
 		return onLinux ? share(partsOnLinux) : `${whatOnlyAMacShows}${share(file === layout ? windowPartsOnAMac : redrawPartsOnAMac)}`;
 	};
-	if (onLinux) {
+	if (onLinux || onMainsMacs) {
 		return { files: [redraw], shareOf };
 	}
 	if (windowPartsOnAMac.includes(name)) {

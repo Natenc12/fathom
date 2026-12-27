@@ -466,7 +466,7 @@ test("Files, Map and Review come back where they were left, while Where this sit
 		await openChat(page, 2);
 		for (const [tab, ready] of [["Files", ".file-card"], ["Map", ".topic-row"], ["Review", ".rv-head"]] as const) {
 			await goTab(page, tab);
-			await page.waitFor(q(ready));
+			await page.waitFor(`${q(ready)} !== null && ${sidebarsRest}`);
 			await page.evaluate(`${q(pageScroll)}.scrollTop = 300`);
 			await goTab(page, "Ask");
 			await goTab(page, tab);
@@ -5475,6 +5475,9 @@ test("a double click on Send sends once and stops nothing, also when the hand is
 
 test("a Return meant for a Stop button that comes just as the work ends does not start that work again or send what is in the box (issue 894), and a later one counts", { skip }, async (t: TestContext) => {
 	const enter = (page: WindowPage): Promise<void> => press(page, "Enter", "Enter", "\r");
+	const holdReturnClock = (page: WindowPage): Promise<void> =>
+		page.evaluate("(() => { const wait = window.setTimeout; window.__returnsDue = []; window.setTimeout = (run, ms, ...more) => (ms === 700 ? window.__returnsDue.push(run) : wait(run, ms, ...more)); })()");
+	const returnTimePasses = (page: WindowPage): Promise<void> => page.evaluate("window.__returnsDue.splice(0).forEach((run) => { run(); })");
 	await t.test("Stop checking", (each) =>
 		withWindow(each, "set=small", async (page) => {
 			const [tryBox, stop] = [q(".tryi"), q(".try .stop-check")];
@@ -5486,6 +5489,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 				tutor.checkAnswer = () => { __checks += 1; return new Promise((done) => { window.__checked = done; }); };
 				tutor.stopCheckAnswer = () => { __checked({ shown: "cancelled" }); return Promise.resolve(); };
 			})()`);
+			await holdReturnClock(page);
 			await openHydrology(page);
 			await page.click(questionBox);
 			await page.type("What is lost?");
@@ -5506,7 +5510,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 				assert.equal(await page.evaluate(cursorOn(tryBox)), true);
 				await enter(page);
 				assert.equal(await checks(), count, end ?? "stopped by Return");
-				await page.wait(750);
+				await returnTimePasses(page);
 			}
 			await enter(page);
 			assert.equal(await checks(), count + 1, "a Return later on checks it");
@@ -5514,7 +5518,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			const held = { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" };
 			await page.send("Input.dispatchKeyEvent", held);
 			await page.waitFor(`${stop} === null`);
-			await page.wait(750);
+			await returnTimePasses(page);
 			await page.send("Input.dispatchKeyEvent", { ...held, autoRepeat: true });
 			await page.wait(60);
 			assert.equal(await checks(), count + 1, "Return still held down");
@@ -5525,6 +5529,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 	);
 	await t.test("Stop writing in Review", (each) =>
 		withWindow(each, "set=small", async (page) => {
+			await holdReturnClock(page);
 			await openQuestion(page);
 			await page.evaluate("(() => { window.__starts = 0; tutor.stopReview = () => Promise.resolve(); tutor.startReview = () => { __starts += 1; return new Promise((done) => { window.__failed = () => done({ shown: 'problem', message: 'Claude is busy.' }); }); }; })()");
 			await page.click(q('[aria-label="End review"]'));
@@ -5537,7 +5542,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			assert.equal(await page.evaluate(cursorOn(start)), true);
 			await enter(page);
 			assert.equal(await starts(), 1, "a second Return on Stop writing starts no review");
-			await page.wait(750);
+			await returnTimePasses(page);
 			await enter(page);
 			assert.equal(await starts(), 2, "a Return later on does");
 			await page.waitFor(`${stop} !== null`);
@@ -5546,13 +5551,15 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			await page.waitFor(cursorOn(again));
 			await enter(page);
 			assert.equal(await starts(), 2, "nor does one that comes as the writing fails");
-			await page.wait(750);
+			await returnTimePasses(page);
 			await enter(page);
 			assert.equal(await starts(), 3);
 		}),
 	);
 	await t.test("the Stop of an answer", (each) =>
-		withWindow(each, "set=small&replies=2&askDelay=600", async (page) => {
+		withWindow(each, "set=small&replies=2", async (page) => {
+			await holdReturnClock(page);
+			await page.evaluate("(() => { const ask = tutor.ask; tutor.ask = async (...asked) => { const due = new Promise((done) => { window.__answer = done; }); const view = await ask(...asked); await due; return view; }; })()");
 			await openChat(page, 2);
 			await page.click(questionBox);
 			await page.type("What is base flow?");
@@ -5560,6 +5567,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			await page.waitFor(q(".composer .stop-answer"));
 			await page.type("How is it measured?");
 			await page.evaluate(`${q(".composer .stop-answer")}.focus()`);
+			await page.evaluate("window.__answer()");
 			await page.waitFor(`${q(".composer .stop-answer")} === null`);
 			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
 			await enter(page);
