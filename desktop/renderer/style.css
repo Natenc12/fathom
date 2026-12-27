@@ -3859,13 +3859,11 @@ mark {
 	color: var(--t3);
 }
 
-.pager {
+.page-acts {
 	position: relative;
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 2px;
-	margin: 8px 0 0 -6px;
+	justify-content: flex-end;
+	margin: 8px 0 0;
 }
 
 .page-box {
@@ -3890,23 +3888,11 @@ mark {
 	color: var(--t1);
 }
 
-.pager .spacer {
-	flex: 1;
-}
-
-.pager [data-tip]::after {
+.page-acts [data-tip]::after {
 	top: auto;
-	bottom: calc(100% + 6px);
-}
-
-.pager > [data-tip]:first-child::after {
-	left: 0;
-	transform: none;
-}
-
-.pager > [data-tip]:last-child::after {
-	left: auto;
 	right: 0;
+	bottom: calc(100% + 6px);
+	left: auto;
 	transform: none;
 }
 
@@ -3915,11 +3901,6 @@ mark {
 	font-size: 12px;
 	line-height: 16px;
 	color: var(--t3);
-}
-
-.pager button:disabled {
-	opacity: 0.35;
-	pointer-events: none;
 }
 
 .page-picture {
@@ -5463,6 +5444,10 @@ button.page-tile:hover {
 	border-bottom: 0;
 }
 
+.reader .source-name:has(.page-box) {
+	flex-basis: 128px;
+}
+
 .reader .source-scroll {
 	padding: 0 24px 24px;
 }
@@ -5475,14 +5460,9 @@ button.page-tile:hover {
 	margin: 0;
 }
 
-.reader .picture-note,
-.reader .note-room {
+.reader .picture-note {
 	margin: 6px 0 0;
 	font-size: 11.5px;
-}
-
-.reader .note-room {
-	visibility: hidden;
 }
 
 .picture-wait {
