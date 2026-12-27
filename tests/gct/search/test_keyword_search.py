@@ -19,6 +19,7 @@ from gct.contracts import RetrievedChunk
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, UnknownClassError, UnknownDocumentError
 from gct.search import DEFAULT_K, keyword, search
+from gct.search.passages import ClassPassage
 
 
 @pytest.fixture
@@ -211,6 +212,31 @@ def test_the_best_matching_passage_comes_first(library: Library, hydrology: str)
         (chunk.score for chunk in found), reverse=True
     )
     assert all(chunk.score > 0 for chunk in found)
+
+
+@pytest.mark.parametrize("words", [2, 127, 128, 300, 16_383, 16_384])
+def test_a_passage_is_scored_by_its_true_length(words: int):
+    # SQLite keeps each length in one to three bytes, growing at 128 and at 16,384 words.
+    texts = [
+        "aquifer " + "sediment " * (words - 1),
+        "aquifer, the caf\u00e9's",
+        "gravel and sand",
+        "",
+    ]
+    lengths = [words, 4, 3, 0]
+    passages = [
+        ClassPassage(str(n), text, text, "document", "a.pdf", n, None)
+        for n, text in enumerate(texts)
+    ]
+
+    found = dict(keyword.rank(passages, "aquifer"))
+
+    average = sum(lengths) / len(lengths)
+    rarity = 1e-6  # Half of the pages hold the word, so it tells them apart hardly at all.
+    assert found == {
+        n: pytest.approx(rarity * 2.2 / (1 + 1.2 * (0.25 + 0.75 * lengths[n] / average)))
+        for n in (0, 1)
+    }
 
 
 def test_any_word_of_a_question_can_match(library: Library, hydrology: str):
