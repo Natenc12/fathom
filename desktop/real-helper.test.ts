@@ -286,7 +286,8 @@ test("real helper: a file of the lot being read can be deleted before the rest a
 });
 
 test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
-	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
+	const names = [...Array.from({ length: 100 }, (_, index) => `Stops ${String(index)}`), "Stopped"];
+	const waitsBehind = [calls.addClass("Stops 0"), ...names.slice(1).map((name, index) => calls.renameClass(names[index] ?? "", name))];
 	const asking = calls.ask("Stopped", "What is base flow?", null);
 	await calls.stopAsk();
 	as(await asking, "cancelled");
