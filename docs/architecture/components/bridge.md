@@ -38,6 +38,11 @@ question or the files Fathom was closed on.
   drawing, Electron can hand it the reply to a call before events that were sent earlier. The bridge
   sends one last event when an import ends, on the events' own way, and the preload holds the reply
   until that event is there. The window can then count the files that could not be added.
+- **One copy of Fathom at a time.** A second copy, also one in another folder, closes itself and
+  brings the open window forward, so two never write the same kept words. If the first is already
+  quitting, it opens again once it has ended. When Fathom's own folder cannot be written, it says
+  so, because that also looks like a second copy. A copy run from a worktree has a folder of its
+  own and opens beside the installed app.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
   it started has stopped. The helper gets three seconds to finish. If it is packing the library
   file, that is waited for first, up to a minute, so that a delete sent as the window closes is
@@ -203,7 +208,7 @@ question or the files Fathom was closed on.
 - `desktop/library-before.ts`: tells whether there was a usual library before.
 - `desktop/left-over.ts`: removes half-written files at the start.
 - `desktop/saved-files.ts`: writes a small file whole or not at all.
-- `desktop/opening.ts`: says in plain words why the app cannot open.
+- `desktop/opening.ts`: says in plain words why the app cannot open, and keeps one copy open.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - `desktop/kept-import.ts`: keeps the names of the files still to be added, and of the refused ones with their reasons.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/main-crash.test.ts`, `desktop/install.test.ts`,
