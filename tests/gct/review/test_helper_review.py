@@ -474,8 +474,9 @@ def test_a_grade_that_was_saved_is_shown_even_if_the_library_cannot_be_read_righ
     grades: list[object] = []
 
     def record(library, *args, **fields):
-        saved(library, *args, **fields)
+        kept = saved(library, *args, **fields)
         grades.append(fields["outcome"])
+        return kept
 
     def question(library, *args):
         if grades:
