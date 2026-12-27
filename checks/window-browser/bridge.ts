@@ -393,11 +393,13 @@ const tutor = {
 		log("showConversation", className, conversation);
 		return later(5, { shown: "conversation", className, conversation, replies: Array.from({ length: replyCount }, (_, i) => reply(className, i)) });
 	},
-	openSource: (className: string, passageId: string) => {
+	openSource: (className: string, passageId: string, wordsOnly?: boolean) => {
 		log("openSource", className, passageId);
+		const pictured = withPictures && wordsOnly !== true;
+		const asWords = wordsOnly === true ? { wordsOnly } : {};
 		const cited = deckSources[passageId];
 		if (cited !== undefined) {
-			return later(5, { shown: "source", className, passageId, file: deckFile, unit: "slide", pageCount: 5, ...cited, picture: withPictures ? { src: slideSrc(cited.pageOrSlide), width: 1000, height: 750, marks: [] } : null });
+			return later(5, { shown: "source", className, passageId, file: deckFile, unit: "slide", pageCount: 5, ...cited, ...asWords, picture: pictured ? { src: slideSrc(cited.pageOrSlide), width: 1000, height: 750, marks: [] } : null });
 		}
 		const [, file = "", page = "1"] = /^p-(.*)-(\d+)$/.exec(passageId) ?? [];
 		const text = pageText(file, Number(page)).split("\n");
@@ -413,7 +415,8 @@ const tutor = {
 			before: text.slice(0, 60).join("\n") + "\n",
 			marked: text[60] ?? "",
 			after: "\n" + text.slice(61).join("\n"),
-			picture: withPictures ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
+			...asWords,
+			picture: pictured ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
 		});
 	},
 	pagePicture: (className: string, passageId: string, page: number) => {

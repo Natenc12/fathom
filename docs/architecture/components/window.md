@@ -77,6 +77,11 @@ it needs and draws what comes back.
   the source again when it is next opened, so the new picture shows once it is drawn. If that asking
   meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
   could not be drawn again is not asked for any more.
+- **An older answer's sources come without their pictures.** Opening a chat fetches every cited
+  source ahead, so its words show on hover. Only the two newest answers with sources bring page
+  pictures too. Any other picture is fetched when its source is opened. A long chat would otherwise
+  hold hundreds of pictures nobody looks at. Sources that arrive are drawn together, and the wait
+  before the next drawing grows with the time the last one took, up to two seconds.
 - **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
   80": a number past either end opens the nearest page, and anything else gives way to the page on
   show. While the cursor is in the panel and not in a text field, the left and right arrows and Page

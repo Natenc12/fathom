@@ -564,6 +564,11 @@ function slowSources(): { tutor: TutorBridge; asked: string[]; answers: (() => v
 
 const passages = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, at) => `p${String(from + at)}`);
 
+test("a source fetched ahead asks for its words alone only when its picture can wait", async () => {
+	assert.deepEqual((await perform({ call: "peekSource", className: "Hydrology", passageId: "p1", wordsOnly: true })).seen, [{ method: "openSource", args: ["Hydrology", "p1", true] }]);
+	assert.deepEqual((await perform({ call: "peekSource", className: "Hydrology", passageId: "p1" })).seen, [{ method: "openSource", args: ["Hydrology", "p1"] }]);
+});
+
 test("sources fetched ahead for a long chat go a few at a time, the newest answer's first, so a click is asked for at once, and one that fails lets the next go", async () => {
 	const { tutor, asked, answers, peeked, peek, settled } = slowSources();
 	passages(1, 20).forEach(peek);

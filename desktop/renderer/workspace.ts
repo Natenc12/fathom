@@ -1542,7 +1542,7 @@ const repliesWithPictures = 2;
 
 function peeksFor(now: Workspace, className: string, replies: ({ citations: Citation[] } | undefined)[]): Request[] {
 	const citedIn = (some: typeof replies): string[] => some.flatMap((reply) => reply?.citations ?? []).map((citation) => citation.passageId);
-	const pictured = new Set(citedIn(replies.slice(-repliesWithPictures)));
+	const pictured = new Set(citedIn(replies.filter((reply) => (reply?.citations.length ?? 0) > 0).slice(-repliesWithPictures)));
 	return [...new Set(citedIn(replies))].flatMap((passageId): Request[] => {
 		const known = now.peeks[peekKey(className, passageId)];
 		const picture = known?.picture ?? null;

@@ -739,6 +739,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], ["d1"], 1);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["openSource"]?.("Hydrology", baseFlowPassage, true);
 	await bridge["pagePicture"]?.("Hydrology", baseFlowPassage, 4);
 	await bridge["openInPreview"]?.("Hydrology", baseFlowPassage, 3);
 	await bridge["courseMap"]?.("Hydrology");
@@ -798,6 +799,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], ["d1"], 1],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:open-source", "Hydrology", baseFlowPassage, true],
 		["tutor:page-picture", "Hydrology", baseFlowPassage, 4],
 		["tutor:open-in-preview", "Hydrology", baseFlowPassage, 3],
 		["tutor:course-map", "Hydrology"],
@@ -1274,6 +1276,10 @@ test("an opened source comes back split around its passage; a missing one keeps 
 	helper.answer(4, true, { ...page, document_id: "" });
 	assert.deepEqual(await identified, { ...await opened, documentId: "d-2" });
 	assert.deepEqual(await invalid, { shown: "problem", message: unfinished });
+	const wordsOnly = calls.openSource("Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent[5]?.fields, { op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true });
+	helper.answer(5, true, { ...page, words_only: true });
+	assert.deepEqual(await wordsOnly, { ...await opened, wordsOnly: true });
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
