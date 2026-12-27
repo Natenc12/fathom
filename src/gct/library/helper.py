@@ -67,7 +67,15 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
-ASKS = ("ask", "guide", "check-answer", "review-check", "review-add")
+ASKS = (
+    "ask",
+    "guide",
+    "check-answer",
+    "review-start",
+    "review-more",
+    "review-check",
+    "review-add",
+)
 QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong and this was not finished. "
@@ -292,12 +300,6 @@ def _stopped_asking() -> _Reply:
     return _Reply(ok=False, error=STOPPED_ASKING, error_kind=STOPPED)
 
 
-def _failed_review(model: cli._Watched, exc: Exception) -> _Reply:
-    if isinstance(exc, LibraryError) or model.failure is None:
-        raise exc
-    return _failed_answer(model, _said(model.failure))
-
-
 class Helper:
     def __init__(
         self,
@@ -317,6 +319,7 @@ class Helper:
         self._claude_state = claude_state
         self._search_problem = functools.cache(model.problem)
         self._declined: set[str] = set()
+        self._unusable: list[str] = []
         self._quitting = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
@@ -469,6 +472,11 @@ class Helper:
             asked = self._asks.get(request.id)
             stopped = asked is not None and asked.stopped
         return _stopped_asking() if stopped else failed
+
+    def _failed_review(self, request: _Request, model: cli._Watched, exc: Exception) -> _Reply:
+        if isinstance(exc, LibraryError) or model.failure is None:
+            raise exc
+        return self._failed_asking(request, model, _said(model.failure))
 
     def _clean_up(self, worker: ThreadPoolExecutor) -> None:
         if not usual.clean_up(self._clock(), self._someone_waits):
@@ -684,7 +692,7 @@ class Helper:
     def _review_start(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         scope = request.review_scope()
-        model = self._watched()
+        model = self._model_for(request)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -695,23 +703,25 @@ class Helper:
                     model.answered_by,
                     self._today(),
                     self._declined,
+                    unusable=self._unusable,
                     scope=scope,
                 )
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._failed_review(request, model, exc)
         return _Reply(
             result={
                 "class": target.name,
                 "questions": [_card(each) for each in started.questions],
                 "total": started.total,
                 "trouble": started.trouble,
+                "again": started.again,
             }
         )
 
     def _review_more(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         scope = request.review_scope()
-        model = self._watched()
+        model = self._model_for(request)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -722,15 +732,17 @@ class Helper:
                     model.answered_by,
                     self._today(),
                     self._declined,
+                    unusable=self._unusable,
                     scope=scope,
                 )
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._failed_review(request, model, exc)
         return _Reply(
             result={
                 "class": target.name,
                 "question": None if found.question is None else _card(found.question),
                 "trouble": found.trouble,
+                "again": found.again,
             }
         )
 
@@ -747,7 +759,7 @@ class Helper:
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
             except Exception as exc:
-                return self._unless_stopped(request, _failed_review(model, exc))
+                return self._failed_review(request, model, exc)
             asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return self._failed_asking(
@@ -784,7 +796,7 @@ class Helper:
                     self._today(),
                 )
             except Exception as exc:
-                return self._unless_stopped(request, _failed_review(model, exc))
+                return self._failed_review(request, model, exc)
         if added.trouble is not None:
             return self._unless_stopped(
                 request,

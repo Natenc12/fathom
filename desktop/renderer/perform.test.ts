@@ -44,7 +44,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		askedQuestions: answer("askedQuestions"),
 		ask: answer("ask"),
 		stopAsk: answer("stopAsk"),
-		stopCheck: answer("stopCheck"),
+		stopReview: answer("stopReview"),
 		stopCheckAnswer: answer("stopCheckAnswer"),
 		stopAddReview: answer("stopAddReview"),
 		keepQuestion: answer("keepQuestion"),
@@ -142,6 +142,9 @@ test("source reader: Next page and Open in Preview reach the bridge with the ope
 	const drawn = await perform({ call: "drawPage", ...at });
 	assert.deepEqual(drawn.seen, [{ method: "pagePicture", args: ["Hydrology", "p1", 4] }]);
 	assert.deepEqual(drawn.messages, [{ kind: "drew", ...at, view: trouble("pagePicture") }]);
+	const read = await perform({ call: "readTurned", ...at, fileId: "d-1c0a" });
+	assert.deepEqual(read.seen, [{ method: "readPage", args: ["Hydrology", "d-1c0a", 4] }]);
+	assert.deepEqual(read.messages, [{ kind: "turnedText", ...at, view: trouble("readPage") }]);
 	const opened = await perform({ call: "openInPreview", ...at });
 	assert.deepEqual(opened.seen, [{ method: "openInPreview", args: ["Hydrology", "p1", 4] }]);
 	assert.deepEqual(opened.messages, [{ kind: "previewed", ...at, view: trouble("openInPreview") }]);
@@ -202,7 +205,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	readPage: { call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 },
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
 	stopAsk: { call: "stopAsk" },
-	stopCheck: { call: "stopCheck", className: "Hydrology" },
+	stopReview: { call: "stopReview", className: "Hydrology", work: "check" },
 	stopCheckAnswer: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 },
 	stopAddReview: { call: "stopAddReview", className: "Hydrology", passageId: "p1" },
 	keepQuestion: { call: "keepQuestion", question: null },
@@ -214,6 +217,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
 	peekSource: { call: "peekSource", className: "Hydrology", passageId: "p1" },
+	readTurned: { call: "readTurned", ...hydrologyPage, fileId: "d-1c0a" },
 	drawPage: { call: "drawPage", ...hydrologyPage },
 	openInPreview: { call: "openInPreview", ...hydrologyPage },
 	courseMap: { call: "courseMap", className: "Hydrology", ticket: 1 },
@@ -273,6 +277,7 @@ test("map (review): every request the window can make is answered by exactly one
 		checkAnswer: "checked",
 		openSource: "source",
 		peekSource: "peeked",
+		readTurned: "turnedText",
 		drawPage: "drew",
 		openInPreview: "previewed",
 		courseMap: "mapped",
@@ -295,7 +300,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopCheck", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "noteWaiting", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "noteWaiting", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -316,6 +321,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		checkAnswer: { kind: "checked", className: "Hydrology", conversation: 4, reply: 1, view: refused },
 		openSource: { kind: "source", view: { ...refused, className: "Hydrology", passageId: "p1" } },
 		peekSource: { kind: "peeked", view: refused },
+		readTurned: { kind: "turnedText", ...hydrologyPage, view: refused },
 		drawPage: { kind: "drew", ...hydrologyPage, view: refused },
 		openInPreview: { kind: "previewed", ...hydrologyPage, view: refused },
 		courseMap: { kind: "mapped", className: "Hydrology", ticket: 1, view: refused },
@@ -333,7 +339,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		addReview: { kind: "review", message: { kind: "added", passageId: "p1", view: refused } },
 		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
 		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
-		stopCheck: { kind: "stopRefused", request: { call: "stopCheck", className: "Hydrology" } },
+		stopReview: { kind: "stopRefused", request: { call: "stopReview", className: "Hydrology", work: "check" } },
 		stopCheckAnswer: { kind: "stopRefused", request: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 } },
 		stopAddReview: { kind: "stopRefused", request: { call: "stopAddReview", className: "Hydrology", passageId: "p1" } },
 	};

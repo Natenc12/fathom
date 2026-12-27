@@ -132,8 +132,8 @@ function filesFor(name: string, count: number): ShownFile[] {
 	return Array.from({ length: count }, (_, i) => fileAt(name, i));
 }
 
-const classNames =
-	set === "big"
+const classNames: string[] =
+	set === "none" ? [] : set === "big"
 		? ["Hydrology", "Cell Biology", "Medieval Trade", "Organic Chemistry", "Microeconomics", "Field Methods", "Soil Physics", "Climate Models", "Statistics", "Ecology"]
 		: ["Hydrology", "Cell Biology", "Medieval Trade"];
 classNames.push(...Array.from({ length: Number(params.get("moreClasses") ?? "0") }, (_, i) => `Seminar ${String(i + 1)}`));
@@ -155,6 +155,11 @@ const chats: Record<string, ConversationSummary[]> = Object.fromEntries(
 		})),
 	]),
 );
+
+const documentOf = (className: string, filename: string): { documentId?: string } => {
+	const documentId = classes.find((each) => each.name === className)?.files.find((each) => each.filename === filename)?.id;
+	return documentId === undefined ? {} : { documentId };
+};
 
 const cite = (n: number, file: string, page: number) => ({ number: n, passageId: `p-${file}-${String(page)}`, file, unit: "page", pageOrSlide: page });
 
@@ -216,6 +221,7 @@ const pageText = (file: string, page: number): string =>
 function mapOf(className: string) {
 	const found = classes.find((each) => each.name === className);
 	const files = (found?.files ?? []).map((file, f) => ({
+		documentId: file.id,
 		filename: file.filename,
 		unit: file.unit,
 		pageCount: file.pageCount,
@@ -399,6 +405,7 @@ const tutor = {
 			shown: "source",
 			className,
 			passageId,
+			...documentOf(className, file),
 			file,
 			unit: "page",
 			pageOrSlide: Number(page),
@@ -444,8 +451,8 @@ const tutor = {
 	startReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	moreReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	checkReview: () => ready({ shown: "problem", message: "Not in this harness." }),
-	stopCheck: () => {
-		log("stopCheck");
+	stopReview: () => {
+		log("stopReview");
 		return ready(undefined);
 	},
 	stopCheckAnswer: () => ready(undefined),

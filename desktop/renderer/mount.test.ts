@@ -1584,6 +1584,22 @@ test("question box (review): deleting a class takes the words in its box with it
 
 const drafts = (sent: Request[]): KeptDrafts[] => sent.flatMap((each) => (each.call === "keepDrafts" ? [each.drafts] : []));
 
+test("files that wait are told as they change: when they are added, still as they are sent to be added, and on Stop", () => {
+	const { dispatch, sent } = started();
+	const told = (): string[] => sent.flatMap((each) => (each.call === "noteWaiting" ? [each.waiting.map((lot) => `${lot.className}: ${lot.paths.join()}`).join("; ")] : each.call === "importFiles" ? [`adding ${each.paths.join()}`] : []));
+	dispatch({ kind: "pick", className: given.hydrology });
+	dispatch({ kind: "drop", paths: ["/a/one.pdf"] });
+	dispatch({ kind: "drop", paths: ["/a/two.pdf"] });
+	dispatch({ kind: "pick", className: given.cellBiology });
+	dispatch({ kind: "drop", paths: ["/b/cells.pdf"] });
+	const both = `${given.hydrology}: /a/two.pdf; ${given.cellBiology}: /b/cells.pdf`;
+	assert.deepEqual(told(), ["adding /a/one.pdf", `${given.hydrology}: /a/two.pdf`, both]);
+	dispatch({ kind: "imported", view: { shown: "done", className: given.hydrology, files: [{ file: "/a/one.pdf", imported: true, message: "" }], stopped: false } });
+	assert.deepEqual(told().slice(3), [both, "adding /a/two.pdf"]);
+	dispatch({ kind: "stop" });
+	assert.deepEqual(told().slice(5), [""]);
+});
+
 test("question box: each class has its own words, there after another class, chat, tab or Home, and Enter sends only the words of the class that is open", () => {
 	const { dispatch, root, sent } = started();
 	typeQuestion(root, "What is base fl");
