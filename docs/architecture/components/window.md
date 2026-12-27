@@ -5,15 +5,15 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The window is the screen the person uses. It shows the classes, the imported files, the Ask box,
-the answers with their citations, the study guide, review questions, the course map and the voice
-button. It holds no course data and makes no decisions about answers: it asks the bridge for what
+the answers with their citations, Guide me, review questions, the course map and the voice button.
+It holds no course data and makes no decisions about answers: it asks the bridge for what
 it needs and draws what comes back.
 
 ## How it connects
 
-- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
-  The type of that object is written out in the renderer, so a call that the bridge does not
-  provide fails at build time.
+- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise,
+  except adding a listener and reading the paths of dropped files. The type of that object is
+  written out in the renderer, so a call that the bridge does not provide fails at build time.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
@@ -451,8 +451,8 @@ it needs and draws what comes back.
   mode and picked files. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
-  box, with the question in it, comes with the first file. One question
-  is kept at most, and the one being asked comes first. A Guide me question whose first step had not come starts again from it. If other words were typed in
+  box, with the question in it, comes with the first file. That is the question being asked, or else the
+  latest one kept. Earlier ones that were stopped, or that failed and the person has not seen yet, come back on their cards. A Guide me question whose first step had not come starts again from it. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed. If the person has already opened a class when the question comes
   back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
@@ -698,8 +698,7 @@ it needs and draws what comes back.
   the chat last open there. The name of the class you are in goes to its new chat page, or to the
   question on its way there. Under it stands the chat used last first; new chats whose first
   question failed stand above it. A chat goes first when a question is sent in it, not when the
-  answer comes: the cursor is at the message box then, and the class's chats cannot be pressed until
-  the answer is there, so no row moves under the pointer. If the question fails or is stopped, the chat stays
+  answer comes: the hand is at the message box then, so rows seldom move under the pointer. The other chats can be opened meanwhile. If the question fails or is stopped, the chat stays
   first until Fathom is quit; after that its last saved question counts. Opening, renaming or moving
   a chat, or being guided in it, does not change its place in the order. A double click on a class or a chat counts as one
   click, because the first click changes what lies under the second. Only the arrow after the name
