@@ -14,7 +14,7 @@ import type {
 export type Graded = Extract<ReviewResultView, { shown: "result" }>;
 
 export interface QuizTopic {
-	title: string;
+	title?: string;
 	scope: ReviewScope;
 }
 
@@ -126,10 +126,6 @@ export const addingLine = "Adding to Review…";
 export const addedLine = "Added to Review";
 export const alreadyLine = "Already in Review";
 
-export function dueIn(review: ReviewState, className: string): number {
-	return review.overviews[className]?.due ?? 0;
-}
-
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
 }
@@ -184,6 +180,10 @@ export function remembered(session: ReviewSession): number {
 
 export function dayWords(days: number): string {
 	return days === 1 ? "tomorrow" : `in ${String(days)} days`;
+}
+
+export function wholeFile(file: string, documentId: string, pages: number): QuizTopic {
+	return { scope: { file, documentId, firstPage: 1, lastPage: pages } };
 }
 
 export function gradeLine({ outcome, days }: Graded): string {
