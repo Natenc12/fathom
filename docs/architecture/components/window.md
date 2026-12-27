@@ -186,7 +186,8 @@ it needs and draws what comes back.
   question that waits for another chat are the exception: the box shows that question's files with them,
   without a ×, until it has gone. A quit keeps the words with the files the box names, and both come back
   on the new chat the class opens on. A question or practice problem Fathom was closed on besides them is
-  then on a card in its own chat, with its own files and none of those.
+  then on a card in its own chat, with its own files and none of those. Words without files come back in
+  that chat, below its card.
   Picks without words are not kept, but a guide keeps the files it is on.
   A question asked from Search, or asked or guided from the Map, searches all files and leaves the picks
   alone. Search's row says "about all files" when the open chat has some. If such a question is stopped
@@ -473,8 +474,11 @@ it needs and draws what comes back.
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. If several
   were left, the one being asked comes first, and the others are on cards. A Guide me question whose first step had not come starts again from it. If other words were left in
-  that class's box, the class opens on a new chat with them, a notice says that the question or practice
-  problem was not finished, and it is on a card with Ask again in its own chat, as one that failed. If the person has already opened a class when the question comes
+  that class's box, the question or practice problem is on a card with Ask again, as one that failed. Its
+  chat opens with the card in sight and the words in the box. If the words have picked files of their own,
+  the class opens on a new chat with both instead, and the card waits in its own chat. A notice then names
+  the class and has Open, which leads to the card. It follows the chat or class when that is moved or
+  renamed, stays beside a notice with Undo, and goes once the chat is opened. If the person has already opened a class when the question comes
   back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out. One

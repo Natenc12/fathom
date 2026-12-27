@@ -106,7 +106,7 @@ interface ReadyChat {
 
 export interface Ready extends ReadyChat {
 	id: number;
-	what: "reply" | "step" | "files";
+	what: "reply" | "step" | "files" | "card";
 	lead: string;
 	place: string;
 	tail: string;
@@ -1309,8 +1309,12 @@ function notAnswered(className: string, what: "question" | "practice problem"): 
 	return `Your ${what} in ${apart(className)} was not answered. Go back to it to try again.`;
 }
 
-function closedBefore(className: string, practice: boolean): string {
-	return practice ? `Fathom closed before your practice problem in ${apart(className)} was ready. Go back to it to ask for it again.` : `Fathom closed before your question in ${apart(className)} was answered. Go back to it to try again.`;
+function waitsOnCard({ mode, stopped }: FailedAsk): { lead: string; tail: string } {
+	return stopped === true
+		? { lead: "You stopped your question in", tail: ". Go back to it to try again." }
+		: mode === "practice"
+			? { lead: "Fathom closed before your practice problem in", tail: " was ready. Go back to it to ask for it again." }
+			: { lead: "Fathom closed before your question in", tail: " was answered. Go back to it to try again." };
 }
 
 function stoppedByStudent(className: string): string {
@@ -1333,7 +1337,7 @@ function toldReady(step: Step, ready: Omit<Ready, "id" | "place">): Step {
 		return step;
 	}
 	const id = now.ticket + 1;
-	const place = what !== "files" && now.chosen === className && now.tab === "ask" ? "another chat" : apart(className);
+	const place = what !== "files" && what !== "card" && now.chosen === className && now.tab === "ask" ? "another chat" : apart(className);
 	const item: Ready = { ...ready, id, place };
 	const others = now.ready.filter((each) => what !== "files" || each.what !== what || each.className !== className);
 	return joined(step, toasted({ ...now, ticket: id, ready: [...others, item] }, readyText(item), undefined, undoWindow, { ready: id }));
@@ -1381,7 +1385,7 @@ function awaitingAVisit(now: Workspace): (FailedAsk | Guided)[] {
 }
 
 function goBackWords(all: { className: string }[]): string[] {
-	return all.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), closedBefore(className, false), closedBefore(className, true), stoppedByStudent(className)]);
+	return all.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), stoppedByStudent(className)]);
 }
 
 function goBackNamed(message: Message, now: Workspace): Workspace {
@@ -1641,11 +1645,12 @@ function cardsTold(now: Workspace, cards: FailedAsk[]): Step {
 		return { workspace: now };
 	}
 	if (away.length === 1) {
-		return toasted(now, card.stopped === true ? stoppedByStudent(card.className) : closedBefore(card.className, card.mode === "practice"));
+		const { className, conversation, newChat } = card;
+		return toldReady({ workspace: now }, { className, conversation, newChat, what: "card", ...waitsOnCard(card) });
 	}
 	const [first = "", second, third] = [...new Set(away.map((each) => each.className))].map(apart);
 	const where = second === undefined ? first : third === undefined ? `${first} and ${second}` : `${first} and other classes`;
-	return toasted(now, `${String(away.length)} questions in ${where} were not answered. Go back to them to try again.`);
+	return toasted(now, `${String(away.length)} questions in ${where} were not answered. Go back to them to try again.`, undefined, undoWindow);
 }
 
 function asCard(now: Workspace, kept: KeptQuestion): Step {
@@ -1660,6 +1665,11 @@ function openedElsewhere(now: Workspace): boolean {
 function otherWordsLeft(now: Workspace, { className, question, mode, edited }: KeptQuestion): boolean {
 	const typed = draftOf(now, className).trim();
 	return typed !== "" && (mode === "practice" || typed !== question) && edited !== true;
+}
+
+function withOwnFiles(now: Workspace, { className }: KeptQuestion): boolean {
+	const files = namedIn(now.aimed, className) ?? [];
+	return filesOf(now, className).some((file) => files.includes(file.id));
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
@@ -1679,26 +1689,26 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 			? { workspace: { ...withPicks(now, className, pickedIn(now, className) ?? files), ...(now.chosen === className ? { mode } : {}), waiting: kept, leftByQuit: recoveryNotice(now, kept) } }
 			: asCard(now, kept);
 	}
-	const typed = draftOf(now, className).trim();
-	if (otherWordsLeft(now, kept)) {
+	const otherWords = otherWordsLeft(now, kept);
+	if (otherWords && withOwnFiles(now, kept)) {
 		const opened = apply(now, { kind: "fresh", className });
 		return joined(opened, asCard(opened.workspace, kept));
 	}
 	const opened = apply(now, conversation === null ? { kind: "fresh", className } : { kind: "chat", className, conversation });
 	const back: Workspace = {
-		...withPicks(chatBecomes(opened.workspace, className, newConversation, { conversation }), className, namedIn(now.aimed, className) ?? files),
+		...withPicks(chatBecomes(opened.workspace, className, newConversation, { conversation }), className, otherWords ? [] : (namedIn(now.aimed, className) ?? files)),
 		making: now.making,
 		leftByQuit: recoveryNotice(now, kept),
 	};
-	if (mode === "practice") {
-		return conversation === null ? { workspace: back, requests: [...(opened.requests ?? []), noLongerKept] } : { ...opened, workspace: { ...back, waiting: kept, unseen: "practice" } };
-	}
-	const guided = conversation !== null && now.guides.some((each) => each.className === className && each.conversation === conversation && each.step !== undefined);
-	if (guided) {
+	const guided = mode !== "practice" && conversation !== null && now.guides.some((each) => each.className === className && each.conversation === conversation && each.step !== undefined);
+	if (guided || otherWords) {
 		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, ...(kept.stopped === undefined ? {} : { stopped: kept.stopped }), leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } });
 		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => (each.id === asked.ticket ? { ...each, picked: kept.files, after: Infinity } : each)) } };
+	}	if (mode === "practice") {
+		return conversation === null ? { workspace: back, requests: [...(opened.requests ?? []), noLongerKept] } : { ...opened, workspace: { ...back, waiting: kept, unseen: "practice" } };
 	}
-	return { ...opened, workspace: { ...(typed === "" ? withDraft(back, className, question) : back), waiting: kept, unseen: undefined, mode } };
+
+	return { ...opened, workspace: { ...(draftOf(now, className).trim() === "" ? withDraft(back, className, question) : back), waiting: kept, unseen: undefined, mode } };
 }
 
 function broughtBackAsCards(now: Workspace, all: KeptQuestion[], chats: ReadonlyMap<string, number> = new Map()): Step {
@@ -1725,7 +1735,7 @@ function severalBroughtBack(now: Workspace, latest: KeptQuestion, others: KeptQu
 	if (cards.length === 0) {
 		return first;
 	}
-	if (listed && !openedElsewhere(start) && otherWordsLeft(start, question)) {
+	if (listed && !openedElsewhere(start) && otherWordsLeft(start, question) && withOwnFiles(start, question)) {
 		const opened = apply(start, { kind: "fresh", className: question.className });
 		return joined(opened, broughtBackAsCards(opened.workspace, [...cards, latest]));
 	}
@@ -3163,7 +3173,7 @@ export function heldByAttention(now: Workspace): boolean | undefined {
 }
 
 function withNotice(now: Workspace, toast: Toast): Workspace {
-	const above = noticesOf(now).filter((each) => each.undo !== undefined || namesRefused(each));
+	const above = noticesOf(now).filter((each) => each.undo !== undefined || namesRefused(each) || opensReady(now, each)?.what === "card");
 	return withNotices(now, [...above, toast.undo !== undefined && heldByAttention(now) === true ? { ...toast, attended: true } : toast]);
 }
 
@@ -6121,7 +6131,7 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 	const old = [...takenBack(before, message, now), ...dropWordsGone(before, message, now)];
 	const changed = noticesOf(now).flatMap((is) => {
 		const was = noticesOf(before).find((each) => each.id === is.id);
-		const words = is.opens?.some((id) => was?.opens?.includes(id) !== true) !== true ? noticeWords(was, is, endsSomething(message), old) : undefined;
+		const words = is.opens?.some((id) => was?.opens?.includes(id) !== true && now.ready.find((each) => each.id === id)?.what !== "card") !== true ? noticeWords(was, is, endsSomething(message), old) : undefined;
 		return words === undefined || (message.kind === "imported" && words === now.saidWithTheList) ? [] : [{ id: is.id, words, told: words === is.told }];
 	});
 	if (outcome === undefined && files === undefined && next === undefined && notSent === undefined && changed.length === 0) {

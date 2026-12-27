@@ -5198,6 +5198,28 @@ test("on the real page, a question Fathom was closed on that was then edited in 
 	});
 });
 
+test("on the real page, a question Fathom was closed on is on a card in sight in its long chat, above other words; with files picked for those they are on a new chat, and Open on the notice leads to the card", { skip }, async (t: TestContext) => {
+	const box = q("textarea[name=question]");
+	for (const mode of ["answer", "practice"]) {
+		const kept = { className: "Hydrology", conversation: 3, question: "And downstream?", mode, files: [] };
+		const start = (words: unknown): string => `set=small&replies=12&kept=${encodeURIComponent(JSON.stringify(kept))}&drafts=${encodeURIComponent(JSON.stringify({ Hydrology: words }))}`;
+		const cardInSight = async (page: WindowPage): Promise<void> => {
+			await page.waitFor("document.querySelectorAll('.replies > li').length === 13");
+			await page.wait(300);
+			assert.deepEqual(await page.evaluate(`(() => { const card = [...document.querySelectorAll(".replies > li")].at(-1); const again = card.querySelector(".again-button").getBoundingClientRect(); return [card.querySelector(".question").textContent, again.top >= ${q("#scroll")}.getBoundingClientRect().top, again.bottom <= ${q(".composer .box")}.getBoundingClientRect().top, ${box}.value, ${q(".toast-text")}?.textContent ?? null]; })()`), ["And downstream?", true, true, "And why four?", null]);
+		};
+		await withWindow(t, start("And why four?"), cardInSight);
+		await withWindow(t, start({ words: "And why four?", files: ["d-hyd-0"] }), async (page) => {
+			await page.waitFor(`${q(".toast-open")} !== null`);
+			await page.wait(5_500);
+			assert.deepEqual(await page.evaluate(`[${box}.value, document.querySelectorAll(".replies > li").length, ${q(".aim")}?.textContent]`), ["And why four?", 0, "hydrology-week-01.pdf"]);
+			await page.click(q(".toast-open"));
+			await cardInSight(page);
+			assert.equal(await page.evaluate(`${q(".aim")} === null`), true);
+		});
+	}
+});
+
 test("on the real page, the files picked for an unsent question are back beside its words after a quit, and Enter asks about those files only", { skip }, async (t: TestContext) => {
 	const box = q("textarea[name=question]");
 	const kept = await withWindow(t, "set=small", async (page) => {

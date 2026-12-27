@@ -8888,12 +8888,6 @@ const picksNotes: Message = { kind: "aim", className: given.hydrology, id: notes
 const picksSlides: Message = { kind: "aim", className: given.hydrology, id: slidesId };
 const picksShown = (now: Workspace): string[] => withClass(view(now), "aim").map(texts);
 const openedAgain = (now: Workspace, conversation: number): Workspace => shownAgain(run(now, { kind: "chat", className: given.hydrology, conversation }), conversation);
-const openedCard = (now: Workspace): { workspace: Workspace; requests: Request[] } => {
-	const card = now.failedAsks.at(-1);
-	assert.ok(card);
-	assert.deepEqual([talkOf(now, card.className).conversation, failedHere(now, card.className)], [null, []], "the words are on the new chat, without the card");
-	return run(now, card.conversation === null ? { kind: "unsaved-chat", className: card.className, newChat: card.newChat ?? 0 } : { kind: "chat", className: card.className, conversation: card.conversation });
-};
 const newChatIn = (now: Workspace): Workspace => run(now, { kind: "fresh", className: given.hydrology }).workspace;
 
 test("picked files (issue 966): each chat of a class has its own, the chat not made yet too, whatever is opened in between", () => {
@@ -10000,23 +9994,64 @@ test("quit while Claude wrote a practice problem: the next start opens that chat
 	assert.equal(unanswered(shown), null);
 });
 
-test("quit while Claude wrote a practice problem, with other words not sent (issue 966): the words are on the new chat with their own files or none, and the practice problem is on a card in its own chat with its own", () => {
-	const practice: KeptQuestion = { ...leftByQuit, conversation: 1, mode: "practice", files: ["groundwater-week-5.pptx"] };
+test("quit while Claude worked, with other words not sent (issue 966): with their own files they are on the new chat, else in the unanswered one's own chat beside its card, which keeps its own files", () => {
 	const inTwo = run(openedAgain(ask(inConversation1(), "Why?").workspace, 2), picksNotes).workspace;
 	const waiting = typeAndSend(inTwo, "And then?").workspace;
 	const plain = { ...loaded, drafts: { [given.hydrology]: "And then?" } };
-	for (const [before, files] of [[waiting, ["watershed-notes.pdf"]], [plain, []]] as const) {
-		const start = run(startedAgain(before).workspace, { kind: "kept", question: practice }).workspace;
-		assert.deepEqual([inBox(start), picksShown(start), talkOf(start, given.hydrology).conversation], ["And then?", files, null]);
-		assert.match(texts(view(start)), /Fathom closed before your practice problem in Hydrology was ready\. Go back to it to ask for it again\./);
-		assert.deepEqual(unanswered(start), practice, "it is kept until it is asked again or removed");
-		const itsChat = shownAgain(openedCard(start), 1);
-		assert.deepEqual(picksShown(itsChat), []);
-		assert.match(texts(view(itsChat)), /Fathom closed before this practice problem was ready\. Press Ask again to ask for it again\./);
-		const again = run(itsChat, clicked(only(askAgainButtons(itsChat))));
-		assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: 1, mode: "practice", files: [slidesId] }]);
-		assert.deepEqual([inBox(again.workspace), picksShown(newChatIn(again.workspace))], ["And then?", files]);
+	const ways = [
+		["practice", "Fathom closed before your practice problem in Hydrology was ready. Go back to it to ask for it again.", "Fathom closed before this practice problem was ready. Press Ask again to ask for it again."],
+		["example", "Fathom closed before your question in Hydrology was answered. Go back to it to try again.", "Fathom closed before this was answered. Press Ask again to send it."],
+	] as const;
+	for (const [mode, notice, card] of ways) {
+		const kept: KeptQuestion = { ...leftByQuit, conversation: 1, mode, files: ["groundwater-week-5.pptx"] };
+		for (const [before, files] of [[waiting, ["watershed-notes.pdf"]], [plain, []]] as const) {
+			const start = run(startedAgain(before).workspace, { kind: "kept", question: kept });
+			assert.deepEqual([inBox(start.workspace), picksShown(start.workspace), talkOf(start.workspace, given.hydrology).conversation], ["And then?", files, files.length === 0 ? 1 : null]);
+			assert.deepEqual(unanswered(start.workspace), kept, "it is kept until it is asked again or removed");
+			assert.deepEqual(toastWords(start.workspace), files.length === 0 ? [] : [notice]);
+			let there = start;
+			if (files.length > 0) {
+				assert.equal(start.workspace.announcement, notice, "a screen reader hears it");
+				const hold = start.requests.find((each) => each.call === "hold");
+				assert.equal(hold?.ms, 7000);
+				assert.deepEqual(withClass(view(start.workspace), "unseen"), [], "no answer is marked as new");
+				there = run(start.workspace, clicked(only(openButtons(start.workspace))));
+			}
+			const itsChat = shownAgain(there, 1);
+			assert.deepEqual([toastWords(itsChat), picksShown(itsChat), inBox(itsChat)], [[], [], "And then?"]);
+			assert.equal(texts(only(withClass(view(itsChat), "state-error"))), card);
+			const again = run(itsChat, clicked(only(askAgainButtons(itsChat))));
+			assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: 1, mode, files: [slidesId] }]);
+			assert.equal(inBox(again.workspace), "And then?");
+			assert.deepEqual(picksShown(newChatIn(again.workspace)), files);
+		}
 	}
+});
+
+test("quit while Claude worked, with other words and files not sent (issue 966): the notice of the unanswered one follows its chat or class, and goes once its chat is opened or deleted", () => {
+	const waiting = { ...loaded, drafts: { [given.hydrology]: "And then?" }, aimed: { [given.hydrology]: [notesId] } };
+	for (const [mode, inClass] of [
+		["practice", (name: string) => `Fathom closed before your practice problem in ${name} was ready. Go back to it to ask for it again.`],
+		["answer", (name: string) => `Fathom closed before your question in ${name} was answered. Go back to it to try again.`],
+	] as const) {
+		const start = broughtBack({ ...leftByQuit, conversation: 1, mode }, waiting).workspace;
+		assert.deepEqual(toastWords(start), [inClass(given.hydrology)]);
+		const opened = run(start, { kind: "chat", className: given.hydrology, conversation: 1 });
+		assert.deepEqual(toastWords(shownAgain(opened, 1)), []);
+		assert.deepEqual(toastWords(run(start, { kind: "chat", className: given.hydrology, conversation: 2 }).workspace), [inClass(given.hydrology)], "another chat of the class is not its own");
+		const moved = run(start, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }).workspace;
+		assert.ok(toastWords(moved).join().includes(inClass(given.cellBiology)), toastWords(moved).join());
+		assert.ok(!toastWords(moved).join().includes(inClass(given.hydrology)));
+		const there = run(moved, clicked(only(openButtons(moved)))).workspace;
+		assert.deepEqual([there.chosen, talkOf(there, given.cellBiology).conversation], [given.cellBiology, 7]);
+		const renamed = run(start, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+		assert.ok(toastWords(renamed).join().includes(inClass("Rivers")), toastWords(renamed).join());
+		const deleted = run(start, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } }).workspace;
+		assert.deepEqual(openButtons(deleted), []);
+	}
+	const unsaved = broughtBack(leftByQuit, waiting).workspace;
+	const its = run(unsaved, clicked(only(openButtons(unsaved)))).workspace;
+	assert.deepEqual([failedHere(its, given.hydrology).map((each) => each.question), toastWords(its)], [["What is base flow?"], []], "also a chat that was not saved yet");
 });
 
 const interruptedPractice: KeptQuestion = { ...leftByQuit, conversation: 1, mode: "practice" };
@@ -10215,9 +10250,7 @@ test("quit while Claude answered: the line about a question that came back stays
 
 test("quit while Claude answered: words typed while it was being answered stay in the box, and the question is on its own card with Ask again", () => {
 	const typed = { ...loaded, drafts: { [given.hydrology]: "And quick flow?" } };
-	const start = broughtBack({ ...leftByQuit, conversation: 1, mode: "example", files: ["watershed-notes.pdf"] }, typed).workspace;
-	assert.deepEqual([inBox(start), picksShown(start)], ["And quick flow?", []]);
-	const back = openedCard(start);
+	const back = broughtBack({ ...leftByQuit, conversation: 1, mode: "example", files: ["watershed-notes.pdf"] }, typed);
 	const withGone: KeptQuestion = { ...leftByQuit, files: ["watershed-notes.pdf", "old.pdf"] };
 	assert.deepEqual(unanswered(broughtBack(withGone, typed).workspace), withGone, "a picked file that is gone is still named at the next start");
 	assert.notEqual(unanswered(back.workspace), null);
@@ -10234,7 +10267,7 @@ test("quit while Claude answered: words typed while it was being answered stay i
 	assert.deepEqual(unanswered(renamed)?.files, [filename]);
 
 	const emptied: ClassesView = { shown: "classes", classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] };
-	const noneLeft = openedCard(broughtBack(leftByQuit, run(typed, { kind: "classes", view: emptied }).workspace).workspace).workspace;
+	const noneLeft = broughtBack(leftByQuit, run(typed, { kind: "classes", view: emptied }).workspace).workspace;
 	const words = (now: Workspace): string => texts(only(withClass(view(now), "state-error")));
 	assert.equal(words(noneLeft), "Fathom closed before this was answered. Once this class has a file, press Ask again to send it.");
 	assert.equal(words({ ...noneLeft, classes: loaded.classes }), "Fathom closed before this was answered. Press Ask again to send it.");
@@ -10425,7 +10458,7 @@ test("quit while Claude answered: a question edited in the box comes back once a
 	assert.deepEqual([inBox(failed), askAgainButtons(failed)], ["What is base flow in winter?", []]);
 	const typedMeanwhile = restarted(run(asking, { kind: "draft", question: "What is recharge" }, stopped, { kind: "draft", question: "What is recharge?" }).workspace).workspace;
 	assert.equal(inBox(typedMeanwhile), "What is recharge?");
-	assert.equal(askAgainButtons(openedCard(typedMeanwhile).workspace).length, 1, "other words that share a word with the question are not an edit of it");
+	assert.equal(askAgainButtons(typedMeanwhile).length, 1, "other words that share a word with the question are not an edit of it");
 });
 
 test("quit while Claude answered: an edited question comes back once also when a class was opened before it arrived", () => {
@@ -11200,10 +11233,7 @@ test("stop: after a quit the stopped question is there once: from the box as uns
 	const typed = run(asking, { kind: "draft", question: "What is recharge?" }, cancelled).workspace;
 	const kept = unanswered(typed);
 	assert.deepEqual(kept, { ...leftByQuit, stopped: true });
-	const start = broughtBack(kept, { ...loaded, drafts: typed.drafts }).workspace;
-	assert.equal(inBox(start), "What is recharge?");
-	assert.doesNotMatch(texts(view(start)), /Fathom closed/);
-	const back = openedCard(start).workspace;
+	const back = broughtBack(kept, { ...loaded, drafts: typed.drafts }).workspace;
 	assert.equal(inBox(back), "What is recharge?");
 	assert.deepEqual(questions(view(back)), ["What is base flow?"]);
 	assert.ok(texts(view(back)).includes("You stopped this question. Press Ask again to send it."));
