@@ -3269,6 +3269,52 @@ test("a class renamed while a citation is opening retries just the pending looku
 	assert.deepEqual(other.requests.filter((r) => r.call === "openSource"), []);
 });
 
+test("a chat, a file page or a source that could not be opened because its class was being renamed opens under the new name", () => {
+	const renaming = run(afterAnswers(given.grounded), { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" }).workspace;
+	const accepted = { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } } as const;
+	const gone = { shown: "problem", message: "The class Hydrology no longer exists. It may have been renamed or deleted." } as const;
+
+	const chat = run(renaming, { kind: "resume", conversation: 2 });
+	const failedChat = run(chat.workspace, { kind: "shown", className: given.hydrology, ticket: chat.workspace.ticket, view: gone }).workspace;
+	assert.equal(failedChat.talks[given.hydrology]?.failed, gone.message);
+	const reopened = run(failedChat, accepted);
+	const loads = reopened.requests.filter((each) => each.call === "showConversation");
+	assert.deepEqual(loads.map((each) => [each.className, each.conversation]), [["Rivers", 2]]);
+	assert.equal(reopened.workspace.talks["Rivers"]?.failed, undefined);
+
+	const page = run(renaming, { kind: "tab", tab: "files" }, { kind: "open-file", id: "d-1c0a" });
+	const failedPage = run(page.workspace, { kind: "paged", ticket: page.workspace.viewing?.ticket ?? 0, view: gone }).workspace;
+	assert.deepEqual(failedPage.viewing?.view, gone);
+	assert.deepEqual(run(failedPage, accepted).requests.flatMap((each) => (each.call === "readPage" ? [[each.className, each.fileId]] : [])), [["Rivers", "d-1c0a"]]);
+
+	const { passageId } = given.notesPage3;
+	const failedSource = run(renaming, { kind: "open", reply: 0, citation: given.notesPage3 }, { kind: "source", view: { ...gone, className: given.hydrology, passageId } }).workspace;
+	assert.equal(failedSource.reading?.source?.shown, "problem");
+	const looked = run(failedSource, accepted);
+	assert.deepEqual(looked.requests.filter((each) => each.call === "openSource"), [{ call: "openSource", className: "Rivers", passageId }]);
+	assert.deepEqual(run(looked.workspace, { kind: "source", view: { ...given.page3, className: "Rivers" } }).workspace.reading?.source, { ...given.page3, className: "Rivers" });
+});
+
+test("a page turned to in an open source while its class was being renamed is asked for again under the new name", () => {
+	const open = readingPictured().workspace;
+	assert.ok(open.reading?.source?.shown === "source");
+	const known = { ...open, reading: { ...open.reading, source: { ...open.reading.source, documentId: "d-1c0a" } } };
+	const renaming = run(known, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	const turned = run(renaming.workspace, { kind: "stepPage", by: 1 });
+	const [drawing] = turned.requests.filter((each) => each.call === "drawPage");
+	assert.ok(drawing);
+	const gone = { shown: "problem", message: "The class Hydrology no longer exists. It may have been renamed or deleted." } as const;
+	const { className, passageId, page } = drawing;
+	const failed = run(turned.workspace, { kind: "drew", className, passageId, page, view: gone }, { kind: "turnedText", className, passageId, page, view: gone }).workspace;
+	assert.equal(failed.reading?.drawn[page], gone.message);
+	const renamed = run(failed, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
+	assert.equal(renamed.workspace.reading?.drawn[page], undefined);
+	assert.deepEqual(
+		renamed.requests.flatMap((each) => (each.call === "drawPage" || each.call === "readTurned" ? [[each.call, each.className, each.page]] : [])),
+		[["readTurned", "Rivers", page], ["drawPage", "Rivers", page]],
+	);
+});
+
 test("source reader: a late failure from another passage or class leaves the current citation alone", () => {
 	const answered = afterAnswers(given.grounded);
 	const [first, second] = cites(view(answered));
