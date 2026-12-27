@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -39,6 +40,26 @@ def _filled(library: Library) -> tuple[str, str, int]:
         answered_by="stand-in",
     )
     return made.id, document.id, library.save_exchange(made.id, asked, conversation=None)
+
+
+def test_a_new_library_is_its_owners_alone_before_anything_is_written(
+    library_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    seen: list[int] = []
+    prepare = Library._prepare
+
+    def looked_at(library: Library) -> None:
+        seen.append(_permissions(library_path))
+        prepare(library)
+
+    monkeypatch.setattr(Library, "_prepare", looked_at)
+    usual = os.umask(0o022)
+    try:
+        Library(library_path).close()
+    finally:
+        os.umask(usual)
+
+    assert seen == [0o600]
 
 
 def test_a_new_library_is_for_its_owner_only(library_path: Path):

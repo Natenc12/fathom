@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
-import { electronFramework, sign, turnOffDeveloperSwitches } from "./harden.ts";
+import { electronFramework, openToEveryoneButChangedByNone, sign, turnOffDeveloperSwitches } from "./harden.ts";
 import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
 import { addListener, setInfo, setUsageDescriptions, speechSources } from "./speech-build.ts";
@@ -198,6 +198,7 @@ function addPython(resources: string): string {
 		requirements,
 	]);
 	rmSync(path.join(sitePackages, "bin"), { recursive: true, force: true });
+	rmSync(path.join(sitePackages, ".lock"), { force: true });
 
 	step("Copy the tutor's Python code that git tracks");
 	for (const file of trackedFiles(repositoryRoot, "src/gct")) {
@@ -261,6 +262,7 @@ function build(edition: Edition): void {
 
 		step("Turn off Electron's developer switches and sign the app for this Mac");
 		turnOffDeveloperSwitches(electronFramework(stagedApp));
+		openToEveryoneButChangedByNone(stagedApp);
 		sign(stagedApp);
 
 		step("Check the app before it replaces any earlier build");
@@ -298,5 +300,6 @@ if (edition === undefined) {
 	console.error("The app is built on a Mac, for that Mac.");
 	process.exitCode = 1;
 } else {
+	process.umask(0o022);
 	build(edition);
 }
