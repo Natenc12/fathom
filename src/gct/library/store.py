@@ -1501,6 +1501,13 @@ class Library:
             ).fetchall()
         return [WantedPassage(*row) for row in rows]
 
+    def words_of_pages(self, document_id: str) -> dict[int, str]:
+        with self._reading("The words of the pages could not be read"):
+            rows = self._connection.execute(
+                "SELECT page_or_slide, text FROM pages WHERE document_id = ?", (document_id,)
+            ).fetchall()
+        return dict(rows)
+
     def save_pictures(
         self,
         document_id: str,
