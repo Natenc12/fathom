@@ -2,10 +2,11 @@
 this version's library is refused with a clear error and left exactly as it was (#226).
 
 A file is never reset or rewritten to make it fit. An older version is brought forward only by
-the upgrade steps in `schema.UPGRADES` (test_library_upgrade.py); with none written yet, an older
-version is refused here like any other mismatch. The realistic failures are a file that is not a
-library (a PDF renamed `.sqlite3`, another app's database), one made by a newer tutor, one whose
-tables are not the expected ones, and a library cut short by a copy or a sync that did not finish.
+the upgrade steps in `schema.UPGRADES` (test_library_upgrade.py); an older
+version with no step is refused here like any other mismatch. The realistic failures are a file
+that is not a library (a PDF renamed `.sqlite3`, another app's database), one made by a newer
+tutor, one whose tables are not the expected ones, and a library cut short by a copy or a sync
+that did not finish.
 """
 
 from __future__ import annotations

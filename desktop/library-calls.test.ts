@@ -903,6 +903,63 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 	]);
 });
 
+type Bridge = Record<string, (...args: unknown[]) => unknown>;
+
+function preloaded(invoke: (...args: unknown[]) => Promise<unknown>): { bridge: Bridge; hear: (channel: string, value: unknown) => void } {
+	const exposed: Bridge[] = [];
+	const listened = new Map<string, (event: unknown, value: unknown) => void>();
+	const electron = {
+		contextBridge: { exposeInMainWorld: (_name: string, value: Bridge) => exposed.push(value) },
+		ipcRenderer: { invoke, on: (channel: string, listener: (event: unknown, value: unknown) => void) => listened.set(channel, listener) },
+	};
+	runInNewContext(stripTypeScriptTypes(readFileSync(path.join(import.meta.dirname, "preload.ts"), "utf8")), { require: () => electron });
+	const [bridge] = exposed;
+	assert.ok(bridge);
+	const hear = (channel: string, value: unknown): void => {
+		listened.get(channel)?.({ sender: "main" }, value);
+	};
+	return { bridge, hear };
+}
+
+test("the preload says an import ended only once the page was told its own last step, also when the helper has already answered, and not once another import was", async () => {
+	const { bridge, hear } = preloaded(() => Promise.resolve("answered"));
+	const happened: string[] = [];
+	bridge["onImportProgress"]?.((progress: { file: string }) => happened.push(progress.file));
+	const importing = (file: string, batch: number): void => {
+		void (bridge["importFiles"]?.("Hydrology", [file], batch) as Promise<unknown>).then(() => happened.push(`${file} ended`));
+	};
+	const settle = (): Promise<void> => new Promise((resolve) => {
+		setImmediate(resolve);
+	});
+
+	importing("/a.pdf", 7);
+	importing("/b.pdf", 8);
+	await settle();
+	assert.deepEqual(happened, []);
+	hear(channels.importProgress, { file: "/b.pdf", batch: 8 });
+	hear(channels.importTold, 8);
+	await settle();
+	assert.deepEqual(happened, ["/b.pdf", "/b.pdf ended"]);
+	hear(channels.importProgress, { file: "/a.pdf", batch: 7 });
+	hear(channels.importTold, 7);
+	await settle();
+	assert.deepEqual(happened, ["/b.pdf", "/b.pdf ended", "/a.pdf", "/a.pdf ended"]);
+});
+
+test("the preload passes on the files a guide was asked about when the guide has no chat yet", async () => {
+	const invoked: unknown[][] = [];
+	const { bridge } = preloaded((...args) => {
+		invoked.push(args);
+		return Promise.resolve("answered");
+	});
+	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", [], ["d1"]);
+	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", [], ["d2", "d1"]);
+	assert.deepEqual(invoked, [
+		["tutor:guide", "Hydrology", "What is base flow?", "next", [], ["d1"]],
+		["tutor:guide", "Hydrology", "What is base flow?", "next", [], ["d2", "d1"]],
+	]);
+});
+
 test("an ask passes on each stage the helper reports, the checking stage with its citation count, and ignores anything else", async () => {
 	const helper = new StandInHelper();
 	const stages: AskStage[] = [];
@@ -1460,27 +1517,52 @@ test("stepping the reader asks the helper for one page's picture, with no marks,
 });
 
 test("a library from before page pictures is filled one step at a time until none remain, and filling stops quietly when the helper cannot", async () => {
+	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+	const withClassesListed = async (ok: boolean): Promise<{ helper: StandInHelper; calls: LibraryCalls }> => {
+		const helper = new StandInHelper();
+		const calls = new LibraryCalls(helper);
+		const classes = calls.listClasses();
+		helper.answer(0, ok, { classes: [] }, ok ? undefined : "There is no library yet.");
+		await classes;
+		return { helper, calls };
+	};
+
+	const { helper, calls } = await withClassesListed(true);
+	const filled = calls.fillPictures(now);
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
+	helper.answer(1, true, { remaining: 2 });
+	await settled();
+	helper.answer(2, true, { remaining: 1 });
+	await settled();
+	helper.answer(3, true, { remaining: 0 });
+	await filled;
+	assert.deepEqual(helper.ops(), ["list", "pictures", "pictures", "pictures"]);
+
+	const { helper: failing, calls: failingCalls } = await withClassesListed(false);
+	const stopped = failingCalls.fillPictures(now);
+	await settled();
+	failing.answer(1, false, {}, "There is no library yet.");
+	await stopped;
+	assert.deepEqual(failing.ops(), ["list", "pictures"]);
+});
+
+test("no page picture is asked for until the window has its classes, because the helper answers nothing else until its first request is done and one page can take minutes to draw", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-	const filled = calls.fillPictures(now);
-	assert.deepEqual(helper.ops(), ["pictures"]);
-	helper.answer(0, true, { remaining: 2 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(1, true, { remaining: 1 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(2, true, { remaining: 0 });
-	await filled;
-	assert.deepEqual(helper.ops(), ["pictures", "pictures", "pictures"]);
-
-	const failing = new StandInHelper();
-	const stopped = new LibraryCalls(failing).fillPictures(now);
-	failing.answer(0, false, {}, "There is no library yet.");
-	await stopped;
-	assert.deepEqual(failing.ops(), ["pictures"]);
+	void calls.fillPictures();
+	await settled();
+	assert.deepEqual(helper.ops(), []);
+	const classes = calls.listClasses();
+	await settled();
+	assert.deepEqual(helper.ops(), ["list"]);
+	helper.answer(0, true, { classes: [] });
+	await classes;
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
 });
 
 test("a delete is answered at once, and only five seconds later is the library file asked to give the space back, again after each put-off until none is left", async (t) => {
@@ -1525,15 +1607,20 @@ test("after a start, once the pages are drawn, the space of a delete that a quit
 		await settled();
 		return helper.ops();
 	};
-	const done = new LibraryCalls(helper).doQuietWork();
-	helper.answer(0, true, { remaining: 1 });
-	assert.deepEqual(await step(50), ["pictures", "pictures"]);
-	helper.answer(1, true, { remaining: 0 });
-	assert.deepEqual(await step(4999), ["pictures", "pictures"]);
-	assert.deepEqual(await step(1), ["pictures", "pictures", "pack"]);
+	const calls = new LibraryCalls(helper);
+	const listed = calls.listClasses();
+	const done = calls.doQuietWork();
+	helper.answer(0, true, { classes: [] });
+	await listed;
+	await settled();
+	helper.answer(1, true, { remaining: 1 });
+	assert.deepEqual(await step(50), ["list", "pictures", "pictures"]);
 	helper.answer(2, true, { remaining: 0 });
+	assert.deepEqual(await step(4999), ["list", "pictures", "pictures"]);
+	assert.deepEqual(await step(1), ["list", "pictures", "pictures", "pack"]);
+	helper.answer(3, true, { remaining: 0 });
 	await done;
-	assert.deepEqual(await step(5000), ["pictures", "pictures", "pack"]);
+	assert.deepEqual(await step(5000), ["list", "pictures", "pictures", "pack"]);
 });
 
 test("a delete that was refused asks for no space back, and a refused try to give it back is the last one and is not shown", async (t) => {

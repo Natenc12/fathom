@@ -5,15 +5,15 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The window is the screen the person uses. It shows the classes, the imported files, the Ask box,
-the answers with their citations, the study guide, review questions, the course map and the voice
-button. It holds no course data and makes no decisions about answers: it asks the bridge for what
+the answers with their citations, Guide me, review questions, the course map and the voice button.
+It holds no course data and makes no decisions about answers: it asks the bridge for what
 it needs and draws what comes back.
 
 ## How it connects
 
-- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
-  The type of that object is written out in the renderer, so a call that the bridge does not
-  provide fails at build time.
+- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise,
+  except adding a listener and reading the paths of dropped files. The type of that object is
+  written out in the renderer, so a call that the bridge does not provide fails at build time.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
@@ -266,7 +266,10 @@ it needs and draws what comes back.
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
 - **Each file can be used as soon as it is in.** After every file that goes in while more are to come, the
   window asks for the class list again, one reading at a time and once more if files went in meanwhile, so
-  the file opens, can be picked and is searched from then on. A refusal or a guide that files are being added under changes its
+  the file opens, can be picked and is searched from then on. The Map is read again with it while it is on screen: the row with the cursor or under the pointer, or else the top row, stays in place, and so does the topic beside the list. An answer
+  keeps which files its class listed when it was asked, so a part it did not cover offers Ask again as soon as another file is in.
+  What the helper says about an answer, such as that files were still being added, stands under that answer, also when it came
+  while another chat was open, until Fathom is closed. A refusal or a guide that files are being added under changes its
   words and buttons only once they are all in, so Stop adding keeps its place. In a library of 40 classes and 600 files a reading takes
   about 25 ms. (`desktop/renderer/workspace.ts`)
 - **Files being added hold up only the class itself.** While they go in, renaming or deleting the class says to
@@ -373,8 +376,9 @@ it needs and draws what comes back.
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   What asks Claude does not wait for files being added, but files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
-  and for what, and Stop is there. A review that is starting says the same of an answer it waits for, but not of files, since it starts while they are added. A question that
-  has not begun says in the same way that it waits for a check or for Review. The review's one
+  and for what, and Stop is there. A review that is starting says the same of an answer, a check, another review or an adding to Review that was sent before it, but not of files, since it starts while they are added. A question that
+  has not begun says in the same way that it waits for a check or for Review. Each names only work sent before it, the first of it,
+  since the helper asks Claude in the order things were sent. The review's one
   button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When
@@ -542,8 +546,8 @@ it needs and draws what comes back.
   mode and picked files. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
-  box, with the question in it, comes with the first file. If several
-  were left, the one being asked comes first, and the others are on cards. A Guide me question whose first step had not come starts again from it. If other words were left in
+  box, with the question in it, comes with the first file. That is the question being asked, or else the
+  latest one kept. Earlier ones that were stopped, or that failed and the person has not seen yet, come back on their cards. A Guide me question whose first step had not come starts again from it. If other words were left in
   that class's box, the question or practice problem is on a card with Ask again, as one that failed. Its
   chat opens with the card in sight and the words in the box. If the words have other picked files than the question,
   the class opens on a new chat with both instead, and the card waits in its own chat. A notice then names
@@ -816,8 +820,7 @@ it needs and draws what comes back.
   the chat last open there. The name of the class you are in goes to its new chat page, or to the
   question on its way there. Under it stands the chat used last first; new chats whose first
   question failed stand above it. A chat goes first when a question is sent in it, not when the
-  answer comes: the cursor is at the message box then, and the class's chats cannot be pressed until
-  the answer is there, so no row moves under the pointer. If the question fails or is stopped, the chat stays
+  answer comes: the hand is at the message box then, so rows seldom move under the pointer. The other chats can be opened meanwhile. If the question fails or is stopped, the chat stays
   first until Fathom is quit; after that its last saved question counts. Opening, renaming or moving
   a chat, or being guided in it, does not change its place in the order. A double click on a class or a chat counts as one
   click, because the first click changes what lies under the second. Only the arrow after the name
