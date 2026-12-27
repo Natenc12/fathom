@@ -1279,6 +1279,25 @@ def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     assert library.check() == []
 
 
+def test_a_new_file_says_which_file_had_its_name_only_when_just_one_had_it(library, biology, files):
+    def added(words: str) -> Imported:
+        path = write_pdf(files / words / "Cells.pdf", [words])
+        result = import_file(library, biology, path)
+        assert isinstance(result, Imported)
+        return result
+
+    for words in ("Osmosis", "Mitosis", "Stomata"):
+        (files / words).mkdir()
+    first = added("Osmosis")
+    assert first.name_taken_by is None
+    assert added("Mitosis").name_taken_by == first.document.id
+
+    units = [ParsedUnit(text="Meiosis", file="CELLS.pdf", page_or_slide=1)]
+    library.save_document(biology, "CELLS.pdf", b"an older library's file", 1, units)
+    third = added("Stomata")
+    assert (third.document.filename, third.name_taken_by) == ("Cells (3).pdf", None)
+
+
 def test_names_that_read_the_same_get_a_number_however_their_accents_are_stored(
     library, biology, files
 ):

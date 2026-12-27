@@ -157,6 +157,7 @@ class DocumentCover:
 class SavedDocument:
     document: Document
     already_in_class: bool
+    name_taken_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1060,16 +1061,19 @@ class Library:
             raise UnknownDocumentError(FILE_GONE)
         return Document(*row)
 
-    def _free_filename(self, class_id: str, filename: str) -> str:
+    def _free_filename(self, class_id: str, filename: str) -> tuple[str, str | None]:
         names = self._connection.execute(
-            "SELECT filename FROM documents WHERE class_id = ?", (class_id,)
+            "SELECT filename, id FROM documents WHERE class_id = ?", (class_id,)
         )
-        taken = {as_read(name) for (name,) in names}
+        taken: dict[str, list[str]] = {}
+        for name, document_id in names:
+            taken.setdefault(as_read(name), []).append(document_id)
         path, free, number = Path(filename), filename, 2
         while as_read(free) in taken:
             free = f"{path.stem} ({number}){path.suffix}"
             number += 1
-        return free
+        holders = taken.get(as_read(filename), [])
+        return free, holders[0] if len(holders) == 1 else None
 
     def save_document(
         self,
@@ -1130,8 +1134,10 @@ class Library:
             ).fetchone()
             if existing is not None:
                 return SavedDocument(self._document(class_id, existing[0]), already_in_class=True)
+            taken_by = None
             if number_a_taken_name:
-                saved = replace(saved, filename=self._free_filename(class_id, filename))
+                free, taken_by = self._free_filename(class_id, filename)
+                saved = replace(saved, filename=free)
             self._connection.execute(
                 "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
@@ -1156,7 +1162,7 @@ class Library:
                 for page, text in enumerate(texts, start=1):
                     cut = _slide_cut(class_id, sha256, page, text)
                     _insert_passages(self._connection, saved.id, page, cut, 0)
-        return SavedDocument(saved, already_in_class=False)
+        return SavedDocument(saved, already_in_class=False, name_taken_by=taken_by)
 
     def list_documents(self, class_id: str) -> list[Document]:
         with self._reading("The files could not be listed"):
