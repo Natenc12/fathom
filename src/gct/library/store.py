@@ -30,7 +30,7 @@ from gct.library import adding, schema
 from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
-from gct.text_forms import as_read, comparable
+from gct.text_forms import as_read, comparable, storable
 
 
 class LibraryError(Exception):
@@ -253,6 +253,14 @@ class ConversationSummary:
 
 
 @dataclass(frozen=True)
+class AskedQuestion:
+    class_name: str
+    conversation: int
+    reply: int
+    question: str
+
+
+@dataclass(frozen=True)
 class ReviewQuestion:
     id: int
     class_id: str
@@ -267,6 +275,13 @@ class ReviewQuestion:
     streak: int
     part: Part | None = None
     document_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ReviewAttempt:
+    id: int
+    outcome: str
+    given: str
 
 
 @dataclass(frozen=True)
@@ -978,6 +993,7 @@ class Library:
 
     def delete_class(self, class_id: str) -> None:
         def work() -> None:
+            self._keep_last_names("documents.class_id = ?", (class_id,))
             cursor = self._connection.execute("DELETE FROM classes WHERE id = ?", (class_id,))
             if cursor.rowcount == 0:
                 raise UnknownClassError(CLASS_GONE)
@@ -1321,8 +1337,26 @@ class Library:
             found.add((document_id, page, message))
         return found
 
+    def _keep_last_names(self, going: str, values: tuple[str, ...]) -> None:
+        self._connection.execute(
+            "UPDATE citations SET file = documents.filename "
+            "FROM passages JOIN documents ON documents.id = passages.document_id "
+            "WHERE passages.stable_id = citations.passage_id "
+            f"AND citations.file <> documents.filename AND {going}",
+            values,
+        )
+        self._connection.execute(
+            "UPDATE message_files SET filename = documents.filename FROM documents "
+            "WHERE documents.id = message_files.document_id "
+            f"AND message_files.filename <> documents.filename AND {going}",
+            values,
+        )
+
     def delete_document(self, class_id: str, document_id: str) -> None:
         def work() -> None:
+            self._keep_last_names(
+                "documents.id = ? AND documents.class_id = ?", (document_id, class_id)
+            )
             cursor = self._connection.execute(
                 "DELETE FROM documents WHERE id = ? AND class_id = ?", (document_id, class_id)
             )
@@ -1627,9 +1661,9 @@ class Library:
                 {
                     "conversation": conversation_id,
                     "asked_at": exchange.asked_at.astimezone(UTC).isoformat(timespec="seconds"),
-                    "question": exchange.question,
+                    "question": storable(exchange.question),
                     "state": exchange.state.value,
-                    "answer": exchange.answer,
+                    "answer": None if exchange.answer is None else storable(exchange.answer),
                     "nothing_matched": int(exchange.nothing_matched),
                     "gaps": json.dumps(list(exchange.gaps)),
                     "unchecked_because": json.dumps(list(exchange.unchecked_because)),
@@ -1655,7 +1689,7 @@ class Library:
             if exchange.understood_as is not None:
                 self._connection.execute(
                     "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
-                    (message_id, exchange.understood_as),
+                    (message_id, storable(exchange.understood_as)),
                 )
             if exchange.picked:
                 self._connection.executemany(
@@ -1780,6 +1814,18 @@ class Library:
             for row in rows
         ]
 
+    def asked_questions(self) -> list[AskedQuestion]:
+        with self._reading("The questions could not be read"):
+            rows = self._connection.execute(
+                "SELECT name, number, reply, question FROM ("
+                "SELECT classes.name, conversations.number, messages.question, messages.state, "
+                "row_number() OVER (PARTITION BY conversation_id ORDER BY position) AS reply "
+                "FROM messages JOIN conversations ON conversations.id = conversation_id "
+                "JOIN classes ON classes.id = conversations.class_id) "
+                "WHERE state <> 'MADE_UP' ORDER BY name, number, reply"
+            ).fetchall()
+        return [AskedQuestion(*row) for row in rows]
+
     def conversation(self, class_id: str, number: int) -> list[Exchange]:
         with self._reading("The chat could not be read"):
             self._refuse_unknown_class(class_id)
@@ -1883,8 +1929,8 @@ class Library:
                 (
                     class_id,
                     passage,
-                    question,
-                    reference,
+                    storable(question),
+                    storable(reference),
                     written_by,
                     source,
                     today.isoformat(),
@@ -1996,18 +2042,30 @@ class Library:
             ).fetchone()
         return int(left)
 
+    def last_review_attempt(self, question_id: int) -> ReviewAttempt | None:
+        with self._reading("The review question could not be read"):
+            row = self._connection.execute(
+                "SELECT id, outcome, given FROM review_attempts WHERE question_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (question_id,),
+            ).fetchone()
+        return None if row is None else ReviewAttempt(*row)
+
     def record_review(
         self,
         class_id: str,
         question_id: int,
         *,
+        after: ReviewAttempt | None,
         outcome: str,
         given: str,
         answered_at: datetime,
         streak: int,
         due_on: date,
-    ) -> None:
+    ) -> bool:
         with self._transaction("The result was not saved"):
+            if self.last_review_attempt(question_id) != after:
+                return False
             cursor = self._connection.execute(
                 "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
                 (streak, due_on.isoformat(), question_id, class_id),
@@ -2023,9 +2081,10 @@ class Library:
                     question_id,
                     answered_at.astimezone(UTC).isoformat(timespec="seconds"),
                     outcome,
-                    given,
+                    storable(given),
                 ),
             )
+        return True
 
     def review_overviews(self, today: date) -> list[ReviewOverview]:
         with self._reading("The review could not be read"):
