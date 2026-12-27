@@ -390,7 +390,7 @@ test("real helper: the Map names each page's passage, a page with no words has n
 	const topics = files[0]?.topics ?? [];
 	assert.deepEqual([files[0]?.documentId, topics.map(({ firstPage, lastPage }) => [firstPage, lastPage])], [await fileId("Hydrology"), [[1, 4]]]);
 	assert.deepEqual(topics[0]?.pages.map(({ page, passage }) => [page, passage !== null]), [[1, true], [2, true], [3, true], [4, false]]);
-	assert.deepEqual(links, [{ from: topics[0].id, to: files[1]?.topics[0]?.id, page: 3 }]);
+	assert.deepEqual(links, [0, topics.length, 3]);
 });
 
 test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, stops a check when asked to, and grades an answer against the page", async () => {

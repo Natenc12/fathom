@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import type { CheckView, ClassesView, ConversationSummary, ConversationsView, FoundPage, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, PageView, ReviewCard, SavedReply, ShownFile, SourcePicture, KeptQuestions, RefusedFiles } from "./contract.ts";
+import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, PageView, ReviewCard, SavedReply, ShownFile, SourcePicture, FoundPage, KeptQuestions, RefusedFiles } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -5854,7 +5854,7 @@ function chosenOnMap(title: string): Workspace {
 	return run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, title))).workspace;
 }
 
-function linkedToBaseFlow(extra: MapFile, links: MapLink[]): Workspace {
+function linkedToBaseFlow(extra: MapFile, links: number[]): Workspace {
 	const map = given.hydrologyMap;
 	assert.equal(map.shown, "map");
 	return run(
@@ -5882,14 +5882,12 @@ test("Map: typing in Search does not scan the outline and its links once per top
 				return topics;
 			},
 		};
-		const links = topics.map((topic) => ({
-			get from() {
-				sources++;
-				return topic.id;
+		const links = new Proxy(topics.flatMap((topic, at) => [6 + at, 4, topic.firstPage]), {
+			get(target, name, receiver) {
+				sources += typeof name === "string" && /^\d+$/.test(name) ? 1 : 0;
+				return Reflect.get(target, name, receiver) as unknown;
 			},
-			to: "1-1",
-			page: topic.firstPage,
-		}));
+		});
 		const now = searching(linkedToBaseFlow(file, links), "hyd");
 		lists = sources = 0;
 		const screen = view(now);
@@ -5900,7 +5898,7 @@ test("Map: typing in Search does not scan the outline and its links once per top
 	assert.deepEqual(reads(60), reads(6));
 });
 
-test("Map: links keep their order and duplicates, use the first matching topic and skip missing targets", () => {
+test("Map: links keep their order and duplicates, and skip missing targets", () => {
 	const duplicate: MapFile = {
 		filename: "later.pdf",
 		unit: "page",
@@ -5908,14 +5906,14 @@ test("Map: links keep their order and duplicates, use the first matching topic a
 		topics: [{ id: "0-0", title: "Later match", firstPage: 1, lastPage: 1, pages: [{ page: 1, passage: null }], pagesCited: 0, questions: 0 }],
 	};
 	const now = linkedToBaseFlow(duplicate, [
-		{ from: "0-1", to: "1-1", page: 5 },
-		{ from: "1-1", to: "0-2", page: 7 },
-		{ from: "1-1", to: "missing", page: 10 },
-		{ from: "1-1", to: "0-0", page: 8 },
-		{ from: "missing", to: "1-1", page: 1 },
-		{ from: "1-1", to: "0-2", page: 7 },
-		{ from: "0-0", to: "1-1", page: 2 },
-		{ from: "1-2", to: "missing", page: 14 },
+		...[1, 4, 5],
+		...[4, 2, 7],
+		...[4, 99, 10],
+		...[4, 0, 8],
+		...[99, 4, 1],
+		...[4, 2, 7],
+		...[0, 4, 2],
+		...[5, 99, 14],
 	]);
 	const panel = only(withClass(view(now), "topic-panel"));
 	assert.deepEqual(withClass(panel, "link-row").map((row) => texts(only(nodes(row, (node) => node.tag === "b")))), ["Runoff and hydrographs", "Watershed basics", "Runoff and hydrographs", "Infiltration", "Watershed basics"]);
@@ -6225,6 +6223,20 @@ test("map (goal): an answer offers Where this sits once the map is known, and it
 	assert.equal(there.workspace.topics[given.hydrology], "0-0");
 	assert.equal(texts(only(withClass(view(there.workspace), "topic-head"))), "Asked about in 2 answers · 1 of 4 pages citedWatershed basicswatershed-notes.pdf · pages 1–4");
 	assert.equal(withClass(view(there.workspace), "topic-row").filter((each) => each.attrs["aria-current"] === "true").length, 1);
+});
+
+test("Map: with the first file being deleted, the links between the others still join the same topics", () => {
+	assert.ok(given.hydrologyMap.shown === "map");
+	const [notes, groundwater] = given.hydrologyMap.files;
+	assert.ok(notes && groundwater);
+	const springs: MapFile = { filename: "springs.pdf", unit: "page", pageCount: 2, documentId: "d-3", topics: [{ id: "2-0", title: "Springs", firstPage: 1, lastPage: 2, pages: [{ page: 1, passage: null }], pagesCited: 0, questions: 0 }] };
+	const files = [{ ...notes, documentId: "d-1c0a" }, { ...groundwater, documentId: "d-9f42" }, springs];
+	const from = notes.topics.length + groundwater.topics.length;
+	const shown = run(inHydrology, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 1, view: { ...given.hydrologyMap, files, links: [0, from, 1, from, notes.topics.length + 1, 2] } }, { kind: "topic", id: "2-0" }).workspace;
+	const linked = (now: Workspace): string[] => withClass(only(withClass(view(now), "topic-panel")), "link-row").map((row) => texts(only(nodes(row, (node) => node.tag === "b"))));
+	assert.deepEqual(linked(shown), ["Base flow", "Watershed basics"]);
+	const deleting = run(shown, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: notes.filename } }).workspace;
+	assert.deepEqual(linked(deleting), ["Base flow"]);
 });
 
 test("Map leaves out a file while it is being deleted, with its topics and links, and Undo brings them back", () => {
