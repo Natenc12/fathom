@@ -847,6 +847,7 @@ function heard(outcome: Outcome): void {
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
+	readonly #classesListed = Promise.withResolvers<undefined>();
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
 	#asking: number | undefined;
@@ -883,7 +884,9 @@ export class LibraryCalls {
 	}
 
 	async listClasses(): Promise<ClassesView> {
-		return classesView(await this.#helper.request({ op: "list" }), this.#isNewUser);
+		const outcome = await this.#helper.request({ op: "list" });
+		this.#classesListed.resolve(undefined);
+		return classesView(outcome, this.#isNewUser);
 	}
 
 	async addClass(name: string): Promise<AddClassView> {
@@ -1093,6 +1096,7 @@ export class LibraryCalls {
 	}
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {
+		await this.#classesListed.promise;
 		for (;;) {
 			const result = answered(await this.#helper.request({ op: "pictures" }));
 			if (result === undefined || result["remaining"] === 0) {
