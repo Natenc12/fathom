@@ -51,6 +51,12 @@ export interface LeftImport {
 	className: string;
 	files: string[];
 	waiting?: { className: string; files: string[] }[];
+	refused?: RefusedFiles[];
+}
+
+export interface RefusedFiles {
+	className: string;
+	files: { file: string; message: string }[];
 }
 
 export interface WaitingFiles {
@@ -89,6 +95,15 @@ export interface AskedQuestion {
 }
 
 export type QuestionsView = { shown: "questions"; questions: AskedQuestion[] } | Trouble;
+
+export interface FoundPage {
+	fileId: string;
+	page: number;
+	title: string[];
+	snippet: string[];
+}
+
+export type PagesView = { shown: "pages"; pages: FoundPage[] } | Trouble;
 
 export type AskStage =
 	| { stage: "reading" }
@@ -413,6 +428,11 @@ export interface KeptQuestion {
 	stopped?: true;
 	chatGone?: true;
 	edited?: true;
+	newChat?: number;
+}
+
+export interface KeptQuestions extends KeptQuestion {
+	others?: KeptQuestion[];
 }
 
 export interface TutorBridge {
@@ -443,14 +463,17 @@ export interface TutorBridge {
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	askedQuestions: () => Promise<QuestionsView>;
+	findPages: (query: string, className: string | undefined, without: string[]) => Promise<PagesView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
-	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keepQuestion: (question: KeptQuestions | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
-	keptQuestion: () => Promise<KeptQuestion | null>;
+	noteRefused: (refused: RefusedFiles[]) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;
+	heldWords: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
