@@ -146,6 +146,19 @@ pictures of pages and slides for the window.
   picture or damaged. A file with no page to read is refused, and so is one that passes a limit. pypdf
   also reports some plain damage, such as a broken font table, as a passed limit; that costs only its
   page, as does a page packed in a way this copy of pypdf cannot unpack.
+- **A page's picture is of the page its words came from.** pypdf reads the words and PDFium draws, and in a
+  damaged file the two can put the pages in another order. So when a PDF page with words is drawn, the
+  drawing process compares the words PDFium finds on it with the stored ones. When under 70% are shared it
+  asks the helper for the stored words of the whole file and compares every page. The order counts as wrong
+  only when at least two pages, and at least half of those whose words are not in their place, stand on
+  another page whose own words are not there either. Then each page is drawn from the one PDFium page whose
+  words match it best. A page whose words are on none, or on several equally, has no picture, and neither
+  has a page without words. In every other case each page is drawn as PDFium numbers it, so a font that the
+  two read differently costs no picture. A comparison that stops the drawing process or takes over 20
+  seconds of work is given up for that file, and blamed on no page. The file and its stored text are never
+  changed. Four gaps are left: a page without words that is drawn before a page out of place is met, a file
+  with a single page out of place, a file where PDFium finds fewer than half of the pages out of place, and
+  pictures drawn before this step, which stay until the file is deleted and added again.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
@@ -225,6 +238,7 @@ pictures of pages and slides for the window.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
+- `src/gct/ingest/own_page.py`: finds the PDFium page that holds the words read for a page.
 - `src/gct/ingest/drawing_order.py`: the order and the joined forms in which the picture of a slide shows
   Arabic and Hebrew letters.
 - `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks
@@ -233,6 +247,6 @@ pictures of pages and slides for the window.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pdf_text.py`, `tests/gct/ingest/test_right_to_left.py`,
   `tests/gct/ingest/test_equations.py`, `tests/gct/ingest/test_drawing_order.py`,
-  `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
+  `tests/gct/ingest/test_own_page.py`, `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.
