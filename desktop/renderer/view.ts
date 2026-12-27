@@ -279,6 +279,7 @@ function makeForm(now: Workspace): Node {
 			"form",
 			{ class: "make" },
 			withBehaviour(h("input", { name: "name", dir: "auto", placeholder: "Class name, like Hydrology", "aria-label": "New class name", autocomplete: "off", "data-autofocus": "true" }), {
+				input: (name) => ({ kind: "naming", name }),
 				keys: { Escape: { message: { kind: "making", open: false } } },
 			}),
 			unfinished(now) && h("p", { class: "quiet", role: "status" }, "The new class is made once your files are in."),
@@ -289,8 +290,9 @@ function makeForm(now: Workspace): Node {
 }
 
 function comingClasses(now: Workspace): Node | false {
-	const names = unfinished(now) ? now.namesSent : [];
-	return names.length > 0 && h("ul", { class: "coming", "aria-label": "Classes made once your files are in" }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
+	const names = [...(unfinished(now) ? now.namesSent : []), ...now.namesWaiting];
+	const until = unfinished(now) ? "Classes made once your files are in" : "Classes made once Fathom has finished what it is doing";
+	return names.length > 0 && h("ul", { class: "coming", "aria-label": until }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
 }
 
 function stopWords(now: Workspace): string {
@@ -659,6 +661,7 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 					{ class: "try-form" },
 					withBehaviour(h("input", { name: `answer-${String(index)}`, class: "tryi", dir: "auto", value: typed, placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(halfTyped ? { "data-half-typed": "" } : {}), ...(unsaved ? { disabled: "" } : {}) }), {
 						input: (answer) => ({ kind: "tried", reply: index, answer }),
+						keys: { Enter: { ignoresHeld: true } },
 					}),
 					pending && keyed("stop-try", press(stopWords, { kind: "stopTry", reply: index }, { class: "quiet-button stop-check", "data-one-click": "true", "aria-label": stopWords, "data-tip": stopWords, "data-tip-above": "", ...(attempt.stopping !== undefined ? { disabled: "" } : {}) }, icon("stop", 14), h("span", { class: "stop-words" }, stopWords))),
 					h("button", { type: "submit", class: "main-button check-button", "data-one-click": "true", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
@@ -1348,10 +1351,20 @@ function badgeOf(name: string): string {
 	return ending === "PPTX" ? "PPT" : (ending ?? "FILE");
 }
 
-function fileRow(kind: string, file: string, state: string): Node {
+function fileRow(kind: string, file: string, state: string, ...after: Child[]): Node {
 	const name = file.split("/").pop() ?? file;
 	const type = badgeOf(name);
-	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name", dir: direction(name) }, name), h("span", { class: "muted" }, state)));
+	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name", dir: direction(name) }, name), h("span", { class: "muted" }, state)), ...after);
+}
+
+function notAdded(imports: Importing[]): Node[] {
+	const problems = imports.flatMap(({ batch, steps }) => steps.flatMap((step) => (step.step === "finished" && (!step.imported || finishedWithNothingAdded(step)) ? [{ ...step, batch }] : [])));
+	return problems.map(({ batch, file, imported, message }, at) => {
+		const same = problems.slice(0, at).filter((each) => each.batch === batch && each.file === file).length;
+		const label = `Take ${file.split("/").pop() ?? file} off the list`;
+		const off = press(label, { kind: "off-list", batch, file }, { class: "icon-button small off-list", "aria-label": label, "data-tip": "Take off the list" }, icon("close", 14));
+		return keyed(`not-added-${String(batch)}-${String(same)}-${file}`, fileRow(`${imported ? "unchanged" : "failed"} removable`, file, message, off));
+	});
 }
 
 function partlyRead(now: Workspace, className: string, imports: Importing[]): Child {
@@ -1447,11 +1460,10 @@ function filesScreen(now: Workspace, className: string): Node {
 	const files: ShownFile[] = filesOf(now, className);
 	const imports = outcomesOf(now, className);
 	const importing = imports.find((each) => each.result === undefined);
-	const steps = imports.flatMap((each) => each.steps);
 	const progress = importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? [];
 	const notBegun = importing === undefined || now.stopping ? [] : importing.paths.filter((path) => now.importing?.steps.some((step) => step.file === path) !== true);
 	const waiting = [...notBegun, ...queuedPaths(now, className)];
-	const problems = steps.filter((step) => step.step === "finished" && (!step.imported || finishedWithNothingAdded(step)));
+	const problems = notAdded(imports);
 	const picking = now.choosing?.className === className && h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026");
 	const said = picking || (importing === undefined && queuedPaths(now, className).length === 0 && importSummary(imports));
 	const off = now.choosing === undefined ? {} : { disabled: "" };
@@ -1474,7 +1486,7 @@ function filesScreen(now: Workspace, className: string): Node {
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...off }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
 				keyedIf("adding-trouble", troubleNote(imports)),
-				keyedIf("not-added", problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false)))),
+				keyedIf("not-added", problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems)),
 				partlyRead(now, className, imports),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), ...waiting.map((path) => comingCard("queued", path, "Waiting")), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
 				files.length === 0 && progress.length === 0 && waiting.length === 0 && imports.length === 0 && picking === false && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),

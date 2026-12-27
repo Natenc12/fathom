@@ -757,6 +757,7 @@ kbd {
 .head-actions [data-tip]::after,
 .link-list [data-tip]::after,
 .r-top [data-tip]::after,
+.off-list[data-tip]::after,
 .back[data-tip]::after {
 	left: auto;
 	right: 0;
@@ -2703,6 +2704,10 @@ kbd {
 	background: var(--sf);
 	font-size: 13px;
 	line-height: 1.45;
+}
+
+.file.removable {
+	grid-template-columns: 36px minmax(0, 1fr) auto;
 }
 
 .cover {

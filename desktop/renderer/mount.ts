@@ -856,6 +856,11 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 	return at === -1 ? [] : [...places.slice(at + 1), ...places.slice(0, at).reverse()];
 }
 
+function placesAfterRow(root: PageRoot, held: PageElement | null): () => PageElement[] {
+	const others = neighbours([...root.querySelectorAll(".off-list")], held);
+	return () => [...others, ...root.querySelectorAll(".files-title h2")];
+}
+
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
 	if (!["button", "input", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
@@ -1598,9 +1603,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let places: (() => PageElement[]) | undefined;
 	let landedOn: PageElement | null = null;
 	const typedSince = new WeakMap<object, Map<number, string[]>>();
+	let typedElsewhere: { from: Workspace; field: PageElement; typed: Map<number, string[]> } | undefined;
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
+	let stopJustGone: PageElement | undefined;
 	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
@@ -1644,10 +1651,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
 				waitsInReview = inside(held, ".review-screen");
 			}
+			const stopHeld = [held, owed].find((each) => inside(each ?? null, ".stop-check, .stop-writing") || (message?.kind !== "stopAsk" && inside(each ?? null, ".stop-answer:not(:disabled)"))) ?? undefined;
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
+			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
 			const quoted = held !== null && inside(held, ".quote-actions") ? pageArea(held) : null;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
@@ -1783,6 +1791,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
+			}
+			if (stopHeld !== undefined && (!stopHeld.isConnected || (stopHeld === held && page.activeElement !== held))) {
+				stopJustGone = stopHeld;
+				later(clock, unsteadyDoubleClick.ms, () => {
+					stopJustGone = stopJustGone === stopHeld ? undefined : stopJustGone;
+				});
 			}
 			returnToAnswer();
 			followQuestion(root, before, now, wasReading);
@@ -1920,7 +1934,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const draft = boxOf(now, now.chosen);
 			const wordsStay = previous.chosen === now.chosen && draft !== "" && field?.value === draft;
 			if (field !== null && !stays && !wordsStay) {
+				const typed = typedSince.get(field);
 				typedSince.delete(field);
+				typedElsewhere = field.value !== draft ? undefined : typed === undefined ? typedElsewhere : { from: previous, field, typed };
+				if (typedElsewhere?.field === field && sameBox(typedElsewhere.from, now)) {
+					typedSince.set(field, typedElsewhere.typed);
+				}
 			}
 			if (field !== null && field.value !== draft && (!stays || field.value === before)) {
 				field.value = draft;
@@ -1995,10 +2014,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		const { value } = field;
 		const since = typedSince.get(field);
+		if (event.inputType === "historyRedo" && since?.get(sinceFathomWrote)?.at(-1) !== value) {
+			event.preventDefault();
+			return;
+		}
 		typedSince.set(field, new Map([sinceFathomWrote, ...noticesOf(now).map(({ id }) => id)].map((id) => [id, since?.get(id) ?? [value]])));
 	});
 	root.addEventListener("input", (event) => {
 		waitsInBox = undefined;
+		stopJustGone = undefined;
+		typedElsewhere = undefined;
 		const field = event.target as PageElement | null;
 		const { value } = field ?? {};
 		if (field === null || value === undefined) {
@@ -2016,6 +2041,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	}, true);
 	root.addEventListener("keydown", (event) => {
+		if (event.key !== "Enter") {
+			stopJustGone = undefined;
+		} else if (stopJustGone !== undefined) {
+			event.preventDefault();
+			event.stopPropagation?.();
+			return;
+		}
 		if (event.repeat !== true && event.target === waitsInBox?.box) {
 			waitsInBox = undefined;
 		}
