@@ -3387,6 +3387,49 @@ test("history (vision 6, approved design): a class with no saved chats shows not
 	assert.equal(texts(only(withClass(view(run(refused, { kind: "fold", className: given.hydrology }).workspace), "trouble"))), message, "folding hides why the chats are missing");
 });
 
+test("reopening a long chat fetches pictures only for its twelve newest answers with sources; an older source comes as words, and its picture when it is opened", () => {
+	const cites = (passageId: string): SavedReply => ({ ...given.grounded, citations: given.grounded.citations.slice(0, 1).map((each) => ({ ...each, passageId })) });
+	const latest = Array.from({ length: 12 }, (_, at) => `p-${String(at + 3)}`);
+	const replies = [...["p-1", "p-2", ...latest].map(cites), given.refusal];
+	const reopened = (start: Workspace): ReturnType<typeof run> => {
+		const opening = reopen(start, 1);
+		return run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies } });
+	};
+	const asked = ({ requests }: { requests: Request[] }): [string, boolean][] => requests.flatMap((each) => (each.call === "peekSource" ? [[each.passageId, each.wordsOnly === true] satisfies [string, boolean]] : []));
+	const long = reopened(listedHydrology);
+	assert.deepEqual(asked(long), [["p-1", true], ["p-2", true], ...latest.map((each) => [each, false])]);
+
+	const { page3 } = given;
+	assert.ok(page3.shown === "source");
+	const picture = { src: "data:image/webp;base64,UklGRg==", width: 850, height: 1100, marks: [] };
+	const full = (passageId: string): Message => ({ kind: "peeked", view: { ...page3, passageId, picture } });
+	const words = (passageId: string): Message => ({ kind: "peeked", view: { ...page3, passageId, picture: null, wordsOnly: true } });
+	const arrived = run(long.workspace, words("p-1"), words("p-2"), ...latest.map(full)).workspace;
+	assert.deepEqual(asked(reopened(arrived)), [], "what came is not fetched again");
+
+	const [older, newer] = [replies[0]?.citations[0], replies[13]?.citations[0]];
+	assert.ok(older && newer);
+	assert.deepEqual(run(arrived, { kind: "open", reply: 13, citation: newer }).requests.filter((each) => each.call === "openSource"), []);
+	const opened = run(arrived, { kind: "open", reply: 0, citation: older });
+	assert.deepEqual(opened.requests.filter((each) => each.call === "openSource"), [{ call: "openSource", className: given.hydrology, passageId: "p-1" }]);
+	const shows = (now: Workspace): (string | number)[] => [texts(only(withClass(view(now), "cited-quote"))).length > 0 ? "quote" : "", withClass(view(now), "picture-wait").length, withClass(view(now), "page-picture").length];
+	assert.deepEqual(shows(opened.workspace), ["quote", 1, 0], "its words show at once, and its picture is on its way");
+	const failed = run(opened.workspace, { kind: "source", view: { shown: "problem", message: "No.", className: given.hydrology, passageId: "p-1" } }).workspace;
+	assert.deepEqual(shows(failed), ["quote", 0, 0], "without its picture the page's words are left");
+	const problem: Message = { kind: "source", view: { shown: "problem", message: "No.", className: given.hydrology, passageId: "p-1" } };
+	const turned = run(opened.workspace, { kind: "stepPage", by: 1 }).workspace;
+	assert.equal(turned.reading?.page, page3.pageOrSlide + 1);
+	assert.equal(run(turned, problem).workspace.reading?.page, page3.pageOrSlide, "words that stay without a picture are shown for their own page");
+	assert.equal(run(turned, { kind: "source", view: { ...page3, passageId: "p-1", picture } }).workspace.reading?.page, page3.pageOrSlide + 1);
+	assert.match(texts(only(withClass(view(opened.workspace), "source-body"))), /Drawing page/);
+	assert.match(texts(only(withClass(view(opened.workspace), "source-body"))), new RegExp(page3.after.trim().split(/\s+/)[0] ?? "-"), "the rest of the page can be read meanwhile");
+	assert.match(texts(only(withClass(view(failed), "source-body"))), new RegExp(page3.after.trim().split(/\s+/)[0] ?? "-"));
+	const read = run(opened.workspace, { kind: "source", view: { ...page3, passageId: "p-1", picture } }).workspace;
+	assert.equal(withClass(view(read), "page-picture").length, 1);
+	const late = run(read, words("p-1"), { kind: "back" }).workspace;
+	assert.deepEqual(run(late, { kind: "open", reply: 0, citation: older }).requests.filter((each) => each.call === "openSource"), [], "words that come late do not take the picture away");
+});
+
 test("reopen (vision 6): choosing a saved chat opens it by class and number, then shows its replies in saved order with their refusals and citations and no rewrite or model line, and asks nothing again", () => {
 	const opening = reopen(listedHydrology, 1);
 	assert.deepEqual(opening.requests, [{ call: "showConversation", className: given.hydrology, conversation: 1, ticket: 2 }]);
