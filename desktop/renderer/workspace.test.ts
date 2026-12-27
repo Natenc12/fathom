@@ -13286,10 +13286,33 @@ test("Explain it to me (issue 990): words changed while the explanation was writ
 	assert.equal(inBox(run(same, askFailed).workspace), whatIsBaseFlow);
 	const next = run(asking, typing("And in winter?"), { kind: "send", question: "And in winter?" }).workspace;
 	assert.equal(next.next?.question, "And in winter?");
-	for (const ends of Object.values(explanationEnds)) {
-		const back = run(next, ends).workspace;
-		assert.deepEqual([back.next, inBox(back)], [undefined, "And in winter?"]);
+	assert.deepEqual(run(next, { kind: "notYet" }, askFailed).workspace.drafts, {});
+});
+
+test("Explain it to me (issue 990): a question that waits behind the explanation is sent when that is refused, unchecked, not found yet or stopped, as it says, and never becomes a try", () => {
+	const notYet: Message = { kind: "asked", view: { shown: "problem", message: "Some files are still being added.", notYet: true } };
+	for (const start of [inHydrology, inConversation1()]) {
+		const asking = run(guidedWithWords(start), { kind: "explain" }).workspace;
+		const waiting = typeAndSend(asking, "And in summer?").workspace;
+		for (const ends of [explanationIn(explainedReply), explanationIn({ ...lateRefusal, question: whatIsBaseFlow }), explanationIn({ ...given.flagged, question: whatIsBaseFlow }), notYet, explanationEnds["Stop"] ?? askFailed]) {
+			const sent = thenNext(waiting, ends);
+			assert.deepEqual(sent.requests.flatMap((each) => (each.call === "ask" ? [each.question] : [])), ["And in summer?"]);
+			assert.deepEqual([sent.workspace.guides, inBox(sent.workspace)], [[], ""]);
+			assert.doesNotMatch(sent.told, /no longer waits|not sent/);
+		}
+		for (const ends of [askFailed, explanationEnds["the helper stopped"] ?? askFailed]) {
+			const back = thenNext(waiting, ends);
+			assert.deepEqual([back.requests.filter((each) => each.call === "ask"), inBox(back.workspace), guideHere(back.workspace, given.hydrology)?.shown.length], [[], "", 1]);
+			const words = "Your next question was not sent. It is in the message box again when the guide is over.";
+			assert.deepEqual(toastWords(back.workspace), [words]);
+			assert.ok(back.told.endsWith(words));
+			assert.equal(inBox(run(back.workspace, { kind: "stopGuide" }).workspace), "And in summer?");
+		}
 	}
+	const elsewhere = typeAndSend(newChatFrom(run(guidedWithWords(inConversation1()), { kind: "explain" }).workspace), "And quick flow?\nSlow water\nIt seeps").workspace;
+	const sent = thenNext(elsewhere, explanationIn({ ...lateRefusal, question: whatIsBaseFlow }));
+	assert.equal(sent.requests.filter((each) => each.call === "ask").length, 1);
+	assert.equal(sent.workspace.guides.length, 1);
 });
 
 test("Explain it to me (issue 990): with another chat, class or Home open meanwhile, the guide comes back to its own chat, which the notice points to, and its class can be renamed or its chat deleted", () => {
