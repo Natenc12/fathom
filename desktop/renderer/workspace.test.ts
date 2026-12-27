@@ -1508,6 +1508,21 @@ test("the list is read again after every file that goes in while more are to com
 	assert.deepEqual(reads(run(problem.workspace, ends("/a/five.pdf"))), [], "the end of the import reads it after the last file");
 });
 
+test("while files are added under a refusal its words and buttons stay as they are, so Stop adding keeps its place, and Ask again comes once they are in (issue 1039)", () => {
+	const refused = afterAnswers(given.refusal);
+	const adding = run(run(refused, clicked(button(view(refused), "Add files that cover it"))).workspace, { kind: "chose", paths: ["/a/floods.pdf", "/a/tides.pdf"] }).workspace;
+	const card = (now: Workspace): string => texts(only(withClass(view(now), "state-refusal"))).replace(/Adding files.*/, "");
+	const held = given.library.shown === "classes" ? given.library.classes : [];
+	const listed = (step: { workspace: Workspace }, ...names: string[]): Workspace =>
+		run(step.workspace, { kind: "classes", ticket: step.workspace.classTicket, view: { shown: "classes", classes: held.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, ...names.map((filename) => ({ id: filename, filename, length: "1 page", unit: "page" as const, pageCount: 1, firstPage: "", addedAt: "2030-01-01T00:00:00+00:00" }))] } : each)) } }).workspace;
+	const one = listed(run(adding, finishedStep(1, "/a/floods.pdf")), "floods.pdf");
+	assert.ok(filesOf(one, given.hydrology).some((file) => file.filename === "floods.pdf"));
+	assert.equal(card(one), card(adding));
+	const done = listed(run(one, finishedStep(1, "/a/tides.pdf"), endOf(given.hydrology, ["/a/floods.pdf", "/a/tides.pdf"])), "floods.pdf", "tides.pdf");
+	assert.match(texts(view(done)), /in the files Fathom searched matched this question\..*Ask again/);
+	assert.doesNotMatch(texts(view(one)), /Ask again/);
+});
+
 test("files dropped while others are read wait their turn, each for the class it was dropped on, show as waiting there, and one already on its way is not added twice", () => {
 	const first = dropping(loaded, given.hydrology, "/a/one.pdf", "/a/two.pdf");
 	const second = dropping(first.workspace, "Medieval Trade", "/a/towns.pdf", "/a/notes.txt");

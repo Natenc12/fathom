@@ -2182,8 +2182,8 @@ function filesAsked(now: Workspace, className: string, { reply, pickedIds }: Sai
 	return filesOf(now, className).filter((file) => (pickedIds === undefined ? reply.pickedFiles?.includes(file.filename) === true : pickedIds.includes(file.id)));
 }
 
-function addedSince(now: Workspace, className: string, { askedAt }: SavedReply): ShownFile[] {
-	return filesOf(now, className).filter(({ addedAt }) => addedAt !== null && Date.parse(addedAt) > Date.parse(askedAt));
+function addedSince(files: ShownFile[], { askedAt }: SavedReply): ShownFile[] {
+	return files.filter(({ addedAt }) => addedAt !== null && Date.parse(addedAt) > Date.parse(askedAt));
 }
 
 function toSecond(time: string): string {
@@ -2212,12 +2212,21 @@ function mayBeElsewhere(now: Workspace, className: string, { reply, mode }: Said
 	return mode === undefined || (move !== undefined && toSecond(reply.askedAt) <= move.until);
 }
 
+function filesInBeforeThoseUnderACard(now: Workspace, className: string): ShownFile[] {
+	const { importing, addedFrom } = now;
+	if (importing === undefined || !unfinished(now) || importing.batch !== addedFrom?.batch || importing.className !== className) {
+		return filesOf(now, className);
+	}
+	const added = importing.steps.filter(newlyAdded).map((step) => newNameOf(step) ?? lastPart(step.file).normalize());
+	return filesOf(now, className).filter((file) => !added.includes(file.filename.normalize()));
+}
+
 export function mayFindMore(now: Workspace, className: string, said: Said): boolean {
-	return addedSince(now, className, said.reply).length > 0 || mayBeElsewhere(now, className, said);
+	return addedSince(filesInBeforeThoseUnderACard(now, className), said.reply).length > 0 || mayBeElsewhere(now, className, said);
 }
 
 function aimedAsAsked(now: Workspace, className: string, said: Said): Workspace {
-	return aimedWith(now, className, addedSince(now, className, said.reply), (said.reply.pickedFiles ?? []).length === 0 ? undefined : filesAsked(now, className, said));
+	return aimedWith(now, className, addedSince(filesOf(now, className), said.reply), (said.reply.pickedFiles ?? []).length === 0 ? undefined : filesAsked(now, className, said));
 }
 
 function aimedWith(now: Workspace, className: string, added: ShownFile[], picked: ShownFile[] | undefined): Workspace {
@@ -2244,7 +2253,7 @@ export interface WaysOn {
 }
 
 export function waysOnFrom(now: Workspace, guide: Guided): WaysOn {
-	const newFiles = filesOf(now, guide.className).some((file) => !guide.searched.includes(file.id));
+	const newFiles = filesInBeforeThoseUnderACard(now, guide.className).some((file) => !guide.searched.includes(file.id));
 	const answer = guide.shown.length === 0 || (guide.fromAnswer && answerShown(now, guide)) ? undefined : guide.files !== undefined && guideFiles(now, guide).length === 0 ? "off" : "offered";
 	return { answer, again: newFiles || guide.ended?.shown === "unchecked", newFiles };
 }

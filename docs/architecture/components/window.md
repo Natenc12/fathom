@@ -229,7 +229,8 @@ it needs and draws what comes back.
   its size does not count as scrolled. (`desktop/renderer/mount.ts`)
 - **Each file can be used as soon as it is in.** After every file that goes in while more are to come, the
   window asks for the class list again, one reading at a time and once more if files went in meanwhile, so
-  the file opens, can be picked and is searched from then on. In a library of 40 classes and 600 files a reading takes
+  the file opens, can be picked and is searched from then on. A refusal or a guide that files are being added under changes its
+  words and buttons only once they are all in, so Stop adding keeps its place. In a library of 40 classes and 600 files a reading takes
   about 25 ms. (`desktop/renderer/workspace.ts`)
 - **Files being added hold up only the class itself.** While they go in, renaming or deleting the class says to
   wait. Its chats and its files can be renamed, deleted and moved meanwhile, as the helper takes those past an
