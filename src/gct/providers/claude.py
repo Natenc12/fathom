@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from gct.providers.base import Message, TransientGenerationError
+from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
@@ -361,7 +362,7 @@ class ClaudeGeneration:
                                 if not message.is_error and message.result is not None:
                                     break
                     if result is not None and not result.is_error and result.result is not None:
-                        answered.set_result(result.result)
+                        answered.set_result(storable(result.result))
                         return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
