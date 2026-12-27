@@ -1,6 +1,8 @@
 export const usualSeconds = 5;
 
 export const slowChecks: readonly (readonly [startOfItsName: string, seconds: number])[] = [
+	["in a small window the newest notice", 85],
+	["Stop checking and the Stop beside", 36],
 	["many quick deletes: the notices", 45],
 	["Stop adding keeps its place", 37],
 	["contrast (goal): the words", 36],
