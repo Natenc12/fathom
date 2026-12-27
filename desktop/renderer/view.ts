@@ -7,8 +7,8 @@ import { apart, blocksOf, direction, hasRightToLeft, inPieces, quoteParts, sourc
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { anotherRound, dropTarget, dueIn, filesCovered, hasQuestions, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
-import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing, Pick as Found } from "./workspace.ts";
+import { dropTarget, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown, anotherRound, dueIn, filesCovered, hasQuestions } from "./workspace.ts";
+import type { FailedAsk, GuideHow, Guided, Message, Mode, Pick as Found, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing } from "./workspace.ts";
 
 export interface Point {
 	x: number;

@@ -5,7 +5,7 @@ import type { CheckView, ClassesView, ConversationSummary, ConversationsView, Fo
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, withWords, askingElsewhere, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, chatsOf, questionsToKeep } from "./workspace.ts";
+import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, questionsToKeep, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf, withWords } from "./workspace.ts";
 import { followed } from "./words.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
