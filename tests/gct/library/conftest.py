@@ -52,7 +52,7 @@ def raw_connection(library: Library, library_path: Path) -> Iterator[sqlite3.Con
 class DrawsHere:
     """Draws in this process, not in the separate one, so a test can replace how a page is drawn."""
 
-    def draw(self, document_id, original, suffix, pages, passages=(), stop=None):
+    def draw(self, document_id, original, suffix, pages, passages=(), stop=None, words=None):
         return Attempt(drawing.draw_pages(original(), suffix, pages, passages), list(pages))
 
 
@@ -65,8 +65,8 @@ class ReadsHere:
     def read(self, snapshot: FileSnapshot, read, stop=None):
         return self._parse(snapshot, read=read)
 
-    def count_with_pictures(self, snapshot: FileSnapshot, pages, stop=None):
-        return self._count(snapshot.data, Path(snapshot.name).suffix, pages)
+    def count_with_pictures(self, snapshot: FileSnapshot, pages, stop=None, *, covering=False):
+        return self._count(snapshot.data, Path(snapshot.name).suffix, pages, covering)
 
 
 @pytest.fixture

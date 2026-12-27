@@ -27,6 +27,8 @@ from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -249,8 +251,8 @@ def test_every_step_through_the_helper_matches_the_tutor_command(
     assert [each["imported"] for each in files] == [True, True]
     assert out.splitlines()[:2] == [each["message"] for each in files]
     assert out.splitlines()[:2] == [
-        "Imported hydrology-notes.pdf (4 pages).",
-        "Imported groundwater-slides.pptx (2 slides).",
+        "Added hydrology-notes.pdf (4 pages).",
+        "Added groundwater-slides.pptx (2 slides).",
     ]
 
     listed = result(helper.request("list")[1])
@@ -352,23 +354,44 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
             },
         ]
 
-    assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
-        *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
+    counted = [each for each in progress if each["step"] != "ready"]
+    assert [each["file"] for each in progress if each.get("percent") == 50] == [str(pdf), str(pptx)]
+    assert [{k: v for k, v in each.items() if k != "id"} for each in counted] == [
+        *steps(pdf, "page", len(PDF_PAGES), "Added hydrology-notes.pdf (4 pages).", "4 pages"),
         *steps(
             pptx,
             "slide",
             len(PPTX_SLIDES),
-            "Imported groundwater-slides.pptx (2 slides).",
+            "Added groundwater-slides.pptx (2 slides).",
             "2 slides",
         ),
     ]
     assert result(reply)["files"] == [
-        {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."},
+        {"file": str(pdf), "imported": True, "message": "Added hydrology-notes.pdf (4 pages)."},
         {
             "file": str(pptx),
             "imported": True,
-            "message": "Imported groundwater-slides.pptx (2 slides).",
+            "message": "Added groundwater-slides.pptx (2 slides).",
         },
+    ]
+
+
+def test_a_file_added_under_a_new_name_is_reported_with_that_name(start, tmp_path: Path):
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    files = []
+    for folder, pages in (("last year", 1), ("this year", 2)):
+        (tmp_path / folder).mkdir()
+        texts = [f"{folder} page {number}: base flow." for number in range(pages)]
+        files.append(write_pdf(tmp_path / folder / "Week 1.pdf", texts))
+
+    progress, reply = helper.request("import", **HYDROLOGY, files=[str(each) for each in files])
+
+    messages = ["Added Week 1.pdf (1 page).", "Added Week 1 (2).pdf (2 pages)."]
+    assert [each["message"] for each in progress if each["step"] == "finished"] == messages
+    assert result(reply)["files"] == [
+        {"file": str(file), "imported": True, "message": message}
+        for file, message in zip(files, messages, strict=True)
     ]
 
 
@@ -393,9 +416,9 @@ def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tm
     assert reply["result"] == {
         "class": "Hydrology",
         "files": [
-            {"file": str(before), "imported": True, "message": "Imported Before.pdf (1 page)."},
+            {"file": str(before), "imported": True, "message": "Added Before.pdf (1 page)."},
             {"file": str(broken), "imported": False, "message": refused},
-            {"file": str(after), "imported": True, "message": "Imported After.pdf (1 page)."},
+            {"file": str(after), "imported": True, "message": "Added After.pdf (1 page)."},
         ],
     }
 
@@ -431,7 +454,7 @@ def test_a_failed_request_gets_the_windows_words_and_the_helper_answers_the_next
 
     imported = result(helper.request("import", **HYDROLOGY, files=[str(pdf)])[1])
     assert imported["files"] == [
-        {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."}
+        {"file": str(pdf), "imported": True, "message": "Added hydrology-notes.pdf (4 pages)."}
     ]
     asked = result(helper.request("ask", **HYDROLOGY, question="What is base flow?")[1])
     assert asked["state"] == "GROUNDED"
@@ -468,7 +491,7 @@ def test_a_missing_file_is_refused_in_the_windows_words_while_the_terminal_keeps
             {
                 "file": str(pdf),
                 "imported": True,
-                "message": "Imported hydrology-notes.pdf (4 pages).",
+                "message": "Added hydrology-notes.pdf (4 pages).",
             },
             {"file": str(missing), "imported": False, "message": in_the_window},
         ],
@@ -543,7 +566,33 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert "partly_read" not in plain
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]
-    assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
+    assert str(second["message"]).startswith(f"Added {names[second['partly_read']]} (")
+
+
+def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):
+    path = tmp_path / "reader.pdf"
+    page = canvas.Canvas(str(path))
+    for number in range(1, 9):
+        page.drawString(72, 700, f"Reading {number}")
+        page.showPage()
+    page.save()
+    writer = PdfWriter(clone_from=path)
+    packed = DecodedStreamObject()
+    packed.set_data(b"words")
+    packed[NameObject("/Filter")] = NameObject("/Unknown")
+    writer.pages[4][NameObject("/Contents")] = writer._add_object(packed)
+    writer.write(path)
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request("import", **HYDROLOGY, files=[str(path)])
+
+    [finished] = [each for each in progress if each["step"] == "finished"]
+    [listed] = result(helper.request("list")[1])["classes"]
+    assert finished["partly_read"] == listed["files"][0]["id"]
+    assert finished["message"] == (
+        "Added reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
+    )
 
 
 UNREADABLE = {
@@ -597,6 +646,7 @@ def test_the_status_operation_says_what_is_wrong_when_the_search_model_is_missin
 
     assert isinstance(problem, str)
     assert "search model is missing or damaged" in problem
+    assert problem.endswith("Replace Fathom with a new copy, then open it again.")
 
 
 def test_the_status_reads_the_search_model_once_however_often_the_window_asks(
@@ -712,6 +762,23 @@ def test_once_it_is_quiet_what_claude_answers_through_is_loaded_if_it_is_used(
     thread.join(WAIT)
 
     assert loaded == loads
+
+
+def test_claude_is_loaded_while_the_window_only_has_quiet_work_done(tmp_path: Path, monkeypatch):
+    """Making a long file ready takes minutes, and a question asked meanwhile would wait for it."""
+    monkeypatch.setattr(helper_module, "QUIET_SECONDS", 0.5)
+    loaded = threading.Event()
+    monkeypatch.setattr(helper_module, "_load_claude", loaded.set)
+    helper = Helper(cli._place(str(tmp_path / "ahead.sqlite3")), StandInGeneration, lambda _: None)
+    lines, thread = serving(helper)
+    for _ in range(100):
+        lines.put(b'{"id": 1, "op": "pictures"}')
+        if loaded.wait(0.05):
+            break
+    lines.put(None)
+    thread.join(WAIT)
+
+    assert loaded.is_set()
 
 
 def test_claude_is_not_loaded_while_the_window_asks_for_things_or_after_it_quits(
@@ -1387,6 +1454,10 @@ def cited_numbers(text: object, plain_brackets: object) -> list[str]:
             "Gauge 4 read 5.4 m [S1]. So did gauge 24 [S2].",
             "Gauge 4 read 5.4 m [1]. So did gauge 24 [2].",
         ),
+        (
+            "Base flow [S1] and rain [S000000000001], then a gauge [S2].",
+            "Base flow [1] and rain [S000000000001], then a gauge [2].",
+        ),
     ],
 )
 def test_a_saved_answer_tells_its_citations_from_the_bracketed_numbers_in_its_own_words(
@@ -1847,12 +1918,11 @@ def test_an_answer_that_could_not_be_checked_reopens_as_a_notice_and_keeps_its_s
     assert [each.label for each in saved.citations] == ["S1"]
 
 
-def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide_hint(
+def test_a_guide_step_with_a_label_too_long_to_be_a_source_is_not_shown(
     course: tuple[Path, Path], tmp_path: Path
 ):
-    """A label too long to count is left as written, never read as a shorter label. An answer with
-    one is not checked and so not shown, but a guide step does not flag one, so its hint shows
-    it."""
+    """A label too long to count is never read as a shorter label. A guide step with one could not
+    be checked, so, like an answer with one, it is not shown."""
     pdf, _ = course
     library = tmp_path / "guide.sqlite3"
     assert terminal(library, "add-class", "Hydrology")[0] == 0
@@ -1870,13 +1940,9 @@ def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide
         request("guide", **HYDROLOGY, question="What is base flow?", move="next", turns=[])
     )
 
-    assert shown["shown"] == "hint"
-    assert shown["hint"] == (
-        "Look at what the notes say about base flow [1] and rain [S000000000001]."
-    )
-    citations = shown["citations"]
-    assert isinstance(citations, list)
-    assert [(each["number"], each["label"]) for each in citations] == [(1, "S1")]
+    assert shown["shown"] == "unchecked"
+    assert shown["hint"] is None
+    assert "too long to be one of the" in str(shown["unchecked_because"])
 
 
 def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_no_files(
