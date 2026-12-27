@@ -29,6 +29,13 @@ of pages to open, never an answer, and it is a way of its own through the same w
   say the same thing in other words. Each contributes by rank, not by raw score, so neither dominates
   because of its scale. Both compare text in one Unicode form (NFKC), because PDFs often join letters
   such as fi into one character; the passage itself keeps the text as extracted.
+- **Arabic, Persian and Hebrew words match however they are typed.** Most people leave out the hamza, the
+  vowel marks and the stretched lines, and type ى for ي, ة for ه, or the Persian ک and ی for the Arabic ones.
+  Keyword search and finding pages read both the words typed and the text searched in one spelling
+  (`one_spelling` in `src/gct/text_forms.py`), and Search in the window does the same with names and
+  questions (`plain` in `desktop/renderer/palette.ts`). One table of examples, `tests/gct/search/letter_forms.json`, holds both to
+  the same rules. This is for matching only: the text stored, shown, quoted, checked and given to Claude keeps
+  its own spelling. Text with no Hebrew or Arabic letter is left as it is.
 - **One passage per page, and a slide's notes are a place of their own.** Only the best passage
   from each page is kept, so one dense page cannot fill every slot. A slide's own text and its
   speaker notes count as two places, so both can reach the Grounder, as they could when they shared
@@ -68,8 +75,11 @@ of pages to open, never an answer, and it is a way of its own through the same w
   in keyword search: by their stem, in one Unicode form, without accents ("resume" finds "Résumé" and
   the other way round). In writing without spaces between words, as in Chinese, Japanese, Thai, Lao, Khmer and
   Burmese, a word is found inside the run of letters it stands in, unless a line of the page breaks it in two.
-  In every other script a word has to start as the typed one does, so an Arabic word is not found behind its
-  article. A word in another language finds only pages that hold it. Six pages
+  In every other script a word has to start as the typed one does. An Arabic word is also found behind its
+  article (ال, with و, ف, ب, ك or ل before it), and, below those, behind one of these letters alone, where "كرة" also
+  finds "فكرة"; that is no title with the word. A word with a letter that only Persian or Urdu has is not looked for behind
+  others. Typed with the article, it does not find the word without it. Hebrew letters joined to a word are not
+  looked behind, and questions look for the word as it is typed. A word in another language finds only pages that hold it. Six pages
   at most come back, one row for each page, where a slide's speaker notes count as the slide: finished words before longer words that start
   the same, then pages with the words in their title, then the open class, then the shortest title,
   then how often the words are there. One file has three of the six places at most while other files have
@@ -81,7 +91,9 @@ of pages to open, never an answer, and it is a way of its own through the same w
   and phrases that had nothing to do with them stayed below 0.36, and 13 of 20 questions in other words than their page's still
   found it, with one wrong page for every two questions.
 - **Finding pages writes nothing and keeps the words of the pages in memory.** Each file's words are read
-  once and dropped when the file is gone; files added since are read at the next search. A plain look
+  once and dropped when the file is gone; files added since are read at the next search. They are read a few files at
+  a time and made ready in between, while the library is free to save, and what is shown is looked up at the end, so a
+  file deleted meanwhile is not shown. A plain look
   through them is quicker than building an index for each letter typed. Opening Search asks with no words, which
   reads the files, so the first letters do not wait. The model takes about 250 MB, so it is loaded only when
   a search finds two pages or fewer by its words, and that search waits for it. Without the

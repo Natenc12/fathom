@@ -214,18 +214,31 @@ export type Direction = "ltr" | "rtl" | "auto";
 const isolated = /[\u2066-\u2068]([^\u2066-\u2069]*)\u2069/;
 const allIsolated = new RegExp(isolated, "g");
 
-export function direction(text: string): Direction {
-	if (!hasRightToLeft(text)) {
-		return "auto";
-	}
-	const own = text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "");
-	const words = own.match(wordOfLetters) ?? [];
+const quoted = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|«[^»\n]*»|\([^()\n]*\)/g;
+const asksInEnglish = /^\P{L}*(?:(?:what|how|why|when|where|which|who)\s.*\?\s*$|(?:explain|describe|define|compare|translate)(?=[\s:]))/iu;
+const asksInArabicOrHebrew = /^\P{L}*(?:اشرح|شرح|عرف|قارن|لخص|הסבר|הסבירי|תרגם|תרגמי)\s+\p{Script=Latin}|\u061f\s*$/u;
+const englishSentence = /(?<!\p{L})(?:is|are|was|were|be|means?|and|or|as|vs|has|have|does|do|its|it|this|that|they|we|you)(?!\p{L})/iu;
+const joinsTerms = /(?<=\p{Script=Latin}[\w)]*\s+)(?:(?:و|في|من|على|إلى|الى|عن|ثم|أو|او|مع|در|از|به|با|של|על|עם|או)(?=\s+\p{Script=Latin})|[\u05d0-\u05ea]{1,3}-(?=\p{Script=Latin}))/gu;
+
+function direct(text: string): Direction {
+	const words = text.match(wordOfLetters) ?? [];
 	const rightToLeft = words.filter((each) => hasRightToLeft(each.charAt(0))).length;
-	const first = /\p{L}/u.exec(own)?.[0];
+	const first = /\p{L}/u.exec(text)?.[0];
 	if (first === undefined) {
 		return "auto";
 	}
-	return rightToLeft * 2 === words.length ? (hasRightToLeft(first) ? "rtl" : "ltr") : rightToLeft * 2 > words.length ? "rtl" : "ltr";
+	const opensRightToLeft = hasRightToLeft(first);
+	if (rightToLeft * 2 > words.length || (rightToLeft * 2 === words.length && opensRightToLeft)) {
+		const around = text.replace(quoted, " ");
+		const glossed = !hasRightToLeft(around) && around.search(wordOfLetters) !== -1;
+		return !opensRightToLeft && (glossed || asksInEnglish.test(text)) ? "ltr" : "rtl";
+	}
+	const joins = englishSentence.test(text) ? 0 : (text.match(joinsTerms) ?? []).length;
+	return joins >= (opensRightToLeft ? 1 : 2) || (opensRightToLeft && asksInArabicOrHebrew.test(text)) ? "rtl" : "ltr";
+}
+
+export function direction(text: string): Direction {
+	return hasRightToLeft(text) ? direct(text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "")) : "auto";
 }
 
 const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };

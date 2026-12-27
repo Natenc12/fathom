@@ -1148,7 +1148,7 @@ def test_quitting_saves_each_waiting_change_once_in_order_and_starts_nothing_els
     seconds, so a change that waited for its turn would be lost and the class would be back."""
     served = serve()
     held = hold(monkeypatch, running)
-    served.send(running)
+    served.send(running, **HYDROLOGY)
     assert held.started.wait(WAIT)
     rocks = str(write_pdf(tmp_path / "rocks.pdf"))
     changes: list[tuple[str, dict[str, object]]] = [
@@ -1168,9 +1168,10 @@ def test_quitting_saves_each_waiting_change_once_in_order_and_starts_nothing_els
     held.release.set()
 
     saved = [(each["id"], each["ok"]) for each in early]
-    in_order = [(op, True) for op, _ in changes]
-    assert sorted(saved) == sorted(in_order)
-    assert running == "import" or saved == in_order
+    assert sorted(saved) == sorted((op, True) for op, _ in changes)
+    for name in ("Hydrology", "Geology"):
+        in_order = [op for op, fields in changes if name in fields.values()]
+        assert [op for op, _ in saved if op in in_order] == in_order
     assert [each["id"] for each in served.rest()] == [running]
     with Library(course.path) as library:
         [left] = library.list_classes()

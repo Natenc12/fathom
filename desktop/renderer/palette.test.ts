@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
-import { rank } from "./palette.ts";
+import { plain, rank } from "./palette.ts";
 
 const items = [
 	{ label: "Hydrology" },
@@ -71,4 +73,25 @@ test("a shortcut hint is searchable but ranks below a label match", () => {
 test("the marks that keep a Hebrew name apart in a label do not hide it from a search", () => {
 	const label = "Ask \u2068\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd\u2069";
 	assert.deepEqual(labels(rank([{ label: "Home" }, { label: "A \u05e9\u05ea\u05d5\u05e8\u05ea" }, { label }], "\u05ea\u05d5\u05e8\u05ea")), [label, "A \u05e9\u05ea\u05d5\u05e8\u05ea"]);
+});
+
+test("Arabic, Persian and Hebrew words are found however their letters and vowel marks are typed, by the table the search in the files is tested with too", () => {
+	const table = path.join(import.meta.dirname, "../../tests/gct/search/letter_forms.json");
+	const { same, different } = JSON.parse(readFileSync(table, "utf8")) as { same: string[][]; different: [string, string][] };
+	for (const [folded = "", ...written] of same) {
+		for (const each of written) {
+			assert.equal(plain(each), folded, each);
+			for (const typed of [folded, ...written]) {
+				assert.deepEqual(labels(rank([{ label: "Home" }, { label: `Week 2 ${each}.pdf` }], typed)), [`Week 2 ${each}.pdf`], `${typed} finds ${each}`);
+			}
+		}
+	}
+	for (const [one, other] of different) {
+		assert.deepEqual(labels(rank([{ label: one }], other)), [], `${other} does not find ${one}`);
+	}
+});
+
+test("an Arabic word is found behind its article or a letter joined to it", () => {
+	const names = ["الخلية", "والخلية", "بخلية", "للخلية"].map((label) => ({ label }));
+	assert.deepEqual(labels(rank([...names, { label: "الكلية" }], "خليه")), labels(names));
 });

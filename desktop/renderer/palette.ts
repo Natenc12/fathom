@@ -5,8 +5,20 @@ interface Entry {
 	asked?: true;
 }
 
-function plain(text: string): string {
-	return text.replace(/[\u2066-\u2069]/g, "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const joinedForms = /[\u0675-\u0678\ufb1d-\ufdff\ufe70-\ufefc]+/g;
+const vowelMarks = / ?[\u0591-\u05bd\u05bf\u05c1\u05c2\u05c4\u05c5\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7\u06e8\u06ea-\u06ed\u08ca-\u08e1\u08e3-\u08ff]+/g;
+const typedAs = "\u0671\u0649\u06cc\u0629\u06d5\u06a9";
+const readAs = "\u0627\u064a\u064a\u0647\u0647\u0643";
+
+export function plain(text: string): string {
+	return text
+		.replace(/[\u2066-\u2069]/g, "")
+		.replace(joinedForms, (letters) => letters.normalize("NFKC"))
+		.toLowerCase()
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f\u0640]/g, "")
+		.replace(vowelMarks, "")
+		.replace(/[\u0629\u0649\u0671\u06a9\u06cc\u06d5]/g, (letter) => readAs.charAt(typedAs.indexOf(letter)));
 }
 
 const nameCharacter = /[\p{L}\p{N}]/u;

@@ -621,7 +621,12 @@ it needs and draws what comes back.
   drags it. (`desktop/renderer/mount.ts`)
 - **What a person or a file wrote decides its own direction.** Hebrew and Arabic run from right to left, in
   an answer, a quote or a name, when most of its words are Hebrew or Arabic (`direction` in
-  `desktop/renderer/prose.ts`), and the first letter decides when neither has more. In a field, and in
+  `desktop/renderer/prose.ts`), and the first letter decides when neither has more. With more English words, only
+  clear signs turn it: it opens in Hebrew or Arabic and a small word such as و or في joins its English terms
+  ("ما هو ATP و NADH في glycolysis و Krebs cycle"), it ends in "؟", or it opens with "اشرح" or a word like it. A
+  text that opens in English needs two such small words. An English sentence, title or word list that names a Hebrew
+  or Arabic word stays left to right while most of its words are English, and also when the Hebrew or Arabic is long but stands in quotation marks or
+  brackets, or follows an English question or "Translate". In a field, and in
   each line of a question once it is sent, the first letter decides, so sending never moves it to the other
   side. A list keeps its bullets on one side. A name keeps its place in the layout, which stays as it is,
   and inside one of Fathom's sentences it is kept apart, so that it cannot reorder the words around it.
@@ -741,7 +746,8 @@ it needs and draws what comes back.
   it, and if it goes, nothing is selected and Enter waits. A press of the mouse on a row that moves away
   before it is let go opens nothing.
   Search stays open with the typed words. Among equal matches the open
-  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
+  class's files come first. Accents do not matter: "resume" finds "Résumé". Nor does the way
+  Arabic, Persian and Hebrew letters are typed: "الاحماض" finds "الأحماض" (see [search](search.md)). (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
 - **Search finds the questions asked in saved chats, and opens the chat at that question.** Such a row
   shows the question, its chat and its class, and stands below every name that has the words. One chat
