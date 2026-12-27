@@ -307,7 +307,7 @@ it needs and draws what comes back.
   a chat that Undo moves out of it is out; if the move is refused, the class's Undo has its full time
   again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
   name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
-  in that class. Making a class first sends the waiting delete of a class with that name, and
+  in that class. Making a class, or renaming one, first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals or the
   way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)
@@ -317,8 +317,7 @@ it needs and draws what comes back.
   the answer comes. Checking an answer to a question already on screen sends no delete, and while a
   file delete waits in the class under review, the next review question is not written ahead, only
   once the person asks for it. Guide me drops a picked file that has been deleted, and searches the
-  whole class when none is left. Renaming a class first sends the waiting delete of a class with the
-  new name. Deleting something else sends no other delete, and closing the window sends them all.
+  whole class when none is left. Deleting something else sends no other delete, and closing the window sends them all.
   (`desktop/renderer/workspace.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class says "Adding files…" while its first files are being added, and otherwise shows what
