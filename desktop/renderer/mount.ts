@@ -124,6 +124,7 @@ type Dispatch = (message: Message) => void;
 
 export interface Clock {
 	later?: (ms: number, run: () => void) => void;
+	now?: () => number;
 }
 
 const copiedFor = 1600;
@@ -157,7 +158,8 @@ function escEnds({ review: { session } }: Workspace): boolean {
 }
 
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.next === now.next && next.leftByQuit === now.leftByQuit && next.toast === now.toast && next.earlier === now.earlier) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
+	const typed = (message.kind === "draft" && !hearing(now) && next.next === now.next && next.leftByQuit === now.leftByQuit) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
+	return typed && next.toast === now.toast && next.earlier === now.earlier;
 }
 
 interface Around {
@@ -1560,6 +1562,8 @@ function keepAnswerFields(root: PageRoot): (before: Workspace, now: Workspace, m
 const longestDoubleClick = 2000;
 const unsteadyDoubleClick = { ms: 700, px: 5 };
 export const gatherFor = 250;
+const longestGather = 2000;
+const restsPerRedraw = 10;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
@@ -1880,15 +1884,19 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	};
 	let waitsToBeDrawn = false;
+	const timeNow = clock.now ?? (() => performance.now());
+	let gathers = gatherFor;
 	const drawTogether = (arrived: Message): void => {
 		if (waitsToBeDrawn) {
 			return;
 		}
 		waitsToBeDrawn = true;
-		later(clock, gatherFor, () => {
+		later(clock, gathers, () => {
 			waitsToBeDrawn = false;
 			if (now !== drawn) {
+				const began = timeNow();
 				redraw(dispatch, arrived);
+				gathers = Math.min(longestGather, Math.max(gatherFor, Math.round((timeNow() - began) * restsPerRedraw)));
 			}
 		});
 	};

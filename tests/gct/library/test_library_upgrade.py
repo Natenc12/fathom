@@ -1,9 +1,9 @@
 """Opening an older library brings it up to the current version, or leaves it exactly as it was
 (#290).
 
-There is no real format change yet, so these tests make up later versions: they add a `notes`
-table at version 3 and a column to it at version 4, with the upgrade steps that get there, and
-open a library the real code made at today's version.
+These tests make up the two versions after today's: they add a `notes` table in the first and a
+column to it in the second, with the upgrade steps that get there, and open a library the real
+code made at today's version.
 """
 
 from __future__ import annotations
@@ -197,6 +197,28 @@ def test_the_copy_beside_the_library_is_the_file_from_before_the_upgrade(old_lib
     assert copy.stat().st_mode & 0o777 == 0o600
     assert old_library.read_bytes() != before
     assert _siblings(old_library) == sorted([old_library.name, copy.name])
+
+
+def test_the_copy_is_wholly_on_the_disk_before_it_gets_its_name(
+    old_library: Path, future, monkeypatch
+):
+    size = old_library.stat().st_size
+    copy = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    flushed: list[tuple[int, int, bool]] = []
+    fsync = os.fsync
+
+    def noted(file: int) -> None:
+        fsync(file)
+        found = os.fstat(file)
+        flushed.append((found.st_ino, found.st_size, copy.exists()))
+
+    monkeypatch.setattr(os, "fsync", noted)
+    monkeypatch.setattr(shutil, "COPY_BUFSIZE", 4096)  # so the end waits in the write buffer
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    with Library(old_library):
+        pass
+
+    assert (copy.stat().st_ino, size, False) in flushed
 
 
 def test_a_library_two_versions_behind_runs_both_steps_in_order(old_library: Path, future):

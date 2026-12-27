@@ -22,7 +22,7 @@ interface Sent {
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, wordsGone: () => undefined, fileGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined };
-const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, libraryStarted: () => undefined, stopping: () => () => undefined, closing: () => undefined, waitsFor: () => false, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -202,7 +202,9 @@ test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude b
 		const lines = require("node:readline").createInterface({ input: process.stdin });
 		lines.on("line", (line) => {
 			const { id, op } = JSON.parse(line);
-			const reply = op === "guide"
+			const reply = op === "guide" && id === 1
+				? { type: "reply", ok: false, result: {}, error: "Not found yet.", error_kind: "not-found-yet" }
+				: op === "guide"
 				? { type: "reply", ok: false, result: null, error: "Claude stopped before it finished." }
 				: { type: "reply", ok: false, result: null, error: "ERROR: no answer.\\n\\n" + ${JSON.stringify(terminalWords)}, error_kind: "claude-signed-out" };
 			process.stdout.write(JSON.stringify({ id, ...reply }) + "\\n");
@@ -211,6 +213,7 @@ test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude b
 	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env }, () => undefined);
 	try {
 		const calls = new LibraryCalls(helper);
+		assert.deepEqual(await calls.guide("Hydrology", "What is base flow?", "next", []), { shown: "problem", message: "Not found yet.", notYet: true });
 		const why = "Claude isn’t signed in on this Mac, or its sign-in has expired.";
 		const signedOut = { shown: "problem", message: `Fathom couldn’t answer: ${why}`, signedOut: true };
 		const inReview = (what: string): unknown => ({ shown: "problem", message: `${what}: ${why} Sign in to Claude, then try again.`, signedOut: true });
@@ -760,6 +763,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], ["d1"], 1);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["openSource"]?.("Hydrology", baseFlowPassage, true);
 	await bridge["pagePicture"]?.("Hydrology", baseFlowPassage, 4);
 	await bridge["openInPreview"]?.("Hydrology", baseFlowPassage, 3);
 	await bridge["courseMap"]?.("Hydrology");
@@ -823,6 +827,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], ["d1"], 1],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:open-source", "Hydrology", baseFlowPassage, true],
 		["tutor:page-picture", "Hydrology", baseFlowPassage, 4],
 		["tutor:open-in-preview", "Hydrology", baseFlowPassage, 3],
 		["tutor:course-map", "Hydrology"],
@@ -1380,6 +1385,10 @@ test("an opened source comes back split around its passage; a missing one keeps 
 	helper.answer(4, true, { ...page, document_id: "" });
 	assert.deepEqual(await identified, { ...await opened, documentId: "d-2" });
 	assert.deepEqual(await invalid, { shown: "problem", message: unfinished });
+	const wordsOnly = calls.openSource("Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent[5]?.fields, { op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true });
+	helper.answer(5, true, { ...page, words_only: true });
+	assert.deepEqual(await wordsOnly, { ...await opened, wordsOnly: true });
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
@@ -1492,27 +1501,52 @@ test("stepping the reader asks the helper for one page's picture, with no marks,
 });
 
 test("a library from before page pictures is filled one step at a time until none remain, and filling stops quietly when the helper cannot", async () => {
+	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+	const withClassesListed = async (ok: boolean): Promise<{ helper: StandInHelper; calls: LibraryCalls }> => {
+		const helper = new StandInHelper();
+		const calls = new LibraryCalls(helper);
+		const classes = calls.listClasses();
+		helper.answer(0, ok, { classes: [] }, ok ? undefined : "There is no library yet.");
+		await classes;
+		return { helper, calls };
+	};
+
+	const { helper, calls } = await withClassesListed(true);
+	const filled = calls.fillPictures(now);
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
+	helper.answer(1, true, { remaining: 2 });
+	await settled();
+	helper.answer(2, true, { remaining: 1 });
+	await settled();
+	helper.answer(3, true, { remaining: 0 });
+	await filled;
+	assert.deepEqual(helper.ops(), ["list", "pictures", "pictures", "pictures"]);
+
+	const { helper: failing, calls: failingCalls } = await withClassesListed(false);
+	const stopped = failingCalls.fillPictures(now);
+	await settled();
+	failing.answer(1, false, {}, "There is no library yet.");
+	await stopped;
+	assert.deepEqual(failing.ops(), ["list", "pictures"]);
+});
+
+test("no page picture is asked for until the window has its classes, because the helper answers nothing else until its first request is done and one page can take minutes to draw", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-	const filled = calls.fillPictures(now);
-	assert.deepEqual(helper.ops(), ["pictures"]);
-	helper.answer(0, true, { remaining: 2 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(1, true, { remaining: 1 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(2, true, { remaining: 0 });
-	await filled;
-	assert.deepEqual(helper.ops(), ["pictures", "pictures", "pictures"]);
-
-	const failing = new StandInHelper();
-	const stopped = new LibraryCalls(failing).fillPictures(now);
-	failing.answer(0, false, {}, "There is no library yet.");
-	await stopped;
-	assert.deepEqual(failing.ops(), ["pictures"]);
+	void calls.fillPictures();
+	await settled();
+	assert.deepEqual(helper.ops(), []);
+	const classes = calls.listClasses();
+	await settled();
+	assert.deepEqual(helper.ops(), ["list"]);
+	helper.answer(0, true, { classes: [] });
+	await classes;
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
 });
 
 test("a delete is answered at once, and only five seconds later is the library file asked to give the space back, again after each put-off until none is left", async (t) => {
@@ -1557,15 +1591,20 @@ test("after a start, once the pages are drawn, the space of a delete that a quit
 		await settled();
 		return helper.ops();
 	};
-	const done = new LibraryCalls(helper).doQuietWork();
-	helper.answer(0, true, { remaining: 1 });
-	assert.deepEqual(await step(50), ["pictures", "pictures"]);
-	helper.answer(1, true, { remaining: 0 });
-	assert.deepEqual(await step(4999), ["pictures", "pictures"]);
-	assert.deepEqual(await step(1), ["pictures", "pictures", "pack"]);
+	const calls = new LibraryCalls(helper);
+	const listed = calls.listClasses();
+	const done = calls.doQuietWork();
+	helper.answer(0, true, { classes: [] });
+	await listed;
+	await settled();
+	helper.answer(1, true, { remaining: 1 });
+	assert.deepEqual(await step(50), ["list", "pictures", "pictures"]);
 	helper.answer(2, true, { remaining: 0 });
+	assert.deepEqual(await step(4999), ["list", "pictures", "pictures"]);
+	assert.deepEqual(await step(1), ["list", "pictures", "pictures", "pack"]);
+	helper.answer(3, true, { remaining: 0 });
 	await done;
-	assert.deepEqual(await step(5000), ["pictures", "pictures", "pack"]);
+	assert.deepEqual(await step(5000), ["list", "pictures", "pictures", "pack"]);
 });
 
 test("a delete that was refused asks for no space back, and a refused try to give it back is the last one and is not shown", async (t) => {
@@ -1672,6 +1711,7 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 		refused: () => undefined,
 		classGone: () => undefined,
 		libraryStarted: () => undefined,
+		waitsFor: () => false,
 		left: () => Promise.resolve(null),
 	};
 	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
@@ -1696,6 +1736,25 @@ test("the page's import calls tell the kept names what is added, what waits, eac
 	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "stopping", "goes on"]);
 	helper.answer(again, false, null, "No.");
 	await going;
+});
+
+test("the page can ask for a source's words alone, and nothing else in that place", async () => {
+	const helper = new StandInHelper();
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const open = page[channels.openSource];
+	assert.ok(open);
+	void open(event, "Hydrology", baseFlowPassage);
+	void open(event, "Hydrology", baseFlowPassage, true);
+	assert.deepEqual(helper.sent.map(({ fields }) => fields), [
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+		{ op: "source", class: "Hydrology", passage: baseFlowPassage, words_only: true },
+	]);
+	for (const wrong of [false, "yes", 1, null]) {
+		const refused = open(event, "Hydrology", baseFlowPassage, wrong);
+		assert.equal(helper.sent.length, 2, `${String(wrong)} went to the helper`);
+		await assert.rejects(refused, /needs/, String(wrong));
+	}
 });
 
 test("the page's class calls tell the kept questions and the kept files of a rename and a delete once the helper has done them, and not of one it refused", async () => {
@@ -2368,6 +2427,19 @@ test("moving a chat back passes the original number as want only when asked, a w
 	const refused = calls.renameFile("Hydrology", "d1", "x.pdf");
 	helper.answer(3, false, null, "A file is already called x.pdf.");
 	assert.deepEqual(await refused, { shown: "problem", message: "A file is already called x.pdf." });
+});
+
+test("a question or a guided step in a class whose files still wait for their turn tells the helper so, and one in another class does not", async () => {
+	const helper = new StandInHelper({ stopped: stoppedWorking });
+	const imports: KeepingImports = { ...noImports, waitsFor: (className) => className === "Hydrology" };
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
+	for (const className of ["Hydrology", "Geology"]) {
+		void calls[channels.ask]?.(event, className, "What is base flow?", null, "example");
+		void calls[channels.guide]?.(event, className, "What is base flow?", "next", []);
+	}
+	await settled();
+	assert.deepEqual(helper.sent.map(({ fields }) => [fields["op"], fields["class"], fields["files_waiting"]]), [["ask", "Hydrology", true], ["guide", "Hydrology", true], ["ask", "Geology", undefined], ["guide", "Geology", undefined]]);
 });
 
 test("asking about picked files (AS-11): the file IDs go to the helper as files, a question with none sends no files field, and a file list that is not text is refused", async () => {

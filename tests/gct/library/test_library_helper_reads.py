@@ -1970,6 +1970,7 @@ def test_not_found_is_never_saved_while_the_answer_may_be_in_a_file_still_being_
     served.rest()
 
     assert (early["ok"], early["result"], early["error"]) == (False, {}, NOT_YET)
+    assert early["error_kind"] == "not-found-yet"
     assert questions_saved(course) == [1]
 
 
@@ -1992,6 +1993,50 @@ def test_not_found_is_not_saved_while_a_file_is_still_being_read(
     [later] = served.rest()
     assert later["ok"] is True
     assert questions_saved(course) == [1, 1]
+
+
+@pytest.mark.parametrize(
+    ("op", "mode"), [("ask", "answer"), ("ask", "example"), ("ask", "practice"), ("guide", None)]
+)
+def test_not_found_is_never_saved_while_more_files_wait_to_be_sent(
+    op: str, mode: str | None, course: Course, serve: Serve
+):
+    """The window holds those files, so the helper only knows of them from the question itself."""
+    served = serve()
+    fields: dict[str, object] = {"question": "What does a karst spring drain?"}
+    fields |= {"move": "hint", "turns": []} if op == "guide" else {"mode": mode}
+
+    served.send(op, **HYDROLOGY, **fields, files_waiting=True)
+    early = served.next()
+    served.send(op, **HYDROLOGY, **fields, files_waiting=True, files=[ids(course)["notes.pdf"]])
+    picked = served.next()
+    served.send("ask", **QUESTION, files_waiting=True)
+    answered = served.next()
+    served.send("ask", **QUESTION)
+    whole = served.next()
+    served.rest()
+
+    assert (early["ok"], early["result"], early["error"]) == (False, {}, NOT_YET)
+    assert early["error_kind"] == "not-found-yet"
+    assert picked["ok"] is True
+    assert "still being added" not in str(picked)
+    result = answered["result"]
+    assert isinstance(result, dict) and MISSED in str(result["notice"])
+    assert MISSED not in str(whole["result"])
+
+
+def test_a_class_whose_files_all_wait_to_be_sent_says_they_are_being_added(serve: Serve):
+    served = serve()
+    served.send("add-class", name="Geology")
+    served.next()
+    served.send("ask", **{"class": "Geology"}, question="What is basalt?", files_waiting=True)
+    refused = served.next()
+    served.rest()
+
+    assert refused["error"] == (
+        "The files to answer from are still being added to Geology. "
+        "Ask again once one of them is in."
+    )
 
 
 class HalfAnswer(StandInGeneration):
@@ -2120,6 +2165,27 @@ def test_review_writes_no_question_from_a_file_that_is_still_being_added(
         importer.import_file(library, hydrology, write_pdf(tmp_path / "springs.pdf", [long]))
         assert set(seen) == {before}
         assert askable() == (before[0] + 1, before[1] + 1)
+
+
+def test_review_does_not_count_a_file_that_is_still_being_added(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    def files(reply: Reply) -> list[object]:
+        result: Any = reply["result"]
+        return [each["file"] for each in result["classes"][0]["topics"]]
+
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "A karst spring drains limestone.")
+    served.send("review")
+    during = served.next()
+    importing.release.set()
+    assert served.next()["id"] == "import"
+    served.send("review")
+    after = served.next()
+    served.rest()
+
+    assert files(during) == ["notes.pdf"]
+    assert sorted(map(str, files(after))) == ["notes.pdf", "springs.pdf"]
 
 
 @pytest.mark.parametrize("sent", ["rename-class", "import", "delete-class"])
