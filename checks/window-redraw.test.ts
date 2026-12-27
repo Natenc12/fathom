@@ -2435,14 +2435,15 @@ test("Enter pressed again after a new name, Delete or Move to does not send the 
 test("making a class puts the cursor on its name over Add files, where a second Enter opens no file dialog and no outline or tip shows, not back on the + button, whose tip covers the first class row", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const heading = q(".empty h2");
-		const make = async (name: string): Promise<void> => {
+		const name = async (words: string): Promise<void> => {
 			await page.click(q("[aria-label='New class']"));
 			await page.waitFor(cursorOn(q("input[name=name]")));
-			await page.type(name);
+			await page.type(words);
 			await enterTwice(page);
-			await page.waitFor(`${q("input[name=name]")} === null && ${byText(".empty h2", name)} !== undefined`);
 		};
-		await make("Soil Science");
+		const made = (words: string): Promise<void> => page.waitFor(`${q("input[name=name]")} === null && ${byText(".empty h2", words)} !== undefined`);
+		await name("Soil Science");
+		await made("Soil Science");
 		assert.equal(await page.evaluate(cursorOn(heading)), true);
 		assert.equal(await page.evaluate(`getComputedStyle(${heading}).outlineStyle`), "none");
 		await press(page, "Enter", "Enter", "\r");
@@ -2459,9 +2460,10 @@ test("making a class puts the cursor on its name over Add files, where a second 
 		assert.equal(await page.evaluate(cursorOn(q("[aria-label='New class']"))), true, "Esc makes no class, so the cursor goes back where it was");
 
 		await startImport(page);
-		await make("Botany");
-		assert.equal(await page.evaluate(cursorOn(heading)), true, "also while files are being added to another class");
+		await name("Botany");
 		await stopImport(page);
+		await made("Botany");
+		assert.equal(await page.evaluate(cursorOn(heading)), true, "also once the files being added to another class are in");
 	}),
 );
 
@@ -3054,6 +3056,114 @@ test("Cmd-Z takes back what came last: words typed after a delete before the del
 		assert.equal(await undosShown(page), 0, "Search has none left");
 		assert.equal(await page.evaluate(`${q("input[name=query]")} !== null && ${cursorOn(q("input[name=query]"))}`), true, "Search stays open with the cursor in it");
 		assert.equal(await page.evaluate(box), "What is runoff?", "the message box is left alone");
+	}),
+);
+
+test("taking a file that was not added off the list by keyboard (issue 894) puts the cursor on the next one's button, then on the one before, then on the Files heading", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`(() => {
+			__harness.chosen = ["/a/one.pdf", "/a/two.pdf", "/a/three.pdf"];
+			tutor.importFiles = async (className, paths, batch) => {
+				for (const file of paths) for (const listener of __harness.listeners.progress) listener({ step: "finished", file, imported: false, message: "It cannot be opened.", length: null, batch });
+				return { shown: "done", className, files: paths.map((file) => ({ file, imported: false, message: "It cannot be opened." })), stopped: false };
+			};
+		})()`);
+		await openFiles(page);
+		await page.click(q(".files-head .quiet-button"));
+		const off = (name: string): string => q(`[aria-label='Take ${name}.pdf off the list']`);
+		await page.waitFor(`${off("three")} !== null`);
+		assert.equal(await page.evaluate(`[...document.querySelectorAll("*")].filter((each) => each.contains(${off("three")}) && ["auto", "scroll"].includes(getComputedStyle(each).overflowX) && each.scrollWidth > each.clientWidth).length`), 0, "the hint of the button leaves nothing to scroll sideways");
+		const drop = (file: string): Promise<void> => page.evaluate(`(() => {
+			const files = new DataTransfer();
+			files.items.add(new File(["x"], ${JSON.stringify(file)}));
+			document.querySelector(".app").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: files }));
+		})()`);
+		await page.evaluate("tutor.importFiles = () => new Promise(() => {}); tutor.pathsOfDropped = () => ['/a/two.pdf']");
+		await page.evaluate(`${off("two")}.focus()`);
+		await drop("two.pdf");
+		await page.waitFor(`${off("two")} === null`);
+		assert.equal(await page.evaluate(cursorOn(off("three"))), true, "also when the file is added again");
+		await enter(page);
+		assert.equal(await page.evaluate(cursorOn(off("one"))), true, "the one before");
+		await enter(page);
+		assert.equal(await page.evaluate(cursorOn(q(".files-title h2"))), true);
+		assert.equal(await page.evaluate(`${q("[aria-label='Files that were not added']")} === null`), true);
+	}),
+);
+
+test("a class that is made while another name is being typed leaves the words and the cursor where they are (issue 894)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const nameBox = q("input[name=name]");
+		await openHydrology(page);
+		await page.evaluate("(() => { const add = tutor.addClass; tutor.addClass = async (name) => { await new Promise((done) => { window.__make = done; }); return add(name); }; })()");
+		await page.click(q("[aria-label='New class']"));
+		await page.waitFor(cursorOn(nameBox));
+		await page.type("Biology");
+		await enter(page);
+		await page.type("Chemis");
+		await page.evaluate(`${nameBox}.setSelectionRange(2, 2)`);
+		await page.evaluate("__make()");
+		await page.waitFor(`${byText(".class-toggle", "Biology")} !== undefined`);
+		assert.equal(await page.evaluate(cursorOn(nameBox)), true);
+		assert.deepEqual(await page.evaluate(`[${nameBox}.value, ${nameBox}.selectionStart, ${nameBox}.selectionEnd]`), ["Chemis", 2, 2]);
+		assert.equal(await page.evaluate(`${q(".class[data-chosen]")}.textContent.includes("Hydrology")`), true);
+		await enter(page);
+		await page.evaluate("__make()");
+		await page.waitFor(`${nameBox} === null && ${byText(".empty h2", "Chemis")} !== undefined`);
+	}),
+);
+
+test("redo does not bring words typed in another class (issue 894), and brings back words typed in this one", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const box = typedIn(questionBox);
+		const redo = async (): Promise<unknown> => {
+			await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12, commands: ["redo"] });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12 });
+			return page.evaluate(box);
+		};
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "");
+		assert.equal(await redo(), "What is base flow?", "in the class it was typed in");
+		await commandZ(page);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".class[data-chosen]")}?.textContent.includes("Cell Biology") ?? false`);
+		await page.click(questionBox);
+		assert.equal(await redo(), "", "in another class");
+		await page.type("What is a cell?");
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "");
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "", "undo stays in this class too");
+		assert.equal(await redo(), "What is a cell?");
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.click(questionBox);
+		assert.equal(await redo(), "", "back in the first class");
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${box} === "What is a cell?"`);
+	}),
+);
+
+test("redo brings undone words back in the class they were typed in, also after a look at another class with nothing typed there (issue 894)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const box = typedIn(questionBox);
+		const redo = async (): Promise<unknown> => {
+			await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12, commands: ["redo"] });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 12 });
+			return page.evaluate(box);
+		};
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await commandZ(page);
+		for (const name of ["Cell Biology", "Hydrology"]) {
+			await page.click(byText(".class-toggle", name));
+			await page.waitFor(`${q(".class[data-chosen]")}?.textContent.includes(${JSON.stringify(name)}) ?? false`);
+			await page.click(questionBox);
+			assert.equal(await redo(), name === "Hydrology" ? "What is base flow?" : "", name);
+		}
 	}),
 );
 
@@ -4512,6 +4622,105 @@ test("a double click on Send sends once and stops nothing, also when the hand is
 			});
 		}
 	}
+});
+
+test("a Return meant for a Stop button that comes just as the work ends does not start that work again or send what is in the box (issue 894), and a later one counts", { skip }, async (t: TestContext) => {
+	const enter = (page: WindowPage): Promise<void> => press(page, "Enter", "Enter", "\r");
+	await t.test("Stop checking", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			const [tryBox, stop] = [q(".tryi"), q(".try .stop-check")];
+			await page.evaluate(`(() => {
+				const ask = tutor.ask;
+				const part = (text) => ({ text, citations: [1] });
+				tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is 8 million times 0.02?"), steps: [part("Multiply.")], answer: part("0.16 million") }; return view; };
+				window.__checks = 0;
+				tutor.checkAnswer = () => { __checks += 1; return new Promise((done) => { window.__checked = done; }); };
+				tutor.stopCheckAnswer = () => { __checked({ shown: "cancelled" }); return Promise.resolve(); };
+			})()`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is lost?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".work-out"));
+			await page.click(q(".work-out"));
+			await page.waitFor(cursorOn(tryBox));
+			await page.type("0.2 million");
+			const checks = (): Promise<number> => page.evaluate("__checks");
+			let count = 0;
+			for (const end of ["__checked({ shown: 'problem', message: 'Claude is busy.' })", undefined]) {
+				await enter(page);
+				await page.waitFor(`${stop} !== null`);
+				count += 1;
+				await page.evaluate(`${stop}.focus()`);
+				await (end === undefined ? enter(page) : page.evaluate(end));
+				await page.waitFor(`${stop} === null`);
+				assert.equal(await page.evaluate(cursorOn(tryBox)), true);
+				await enter(page);
+				assert.equal(await checks(), count, end ?? "stopped by Return");
+				await page.wait(750);
+			}
+			await enter(page);
+			assert.equal(await checks(), count + 1, "a Return later on checks it");
+			await page.evaluate(`${stop}.focus()`);
+			const held = { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" };
+			await page.send("Input.dispatchKeyEvent", held);
+			await page.waitFor(`${stop} === null`);
+			await page.wait(750);
+			await page.send("Input.dispatchKeyEvent", { ...held, autoRepeat: true });
+			await page.wait(60);
+			assert.equal(await checks(), count + 1, "Return still held down");
+			await page.send("Input.dispatchKeyEvent", { ...held, type: "keyUp", text: undefined });
+			await enter(page);
+			assert.equal(await checks(), count + 2, "pressed afresh");
+		}),
+	);
+	await t.test("Stop writing in Review", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openQuestion(page);
+			await page.evaluate("(() => { window.__starts = 0; tutor.stopReview = () => Promise.resolve(); tutor.startReview = () => { __starts += 1; return new Promise((done) => { window.__failed = () => done({ shown: 'problem', message: 'Claude is busy.' }); }); }; })()");
+			await page.click(q('[aria-label="End review"]'));
+			const [start, stop, again] = [byText(".review-screen .big-button", "Start review"), q(".stop-writing"), byText(".review-screen .big-button", "Try again")];
+			const starts = (): Promise<number> => page.evaluate("__starts");
+			await page.waitFor(`${start} !== undefined`);
+			await pressByKey(page, start);
+			await page.waitFor(`${stop} !== null`);
+			await pressByKey(page, stop);
+			assert.equal(await page.evaluate(cursorOn(start)), true);
+			await enter(page);
+			assert.equal(await starts(), 1, "a second Return on Stop writing starts no review");
+			await page.wait(750);
+			await enter(page);
+			assert.equal(await starts(), 2, "a Return later on does");
+			await page.waitFor(`${stop} !== null`);
+			await page.evaluate(`${stop}.focus()`);
+			await page.evaluate("__failed()");
+			await page.waitFor(cursorOn(again));
+			await enter(page);
+			assert.equal(await starts(), 2, "nor does one that comes as the writing fails");
+			await page.wait(750);
+			await enter(page);
+			assert.equal(await starts(), 3);
+		}),
+	);
+	await t.test("the Stop of an answer", (each) =>
+		withWindow(each, "set=small&replies=2&askDelay=600", async (page) => {
+			await openChat(page, 2);
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await enter(page);
+			await page.waitFor(q(".composer .stop-answer"));
+			await page.type("How is it measured?");
+			await page.evaluate(`${q(".composer .stop-answer")}.focus()`);
+			await page.waitFor(`${q(".composer .stop-answer")} === null`);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+			await enter(page);
+			const asks = "__harness.calls.filter((each) => each.call === 'ask').length";
+			assert.deepEqual([await page.evaluate(asks), await page.evaluate(`${questionBox}.value`)], [1, "How is it measured?"]);
+			await page.type(" Now");
+			await enter(page);
+			assert.equal(await page.evaluate(asks), 2, "a Return after typing counts at once");
+		}),
+	);
 });
 
 test("Stop counts a press right after Return, right after a click on another part of Send, and on the same spot once a double click is over; pressed twice it stops once, does not send again and keeps the cursor in the message box", { skip }, (t: TestContext) =>

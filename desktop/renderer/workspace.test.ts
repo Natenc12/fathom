@@ -1031,7 +1031,7 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 		{ batch: 1, step: "started", file: notes },
 		{ batch: 1, step: "finished", file: notes, imported: true, message: alreadyIn, length: null },
 		{ batch: 1, step: "started", file: lab },
-		{ batch: 1, step: "finished", file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages).", length: "6 pages" },
+		{ batch: 1, step: "finished", file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages).", length: "6 pages" },
 	];
 	const ended = run(asked, ...progress.map((each): Message => ({ kind: "progress", progress: each }))).workspace;
 	assert.deepEqual(withClass(view(ended), "added").map(texts), ["rivers-lab.pdfAdded"]);
@@ -1045,7 +1045,7 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 			className: given.hydrology,
 			files: [
 				{ file: notes, imported: true, message: alreadyIn },
-				{ file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." },
+				{ file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages)." },
 			],
 		},
 	}).workspace;
@@ -1055,13 +1055,13 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 test("partly scanned file: the tutor's words about the pages it cannot search show under the name the file has in the class, above the class's files and under the refusal the files were added from, until the file is deleted", () => {
 	const reader = "/Users/student/Course files/course-reader.pdf";
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
-	const partly = "Imported course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text Fathom can search.";
+	const partly = "Added course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text Fathom can search.";
 	const saved = { id: "d-77e1", filename: "course-reader (2).pdf", length: "41 pages", unit: "page", pageCount: 41, addedAt: null, firstPage: "Course reader" } as const;
 	const withSaved = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, saved] } : each)) : [];
 	const ends = (batch: number): Message[] => [
 		{ kind: "progress", progress: { batch, step: "finished", file: reader, imported: true, message: partly, length: "41 pages", partlyRead: saved.id } },
-		{ kind: "progress", progress: { batch, step: "finished", file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages).", length: "6 pages" } },
-		{ kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [{ file: reader, imported: true, message: partly }, { file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." }] } },
+		{ kind: "progress", progress: { batch, step: "finished", file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages).", length: "6 pages" } },
+		{ kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [{ file: reader, imported: true, message: partly }, { file: lab, imported: true, message: "Added rivers-lab.pdf (6 pages)." }] } },
 		{ kind: "classes", view: { shown: "classes", classes: withSaved } },
 	];
 	const row = `PDFcourse-reader (2).pdf${partly}`;
@@ -4731,7 +4731,7 @@ test("Guide me: a Stop of files added on a guide's card says how it ended in a n
 test("Guide me (issue 846): Ask again once the files are added leaves the line that they were added with the guide that ended", () => {
 	const refused = run(started().workspace, notCoveredGuide).workspace;
 	const file = "/Users/student/field-notes.pdf";
-	const ended = { file, imported: true, message: "Imported field-notes.pdf (6 pages)." };
+	const ended = { file, imported: true, message: "Added field-notes.pdf (6 pages)." };
 	const adding = run(refused, clicked(button(guideCard(refused), "Add files that cover it")), { kind: "chose", paths: [file] }).workspace;
 	const done = withNewFile(run(adding, { kind: "progress", progress: { batch: adding.batch, step: "finished", length: "6 pages", ...ended } }, { kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [ended] } }).workspace);
 	assert.match(texts(guideCard(done)), /1 of 1 file added\./);
@@ -6273,6 +6273,25 @@ test("a class's delete waits until a chat being moved out of it by Undo is out, 
 	assert.equal(classNamed(run(refused.workspace, { kind: "undo", id: whole }).workspace).includes(given.cellBiology), true);
 });
 
+test("a new class named like a deleted one that a chat is still being moved out of waits for that move (issue 894), and if the move is refused the deleted class stays with its Undo and the student is told", () => {
+	const both = run(listedHydrology, ...chatMoved(given.hydrology, 1, given.cellBiology, 5), { kind: "remove", target: classTarget(given.cellBiology) }).workspace;
+	const [move = 0, whole = 0] = noticesOf(both).map((each) => each.id);
+	const again = run(both, { kind: "undo", id: move }, { kind: "making", open: true });
+	const made = run(again.workspace, { kind: "make", name: given.cellBiology });
+	assert.deepEqual(made.requests.filter((each) => each.call !== "hold"), [], "the library still has the deleted class");
+	assert.match(spoken(made.workspace), /The new class is made as soon as Fathom finishes what it is doing\.$/);
+	const out = run(made.workspace, ...chatMoved(given.cellBiology, 5, given.hydrology, 1, true));
+	assert.deepEqual(out.requests.filter((each) => each.call === "deleteClass" || each.call === "addClass"), [
+		{ call: "deleteClass", name: given.cellBiology, id: whole },
+		{ call: "addClass", name: given.cellBiology },
+	]);
+
+	const refused = run(made.workspace, { kind: "moved", from: given.cellBiology, number: 5, undoing: true, view: { shown: "problem", message: "The library is busy." } });
+	assert.deepEqual(refused.requests.filter((each) => each.call === "deleteClass" || each.call === "addClass"), []);
+	assert.equal(texts(only(withClass(view(refused.workspace), "refused"))), `The \u201c${given.cellBiology}\u201d you deleted is still there. The new class can be made once its Undo is gone.`);
+	assert.equal(noticesOf(refused.workspace).some((each) => each.id === whole && each.undo !== undefined), true);
+});
+
 test("a class renamed to the name of one waiting to be deleted, in the same or other capitals, is renamed after that delete, and another name leaves it its Undo", () => {
 	const removed = run(inHydrology, { kind: "remove", target: classTarget(given.cellBiology) }).workspace;
 	const renamedTo = (name: string): ReturnType<typeof run> => run(removed, { kind: "rename-start", target: classTarget(given.hydrology) }, { kind: "rename", name });
@@ -6495,25 +6514,112 @@ test("a new class named while an answer is written says that it waits (issue 873
 	const named: Message = { kind: "make", name: "Geology" };
 	const adds = (requests: Request[]): Request[] => requests.filter((each) => each.call === "addClass");
 	const waiting = run(askingInConversation1(), { kind: "making", open: true }, named);
-	assert.deepEqual([waiting.workspace.toast?.text, waiting.workspace.announcement, adds(waiting.requests).length], [waits, waits, 1]);
+	assert.deepEqual([waiting.workspace.toast?.text, waiting.workspace.announcement, adds(waiting.requests).length], [waits, waits, 0]);
 	const again = run(waiting.workspace, { kind: "make", name: " Geology " });
 	assert.deepEqual([again.workspace.toast?.text, noticesOf(again.workspace).length, adds(again.requests)], [waits, 1, []]);
 	assert.notEqual(again.workspace.announcement, waits, "said again");
 	const made: Message = { kind: "made", view: { shown: "made", name: "Geology", pair: 3, classes: given.library } };
 	const refused: Message = { kind: "made", view: { shown: "problem", message: "No." } };
+	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
 	for (const ends of [made, refused]) {
-		assert.equal(run(waiting.workspace, ends).workspace.toast, undefined, ends.kind);
+		assert.equal(run(waiting.workspace, answered, ends).workspace.toast, undefined, ends.kind);
 	}
-	assert.equal(adds(run(waiting.workspace, refused, named).requests).length, 1, "after a refusal the same name is asked for again");
+	assert.equal(adds(run(run(waiting.workspace, answered, refused).workspace, named).requests).length, 1, "after a refusal the same name is asked for again");
 	const deleted = run(askingInConversation1(), { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }).workspace;
 	const beside = run(deleted, { kind: "making", open: true }, named).workspace;
 	assert.equal(beside.toast?.text, `${deleted.toast?.text ?? ""}. ${waits}`);
-	const gone = run(beside, made).workspace;
+	const gone = run(beside, answered, made).workspace;
 	assert.deepEqual([gone.toast?.text, gone.toast?.undo === undefined], [deleted.toast?.text, false]);
 	assert.equal(run(listedHydrology, { kind: "making", open: true }, named).workspace.toast, undefined, "nothing to wait for");
 	const importing = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }, { kind: "making", open: true }, named).workspace;
 	assert.equal(importing.toast, undefined, "the field says it");
 	assert.match(texts(only(withClass(view(importing), "make"))), /The new class is made once your files are in\./);
+});
+
+test("a new class whose name is changed while it waits is made once, under the last name, when Fathom is free or closes (issue 894)", () => {
+	const naming: Message = { kind: "making", open: true };
+	const make = (name: string): Message => ({ kind: "make", name });
+	const adds = (requests: Request[]): string[] => requests.flatMap((each) => (each.call === "addClass" ? [each.name] : []));
+	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
+	const ends: [string, Workspace, Message][] = [
+		["an answer being written", askingInConversation1(), answered],
+		["files being added", addingToHydrology(inHydrology), { kind: "imported", view: given.mixedImportDone }],
+		["Fathom being closed", askingInConversation1(), { kind: "closing" }],
+	];
+	for (const [what, busy, free] of ends) {
+		const waiting = run(busy, naming, make("Geolgy"), make("Geology"), make(" Geology "));
+		assert.deepEqual(adds(waiting.requests), [], what);
+		const freed = run(waiting.workspace, free);
+		assert.deepEqual(adds(freed.requests), ["Geology"], what);
+		assert.deepEqual(adds(run(freed.workspace, make("Geology")).requests), [], `${what}: Return again while it is made`);
+	}
+	const adding = run(addingToHydrology(inHydrology), naming, make("Geolgy"), make("Geology")).workspace;
+	assert.deepEqual(withClass(view(adding), "coming").map(texts), ["GeologyWaiting"]);
+	const back = run(askingInConversation1(), naming, make("Geolgy"), make("Geology"), make("Geolgy")).workspace;
+	assert.deepEqual(adds(run(back, answered).requests), ["Geolgy"]);
+	const blank = run(askingInConversation1(), naming, make("Geology"), make("")).workspace;
+	assert.deepEqual(adds(run(blank, answered).requests), ["Geology"], "a blank name does not take the class away");
+});
+
+test("new classes named one after the other, the form closed between them, all wait, show as waiting and are made in order (issue 894)", () => {
+	const naming: Message = { kind: "making", open: true };
+	const shut: Message = { kind: "making", open: false };
+	const make = (name: string): Message => ({ kind: "make", name });
+	const adds = (requests: Request[]): string[] => requests.flatMap((each) => (each.call === "addClass" ? [each.name] : []));
+	const coming = (now: Workspace): string[] => withClass(view(now), "coming").flatMap((list) => list.children.map((each) => texts(each as Node)));
+	const answered: Message = { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: given.grounded } };
+	const ends: [string, Workspace, Message][] = [
+		["an answer being written", askingInConversation1(), answered],
+		["files being added", addingToHydrology(inHydrology), { kind: "imported", view: given.mixedImportDone }],
+	];
+	for (const [what, busy, free] of ends) {
+		const waiting: Workspace = run(busy, naming, make("Biology"), shut, naming, make("Chemisty"), make("Chemistry")).workspace;
+		assert.deepEqual(coming(waiting), ["BiologyWaiting", "ChemistryWaiting"], what);
+		assert.deepEqual(adds(run(waiting, free).requests), ["Biology", "Chemistry"], what);
+		const again = run(waiting, make("Biology"), make("Physics")).workspace;
+		assert.deepEqual(coming(again), ["BiologyWaiting", "PhysicsWaiting"], `${what}: a name that waits already is not asked for twice, nor taken away by the next`);
+	}
+});
+
+test("a class made or refused while the open form holds another name leaves the form and its words, and does not go to that class (issue 894)", () => {
+	const naming: Message = { kind: "making", open: true };
+	const biology: Message = { kind: "make", name: "Biology" };
+	const typed = (now: Workspace, words: string): Message => only(nodes(view(now), (each) => each.attrs["name"] === "name")).input?.(words) ?? assert.fail("the name field tells nobody what is typed");
+	const classes = given.library.shown === "classes" ? given.library.classes : [];
+	const made: Message = { kind: "made", view: { shown: "made", name: "Biology", pair: 3, classes: { shown: "classes", classes: [...classes, { name: "Biology", pair: 3, pagesCited: 0, files: [] }] } } };
+	const unlisted: Message = { kind: "made", view: { shown: "made", name: "Biology", pair: 3, classes: { shown: "problem", message: "Busy" } } };
+	const refusal = (message: string): Message => ({ kind: "made", view: { shown: "problem", message } });
+	const reopened = run(inHydrology, naming, biology, { kind: "making", open: false }, naming).workspace;
+	const sameForm = run(inHydrology, naming, biology).workspace;
+	const starts: [string, Workspace][] = [
+		["the form opened again", reopened],
+		["another name typed in it", run(reopened, typed(reopened, "Chem")).workspace],
+		["another name typed over the one that was sent", run(sameForm, typed(sameForm, "Chem")).workspace],
+	];
+	for (const [what, start] of starts) {
+		const beside = { ...start, tight: true, listOver: true };
+		for (const ended of [made, unlisted]) {
+			const now: Workspace = run(beside, ended).workspace;
+			assert.deepEqual([now.making, now.chosen, now.listOver], [true, given.hydrology, true], what);
+			assert.ok(classNamed(now).includes("Biology"), what);
+		}
+		const taken = "A class called 'Biology' already exists; choose another name.";
+		for (const [message, told] of [[taken, taken], ["The library is busy.", "\u201cBiology\u201d was not made. The library is busy."]] as const) {
+			const refused = run(start, refusal(message)).workspace;
+			assert.deepEqual([refused.making, refused.refusedName, refused.toast?.text], [true, undefined, told], what);
+		}
+	}
+	const back = run(sameForm, typed(sameForm, "Biology 2"), typed(sameForm, "Biology"));
+	assert.deepEqual([run(back.workspace, made).workspace.chosen, run(back.workspace, made).workspace.making], ["Biology", false], "the form holds the name that was made");
+	assert.equal(run(sameForm, refusal("Taken.")).workspace.refusedName, "Taken.");
+});
+
+test("new classes that wait are asked for before each further set of files, also while an answer is being written (issue 894)", () => {
+	const queued = dropping(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, "Medieval Trade", "/a/towns.pdf").workspace;
+	const adding = { ...queued, asking: askingInConversation1().asking };
+	const waiting = run(adding, { kind: "making", open: true }, { kind: "make", name: "Biology" }).workspace;
+	const next = run(waiting, finishedStep(1, "/a/one.pdf"), endOf(given.hydrology, ["/a/one.pdf"])).requests;
+	assert.deepEqual(next.flatMap((each) => (each.call === "noteWaiting" || each.call === "addClass" || each.call === "importFiles" ? [each.call] : [])), ["noteWaiting", "addClass", "importFiles"]);
 });
 
 test("that a chat or a new chat waits for the answer is no longer said once the answer is in, failed or was stopped (issue 873), also beside an Undo", () => {
@@ -10966,6 +11072,36 @@ test("Return on a blank class name says that a name is needed, once, and makes t
 	}
 });
 
+test("a file that was not added can be taken off the list on Files, by its own button, is said once and stays off when the adding ends (issue 894)", () => {
+	const paths = ["/a/one.pdf", "/a/two.pdf", "/a/three.pdf"];
+	const finished = (file: string, imported: boolean): Message => ({ kind: "progress", progress: { batch: 1, step: "finished", file, imported, message: imported ? "Added." : `${file} cannot be opened.`, length: imported ? "1 page" : null } });
+	const listed = (now: Workspace): string[] => nodes(view(now), (each) => each.attrs["aria-label"] === "Files that were not added").flatMap((list) => withClass(list, "name").map(texts));
+	const offButton = (now: Workspace, name: string): Node => only(nodes(view(now), (each) => each.attrs["aria-label"] === `Take ${name} off the list`));
+	const adding = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "drop", paths }, finished("/a/one.pdf", false), finished("/a/two.pdf", false)).workspace;
+	assert.deepEqual(listed(adding), ["one.pdf", "two.pdf"]);
+	const during = run(adding, offButton(adding, "one.pdf").click ?? assert.fail("the row has no button"));
+	assert.deepEqual([listed(during.workspace), during.requests], [["two.pdf"], []]);
+	assert.equal(spoken(during.workspace), "\u201cone.pdf\u201d is off the list.");
+	const { workspace } = run(during.workspace, finished("/a/three.pdf", true), { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: paths.map((file, at) => ({ file, imported: at === 2, message: "" })) } });
+	assert.deepEqual(listed(workspace), ["two.pdf"]);
+	assert.match(texts(only(withClass(view(workspace), "files-title"))), /1 of 2 files added\./);
+	const none = run(workspace, offButton(workspace, "two.pdf").click ?? assert.fail("the row has no button")).workspace;
+	assert.deepEqual(listed(none), []);
+	assert.match(texts(only(withClass(view(none), "files-title"))), /1 of 1 file added\./);
+	const again = run(none, { kind: "drop", paths: ["/a/two.pdf"] }, { kind: "progress", progress: { batch: 2, step: "finished", file: "/a/two.pdf", imported: false, message: "No.", length: null } }).workspace;
+	assert.deepEqual(listed(again), ["two.pdf"], "refused again, it is listed again");
+});
+
+test("two files of one name that a quit left out are taken off the list one at a time", () => {
+	const left = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "leftImport", left: { className: given.hydrology, files: ["one.pdf", "one.pdf"] } }).workspace;
+	const buttons = (now: Workspace): Node[] => nodes(view(now), (each) => each.attrs["aria-label"] === "Take one.pdf off the list");
+	const keys = nodes(view(left), (each) => each.attrs["class"] === "file failed removable").map((each) => each.key);
+	assert.equal(new Set(keys).size, 2);
+	const once = run(left, buttons(left)[0]?.click ?? assert.fail("the row has no button")).workspace;
+	assert.equal(buttons(once).length, 1);
+	assert.equal(buttons(run(once, buttons(once)[0]?.click ?? assert.fail("the row has no button")).workspace).length, 0);
+});
+
 test("each further Return on a blank class name is said again, in the same words", () => {
 	const asked = (times: number): Node => {
 		const now = run(loaded, { kind: "making", open: true }, ...Array.from({ length: times }, (): Message => ({ kind: "make", name: "" }))).workspace;
@@ -10985,13 +11121,13 @@ test("a file added under another name, because its class has one with that name,
 		return run(addFiles(inHydrology).workspace, { kind: "chose", paths: files.map(([file]) => `/a/${file}`) }, ...steps, { kind: "imported", view }, inTheList, { kind: "tab", tab: "files" }).workspace;
 	};
 	const note = (now: Workspace): string => texts(only(withClass(view(now), "note")));
-	const one = added(["Week 1 (a+b).pdf", "Imported Week 1 (a+b) (2).pdf (4 pages)."]);
+	const one = added(["Week 1 (a+b).pdf", "Added Week 1 (a+b) (2).pdf (4 pages)."]);
 	const words = "1 of 1 file added. Added as \u201cWeek 1 (a+b) (2).pdf\u201d: its name was taken.";
 	assert.equal(note(one), words);
-	assert.deepEqual(said(run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["/a/n.pdf"] }, { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/n.pdf", imported: true, message: "Imported n (3).pdf (1 page).", length: "1 page" } }, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "/a/n.pdf", imported: true, message: "" }] } }, inTheList).workspace).filter((each) => each.includes("Added as")), ["1 of 1 file added. Added as \u201cn (3).pdf\u201d: its name was taken."]);
-	assert.equal(note(added(["a.pdf", "Imported a (2).pdf (4 pages)."], ["b.pdf", "Imported b.pdf (4 pages)."], ["c.pptx", "Imported c (2).pptx (4 slides)."])), "3 of 3 files added. Added as \u201ca (2).pdf\u201d and \u201cc (2).pptx\u201d: their names were taken.");
-	assert.equal(note(added(["notes (2).pdf", "Imported notes (2).pdf (4 pages)."])), "1 of 1 file added.");
-	assert.equal(note(added(...["a", "b", "c", "d"].map((each): [string, string] => [`${each}.pdf`, `Imported ${each} (2).pdf (4 pages).`]))), "4 of 4 files added. 4 were given a number: their names were taken.");
+	assert.deepEqual(said(run(addFiles(inHydrology).workspace, { kind: "chose", paths: ["/a/n.pdf"] }, { kind: "progress", progress: { batch: 1, step: "finished", file: "/a/n.pdf", imported: true, message: "Added n (3).pdf (1 page).", length: "1 page" } }, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "/a/n.pdf", imported: true, message: "" }] } }, inTheList).workspace).filter((each) => each.includes("Added as")), ["1 of 1 file added. Added as \u201cn (3).pdf\u201d: its name was taken."]);
+	assert.equal(note(added(["a.pdf", "Added a (2).pdf (4 pages)."], ["b.pdf", "Added b.pdf (4 pages)."], ["c.pptx", "Added c (2).pptx (4 slides)."])), "3 of 3 files added. Added as \u201ca (2).pdf\u201d and \u201cc (2).pptx\u201d: their names were taken.");
+	assert.equal(note(added(["notes (2).pdf", "Added notes (2).pdf (4 pages)."])), "1 of 1 file added.");
+	assert.equal(note(added(...["a", "b", "c", "d"].map((each): [string, string] => [`${each}.pdf`, `Added ${each} (2).pdf (4 pages).`]))), "4 of 4 files added. 4 were given a number: their names were taken.");
 });
 
 test("screen reader: files refused in a class that is not on screen are named in a notice, and said once, with how many were added, when the class lists them", () => {

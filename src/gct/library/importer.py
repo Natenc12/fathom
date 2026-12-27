@@ -101,16 +101,16 @@ class Imported:
                 "longer open their source."
             )
         kind = _KINDS[Path(name).suffix.lower()]
-        imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        added = f"Added {name} ({_units(self.document.page_count, kind.unit)})."
         if self.unreadable:
-            imported = f"{imported} {_could_not_be_read(self.unreadable, kind.unit)}"
+            added = f"{added} {_could_not_be_read(self.unreadable, kind.unit)}"
         if self.cut_short:
-            imported = f"{imported} {_read_only_in_part(self.cut_short, kind.unit)}"
+            added = f"{added} {_read_only_in_part(self.cut_short, kind.unit)}"
         if not self.unsearchable:
-            return imported
+            return added
         cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
         return (
-            f"{imported} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
+            f"{added} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
             f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
             "recognition (OCR) on the file, or find a version with text you can select, and "
             "add that one."

@@ -261,7 +261,8 @@ it needs and draws what comes back.
   follow a renamed class, wait while the class's delete, or that of one of its files, can still be
   undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
   stopping does, and what was not added then says why. What was not added stays listed in its class until
-  that file is added again or Fathom closes, whatever is added to this or another class meanwhile. A
+  that file is added again, the × on its row takes it off the list or Fathom closes, whatever is added to this or
+  another class meanwhile. After the × the cursor goes to the next row's, and a file taken off is not counted any more. A
   file of the same name from another folder takes it off once it is in the class, one for one among files added
   together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
   count of files added is that of the latest lots in the class. Closing Fathom drops the ones
@@ -277,8 +278,12 @@ it needs and draws what comes back.
   says so. In a narrow window the line stays above an open source. A
   screen reader hears each lot begin and how many wait, that files wait, Stop and how each lot ended, once each and
   in the hidden line, not each page. A lot that begins behind another is said with how that one ended. Under an
-  unanswered question the files are followed only in the chat they were added in. A class made meanwhile waits in the helper for the
-  lot being read, so it stands in the list at once, marked as waiting.
+  unanswered question the files are followed only in the chat they were added in. A class made meanwhile waits in the
+  window for the lot being read, or for an answer being written, so it stands in the list at once, marked as waiting. While
+  its form stays open, another name and Return replace its name. Classes named after the form was closed wait too, and all are
+  made in order, before the next lot. The window goes to a class it made only while the open form still holds that class's
+  name, or when the form is closed and no class is open. A form with other words keeps them and the cursor, and why an earlier name was refused is then a notice that names it. The names are not kept on disk, so a forced quit loses the classes still waiting. A new class
+  with the name of one just deleted ends that delete's Undo when it is made, and waits while a chat is still being moved out of the deleted one.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
   hold and the message box are together a little above the middle, and a class with no files is laid
@@ -412,7 +417,8 @@ it needs and draws what comes back.
   on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
   page, which can be in another field. It stops only past 20 million characters kept for a field, about
   6,300 typed one by one. Words that Fathom put in a box or took out of it stay so, as when another class
-  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back, those typed in the class on show: in another class it does nothing. Back in the first class it still works if nothing was typed or put in the box
+  meanwhile. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.
   (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
@@ -523,6 +529,9 @@ it needs and draws what comes back.
   While a Guide me step is written, or files are added with "Add files that cover it", it is in the
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
+  When a Stop button goes because its work ended, a Return pressed in the next moment without typing first is taken as
+  meant for it, so it neither checks an answer again, nor starts a review again, nor sends what is in the box. After Stop checking or
+  Stop writing was pressed it is the same; after an answer was stopped, Return sends the question that came back.
   A menu command that needs a class says "Make a class first." and opens the name field when there is
   none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
   While an answer is checked the cursor is in its box, while Review questions are written on the line
