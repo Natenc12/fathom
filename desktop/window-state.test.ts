@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
@@ -106,6 +106,44 @@ test("a saved sidebar width that is missing, no number or outside its limits ope
 	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
 });
 
+test("a window whose place cannot be saved stays open without an error", (t) => {
+	const folder = scratchFolder(t, "window-state-");
+	const said = t.mock.method(console, "error", () => undefined);
+	mkdirSync(stateFile(folder));
+
+	writeState(folder, saved);
+
+	assert.equal(said.mock.callCount(), 1);
+	assert.equal(readState(folder, [laptop, external]), undefined);
+});
+
+test("a window's place, look and sidebars that cannot be saved are let go quietly, so moving or closing the window still works", (t) => {
+	const folder = scratchFolder(t, "window-unsaved-");
+	mkdirSync(stateFile(folder));
+	writeState(folder, saved);
+	writeLook(folder, "dark");
+	writeFrame(folder, { sidebar: 300, panel: 420 });
+	assert.deepEqual(readdirSync(folder), [path.basename(stateFile(folder))]);
+	assert.equal(readLook(folder), undefined);
+	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
+});
+
+test("the window's file is private, and a save that is cut off leaves the one before it whole", (t) => {
+	const folder = scratchFolder(t, "window-state-");
+	writeFileSync(stateFile(folder), "{}", { mode: 0o644 });
+	writeState(folder, saved);
+	assert.equal(statSync(stateFile(folder)).mode & 0o777, 0o600);
+	t.mock.method(console, "error", () => undefined);
+	t.mock.method(fs, "renameSync", () => {
+		throw new Error("cut off");
+	});
+
+	writeState(folder, { ...saved, maximized: true });
+
+	assert.deepEqual(readState(folder, [laptop, external]), saved);
+	assert.deepEqual(readdirSync(folder), ["window.json"]);
+});
+
 test("a burst of moves writes once, 500 ms after the last, and closing writes at once", () => {
 	const pending = new Map<number, { run: () => void; at: number }>();
 	let clock = 0;
@@ -141,4 +179,21 @@ test("a burst of moves writes once, 500 ms after the last, and closing writes at
 	assert.equal(writes, 2);
 	advance(5000);
 	assert.equal(writes, 2);
+});
+
+test("a window comes back only where its title bar can be reached: up to 8 points above a display, 48 above its bottom edge, and 160 across it", () => {
+	const places: [what: string, place: Partial<Rectangle>, comesBack: boolean][] = [
+		["8 above the top", { y: -8 }, true],
+		["9 above the top", { y: -9 }, false],
+		["49 above the bottom", { y: 933 }, true],
+		["48 above the bottom", { y: 934 }, false],
+		["160 left on the right side", { x: 1352 }, true],
+		["159 left on the right side", { x: 1353 }, false],
+		["160 left on the left side", { x: -1040 }, true],
+		["159 left on the left side", { x: -1041 }, false],
+	];
+	for (const [what, place, comesBack] of places) {
+		const state = { ...saved, bounds: { x: 100, y: 80, width: 1200, height: 800, ...place } };
+		assert.deepEqual(restoredState(JSON.stringify(state), [laptop]), comesBack ? state : undefined, what);
+	}
 });

@@ -1,14 +1,18 @@
 import type { MenuItemConstructorOptions } from "electron";
+import { removeQuestion, sentQuestion } from "./privacy.ts";
 import type { Command } from "./renderer/contract.ts";
 
 export interface MenuSetup {
 	name: string;
 	isPackaged: boolean;
 	send: (command: Command) => void;
+	undoElsewhere: () => void;
 	showLibrary: () => void;
+	tellWhatIsSent: () => void;
+	tellHowToRemove: () => void;
 }
 
-export function menuTemplate({ name, isPackaged, send, showLibrary }: MenuSetup): MenuItemConstructorOptions[] {
+export function menuTemplate({ name, isPackaged, send, undoElsewhere, showLibrary, tellWhatIsSent, tellHowToRemove }: MenuSetup): MenuItemConstructorOptions[] {
 	const go = (command: Command) => (): void => {
 		send(command);
 	};
@@ -43,7 +47,17 @@ export function menuTemplate({ name, isPackaged, send, showLibrary }: MenuSetup)
 		{
 			label: "Edit",
 			submenu: [
-				{ role: "undo" },
+				{
+					label: "Undo",
+					accelerator: "CmdOrCtrl+Z",
+					click: (_item, focusedWindow) => {
+						if (focusedWindow === undefined) {
+							undoElsewhere();
+						} else {
+							send("undo");
+						}
+					},
+				},
 				{ role: "redo" },
 				{ type: "separator" },
 				{ role: "cut" },
@@ -82,7 +96,10 @@ export function menuTemplate({ name, isPackaged, send, showLibrary }: MenuSetup)
 		{ role: "windowMenu" },
 		{
 			role: "help",
-			submenu: [{ label: `${name} help`, enabled: false }],
+			submenu: [
+				{ label: sentQuestion, click: tellWhatIsSent },
+				{ label: removeQuestion, click: tellHowToRemove },
+			],
 		},
 	];
 }

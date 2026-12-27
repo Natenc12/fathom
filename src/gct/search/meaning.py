@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import threading
+from collections.abc import Callable, Collection, Sequence
 from functools import cache
-from itertools import batched
 from pathlib import Path
-from typing import Protocol
-
-import numpy as np
-import numpy.typing as npt
+from typing import TYPE_CHECKING, Protocol
 
 from gct.library.store import Library
 from gct.search import model
 from gct.search.passages import ClassPassage
+
+if TYPE_CHECKING:
+    import numpy as np
+    import numpy.typing as npt
 
 
 class Embeds(Protocol):
@@ -25,6 +26,8 @@ class ReadsFurther(Embeds, Protocol):
 ModelLoader = Callable[[], Embeds]
 PASSAGES_PER_STEP = 8
 PASSAGES_PER_LOOK = 200
+PASSAGES_BETWEEN_LOOKS_UP = 2
+_loading = threading.Lock()
 
 
 @cache
@@ -33,7 +36,8 @@ def _load(folder: Path) -> model.Embedder:
 
 
 def load_model() -> model.Embedder:
-    return _load(model.model_dir())
+    with _loading:
+        return _load(model.model_dir())
 
 
 def prepare(
@@ -41,16 +45,23 @@ def prepare(
     class_id: str,
     embedder: Embeds,
     stop: Callable[[], None] | None = None,
+    done: Callable[[int, int], None] | None = None,
+    leaving_out: Collection[str] = (),
 ) -> int:
-    missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
-    for step in batched(missing, PASSAGES_PER_STEP, strict=False):
+    missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS, leaving_out)
+    for at in range(0, len(missing), PASSAGES_PER_STEP):
+        step = missing[at : at + PASSAGES_PER_STEP]
         _save(library, step, embedder)
+        if done is not None:
+            done(at + len(step), len(missing))
         if stop is not None:
             stop()
     return len(missing)
 
 
 def _save(library: Library, step: Sequence[tuple[int, str]], embedder: Embeds) -> None:
+    import numpy as np
+
     vectors = embedder.embed([text for _, text in step])
     library.save_vectors(
         model.NAME,
@@ -59,6 +70,23 @@ def _save(library: Library, step: Sequence[tuple[int, str]], embedder: Embeds) -
             for (passage_id, text), vector in zip(step, vectors, strict=True)
         ],
     )
+
+
+def prepare_some(
+    library: Library, give_way: Callable[[], bool], load_model: ModelLoader = load_model
+) -> int:
+    if give_way():
+        return 1
+    missing = library.some_unprepared_passages(model.NAME, model.DIMENSIONS, PASSAGES_PER_STEP + 1)
+    if not missing:
+        return 0
+    embedder = load_model()
+    now = missing[:PASSAGES_PER_STEP]
+    for at in range(0, len(now), PASSAGES_BETWEEN_LOOKS_UP):
+        if give_way():
+            return 1
+        _save(library, now[at : at + PASSAGES_BETWEEN_LOOKS_UP], embedder)
+    return int(len(missing) > PASSAGES_PER_STEP)
 
 
 def read_some_further(library: Library, load_model: Callable[[], ReadsFurther] = load_model) -> int:
@@ -83,6 +111,8 @@ def read_some_further(library: Library, load_model: Callable[[], ReadsFurther] =
 def rank(
     passages: Sequence[ClassPassage], question: str, embedder: Embeds
 ) -> list[tuple[int, float]]:
+    import numpy as np
+
     numbered = [
         (number, passage.vector)
         for number, passage in enumerate(passages)

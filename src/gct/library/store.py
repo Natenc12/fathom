@@ -12,9 +12,9 @@ import sqlite3
 import stat
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache
@@ -24,12 +24,13 @@ from typing import BinaryIO
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES, Part
 from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import chunk_units, cut_slide
+from gct.ingest.drawn import Box, PagePicture, WantedPassage
 from gct.ingest.parse import ParsedUnit, is_slide_deck
-from gct.ingest.pictures import Box, PagePicture, WantedPassage
-from gct.library import schema
+from gct.library import adding, schema
+from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
-from gct.text_forms import comparable
+from gct.text_forms import as_read, comparable, storable
 
 
 class LibraryError(Exception):
@@ -92,6 +93,9 @@ class ConversationTitleError(LibraryError):
     pass
 
 
+STILL_SHOWN = "If you still see it, quit Fathom and open it again."
+CLASS_GONE = f"That class is no longer in your library. {STILL_SHOWN}"
+FILE_GONE = f"That file is no longer in this class. {STILL_SHOWN}"
 TITLE_LIMIT = 120
 PACK_FROM_BYTES = 50_000_000
 PACK_FROM_SHARE = 0.1
@@ -119,7 +123,7 @@ class Upgrade:
     @property
     def message(self) -> str:
         return (
-            "Your library was upgraded to work with this version of the tutor. A copy from "
+            "Your library was upgraded to work with this version of Fathom. A copy from "
             f"before the upgrade is at {self.copy}; you can delete it."
         )
 
@@ -153,6 +157,7 @@ class DocumentCover:
 class SavedDocument:
     document: Document
     already_in_class: bool
+    name_taken_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -249,6 +254,14 @@ class ConversationSummary:
 
 
 @dataclass(frozen=True)
+class AskedQuestion:
+    class_name: str
+    conversation: int
+    reply: int
+    question: str
+
+
+@dataclass(frozen=True)
 class ReviewQuestion:
     id: int
     class_id: str
@@ -266,6 +279,13 @@ class ReviewQuestion:
 
 
 @dataclass(frozen=True)
+class ReviewAttempt:
+    id: int
+    outcome: str
+    given: str
+
+
+@dataclass(frozen=True)
 class ReviewScope:
     filename: str
     first_page: int
@@ -274,21 +294,45 @@ class ReviewScope:
 
 
 @dataclass(frozen=True)
+class ReviewsComing:
+    due: int
+    week: tuple[tuple[date, int], ...]
+    next_on: date | None
+    next_count: int
+
+
+@dataclass(frozen=True)
 class ReviewTopic:
+    document_id: str
     file: str
+    pages: int
     questions: int
     strength: int
+    coming: ReviewsComing
 
 
 @dataclass(frozen=True)
 class ReviewOverview:
     class_id: str
     class_name: str
-    due: int
-    week: tuple[tuple[date, int], ...]
-    next_on: date | None
-    next_count: int
+    coming: ReviewsComing
     topics: tuple[ReviewTopic, ...]
+
+    @property
+    def due(self) -> int:
+        return self.coming.due
+
+    @property
+    def week(self) -> tuple[tuple[date, int], ...]:
+        return self.coming.week
+
+    @property
+    def next_on(self) -> date | None:
+        return self.coming.next_on
+
+    @property
+    def next_count(self) -> int:
+        return self.coming.next_count
 
 
 class UnknownReviewQuestionError(LibraryError):
@@ -378,9 +422,51 @@ def _is_damaged(exc: sqlite3.Error) -> bool:
     return getattr(exc, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_CORRUPT
 
 
+def barred(path: Path) -> Path | None:
+    try:
+        found = path.stat()
+    except PermissionError:
+        return path.parent
+    except OSError:
+        return None
+    return path if stat.S_ISREG(found.st_mode) else None
+
+
+def no_permission(path: Path) -> str:
+    return (
+        f"Fathom does not have permission to open {path}. Allow it in Finder (File > Get Info, "
+        "Sharing & Permissions) or in System Settings (Privacy & Security, Files & Folders), "
+        "then quit Fathom and open it again."
+    )
+
+
+def folder_missing(path: Path) -> bool:
+    return not path.resolve().parent.exists()
+
+
+def _could_not_open(path: Path) -> str:
+    refused = barred(path)
+    if refused is not None:
+        return no_permission(refused)
+    if folder_missing(path):
+        return (
+            f"Could not open {path}, because its folder is missing. If it is on another disk, "
+            "connect the disk, then try again."
+        )
+    return (
+        f"Could not open {path}; check that it is a library file and that you can save files in "
+        "its folder."
+    )
+
+
 def _cause(exc: sqlite3.Error) -> str:
     if _is_damaged(exc):
         return "the library file is damaged; restore it from a backup"
+    if getattr(exc, "sqlite_errorcode", 0) == sqlite3.SQLITE_READONLY_DBMOVED:
+        return (
+            "the library file was moved or replaced while Fathom had it open; put it back, or quit "
+            "Fathom and open it again"
+        )
     text = str(exc).lower()
     if "locked" in text or "busy" in text:
         return "another window is using the library; close it and try again"
@@ -388,7 +474,9 @@ def _cause(exc: sqlite3.Error) -> str:
         return "the library file is read-only; make it writable and try again"
     if "disk is full" in text:
         return "the disk is full; free some space and try again"
-    return "something went wrong; try again, and if it keeps happening, quit and open the app again"
+    return (
+        "something went wrong; try again, and if it keeps happening, quit Fathom and open it again"
+    )
 
 
 def _os_cause(exc: OSError) -> str:
@@ -429,11 +517,19 @@ def _only_for_me(path: str, flags: int) -> int:
     return file
 
 
-def _keep_private(library: Path) -> None:
-    copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}"
-    for path in (library, *library.parent.glob(copies)):
+def _made_private(path: Path) -> None:
+    if str(path) != ":memory:":
         with suppress(OSError):
-            mode = (path.stat() if path == library else path.lstat()).st_mode
+            os.close(os.open(os.path.realpath(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+
+def keep_private(library: Path, *, only_copies: bool = False) -> None:
+    ends = () if only_copies else ("", "-journal", "-wal")
+    beside = [Path(f"{library}{end}") for end in ends]
+    copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}*"
+    for path in (*beside, *library.parent.glob(copies)):
+        with suppress(OSError):
+            mode = (path.stat() if path in beside else path.lstat()).st_mode
             if stat.S_ISREG(mode) and mode & 0o077:
                 path.chmod(mode & 0o700)
 
@@ -478,9 +574,19 @@ def _save_copy(
     return copy, True
 
 
+_NAMES_THE_WINDOW_CANNOT_SHOW = frozenset(
+    "constructor hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf "
+    "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__".split()
+)
+
+
 def _checked_name(name: object) -> str:
     if not isinstance(name, str) or not name.strip():
         raise ClassNameError("Give the class a name with at least one visible character.")
+    if name.strip() in _NAMES_THE_WINDOW_CANNOT_SHOW:
+        raise ClassNameError(
+            f"Fathom cannot use {name.strip()!r} as a class name; add another word to it."
+        )
     try:
         name.encode("utf-8")
     except UnicodeEncodeError:
@@ -488,7 +594,7 @@ def _checked_name(name: object) -> str:
             "Retype the class name; it contains characters that cannot be saved."
         ) from None
     if "\x00" in name:
-        raise ClassNameError("Remove the NUL character from the class name.")
+        raise ClassNameError("Retype the class name; it contains characters that cannot be saved.")
     return name.strip()
 
 
@@ -658,8 +764,15 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     )
 
 
-_FILE_ORDER = "documents.filename COLLATE NOCASE, documents.filename, documents.sha256"
+_FILE_ORDER = "documents.filename COLLATE NUMBERED, documents.filename, documents.sha256"
 
+
+def _natural_order(one: str, other: str) -> int:
+    first, second = natural_key(one), natural_key(other)
+    return (first > second) - (first < second)
+
+
+_LEFT_OUT = " AND documents.id NOT IN (SELECT value FROM json_each(?))"
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
     "WHERE documents.class_id = ? AND length(passages.search_text) >= 80 "
@@ -671,6 +784,8 @@ _ASKABLE = (
     "AND asked.document_id = passages.document_id "
     "AND asked.page_or_slide = passages.page_or_slide)"
 )
+_LEFT_NUMBERS: dict[str, int] = {}
+
 _NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id = ?)"
 
 
@@ -686,11 +801,23 @@ def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
     )
 
 
+def _askable_in(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
+    where, values = _in_scope(scope)
+    return where + _LEFT_OUT, (*values, json.dumps(list(adding.unfinished())))
+
+
 def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
     yield today, sum(1 for day in due_days if day <= today)
     for offset in range(1, 7):
         day = today + timedelta(days=offset)
         yield day, sum(1 for each in due_days if each == day)
+
+
+def _coming(due_days: Sequence[date], today: date) -> ReviewsComing:
+    week = tuple(_week(due_days, today))
+    next_on = min((day for day in due_days if day > today), default=None)
+    next_count = 0 if next_on is None else due_days.count(next_on)
+    return ReviewsComing(week[0][1], week, next_on, next_count)
 
 
 @contextmanager
@@ -712,10 +839,13 @@ def _transaction(
 class Library:
     def __init__(self, path: str | Path, *, timeout: float = 5.0, create: bool = True) -> None:
         self.path = Path(path)
+        self.timeout = timeout
         self.upgraded: Upgrade | None = None
         refusal = library_refusal(self.path)
         if refusal is not None:
             raise OutsideSandboxError(refusal)
+        if create:
+            _made_private(self.path)
         try:
             self._connection = sqlite3.connect(
                 self.path if create else f"{self.path.absolute().as_uri()}?mode=rw",
@@ -724,9 +854,10 @@ class Library:
                 isolation_level=None,
             )
         except sqlite3.Error as exc:
-            raise LibraryError(f"Could not open {self.path}; check the folder exists.") from exc
+            raise LibraryError(_could_not_open(self.path)) from exc
         try:
             self._enforce_foreign_keys()
+            self._connection.create_collation("NUMBERED", _natural_order)
             self._connection.execute("PRAGMA secure_delete = ON")
             self._prepare()
         except BaseException:
@@ -776,10 +907,9 @@ class Library:
             raise NotALibraryError(f"{self.path} is not a class library; choose another.")
         if version > schema.VERSION:
             raise NewerLibraryError(
-                f"{self.path} was made by a newer version of the tutor; "
-                "update the tutor to open it."
+                f"{self.path} was made by a newer version of Fathom; update Fathom to open it."
             )
-        _keep_private(self.path)
+        keep_private(self.path)
         if version < schema.VERSION and all(
             step in schema.UPGRADES for step in range(version, schema.VERSION)
         ):
@@ -789,12 +919,17 @@ class Library:
             expected = version == schema.VERSION and self._has_expected_shape()
         if not expected:
             raise OutdatedLibraryError(
-                f"{self.path} was made by an earlier build of the tutor and cannot be opened; "
-                "create a new library and import your course files again."
+                f"{self.path} was made by an early version of Fathom and cannot be opened. "
+                "Move that file to another folder, then make a class and add your course files "
+                "again."
             )
 
     def _has_expected_shape(self) -> bool:
         return _shape(self._connection) == _expected_shape(tuple(schema.STATEMENTS))
+
+    def _strays(self) -> Counter[tuple[str, str]]:
+        found = self._connection.execute("PRAGMA foreign_key_check")
+        return Counter((table, parent) for table, _, parent, _ in found)
 
     def _upgrade(self, version: int) -> None:
         unchanged = "The library is unchanged."
@@ -817,6 +952,7 @@ class Library:
                             f"{self.path} was not upgraded, because a copy of it could not be "
                             f"saved first: {_os_cause(exc)}. {unchanged}"
                         ) from exc
+                    strays = self._strays()
                     for step in range(version, schema.VERSION):
                         for statement in schema.UPGRADES[step]:
                             self._connection.execute(statement)
@@ -828,7 +964,7 @@ class Library:
                             f"The upgrade of {self.path} did not finish: the upgraded library "
                             f"did not come out as this version expects. {unchanged}"
                         )
-                    if self._connection.execute("PRAGMA foreign_key_check").fetchone():
+                    if self._strays() - strays:
                         raise UpgradeError(
                             f"The upgrade of {self.path} did not finish: a saved row in the "
                             f"upgraded library lost what it belongs to. {unchanged}"
@@ -904,14 +1040,15 @@ class Library:
                 "UPDATE classes SET name = ? WHERE id = ? RETURNING pair", (name, class_id)
             ).fetchone()
             if row is None:
-                raise UnknownClassError("That class is not in this library; refresh the list.")
+                raise UnknownClassError(CLASS_GONE)
         return LibraryClass(class_id, name, row[0])
 
     def delete_class(self, class_id: str) -> None:
         def work() -> None:
+            self._keep_last_names("documents.class_id = ?", (class_id,))
             cursor = self._connection.execute("DELETE FROM classes WHERE id = ?", (class_id,))
             if cursor.rowcount == 0:
-                raise UnknownClassError("That class is not in this library; refresh the list.")
+                raise UnknownClassError(CLASS_GONE)
 
         self._delete(work)
 
@@ -927,7 +1064,7 @@ class Library:
     def _refuse_unknown_class(self, class_id: str) -> None:
         if self._connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():
             return
-        raise UnknownClassError("That class is not in this library; refresh the list.")
+        raise UnknownClassError(CLASS_GONE)
 
     def _document(self, class_id: str, document_id: str) -> Document:
         row = self._connection.execute(
@@ -936,8 +1073,22 @@ class Library:
             (document_id, class_id),
         ).fetchone()
         if row is None:
-            raise UnknownDocumentError("That document is not in this class; refresh the list.")
+            raise UnknownDocumentError(FILE_GONE)
         return Document(*row)
+
+    def _free_filename(self, class_id: str, filename: str) -> tuple[str, str | None]:
+        names = self._connection.execute(
+            "SELECT filename, id FROM documents WHERE class_id = ?", (class_id,)
+        )
+        taken: dict[str, list[str]] = {}
+        for name, document_id in names:
+            taken.setdefault(as_read(name), []).append(document_id)
+        path, free, number = Path(filename), filename, 2
+        while as_read(free) in taken:
+            free = f"{path.stem} ({number}){path.suffix}"
+            number += 1
+        holders = taken.get(as_read(filename), [])
+        return free, holders[0] if len(holders) == 1 else None
 
     def save_document(
         self,
@@ -946,6 +1097,9 @@ class Library:
         original: bytes,
         page_count: int,
         units: Sequence[ParsedUnit],
+        *,
+        document_id: str | None = None,
+        number_a_taken_name: bool = False,
     ) -> SavedDocument:
         if not isinstance(filename, str) or not filename.strip():
             raise DocumentContentError("A document needs a filename.")
@@ -967,7 +1121,7 @@ class Library:
             )
         )
         saved = Document(
-            id=str(uuid.uuid4()),
+            id=document_id or str(uuid.uuid4()),
             class_id=class_id,
             filename=filename,
             sha256=sha256,
@@ -995,10 +1149,14 @@ class Library:
             ).fetchone()
             if existing is not None:
                 return SavedDocument(self._document(class_id, existing[0]), already_in_class=True)
+            taken_by = None
+            if number_a_taken_name:
+                free, taken_by = self._free_filename(class_id, filename)
+                saved = replace(saved, filename=free)
             self._connection.execute(
                 "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (saved.id, class_id, filename, sha256, page_count, original),
+                (saved.id, class_id, saved.filename, sha256, page_count, original),
             )
             self._connection.execute(
                 "INSERT INTO document_added (document_id, added_at) VALUES (?, ?)",
@@ -1019,10 +1177,10 @@ class Library:
                 for page, text in enumerate(texts, start=1):
                     cut = _slide_cut(class_id, sha256, page, text)
                     _insert_passages(self._connection, saved.id, page, cut, 0)
-        return SavedDocument(saved, already_in_class=False)
+        return SavedDocument(saved, already_in_class=False, name_taken_by=taken_by)
 
     def list_documents(self, class_id: str) -> list[Document]:
-        with self._reading("The documents could not be listed"):
+        with self._reading("The files could not be listed"):
             rows = self._connection.execute(
                 "SELECT documents.id, classes.id, documents.filename, documents.sha256, "
                 "documents.page_count "
@@ -1032,25 +1190,21 @@ class Library:
                 (class_id,),
             ).fetchall()
         if not rows:
-            raise UnknownClassError("That class is not in this library; refresh the list.")
+            raise UnknownClassError(CLASS_GONE)
         return [Document(*row) for row in rows if row[0] is not None]
 
     def document_covers(self) -> dict[str, list[DocumentCover]]:
         covers: dict[str, list[DocumentCover]] = {}
-        with self._reading("The documents could not be listed"):
+        with self._reading("The files could not be listed"):
             rows = self._connection.execute(
                 "SELECT documents.class_id, documents.id, documents.filename, "
-                "documents.page_count, pages.text, document_added.added_at "
+                "documents.page_count, ifnull(pages.text, ''), document_added.added_at "
                 "FROM documents LEFT JOIN pages ON pages.document_id = documents.id "
                 "AND pages.page_or_slide = 1 "
                 "LEFT JOIN document_added ON document_added.document_id = documents.id "
                 f"ORDER BY documents.class_id, {_FILE_ORDER}"
             )
             for class_id, document_id, filename, count, text, added in rows:
-                if text is None:
-                    raise UnknownDocumentError(
-                        "That document is not in this class; refresh the list."
-                    )
                 covers.setdefault(class_id, []).append(
                     DocumentCover(
                         document_id,
@@ -1062,63 +1216,27 @@ class Library:
                 )
         return covers
 
-    def document_added(self, class_id: str) -> dict[str, datetime]:
-        with self._reading("The dates the documents were added could not be read"):
-            self._refuse_unknown_class(class_id)
-            rows = self._connection.execute(
-                "SELECT document_added.document_id, document_added.added_at "
-                "FROM document_added JOIN documents ON documents.id = document_added.document_id "
-                "WHERE documents.class_id = ?",
-                (class_id,),
-            ).fetchall()
-        return {row[0]: datetime.fromisoformat(row[1]) for row in rows}
-
-    def first_page_text(self, class_id: str, document_id: str) -> str:
-        with self._reading("The first page could not be read"):
-            row = self._connection.execute(
-                "SELECT pages.text FROM documents JOIN pages ON pages.document_id = documents.id "
-                "WHERE documents.id = ? AND documents.class_id = ? AND pages.page_or_slide = 1",
-                (document_id, class_id),
-            ).fetchone()
-        if row is None:
-            raise UnknownDocumentError("That document is not in this class; refresh the list.")
-        return str(row[0])
-
-    def _counted_pages(
-        self,
-        files: Mapping[str, Sequence[Document | DocumentCover]],
-        *,
-        only: str | None = None,
-    ) -> Iterator[tuple[str, str, int, int]]:
+    def cited_page_counts(self, covers: Mapping[str, Sequence[DocumentCover]]) -> Counter[str]:
         last_page: dict[tuple[str, str], int] = {}
-        for class_id, documents in files.items():
+        for class_id, documents in covers.items():
             for document in documents:
                 key = class_id, document.filename
                 last_page[key] = max(last_page.get(key, 0), document.page_count)
 
-        citations = _CHECKED_CITATIONS if only is None else _CLASS_CITATIONS
+        counts: Counter[str] = Counter()
         with self._reading("The cited pages could not be read"):
             rows = self._connection.execute(
                 "SELECT class_id, filename, page, count(document_id) FROM ("
                 "SELECT DISTINCT conversations.class_id, "
                 "coalesce(cited.filename, citations.file) AS filename, "
-                f"citations.page_or_slide AS page, cited.id AS document_id {citations}"
+                f"citations.page_or_slide AS page, cited.id AS document_id {_CHECKED_CITATIONS}"
                 ") GROUP BY class_id, filename, page",
-                {"class": only, **_CHECKED_ANSWERS},
+                _CHECKED_ANSWERS,
             )
             for class_id, filename, page, documents_cited in rows:
                 if page <= last_page.get((class_id, filename), 0):
-                    yield class_id, filename, page, max(1, documents_cited)
-
-    def cited_page_counts(self, covers: Mapping[str, Sequence[DocumentCover]]) -> Counter[str]:
-        counts: Counter[str] = Counter()
-        for class_id, _, _, count in self._counted_pages(covers):
-            counts[class_id] += count
+                    counts[class_id] += max(1, documents_cited)
         return counts
-
-    def pages_cited_once(self, class_id: str) -> set[tuple[str, int]]:
-        files = {class_id: self.list_documents(class_id)}
-        return {(name, page) for _, name, page, _ in self._counted_pages(files, only=class_id)}
 
     def read_page(self, class_id: str, document_id: str, number: int) -> DocumentPage:
         with self._reading("The page could not be read"):
@@ -1131,7 +1249,7 @@ class Library:
                 (number, document_id, class_id),
             ).fetchone()
         if row is None:
-            raise UnknownDocumentError("That document is not in this class; refresh the list.")
+            raise UnknownDocumentError(FILE_GONE)
         page = None if row[5] is None else Page(number, row[5])
         return DocumentPage(Document(*row[:5]), page)
 
@@ -1165,12 +1283,11 @@ class Library:
                     f"Give the file a name before its ending, {ending.lower()}, with more than "
                     "dots and spaces."
                 )
-            clash = self._connection.execute(
-                "SELECT 1 FROM documents WHERE class_id = ? AND id <> ? "
-                "AND lower(filename) = lower(?)",
-                (class_id, document_id, wanted),
-            ).fetchone()
-            if clash is not None:
+            others = self._connection.execute(
+                "SELECT filename FROM documents WHERE class_id = ? AND id <> ?",
+                (class_id, document_id),
+            ).fetchall()
+            if as_read(wanted) in {as_read(name) for (name,) in others}:
                 raise DocumentNameError(
                     f"A file called {wanted!r} is already in this class; choose another name."
                 )
@@ -1189,7 +1306,7 @@ class Library:
                 (document_id, class_id),
             ).fetchall()
         if not rows:
-            raise UnknownDocumentError("That document is not in this class; refresh the list.")
+            raise UnknownDocumentError(FILE_GONE)
         return [Page(*row) for row in rows]
 
     def page_passages(self, class_id: str) -> dict[str, dict[int, str]]:
@@ -1218,10 +1335,6 @@ class Library:
             )
             yield from rows
 
-    def cited_pages(self, class_id: str) -> list[tuple[str, int, int]]:
-        pages = ((name, page, message) for name, page, message, _ in self._page_citations(class_id))
-        return list(dict.fromkeys(pages))
-
     def cited_document_pages(
         self, class_id: str, documents: Sequence[Document]
     ) -> set[tuple[str, int, int]]:
@@ -1239,15 +1352,33 @@ class Library:
             found.add((document_id, page, message))
         return found
 
+    def _keep_last_names(self, going: str, values: tuple[str, ...]) -> None:
+        self._connection.execute(
+            "UPDATE citations SET file = documents.filename "
+            "FROM passages JOIN documents ON documents.id = passages.document_id "
+            "WHERE passages.stable_id = citations.passage_id "
+            f"AND citations.file <> documents.filename AND {going}",
+            values,
+        )
+        self._connection.execute(
+            "UPDATE message_files SET filename = documents.filename FROM documents "
+            "WHERE documents.id = message_files.document_id "
+            f"AND message_files.filename <> documents.filename AND {going}",
+            values,
+        )
+
     def delete_document(self, class_id: str, document_id: str) -> None:
         def work() -> None:
+            self._keep_last_names(
+                "documents.id = ? AND documents.class_id = ?", (document_id, class_id)
+            )
             cursor = self._connection.execute(
                 "DELETE FROM documents WHERE id = ? AND class_id = ?", (document_id, class_id)
             )
             if cursor.rowcount == 0:
-                raise UnknownDocumentError("That document is not in this class; refresh the list.")
+                raise UnknownDocumentError(FILE_GONE)
 
-        self._delete(work, "The document was not deleted")
+        self._delete(work, "The file was not deleted")
 
     def pack(self, stop: Callable[[], bool]) -> bool:
         failure = "The library file was not packed"
@@ -1301,11 +1432,13 @@ class Library:
             (passage_id, class_id),
         ).fetchone()
         if row is None:
-            raise UnknownPassageError("That page belongs to another class.")
+            raise UnknownPassageError(
+                "This page is in another class, so it cannot be added to this class's Review."
+            )
         return int(row[0])
 
     def document_to_draw(self) -> tuple[str, str, int] | None:
-        with self._reading("The documents could not be listed"):
+        with self._reading("The files could not be listed"):
             row = self._connection.execute(
                 "SELECT documents.id, documents.filename, documents.page_count FROM documents "
                 "LEFT JOIN document_pictures ON document_pictures.document_id = documents.id "
@@ -1315,7 +1448,7 @@ class Library:
         return None if row is None else (row[0], row[1], row[2])
 
     def documents_to_draw(self) -> int:
-        with self._reading("The documents could not be listed"):
+        with self._reading("The files could not be listed"):
             return int(
                 self._connection.execute(
                     "SELECT count(*) FROM documents WHERE NOT EXISTS (SELECT 1 FROM "
@@ -1326,15 +1459,12 @@ class Library:
     def pages_without_pictures(self, document_id: str) -> list[int]:
         with self._reading("The pages could not be listed"):
             rows = self._connection.execute(
-                "SELECT pages.page_or_slide FROM pages "
-                "LEFT JOIN page_pictures ON page_pictures.document_id = pages.document_id "
-                "AND page_pictures.page_or_slide = pages.page_or_slide "
-                "LEFT JOIN earlier_pictures ON earlier_pictures.document_id = pages.document_id "
-                "AND earlier_pictures.page_or_slide = pages.page_or_slide "
-                "WHERE pages.document_id = ? AND (page_pictures.document_id IS NULL "
-                "OR earlier_pictures.document_id IS NOT NULL) "
-                "ORDER BY pages.page_or_slide",
-                (document_id,),
+                "SELECT page_or_slide FROM pages WHERE document_id = :document "
+                "EXCEPT SELECT page_or_slide FROM page_pictures WHERE document_id = :document "
+                "AND page_or_slide NOT IN "
+                "(SELECT page_or_slide FROM earlier_pictures WHERE document_id = :document) "
+                "ORDER BY page_or_slide",
+                {"document": document_id},
             ).fetchall()
             skipped = self._skipped(document_id)
         return [row[0] for row in rows if row[0] not in skipped]
@@ -1358,7 +1488,7 @@ class Library:
                 "SELECT original FROM documents WHERE id = ?", (document_id,)
             ).fetchone()
         if row is None:
-            raise UnknownDocumentError("That document is not in this library.")
+            raise UnknownDocumentError("That file is no longer in your library.")
         return bytes(row[0])
 
     def passages_to_place(self, document_id: str, pages: Sequence[int]) -> list[WantedPassage]:
@@ -1370,6 +1500,13 @@ class Library:
                 (document_id, json.dumps(list(pages))),
             ).fetchall()
         return [WantedPassage(*row) for row in rows]
+
+    def words_of_pages(self, document_id: str) -> dict[int, str]:
+        with self._reading("The words of the pages could not be read"):
+            rows = self._connection.execute(
+                "SELECT page_or_slide, text FROM pages WHERE document_id = ?", (document_id,)
+            ).fetchall()
+        return dict(rows)
 
     def save_pictures(
         self,
@@ -1387,7 +1524,7 @@ class Library:
                 ).fetchone()
                 is None
             ):
-                raise UnknownDocumentError("That document is not in this library.")
+                raise UnknownDocumentError("That file is no longer in your library.")
             self._connection.executemany(
                 "INSERT OR REPLACE INTO page_pictures "
                 "(document_id, page_or_slide, width, height, image) VALUES (?, ?, ?, ?, ?)",
@@ -1447,18 +1584,6 @@ class Library:
             ).fetchall()
         return [Box(*row) for row in rows]
 
-    def passage_marks(self, class_id: str, passage_id: str) -> list[Box]:
-        with self._reading("The passage's place could not be read"):
-            rows = self._connection.execute(
-                "SELECT passage_marks.x0, passage_marks.y0, passage_marks.x1, passage_marks.y1 "
-                "FROM passage_marks JOIN passages ON passages.id = passage_marks.passage_id "
-                "JOIN documents ON documents.id = passages.document_id "
-                "WHERE passages.stable_id = ? AND documents.class_id = ? "
-                "ORDER BY passage_marks.position",
-                (passage_id, class_id),
-            ).fetchall()
-        return [Box(*row) for row in rows]
-
     def passage_page(self, class_id: str, passage_id: str) -> tuple[Passage, Page, int]:
         found = self.passage(class_id, passage_id)
         with self._reading("The page could not be read"):
@@ -1468,11 +1593,11 @@ class Library:
                 (found.document_id, found.page_or_slide),
             ).fetchone()
         if row is None:
-            raise UnknownDocumentError("That document is not in this class; refresh the list.")
+            raise UnknownDocumentError(FILE_GONE)
         return found, Page(found.page_or_slide, row[0]), int(row[1])
 
     def unprepared_passages(
-        self, class_id: str, model: str, dimensions: int
+        self, class_id: str, model: str, dimensions: int, leaving_out: Collection[str] = ()
     ) -> list[tuple[int, str]]:
         with self._reading("The class could not be prepared for search by meaning"):
             self._refuse_unknown_class(class_id)
@@ -1482,8 +1607,22 @@ class Library:
                 "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
                 "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
                 "WHERE documents.class_id = ? AND passage_vectors.passage_id IS NULL "
-                f"AND {schema.CURRENT} ORDER BY passages.id",
-                (model, 4 * dimensions, class_id),
+                f"AND {schema.CURRENT}{_LEFT_OUT} ORDER BY passages.id",
+                (model, 4 * dimensions, class_id, json.dumps(list(leaving_out))),
+            ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    def some_unprepared_passages(
+        self, model: str, dimensions: int, limit: int
+    ) -> list[tuple[int, str]]:
+        with self._reading("The passages could not be read"):
+            rows = self._connection.execute(
+                "SELECT passages.id, passages.text FROM passages "
+                "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
+                "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
+                "WHERE passage_vectors.passage_id IS NULL "
+                f"AND {schema.CURRENT} ORDER BY passages.id LIMIT ?",
+                (model, 4 * dimensions, limit),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
 
@@ -1531,10 +1670,7 @@ class Library:
         with self._transaction("The question and its answer were not saved"):
             self._refuse_unknown_class(class_id)
             if conversation is None:
-                number = self._connection.execute(
-                    "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
-                    (class_id,),
-                ).fetchone()[0]
+                number = self._next_number(class_id)
                 conversation_id = self._connection.execute(
                     "INSERT INTO conversations (class_id, number) VALUES (?, ?) RETURNING id",
                     (class_id, number),
@@ -1551,9 +1687,9 @@ class Library:
                 {
                     "conversation": conversation_id,
                     "asked_at": exchange.asked_at.astimezone(UTC).isoformat(timespec="seconds"),
-                    "question": exchange.question,
+                    "question": storable(exchange.question),
                     "state": exchange.state.value,
-                    "answer": exchange.answer,
+                    "answer": None if exchange.answer is None else storable(exchange.answer),
                     "nothing_matched": int(exchange.nothing_matched),
                     "gaps": json.dumps(list(exchange.gaps)),
                     "unchecked_because": json.dumps(list(exchange.unchecked_because)),
@@ -1579,7 +1715,7 @@ class Library:
             if exchange.understood_as is not None:
                 self._connection.execute(
                     "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
-                    (message_id, exchange.understood_as),
+                    (message_id, storable(exchange.understood_as)),
                 )
             if exchange.picked:
                 self._connection.executemany(
@@ -1602,9 +1738,7 @@ class Library:
             "SELECT id FROM conversations WHERE class_id = ? AND number = ?", (class_id, number)
         ).fetchone()
         if row is None:
-            raise UnknownConversationError(
-                f"There is no conversation {number} in this class; refresh the list."
-            )
+            raise UnknownConversationError(f"That chat is no longer in this class. {STILL_SHOWN}")
         return int(row[0])
 
     def delete_conversation(self, class_id: str, number: int) -> None:
@@ -1612,8 +1746,9 @@ class Library:
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
             self._connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+            self._number_left(class_id, number)
 
-        self._delete(work, "The conversation was not deleted")
+        self._delete(work, "The chat was not deleted")
 
     def rename_conversation(self, class_id: str, number: int, title: str) -> str:
         wanted = title.strip() if isinstance(title, str) else ""
@@ -1627,11 +1762,13 @@ class Library:
                 f"this one has {len(wanted)}."
             )
         try:
-            wanted.encode("utf-8")
+            savable = b"\x00" not in wanted.encode("utf-8")
         except UnicodeEncodeError:
+            savable = False
+        if not savable:
             raise ConversationTitleError(
                 "Retype the chat's name; it contains characters that cannot be saved."
-            ) from None
+            )
         with self._transaction("The chat was not renamed"):
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
@@ -1645,16 +1782,13 @@ class Library:
     def move_conversation(
         self, class_id: str, number: int, to_class_id: str, want: int | None = None
     ) -> int:
-        with self._transaction("The conversation was not moved"):
+        with self._transaction("The chat was not moved"):
             self._refuse_unknown_class(class_id)
             self._refuse_unknown_class(to_class_id)
             if class_id == to_class_id:
-                raise LibraryError("That conversation is already in this class; choose another.")
+                raise LibraryError("That chat is already in this class; choose another class.")
             conversation_id = self._conversation_id(class_id, number)
-            moved = self._connection.execute(
-                "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
-                (to_class_id,),
-            ).fetchone()[0]
+            moved = self._next_number(to_class_id)
             if (
                 want is not None
                 and want >= 1
@@ -1669,10 +1803,20 @@ class Library:
                 "UPDATE conversations SET class_id = ?, number = ? WHERE id = ?",
                 (to_class_id, moved, conversation_id),
             )
-        return int(moved)
+            self._number_left(class_id, number)
+        return moved
+
+    def _next_number(self, class_id: str) -> int:
+        highest = self._connection.execute(
+            "SELECT coalesce(max(number), 0) FROM conversations WHERE class_id = ?", (class_id,)
+        ).fetchone()[0]
+        return max(int(highest), _LEFT_NUMBERS.get(class_id, 0)) + 1
+
+    def _number_left(self, class_id: str, number: int) -> None:
+        _LEFT_NUMBERS[class_id] = max(number, _LEFT_NUMBERS.get(class_id, 0))
 
     def list_conversations(self, class_id: str) -> list[ConversationSummary]:
-        with self._reading("The conversations could not be listed"):
+        with self._reading("The chats could not be listed"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
                 "SELECT conversations.number, first.asked_at, first.question, "
@@ -1698,8 +1842,20 @@ class Library:
             for row in rows
         ]
 
+    def asked_questions(self) -> list[AskedQuestion]:
+        with self._reading("The questions could not be read"):
+            rows = self._connection.execute(
+                "SELECT name, number, reply, question FROM ("
+                "SELECT classes.name, conversations.number, messages.question, messages.state, "
+                "row_number() OVER (PARTITION BY conversation_id ORDER BY position) AS reply "
+                "FROM messages JOIN conversations ON conversations.id = conversation_id "
+                "JOIN classes ON classes.id = conversations.class_id) "
+                "WHERE state <> 'MADE_UP' ORDER BY name, number, reply"
+            ).fetchall()
+        return [AskedQuestion(*row) for row in rows]
+
     def conversation(self, class_id: str, number: int) -> list[Exchange]:
-        with self._reading("The conversation could not be read"):
+        with self._reading("The chat could not be read"):
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
             messages = self._connection.execute(
@@ -1801,8 +1957,8 @@ class Library:
                 (
                     class_id,
                     passage,
-                    question,
-                    reference,
+                    storable(question),
+                    storable(reference),
                     written_by,
                     source,
                     today.isoformat(),
@@ -1823,13 +1979,15 @@ class Library:
             )
         return found[0] if found else None
 
-    def review_question(self, class_id: str, question_id: int) -> ReviewQuestion:
+    def review_question(
+        self, class_id: str, question_id: int, passage_id: str | None = None
+    ) -> ReviewQuestion:
         with self._reading("The review question could not be read"):
             found = self._review_where(
                 "review_questions.class_id = ? AND review_questions.id = ?",
                 (class_id, question_id),
             )
-        if not found:
+        if not found or passage_id not in (None, found[0].passage_id):
             raise UnknownReviewQuestionError(
                 "That review question is not in this class; it may have been deleted."
             )
@@ -1881,7 +2039,7 @@ class Library:
     def passages_to_ask_about(
         self, class_id: str, limit: int, scope: ReviewScope | None = None
     ) -> list[Passage]:
-        where, values = _in_scope(scope)
+        where, values = _askable_in(scope)
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
@@ -1891,7 +2049,8 @@ class Library:
                 f"{schema.IS_NOTES} AS notes, "
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
                 f"passages.page_or_slide, {schema.IS_NOTES}, passages.ordinal) AS place "
-                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} ORDER BY place, filename LIMIT ?",
+                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} "
+                "ORDER BY place, filename COLLATE NUMBERED, filename LIMIT ?",
                 (class_id, *values, class_id, limit),
             ).fetchall()
         return [_passage((*row, 0)) for row in rows]
@@ -1903,7 +2062,7 @@ class Library:
         declined: set[str],
         scope: ReviewScope | None = None,
     ) -> int:
-        where, values = _in_scope(scope)
+        where, values = _askable_in(scope)
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             (left,) = self._connection.execute(
@@ -1913,21 +2072,35 @@ class Library:
             ).fetchone()
         return int(left)
 
+    def last_review_attempt(self, question_id: int) -> ReviewAttempt | None:
+        with self._reading("The review question could not be read"):
+            row = self._connection.execute(
+                "SELECT id, outcome, given FROM review_attempts WHERE question_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (question_id,),
+            ).fetchone()
+        return None if row is None else ReviewAttempt(*row)
+
     def record_review(
         self,
         class_id: str,
         question_id: int,
+        passage_id: str,
         *,
+        after: ReviewAttempt | None,
         outcome: str,
         given: str,
         answered_at: datetime,
         streak: int,
         due_on: date,
-    ) -> None:
+    ) -> bool:
         with self._transaction("The result was not saved"):
+            if self.last_review_attempt(question_id) != after:
+                return False
             cursor = self._connection.execute(
-                "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
-                (streak, due_on.isoformat(), question_id, class_id),
+                "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ? "
+                "AND passage_id IN (SELECT id FROM passages WHERE stable_id = ?)",
+                (streak, due_on.isoformat(), question_id, class_id, passage_id),
             )
             if cursor.rowcount == 0:
                 raise UnknownReviewQuestionError(
@@ -1940,18 +2113,19 @@ class Library:
                     question_id,
                     answered_at.astimezone(UTC).isoformat(timespec="seconds"),
                     outcome,
-                    given,
+                    storable(given),
                 ),
             )
+        return True
 
     def review_overviews(self, today: date) -> list[ReviewOverview]:
         with self._reading("The review could not be read"):
             overviews = []
             for found in self.list_classes():
-                due_days = [
-                    date.fromisoformat(row[0])
-                    for row in self._connection.execute(
-                        "SELECT review_questions.due_on FROM review_questions "
+                asked = [
+                    (document_id, date.fromisoformat(due_on))
+                    for document_id, due_on in self._connection.execute(
+                        "SELECT documents.id, review_questions.due_on FROM review_questions "
                         "JOIN passages ON passages.id = review_questions.passage_id "
                         "JOIN documents ON documents.id = passages.document_id "
                         "AND documents.class_id = review_questions.class_id "
@@ -1959,31 +2133,32 @@ class Library:
                         (found.id,),
                     )
                 ]
-                week = tuple(_week(due_days, today))
-                later = sorted(day for day in due_days if day > today + timedelta(days=6))
-                coming = [day for day, count in week[1:] if count]
-                next_on = coming[0] if coming else (later[0] if later else None)
                 topics = tuple(
-                    ReviewTopic(file, questions, round(strength or 0))
-                    for file, questions, strength in self._connection.execute(
-                        "SELECT documents.filename, count(review_questions.id), "
-                        "avg(min(review_questions.streak, 5)) FROM documents "
+                    ReviewTopic(
+                        document_id,
+                        file,
+                        pages,
+                        questions,
+                        round(strength or 0),
+                        _coming([day for owner, day in asked if owner == document_id], today),
+                    )
+                    for document_id, file, pages, questions, strength in self._connection.execute(
+                        "SELECT documents.id, documents.filename, documents.page_count, "
+                        "count(review_questions.id), avg(min(review_questions.streak, 5)) "
+                        "FROM documents "
                         "LEFT JOIN passages ON passages.document_id = documents.id "
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
                         "AND review_questions.class_id = documents.class_id "
-                        "WHERE documents.class_id = ? GROUP BY documents.id "
-                        "ORDER BY documents.filename",
-                        (found.id,),
+                        f"WHERE documents.class_id = ?{_LEFT_OUT} GROUP BY documents.id "
+                        f"ORDER BY {_FILE_ORDER}",
+                        (found.id, json.dumps(list(adding.unfinished()))),
                     )
                 )
                 overviews.append(
                     ReviewOverview(
                         class_id=found.id,
                         class_name=found.name,
-                        due=week[0][1],
-                        week=week,
-                        next_on=next_on,
-                        next_count=0 if next_on is None else due_days.count(next_on),
+                        coming=_coming([day for _, day in asked], today),
                         topics=topics,
                     )
                 )

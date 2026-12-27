@@ -94,8 +94,18 @@ def test_a_label_is_found_after_characters_that_stand_for_several():
 
 
 def test_brackets_in_code_and_formulas_stay_where_they_cannot_be_read_as_a_citation():
-    for text in ("d[s1] = min(d[s1], d[s2])", "v = Vmax[S₁]/(Km + [S₁])"):
+    for text in (
+        "d[s1] = min(d[s1], d[s2])",
+        "v = Vmax[S₁]/(Km + [S₁])",
+        "Ksp = [Ag⁺]²[S2\u2212]",
+        "d = [S₁ \u2212 S₂] or [S₁ \u2013 S₂]",
+        "k[S₁\u2032] and k[S²⁻]",
+    ):
         assert quoted_passage(text) == f"> {text}"
+
+
+def test_a_label_that_starts_a_line_is_found_on_every_line():
+    assert quoted_passage("a [S₁]\n[S₁] b\n\n[S₂]") == "> a [S₁]\n> (S₁) b\n> \n> (S₂)"
 
 
 def test_a_long_passage_of_marks_is_looked_through_quickly():
