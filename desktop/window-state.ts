@@ -78,7 +78,11 @@ export function readState(folder: string, displays: readonly Rectangle[]): Windo
 }
 
 export function writeState(folder: string, state: WindowState): void {
-	write(folder, { ...savedText(folder), ...state });
+	try {
+		write(folder, { ...savedText(folder), ...state });
+	} catch (error) {
+		console.error("The window's place could not be saved.", error);
+	}
 }
 
 function write(folder: string, saved: object): void {
@@ -133,6 +137,14 @@ export function readFrame(folder: string): Frame {
 
 export function writeFrame(folder: string, frame: Frame): void {
 	write(folder, { ...savedText(folder), frame });
+}
+
+export function readUsedLibrary(folder: string): boolean {
+	return savedText(folder)["usedLibrary"] === true;
+}
+
+export function writeUsedLibrary(folder: string): void {
+	write(folder, { ...savedText(folder), usedLibrary: true });
 }
 
 export const saveDelay = 500;
