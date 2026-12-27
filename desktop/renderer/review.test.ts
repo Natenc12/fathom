@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ClaudeView, ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
+import type { ClaudeView, ReviewAddView, ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import type { QuizTopic } from "./review.ts";
 import { view } from "./view.ts";
@@ -179,11 +179,121 @@ test("Review session (brief): one question at a time with progress, Check with t
 
 test("an empty answer cannot be sent, and a check that fails keeps the question open with the helper's words", () => {
 	const asking = started(onReview.workspace);
-	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests, []);
+	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const broken = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { shown: "problem", message: "Fathom could not check this answer." } } });
 	assert.equal(texts(only(withClass(view(broken.workspace), "trouble"))), "Fathom could not check this answer.");
 	assert.equal(broken.workspace.review.session?.phase, "asking");
+});
+
+function spoken(now: Workspace): string {
+	return texts(only(nodes(view(now), (each) => each.key === "announcement")));
+}
+
+function saidBeside(now: Workspace): string[] {
+	return nodes(only(withClass(view(now), "review-screen")), (each) => each.attrs["role"] === "status" || each.attrs["role"] === "alert").map(texts);
+}
+
+test("screen reader: a Review question belongs to its answer box, in a review and in a quiz", () => {
+	const quiz = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Base flow", scope: { file: first.file, firstPage: 3, lastPage: 3 } } } }).workspace;
+	const quizzing = run(quiz, { kind: "review", message: { kind: "started", ticket: quiz.review.ticket, view: { shown: "started", className: given.hydrology, cards: [first], total: 1, trouble: null } } }).workspace;
+	for (const now of [started(onReview.workspace), quizzing]) {
+		const described = only(nodes(view(now), (each) => each.tag === "textarea" && each.attrs["name"] === "answer")).attrs["aria-describedby"];
+		assert.ok(described);
+		assert.equal(texts(only(nodes(view(now), (each) => each.attrs["id"] === described))), first.question);
+		assert.equal(spoken(now), "", "the cursor in the box already has the question read out");
+	}
+});
+
+test("screen reader: a Review result and the end of a review are each said once, in the window's one line, and go when the student moves on", () => {
+	const quote = "Your notes say: “Base flow is the part of stream flow that comes from groundwater seeping into the channel.” From watershed-notes.pdf, page";
+	const graded = afterFirstAnswer();
+	assert.equal(spoken(graded.workspace), `Remembered, back in 3 days. ${quote} 3.`);
+	assert.deepEqual(saidBeside(graded.workspace), []);
+	const grown = run(graded.workspace, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [hydrology] } } }, { kind: "review", message: { kind: "more", ticket: graded.more, view: { shown: "more", className: given.hydrology, card: second, trouble: null } } }).workspace;
+	assert.equal(spoken(grown), spoken(graded.workspace), "a late reply says the result again or takes it back");
+	const next = run(grown, { kind: "review", message: { kind: "next" } }).workspace;
+	assert.equal(spoken(next), "");
+	const checking = run(next, { kind: "review", message: { kind: "answer", answer: null } });
+	const missed = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(second, "missed", 1) } }).workspace;
+	assert.equal(spoken(missed), `Not yet, back tomorrow. ${quote} 4.`);
+	const away = run(checking.workspace, { kind: "pick", className: given.cellBiology }, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(second, "missed", 1) } }).workspace;
+	assert.equal(spoken(away), `Hydrology: Not yet, back tomorrow. ${quote} 4.`);
+
+	const done = run(missed, { kind: "review", message: { kind: "next" } }).workspace;
+	const card = only(withClass(view(done), "done"));
+	const [heading, summary] = [only(nodes(card, (each) => each.tag === "h2")), only(withClass(card, "muted"))].map(texts);
+	assert.equal(spoken(done), "Done for today. 1 remembered, 1 back tomorrow.");
+	assert.equal(spoken(done), `${heading ?? ""}. ${summary ?? ""}`);
+	assert.deepEqual(saidBeside(done), []);
+	const refreshed = run(done, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 1 }] } } }).workspace;
+	assert.equal(spoken(refreshed), spoken(done), "what is due later is not said on top");
+	assert.equal(spoken(run(done, { kind: "review", message: { kind: "end" } }).workspace), "");
+
+	const short = run(graded.workspace, { kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: graded.more, view: { shown: "more", className: given.hydrology, card: null, trouble: null } } }).workspace;
+	assert.equal(spoken(short), "Done for today. 1 remembered. No more questions could be written from your pages today.");
+});
+
+test("screen reader: a review that cannot start and an answer that cannot be checked are each said once, and only that it failed when a banner says why", () => {
+	const problem = { shown: "problem", message: "Claude is busy." } as const;
+	const signedOut = { shown: "problem", message: "Claude is signed out.", signedOut: true } as const;
+	const stopped = { shown: "stopped", message: "The tutor stopped working." } as const;
+	const begun = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
+	const checking = run(started(onReview.workspace), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	const start = (from: Workspace, view: typeof problem | typeof signedOut | typeof stopped): Workspace => run(from, { kind: "review", message: { kind: "started", ticket: from.review.ticket, view } }).workspace;
+	const check = (from: Workspace, view: typeof problem | typeof signedOut | typeof stopped): Workspace => run(from, { kind: "review", message: { kind: "graded", ticket: from.review.ticket, view } }).workspace;
+	const ends: [Workspace, string][] = [
+		[start(begun, problem), "Claude is busy."],
+		[start(begun, signedOut), signedOut.message],
+		[start(run(begun, { kind: "stopped", message: stopped.message }).workspace, stopped), "Review did not start."],
+		[check(checking, problem), "Claude is busy."],
+		[check(checking, signedOut), signedOut.message],
+		[check(run(checking, { kind: "stopped", message: stopped.message }).workspace, stopped), "Not checked."],
+	];
+	for (const [now, words] of ends) {
+		assert.equal(spoken(now), words);
+		assert.deepEqual(saidBeside(now), []);
+		assert.equal(withClass(view(now), "trouble").length, 1, "the words are still on the page");
+		assert.equal(withClass(view(now), "banner").length, words === signedOut.message || words === problem.message ? 0 : 1, "the line leaves the reason to a banner that is not there, or repeats one that is");
+	}
+	const graded = afterFirstAnswer();
+	const score = "Done for today. 1 remembered.";
+	const after = (from: Workspace, view: typeof problem | typeof signedOut | typeof stopped): Workspace[] => {
+		const [next, more]: Message[] = [{ kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: graded.more, view } }];
+		assert.ok(next && more);
+		return [run(from, next, more).workspace, run(from, more, next).workspace];
+	};
+	assert.deepEqual(after(graded.workspace, problem).map(spoken), [`${score} Claude is busy.`, `${score} Claude is busy.`]);
+	assert.deepEqual(after(graded.workspace, signedOut).map(spoken), [`${score} ${signedOut.message}`, `${score} ${signedOut.message}`]);
+	assert.deepEqual(after(run(graded.workspace, { kind: "stopped", message: stopped.message }).workspace, stopped).map(spoken), [score, score]);
+	const onAsk = check(run(checking, { kind: "tab", tab: "ask" }).workspace, signedOut);
+	assert.deepEqual([spoken(onAsk), withClass(view(onAsk), "banner").length], ["Not checked.", 1], "away from Review the banner says why");
+	const again = run(check(checking, problem), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	assert.equal(spoken(again), "Checking your answer. You can stop it.", "a second try leaves the first failure in the line");
+});
+
+test("screen reader: a check that is stopped is said as stopped, once, and a grade for a review put aside, or for one that was ended, is said once with its class", () => {
+	const checking = run(started(onReview.workspace), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	const { ticket } = checking.review;
+	const graded = (view: Extract<Extract<Message, { kind: "review" }>["message"], { kind: "graded" }>["view"]): Message => ({ kind: "review", message: { kind: "graded", ticket, view } });
+	const stopping = run(checking, { kind: "review", message: { kind: "stopCheck" } }).workspace;
+	const everythingSaid = (now: Workspace): string[] => nodes(view(now), (each) => each.attrs["role"] === "status" || each.attrs["role"] === "alert").map(texts).filter((words) => words !== "");
+	const stopped = run(stopping, graded({ shown: "cancelled" })).workspace;
+	assert.deepEqual(everythingSaid(stopped), ["Stopped. Your answer was not checked."]);
+	assert.deepEqual(everythingSaid(run(stopping, { kind: "tab", tab: "ask" }, graded({ shown: "cancelled" })).workspace), ["Stopped. Your answer in Hydrology was not checked."]);
+	const twice = run(stopped, { kind: "review", message: { kind: "answer", answer: "groundwater" } }, { kind: "review", message: { kind: "stopCheck" } }, graded({ shown: "cancelled" })).workspace;
+	assert.deepEqual(everythingSaid(twice), ["Stopped. Your answer was not checked."]);
+
+	const there = toCellBiology(started(onReview.workspace));
+	const begun = run(there, clicked(button(view(there), "Start review"))).workspace;
+	const both = run(begun, { kind: "review", message: { kind: "started", ticket: begun.review.ticket, view: { shown: "started", className: given.cellBiology, cards: [second], total: 1, trouble: null } } }).workspace;
+	const elsewhere = run(both, { kind: "reviewTab", className: given.hydrology }, { kind: "review", message: { kind: "answer", answer: "groundwater" } }, { kind: "reviewTab", className: given.cellBiology }).workspace;
+	assert.equal(elsewhere.review.session?.className, given.cellBiology);
+	const aside = run(elsewhere, graded(result(first, "remembered", 3))).workspace;
+	assert.match(aside.announcement, /^Hydrology: Remembered, back in 3 days\. Your notes say: /);
+	assert.equal(run(elsewhere, graded({ shown: "problem", message: "Claude is busy." })).workspace.announcement, "Hydrology: Claude is busy.");
+	const ended = run(checking, { kind: "review", message: { kind: "end" } }, graded(result(first, "remembered", 3))).workspace;
+	assert.deepEqual(everythingSaid(ended), ["Your last answer in Hydrology was already checked: remembered, back in 3 days."]);
 });
 
 test("Show the page (brief): opens the cited page in the reading panel and keeps the question", () => {
@@ -220,9 +330,9 @@ test("Esc in a Review question closes the page it opened first, and ends the rev
 
 test("Home (brief): shows the due count and one Review button that opens the class with the most due", () => {
 	const home = view(withOverview);
-	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview 2");
+	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview");
 	const open = only(withClass(home, "due-today").flatMap((each) => nodes(each, (node) => node.tag === "button")));
-	assert.equal(open.attrs["aria-label"], "Review 2 due questions in Hydrology");
+	assert.equal(open.attrs["aria-label"], "Review the questions due in Hydrology");
 	const opened = run(withOverview, clicked(open));
 	assert.equal(opened.workspace.tab, "review");
 	assert.equal(opened.workspace.chosen, given.hydrology);
@@ -240,7 +350,7 @@ test("Home asks what is due each time it opens, so its count is right after answ
 	const home = run(afterFirstAnswer().workspace, { kind: "home" });
 	assert.ok(home.requests.some((each) => each.call === "reviewOverview"));
 	const counted = run(home.workspace, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 1 }] } } }).workspace;
-	assert.equal(texts(only(withClass(view(counted), "due-today"))), "1 question due todayReview 1");
+	assert.equal(texts(only(withClass(view(counted), "due-today"))), "1 question due todayReview");
 });
 
 test("Home's Review button after a finished review opens the start screen, not the old result; a review still going on stays", () => {
@@ -259,11 +369,14 @@ test("Home's Review button after a finished review opens the start screen, not t
 test("Review's start line gives the session's real length, new questions included, while the ring, Home and the class cards still count what is due", () => {
 	const filledUp = overview({ ...hydrology, total: 6, totalMinutes: 5 });
 	const start = view(run(onReview.workspace, filledUp).workspace);
-	assert.equal(texts(only(withClass(start, "rv-text"))), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(texts(only(withClass(start, "rv-text"))), "Today’s review2 due and 4 new questions · about 5 minutesStart review");
 	assert.equal(texts(only(withClass(start, "rv-ring"))), "2due");
+	const many = view(run(onReview.workspace, overview({ ...hydrology, due: 40, total: 6, totalMinutes: 5 })).workspace);
+	assert.equal(texts(only(withClass(many, "rv-text"))), "Today’s review6 of the 40 questions due · about 5 minutesStart review");
+	assert.equal(texts(only(withClass(many, "rv-ring"))), "40due");
 
 	const home = view(run(withOverview, { kind: "home" }, filledUp).workspace);
-	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview 2");
+	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview");
 	assert.match(withClass(home, "card-body").map(texts).join("\n"), / · 2 due/);
 	assert.doesNotMatch(texts(home), /6 questions|6 due/);
 });
@@ -273,21 +386,33 @@ test("while the window knows Claude is signed out, Review's start line gives onl
 		texts(only(withClass(view(run(onReview.workspace, overview(info), { kind: "status", view: { shown: "ready", claude } }).workspace), "rv-text")));
 	const filledUp = { ...hydrology, total: 6, totalMinutes: 5 };
 	assert.equal(lineOf(filledUp, { state: "signed-out" }), "Today’s review2 questions · about 2 minutesStart review");
-	assert.equal(lineOf({ ...filledUp, due: 8, minutes: 5 }, { state: "signed-out" }), "Today’s review6 questions · about 5 minutesStart review");
-	assert.equal(lineOf(filledUp, { state: "unknown" }), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(lineOf({ ...filledUp, due: 8, minutes: 5 }, { state: "signed-out" }), "Today’s review6 of the 8 questions due · about 5 minutesStart review");
+	assert.equal(lineOf(filledUp, { state: "unknown" }), "Today’s review2 due and 4 new questions · about 5 minutesStart review");
 
 	const signedOut = run(onReview.workspace, overview(filledUp), { kind: "status", view: { shown: "ready", claude: { state: "signed-out" } } }).workspace;
 	const signedIn = run(signedOut, { kind: "status", view: { shown: "ready", claude: { state: "ready", email: null, plan: null } } }).workspace;
-	assert.equal(texts(only(withClass(view(signedIn), "rv-text"))), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(texts(only(withClass(view(signedIn), "rv-text"))), "Today’s review2 due and 4 new questions · about 5 minutesStart review");
 });
 
 test("Home counts only the classes it lists: a deleted class leaves the total at once, and Undo brings it back", () => {
 	const both = run(loaded, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [hydrology, { ...hydrology, name: "Cell Biology", due: 1 }] } } }).workspace;
-	assert.equal(texts(only(withClass(view(both), "due-today"))), "3 questions due todayReview 3");
+	assert.equal(texts(only(withClass(view(both), "due-today"))), "3 questions due todayReview");
 	const removed = run(both, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
-	assert.equal(texts(only(withClass(view(removed), "due-today"))), "1 question due todayReview 1");
-	assert.equal(reviewButton(removed).attrs["aria-label"], "Review 1 due question in Cell Biology");
-	assert.equal(texts(only(withClass(view(run(removed, { kind: "undo" }).workspace), "due-today"))), "3 questions due todayReview 3");
+	assert.equal(texts(only(withClass(view(removed), "due-today"))), "1 question due todayReview");
+	assert.equal(reviewButton(removed).attrs["aria-label"], "Review the questions due in Cell Biology");
+	assert.equal(texts(only(withClass(view(run(removed, { kind: "undo" }).workspace), "due-today"))), "3 questions due todayReview");
+});
+
+test("a file deleted and added again can have its sources added to Review again", () => {
+	const pick: Message = { kind: "pick", className: given.hydrology };
+	const answer: Message = { kind: "asked", view: given.answered(given.grounded) };
+	const added = run(loaded, pick, answer, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } }).workspace;
+	assert.ok(actionIcon(view(added), "Added to Review"));
+	const removing = run(added, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "2", filename: given.notesPage3.file } }).workspace;
+	const id = removing.ticket;
+	const again = run(removing, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }, { kind: "classes", view: given.library }, pick, answer).workspace;
+	const labels = nodes(view(again), (each) => each.attrs["aria-label"]?.endsWith("to Review") === true).map((each) => each.attrs["aria-label"]);
+	assert.ok(labels.length > 0 && labels.every((label) => label === "Add to Review"), labels.join(", "));
 });
 
 test("an answer adds a question to Review: the button asks once, then says added or already there", () => {
@@ -304,6 +429,45 @@ test("an answer adds a question to Review: the button asks once, then says added
 	assert.equal(actionIcon(view(already.workspace), "Already in Review").attrs["data-state"], undefined);
 	const failed = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "problem", message: "Review could not be reached." } } });
 	assert.equal(actionIcon(view(failed.workspace), "Review could not be reached.").attrs["data-state"], "failed");
+});
+
+test("Stop adding to Review asks once and takes the button back to Add to Review with a word, a question already saved is shown as added, and a refused stop can be pressed again", () => {
+	const passageId = given.notesPage3.passageId;
+	const added = (reply: ReviewAddView): Message => ({ kind: "review", message: { kind: "added", passageId, view: reply } });
+	const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const stops = (now: Workspace, name = "Stop adding to Review"): Node[] => nodes(view(now), (each) => each.attrs["aria-label"] === name);
+	assert.equal(stops(answered).length, 0);
+	const adding = run(answered, clicked(actionIcon(view(answered), "Add to Review"))).workspace;
+	const stopping = run(adding, clicked(only(stops(adding))));
+	assert.deepEqual(stopping.requests, [{ call: "stopAddReview", className: given.hydrology, passageId }]);
+	assert.equal(only(stops(stopping.workspace, "Stopping…")).attrs["disabled"], "");
+	assert.deepEqual(only(withClass(view(stopping.workspace), "answer-acts")).children.flatMap((each) => (typeof each === "string" || each.attrs["role"] !== "status" ? [] : [texts(each)])), ["Stopping…"]);
+	assert.deepEqual(run(stopping.workspace, { kind: "review", message: { kind: "stopAdd", passageId, reply: 0 } }).requests, []);
+
+	const stopped = run(stopping.workspace, added({ shown: "cancelled" }));
+	assert.deepEqual(toastWords(stopped.workspace), ["Stopped. Nothing was added to Review."]);
+	assert.deepEqual([stops(stopped.workspace), stops(stopped.workspace, "Stopping…")], [[], []]);
+	const addingAgain = run(stopped.workspace, clicked(actionIcon(view(stopped.workspace), "Add to Review")));
+	assert.equal(addingAgain.requests[0]?.call, "addReview");
+	assert.deepEqual(toastWords(addingAgain.workspace), [], "adding it again takes the notice away");
+	const away = run(stopping.workspace, { kind: "pick", className: given.cellBiology }, added({ shown: "cancelled" })).workspace;
+	assert.deepEqual(toastWords(away), ["Stopped. Nothing was added to Review in Hydrology."]);
+	const backHere: Workspace = run(away, { kind: "pick", className: given.hydrology }).workspace;
+	assert.deepEqual(toastWords(run(backHere, clicked(actionIcon(view(backHere), "Add to Review"))).workspace), [], "also when it was given in another class");
+	const saved = run(stopping.workspace, added({ shown: "added", className: given.hydrology, added: true })).workspace;
+	actionIcon(view(saved), "Added to Review");
+	assert.deepEqual([stops(saved), toastWords(saved)], [[], []]);
+
+	const request = stopping.requests.find((each) => each.call === "stopAddReview");
+	assert.ok(request !== undefined);
+	const refused: Message = { kind: "stopRefused", request };
+	const back = run(stopping.workspace, refused).workspace;
+	assert.deepEqual(toastWords(back), ["Fathom could not stop adding to Review. Press Stop adding to Review to try again."]);
+	const again = run(back, clicked(only(stops(back))));
+	assert.deepEqual([again.requests, toastWords(again.workspace)], [[{ call: "stopAddReview", className: given.hydrology, passageId }], []]);
+	assert.equal(run(again.workspace, refused).workspace, again.workspace);
+	assert.equal(run(saved, refused).workspace, saved);
+	assert.deepEqual(toastWords(run(back, added({ shown: "added", className: given.hydrology, added: true })).workspace), []);
 });
 
 test("a class with no questions yet explains Review and starts one; a failed start offers Try again", () => {
@@ -404,6 +568,40 @@ test("a question sent for a second check before its first grade lands is not gra
 	const stopped = gradedLate(landed.workspace, 1, { shown: "cancelled" }).workspace;
 	assert.deepEqual(toastWords(stopped), ["Your last answer in Hydrology was already checked: remembered, back in 3 days."]);
 	assert.deepEqual([stopped.review.session?.cards, stopped.review.session?.phase], [[second], "asking"]);
+});
+
+test("when the call to stop a check is refused, Stop checking comes back with a word, also in a review put aside, and nothing is said once that check has ended", () => {
+	const { checking, ticket } = checkingAnswer();
+	const press = (from: Workspace): { workspace: Workspace; refused: Message } => {
+		const { workspace, requests } = run(from, { kind: "review", message: { kind: "stopCheck" } });
+		const request = requests.find((each) => each.call === "stopCheck");
+		assert.ok(request !== undefined);
+		return { workspace, refused: { kind: "stopRefused", request } };
+	};
+	const stopping = press(checking);
+	const back = run(stopping.workspace, stopping.refused).workspace;
+	assert.equal(button(view(back), "Stop checking").attrs["disabled"], undefined);
+	assert.equal(answerIn(back), "groundwater");
+	assert.deepEqual(toastWords(back), ["Fathom could not stop checking your answer. Press Stop checking to try again."]);
+	const again = press(back).workspace;
+	for (const over of [again, gradedLate(back, ticket, result(first, "remembered", 3)).workspace, run(back, { kind: "review", message: { kind: "end" } }).workspace]) {
+		assert.deepEqual(toastWords(over), [], "the words go when Stop checking is pressed again, or the check or its review ends");
+	}
+	assert.equal(run(again, stopping.refused).workspace, again, "a refusal of the first press leaves the second alone");
+
+	const away = run(toCellBiology(stopping.workspace), stopping.refused).workspace;
+	assert.deepEqual(toastWords(away), ["Fathom could not stop checking your answer in Hydrology. Press Stop checking to try again."]);
+	for (const over of [gradedLate(stopping.workspace, ticket, result(first, "remembered", 3)).workspace, run(stopping.workspace, { kind: "review", message: { kind: "end" } }).workspace]) {
+		assert.equal(run(over, stopping.refused).workspace, over);
+	}
+
+	const put = quizEndedDuringItsCheck([first, second]);
+	const twice = run(put.workspace, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	const landed = gradedLate(twice, put.ticket, result(first, "remembered", 3));
+	const request = landed.requests.find((each) => each.call === "stopCheck");
+	assert.ok(request !== undefined);
+	const offered = run(landed.workspace, { kind: "stopRefused", request }).workspace;
+	assert.equal(button(view(offered), "Stop checking").attrs["disabled"], undefined, "a stop Fathom asked for itself can then be pressed");
 });
 
 test("Stop checking asks once, and puts the card back as it was with the typed answer and no grade", () => {
@@ -1146,4 +1344,37 @@ test("sign-in to Claude: only the Review that failed hides the banner: it is the
 	const unfinished = run(failed, { kind: "signIn" }, { kind: "signInEnded", end: "not-finished" }).workspace;
 	assert.deepEqual(banners(unfinished), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish."], "a second offer beside the one in Review");
 	assert.deepEqual(banners(run(unfinished, { kind: "home" }).workspace), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again"]);
+});
+
+test("screen reader: a Review question, quote and topic in Hebrew keep their own direction on the page, and the line holds them whole with no marks", () => {
+	const title = "\u05d6\u05e8\u05d9\u05de\u05ea \u05d1\u05e1\u05d9\u05e1";
+	const hebrew = { ...first, question: `${title}?` };
+	const checking = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [hebrew], total: 1, trouble: null } } }, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	const reply = result(hebrew, "remembered", 3);
+	assert.ok(reply.shown === "result");
+	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { ...reply, quote: title } } }).workspace;
+	const question = only(nodes(view(graded), (each) => each.attrs["id"] === "review-question"));
+	assert.deepEqual([question.attrs["dir"], only(withClass(view(graded), "quote")).attrs["dir"]], ["rtl", "rtl"]);
+	assert.match(spoken(graded), new RegExp(`Your notes say: \u201c${title}\u201d`));
+
+	const none = nothingAsked(tomorrow, null, { ...infiltration, title });
+	const name = { tag: "bdi", attrs: { dir: "rtl" }, children: [title] };
+	assert.deepEqual(only(withClass(only(withClass(view(none), "done")), "muted")).children, ["Nothing on ", name, " is due today, and no new question could be written from its pages. Next review tomorrow, 4 questions."]);
+	assert.equal(spoken(none), `Done for today. Nothing on ${title} is due today, and no new question could be written from its pages. Next review tomorrow, 4 questions.`);
+});
+
+test("a Hebrew class is kept apart in what is said about an answer checked for it: stopped from elsewhere, a stop that was refused, and a grade that came late", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
+	const apart = `\u2067${name}\u2069`;
+	const { checking, ticket } = checkingAnswer();
+	const renamed = run(checking, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name } }).workspace;
+	const away = run(renamed, { kind: "review", message: { kind: "stopCheck" } }, { kind: "tab", tab: "ask" });
+	const request = away.requests.find((each) => each.call === "stopCheck");
+	assert.ok(request !== undefined);
+	assert.equal(run(away.workspace, { kind: "stopRefused", request }).workspace.toast?.text, `Fathom could not stop checking your answer in ${apart}. Press Stop checking to try again.`);
+	assert.equal(gradedLate(away.workspace, ticket, { shown: "cancelled" }).workspace.toast?.text, `Stopped. Your answer in ${apart} was not checked.`);
+	const ended = run(renamed, { kind: "review", message: { kind: "end" } }).workspace;
+	const grade = result(first, "remembered", 3);
+	assert.ok(grade.shown === "result");
+	assert.equal(gradedLate(ended, ticket, { ...grade, className: name }).workspace.toast?.text, `Your last answer in ${apart} was already checked: remembered, back in 3 days.`);
 });
