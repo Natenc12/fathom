@@ -427,6 +427,7 @@ export interface FailedAsk {
 	files: string[];
 	signedOut?: boolean;
 	inBox?: true | undefined;
+	cleared?: true | undefined;
 	stopped?: true;
 	fromAnswer?: boolean;
 	followUp?: boolean;
@@ -695,6 +696,10 @@ function boxUsed(now: Workspace, className: string): Workspace {
 	return failedAsks.every((each, at) => each === now.failedAsks[at]) ? now : { ...now, failedAsks };
 }
 
+function withCleared(now: Workspace, className: string, cleared: true | undefined, question?: string): Workspace {
+	return { ...now, failedAsks: now.failedAsks.map((each) => (each.className === className && each.cleared !== cleared && (question === undefined || each.question === question) ? { ...each, cleared } : each)) };
+}
+
 export function questionReturned(now: Workspace, className = now.chosen): boolean {
 	return className !== undefined && guideOfBox(now, className) === undefined && now.failedAsks.some((each) => each.className === className && each.inBox === true && each.question === draftOf(now, className) && !chatLeaving(now, each));
 }
@@ -730,7 +735,7 @@ export function withDraft(before: Workspace, className: string, draft: string): 
 	if (draftOf(before, className) === draft) {
 		return before;
 	}
-	const now = boxUsed(before, className);
+	const now = withCleared(boxUsed(before, className), className, undefined);
 	const others = Object.entries(now.drafts).filter(([name]) => name !== className);
 	if (draft === "") {
 		const freed = noticesOf(now).map((each) => (each.undo?.kind === "unmove" && each.undo.to === className && each.undo.words === undefined ? { ...each, undo: { ...each.undo, words: "" } } : each));
@@ -794,7 +799,7 @@ export function draftsToKeep(now: Workspace): KeptDrafts {
 		return [className, files === undefined ? words : { words, files }];
 	});
 	const failed = now.failedAsks
-		.filter((each) => (namedIn(unsent, each.className) ?? "").trim() === "" && each.mode !== "practice" && each.fromAnswer !== true && !chatLeaving(now, each))
+		.filter((each) => each.cleared === true && !Object.hasOwn(unsent, each.className) && !chatLeaving(now, each))
 		.map(({ className, question, files }): [string, KeptDrafts[string]] => [className, { words: question, files }]);
 	const guides = now.guides.flatMap((each): [string, KeptDrafts[string]][] => (each.step === undefined ? [] : [[guideKey(each.className, each.conversation, each.newChat), { words: each.question, guide: keptGuide(each, each.step) }]]));
 	return Object.fromEntries([...typed, ...failed, ...guides]);
@@ -3756,7 +3761,7 @@ function onNewChat(now: Workspace, className: string): Workspace {
 }
 
 function fresh(before: Workspace, className: string): Step {
-	const now = questionReturned(before, className) ? withDraft(before, className, "") : before;
+	const now = questionReturned(before, className) ? withCleared(withDraft(before, className, ""), className, true, draftOf(before, className)) : before;
 	const known = now.lists[className] !== undefined;
 	const base: Workspace = {
 		...closedFor(onNewChat(now, className), className, "fresh"),
@@ -4120,8 +4125,9 @@ function apply(now: Workspace, message: Message): Step {
 		return newClassWaits(withNameWaiting(now, name));
 	}
 	const listOver = now.listOver && (!leavesList.has(message.kind) || (message.kind === "made" && namingAnother(now)));
-	const step = stepFor(listOver === now.listOver ? now : { ...now, listOver }, message);
-	const { asking } = step.workspace;
+	const done = stepFor(listOver === now.listOver ? now : { ...now, listOver }, message);
+	const { asking } = done.workspace;
+	const step = now.asking === undefined && asking !== undefined ? { ...done, workspace: withCleared(done.workspace, asking.className, undefined, asking.question) } : done;
 	const trying = step.workspace.guides.find((each) => each.id === asking?.guide && each.step !== undefined);
 	const typed = (trying?.box ?? draftOf(step.workspace, asking?.className)).trim();
 	const asksNow = now.asking === undefined && asking !== undefined && asking.mode !== "practice";

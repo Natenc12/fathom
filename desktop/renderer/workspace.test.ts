@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, PageView, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
+import type { AskView, CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, PageView, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -10120,30 +10120,48 @@ test("a chat that moves away takes the mark of a failed question along only with
 	assert.deepEqual([inBox(restored), questionReturned(restored), inBox(run(restored, { kind: "fresh" }).workspace)], ["What is base flow?", false, "What is base flow?"]);
 });
 
-test("quit after New chat: a failed question that only its card held is back in the box of its class with its files, the latest of several, and never in place of unsent words (issue 964)", () => {
-	const fails = (from: Workspace, question: string): Workspace => run(ask(from, question).workspace, askFailed, { kind: "fresh" }).workspace;
+test("quit after New chat: the failed question it took out of the box is back there with its files, unless it was asked again, answered or removed, or the box was used since (issue 964)", () => {
+	const words = "What is base flow?";
+	const type = (question: string): Message => ({ kind: "draft", question });
+	const fails = (from: Workspace, question = words): Workspace => run(ask(run(from, type(question)).workspace, question).workspace, askFailed).workspace;
 	const boxAfter = (now: Workspace): string => inBox(pick(startedAgain(now).workspace, given.hydrology).workspace);
-	const picked = run(inConversation1(), { kind: "aim", className: given.hydrology, id: notesId }).workspace;
-	const failed = fails(picked, "What is base flow?");
+	const inChat = run(inConversation1(), { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const returned = fails(inChat);
+	const failed = run(returned, { kind: "fresh" }).workspace;
 	assert.deepEqual([inBox(failed), unanswered(failed)], ["", null]);
 	const next = pick(startedAgain(failed).workspace, given.hydrology).workspace;
-	assert.deepEqual([inBox(next), aimedFiles(next, given.hydrology).map((file) => file.id)], ["What is base flow?", [notesId]]);
-	assert.equal(boxAfter(run(failed, { kind: "home" }).workspace), "What is base flow?");
-	assert.equal(boxAfter(run(failed, { kind: "draft", question: " " }).workspace), "What is base flow?");
-	assert.equal(boxAfter(run(failed, { kind: "draft", question: "And in summer?" }).workspace), "And in summer?");
-	assert.equal(boxAfter(fails(failed, "And in winter?")), "And in winter?");
+	assert.deepEqual([inBox(next), aimedFiles(next, given.hydrology).map((file) => file.id)], [words, [notesId]]);
+	const second = fails(failed, "And in winter?");
 	const card = failed.failedAsks[0] ?? assert.fail("no card");
-	assert.equal(boxAfter(run(failed, { kind: "removeFailed", id: card.id }).workspace), "");
-	assert.equal(boxAfter(run(failed, { kind: "remove", target: chatIn(given.hydrology, 1) }, { kind: "closing" }).workspace), "");
-	assert.equal(boxAfter(run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, askFailed).workspace), "", "a practice problem has no words of the student");
-	const asking = ask(failed, "And in winter?").workspace;
-	const both = run(startedAgain(asking).workspace, { kind: "kept", question: unanswered(asking) }).workspace;
-	assert.deepEqual([draftOf(both, given.hydrology), both.failedAsks.map((each) => each.question)], ["What is base flow?", ["And in winter?"]], "asked when it closed");
+	const answered: Message = { kind: "asked", view: given.answered(given.grounded, 9) };
+	const search: Message = { kind: "askIn", className: given.hydrology, question: words };
+	const kept: Record<string, Message[]> = { Home: [{ kind: "home" }], "another mode": [{ kind: "mode", mode: "example" }], "another class": [{ kind: "pick", className: given.cellBiology }, type("Why do cells divide?")], "another question from Search": [{ ...search, question: "What is quick flow?" }, answered] };
+	for (const [way, messages] of Object.entries(kept)) {
+		assert.equal(boxAfter(run(failed, ...messages).workspace), words, way);
+	}
+	const over: Record<string, Message[]> = {
+		"answered in another chat": [type(words), { kind: "send", question: words }, answered],
+		"answered from Search": [search, answered],
+		"typed and erased": [type("And in summer?"), type("")],
+		"asked in better words": [type("What feeds base flow?"), { kind: "send", question: "What feeds base flow?" }, answered],
+		removed: [{ kind: "removeFailed", id: card.id }],
+		"its chat deleted": [{ kind: "remove", target: chatIn(given.hydrology, 1) }, { kind: "closing" }],
+	};
+	for (const [way, messages] of Object.entries(over)) {
+		assert.equal(boxAfter(run(failed, ...messages).workspace), "", way);
+	}
+	const reopened = shownAgain(run(failed, { kind: "chat", className: given.hydrology, conversation: 1 }), 1);
+	assert.deepEqual([boxAfter(reopened), boxAfter(run(reopened, { kind: "askAgain", id: card.id }, answered).workspace)], [words, ""], "answered on its card");
+	assert.equal(boxAfter(run(returned, type(""), { kind: "fresh" }).workspace), "", "erased before New chat");
+	assert.equal(boxAfter(run(failed, type("And in summer?")).workspace), "And in summer?");
+	assert.equal(boxAfter(run(second, { kind: "fresh" }).workspace), "And in winter?");
+	const asking = ask(run(failed, type("And in winter?")).workspace, "And in winter?").workspace;
+	assert.equal(inBox(run(startedAgain(asking).workspace, { kind: "kept", question: unanswered(asking) }).workspace), "And in winter?", "asked when it closed");
 });
 
-test("over random moves, deletes, renames, undos and quits, no words that only a message box holds go unless the student takes them out (issue 964)", () => {
-	const seen = { typedOver: 0, moved: 0, undone: 0, deleted: 0, renamed: 0, quit: 0, backFromCard: 0 };
-	for (let seed = 1; seed <= 400; seed += 1) {
+test("over random moves, deletes, renames, undos and quits, no words that only a message box holds go unless the student takes them out, and none come back that were answered, erased or worded better (issue 964)", () => {
+	const seen = { answered: 0, erased: 0, askedAgain: 0, typedOver: 0, moved: 0, undone: 0, deleted: 0, renamed: 0, quit: 0, backFromCard: 0 };
+	for (let seed = 1; seed <= 600; seed += 1) {
 		let state = seed;
 		const under = (limit: number): number => {
 			state = (Math.imul(state, 1103515245) + 12345) >>> 0;
@@ -10153,16 +10171,31 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 		const steps: string[] = [];
 		let now = loaded;
 		let count = 0;
-		let fails = true;
+		let ends = 0;
+		let asked: { className: string; conversation: number | null } | undefined;
+		const cleared = new Set<string>();
 		const chats = new Map(classNamed(loaded).map((name, at) => [name, new Set([at * 3 + 1, at * 3 + 2, at * 3 + 3])]));
 		const chatsIn = (name: string): Set<number> => chats.get(name) ?? assert.fail(`${name} has no chats`);
 		const held = (): string => JSON.stringify([now.drafts, now.failedAsks.filter((each) => !now.pending.some(({ target }) => target.kind === "chat" && target.className === each.className && target.conversation === each.conversation)).map((each) => [each.question, each.box]), now.asking?.question, now.waiting?.question]);
 		const boxes = (): string[] => Object.values(now.drafts).join(" ").split(/\s+/).filter((each) => each !== "");
 		const does = (message: Message): void => {
-			const before = boxes();
+			const before = message.kind === "draft" && message.question === "" ? [] : boxes();
+			const drafts = now.drafts;
+			const isAsking = now.asking !== undefined;
 			steps.push(JSON.stringify(message));
 			const { workspace, requests = [] } = update(now, message);
 			now = workspace;
+			if (message.kind !== "moved" && message.kind !== "renamed-class") {
+				for (const name of classNamed(now).filter((each) => drafts[each] !== now.drafts[each])) {
+					now.failedAsks.filter((each) => each.className === name).forEach((each) => cleared.delete(each.question));
+					if (message.kind === "fresh") {
+						cleared.add(drafts[name] ?? "");
+					}
+				}
+			}
+			if (now.asking !== undefined && !isAsking) {
+				cleared.delete(now.asking.question);
+			}
 			const words: string[] = held().match(/w\d+/g) ?? [];
 			assert.deepEqual(before.filter((each) => !words.includes(each)), [], `seed ${String(seed)}: ${steps.slice(-12).join("\n")}`);
 			for (const request of requests) {
@@ -10182,6 +10215,8 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 			} else if (request.call === "deleteConversation") {
 				chatsIn(request.className).delete(request.conversation);
 				does({ kind: "removed", id: request.id, view: { shown: "done" } });
+			} else if (request.call === "ask") {
+				asked = request;
 			} else if (request.call === "stopAsk") {
 				does(cancelled);
 			}
@@ -10199,14 +10234,15 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 			does({ kind: "closing" });
 			const kept = unanswered(now);
 			const before = boxes();
-			const latest = new Map(now.failedAsks.map((each) => [each.className, each.question]));
-			const empty = [...latest].filter(([name]) => draftOf(now, name) === "");
+			const latest = new Map(now.failedAsks.filter((each) => cleared.has(each.question)).map((each) => [each.className, each.question]));
+			const empty = classNamed(now).filter((name) => draftOf(now, name) === "").map((name) => [name, latest.get(name) ?? ""] as const);
 			steps.push("quit");
 			now = startedAgain(now, now.classes ?? assert.fail("no classes")).workspace;
 			for (const [name, question] of empty) {
 				assert.equal(draftOf(now, name), question, `seed ${String(seed)}: ${steps.slice(-12).join("\n")}`);
 			}
-			seen.backFromCard += empty.length;
+			cleared.clear();
+			seen.backFromCard += empty.filter(([, question]) => question !== "").length;
 			seen.quit += 1;
 			does({ kind: "kept", question: kept });
 			const after: string[] = held().match(/w\d+/g) ?? [];
@@ -10218,24 +10254,34 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 			const conversation = oneOf([...chatsIn(name)].filter((each) => !now.pending.some(({ target }) => target.kind === "chat" && target.className === name && target.conversation === each)));
 			const to = oneOf(classNamed(now).filter((each) => each !== name)) ?? assert.fail("no other class");
 			const undoable = oneOf(noticesOf(now).filter((each) => each.undo !== undefined));
-			const roll = under(20);
+			const roll = under(23);
 			if (roll < 4) {
 				types();
-			} else if (roll < 7 && chosen !== undefined && now.asking === undefined) {
+			} else if (roll < 10 && chosen !== undefined && now.asking === undefined) {
 				if (inBox(now) === "") {
 					types();
 				}
 				does({ kind: "send", question: inBox(now) });
-				fails = under(4) > 0;
-			} else if (roll < 10 && now.asking !== undefined) {
-				does(fails ? askFailed : { kind: "stopAsk" });
-			} else if (roll === 10) {
+				ends = under(5);
+			} else if (roll < 10 && now.asking !== undefined && asked !== undefined) {
+				const { className } = asked;
+				count += 1;
+				const number = asked.conversation ?? 100 + count;
+				if (ends === 4) {
+					chatsIn(className).add(number);
+					seen.answered += 1;
+				}
+				does(ends === 4 ? { kind: "asked", view: { ...given.answered(given.grounded, number), className } as AskView } : ends === 3 ? { kind: "stopAsk" } : askFailed);
+				if (ends < 2 && questionReturned(now)) {
+					does({ kind: "fresh" });
+				}
+			} else if (roll < 11) {
 				does({ kind: "pick", className: name });
 			} else if (roll === 11 && chosen !== undefined) {
 				does({ kind: "fresh" });
 			} else if (roll === 12 && conversation !== undefined) {
 				does({ kind: "chat", className: name, conversation });
-			} else if (roll < 15 && conversation !== undefined) {
+			} else if (roll > 12 && roll < 15 && conversation !== undefined) {
 				does({ kind: "move-chat", className: name, conversation, to });
 				seen.moved += 1;
 			} else if (roll === 15 && conversation !== undefined) {
@@ -10254,12 +10300,20 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 				seen.renamed += 1;
 			} else if (roll === 19) {
 				quits();
+			} else if (roll === 20 && chosen !== undefined && under(3) === 0) {
+				does({ kind: "draft", question: "" });
+				seen.erased += 1;
+			} else if (roll > 20 && now.asking === undefined && now.failedAsks.length > 0) {
+				const { id, className, question } = oneOf(now.failedAsks) ?? assert.fail("no card");
+				ends = under(5);
+				does(roll === 21 ? { kind: "askIn", className, question } : { kind: "askAgain", id });
+				seen.askedAgain += 1;
 			} else if (chosen !== undefined && under(3) === 0) {
 				does({ kind: "boxUsed" });
 			}
 		}
 	}
-	assert.ok(Object.values(seen).every((times) => times > 50), JSON.stringify(seen));
+	assert.ok(Object.values(seen).every((times) => times > 40), JSON.stringify(seen));
 });
 
 test("screen reader: a question that failed and is back in the box is said once, and so is one Fathom closed on", () => {
