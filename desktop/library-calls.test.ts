@@ -1494,15 +1494,20 @@ test("after a start, once the pages are drawn, the space of a delete that a quit
 		await settled();
 		return helper.ops();
 	};
-	const done = new LibraryCalls(helper).doQuietWork();
-	helper.answer(0, true, { remaining: 1 });
-	assert.deepEqual(await step(50), ["pictures", "pictures"]);
-	helper.answer(1, true, { remaining: 0 });
-	assert.deepEqual(await step(4999), ["pictures", "pictures"]);
-	assert.deepEqual(await step(1), ["pictures", "pictures", "pack"]);
+	const calls = new LibraryCalls(helper);
+	const listed = calls.listClasses();
+	const done = calls.doQuietWork();
+	helper.answer(0, true, { classes: [] });
+	await listed;
+	await settled();
+	helper.answer(1, true, { remaining: 1 });
+	assert.deepEqual(await step(50), ["list", "pictures", "pictures"]);
 	helper.answer(2, true, { remaining: 0 });
+	assert.deepEqual(await step(4999), ["list", "pictures", "pictures"]);
+	assert.deepEqual(await step(1), ["list", "pictures", "pictures", "pack"]);
+	helper.answer(3, true, { remaining: 0 });
 	await done;
-	assert.deepEqual(await step(5000), ["pictures", "pictures", "pack"]);
+	assert.deepEqual(await step(5000), ["list", "pictures", "pictures", "pack"]);
 });
 
 test("a delete that was refused asks for no space back, and a refused try to give it back is the last one and is not shown", async (t) => {
