@@ -484,11 +484,37 @@ def test_a_page_whose_words_were_already_right_keeps_its_text(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "mine, other",
+    [
+        ("تتكون الخلية من غشاء ونواة", "تنمو البكتريا عند درجة الحرارة"),
+        ("התא מורכב מקרום ומגרעין", "הפונקציה רציפה בקטע הסגור"),
+    ],
+    ids=["Arabic", "Hebrew"],
+)
+def test_a_page_never_gets_the_words_of_another_page(mine, other):
+    [unit] = parse_file(FileSnapshot("page.pdf", pdf([mine])))
+    snapshot = FileSnapshot("page.pdf", pdf([other]))
+    assert list(with_right_to_left(snapshot, [unit])) == [unit]
+
+
+def test_a_page_read_only_in_part_stays_marked_as_such():
+    whole = parse_file(FileSnapshot("page.pdf", data := pdf(HEBREW)))
+    marker = ParsedUnit("", "page.pdf", 1)
+    reading = Reader()
+    try:
+        units = reading._with_right_to_left(FileSnapshot("page.pdf", data), [marker, *whole], None)
+    finally:
+        reading.stop()
+    assert units[0] == marker
+    assert [unit.text for unit in units[1:]] == read(data)
+
+
+@pytest.mark.parametrize(
     "first, again, is_kept",
     [
         ("הסכום ידוע 1 + 2 = 3 תמיד", "הסכום תמיד 3 = 2 + 1 ידוע", True),
         ("הסכום ידוע 1 + 2 = 3 תמיד", "הסכום תמיד 1+2=3 ידוע", False),
-        ("כתובת www.a.org/x=1&y=2 כאן", "כתובת כאן אתר של האוניברסיטה", False),
+        ("כתובת www.a.org/x=1&y=2 של אתר האוניברסיטה כאן", "כאן כתובת אתר של האוניברסיטה", False),
         ("החלק 12 345 מהכל", "מהכל החלק 31425", True),
         ("בשנת 9102 למדנו", "למדנו בשנת 2019", False),
     ],
