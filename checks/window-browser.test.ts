@@ -213,8 +213,10 @@ test("a press on a control that goes away while it is waited for fails at once",
 );
 
 test("a fresh Chrome whose first window hangs while it opens is ended and another is started, once; a window that fails is not tried again", { skip }, async (t: TestContext) => {
+	const patienceMs = 5_000;
 	const started: Browser[] = [];
 	const start = async (): Promise<Browser> => {
+		assert.ok(started.length < 5, "a second window that hangs gets no third Chrome");
 		const browser = await startBrowser(t);
 		started.push(browser);
 		return browser;
@@ -233,7 +235,7 @@ test("a fresh Chrome whose first window hangs while it opens is ended and anothe
 		while (started.length < chromes) await wait(100);
 	};
 	try {
-		const page = await firstWindowOf(start, (browser) => started.length === 1 ? hang(browser) : open(browser), 5_000);
+		const page = await firstWindowOf(start, (browser) => started.length === 1 ? hang(browser) : open(browser), patienceMs);
 		assert.equal(await page.evaluate<number>("1 + 1"), 2);
 		await page.close();
 		assert.deepEqual(started.map((each) => each.hasQuit()), [true, false], "the one that hung is gone, and one other was started");
@@ -241,13 +243,12 @@ test("a fresh Chrome whose first window hangs while it opens is ended and anothe
 		await assert.rejects(firstWindowOf(start, () => Promise.reject(new Error("the window is broken"))), /the window is broken/);
 		assert.equal(started.length, 3, "a window that fails gets no second Chrome");
 
-		const hungAgain = firstWindowOf(start, hang, 5_000);
+		const hungAgain = firstWindowOf(start, hang, patienceMs);
 		const failed = assert.rejects(hungAgain, /Chrome closed the debugging connection/);
 		await untilStarted(5);
-		await wait(3_000);
+		await wait(patienceMs + 3_000);
 		await started[4]?.stop();
 		await failed;
-		assert.equal(started.length, 5, "a second window that hangs gets no third Chrome");
 	} finally {
 		await Promise.all(started.map((each) => each.stop()));
 	}
