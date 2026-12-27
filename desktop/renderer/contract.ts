@@ -381,6 +381,8 @@ export type Command =
 
 export type Drafts = Readonly<Record<string, string>>;
 
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] }>>;
+
 export interface KeptQuestion {
 	className: string;
 	conversation: number | null;
@@ -425,8 +427,8 @@ export interface TutorBridge {
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
-	keepDrafts: (drafts: Drafts) => Promise<void>;
-	keptDrafts: () => Promise<Drafts>;
+	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
+	keptDrafts: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
