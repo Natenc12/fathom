@@ -117,6 +117,16 @@ Two front doors to the same library code.
   try nor a retry. Its own reply then comes back with `"error_kind": "stopped"`, and nothing is
   saved. If the answer was finished before the stop took hold, it is saved and sent as usual.
   Stopping a request that is not there changes nothing. (`src/gct/library/helper.py`)
+- **An answer the library could not save can be saved later, exactly as it was checked.** When saving
+  fails because the disk is full or the library is locked, the reply of the question carries `unsaved`,
+  a name for the answer, and the helper keeps the answer in memory: the last 20 of them, until the
+  helper ends. `save-answer` names it with the class and the chat (`null` for a new one), and saves it
+  once; the window never sends an answer's text back. A new chat goes to the class by its ID, so also
+  after a rename, and an answer for a chat goes to the class the chat is in now. It is a change like any
+  other: it keeps its place in the order, and at a quit it is saved whole or not at all. A refused save
+  keeps the answer for another try. An answer the helper no longer has is refused with
+  `"error_kind": "answer-gone"`, and one whose chat or class is gone with `"error_kind": "chat-gone"`.
+  (`_kept` and `_save_answer` in `src/gct/library/helper.py`)
 - **A signed-out Claude is a kind, not words.** When an ask, a guide step, an answer check or a
   review request fails because Claude is not signed in, its reply carries
   `"error_kind": "claude-signed-out"` beside error text that names no command, so the window can

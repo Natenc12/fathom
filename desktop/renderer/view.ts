@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, ReviewTopic, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, addKey, alreadyLine, busy, cardOf, gradeLine, needsSignIn, halfTyped, wholeFile } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guidesShown, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths, canWait, nextWaits, changesWait, newlyAdded, modeOf, filesInBeforeThoseUnderACard, earlierFiles, earlierWords, summaryOf, filesInBox, waitsElsewhere, askAgainHelps, filesToPick, leftOut, noFileMatches } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guidesShown, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths, canWait, nextWaits, changesWait, newlyAdded, modeOf, filesInBeforeThoseUnderACard, earlierFiles, earlierWords, summaryOf, filesInBox, waitsElsewhere, askAgainHelps, filesToPick, leftOut, noFileMatches, savingAnswer } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows, quoteParts } from "./prose.ts";
 import { linksIn } from "./workspace.ts";
@@ -870,6 +870,7 @@ function addedUnder(now: Workspace, className: string, reply: number, question?:
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const partly = reply.state === "PARTIAL" && reply.example === null ? partlyAnswered(now, className, said, index) : undefined;
+	const offersAskAgain = reply.state === "INTEGRITY_FLAGGED" || ((reply.state === "REFUSAL" || (partly !== undefined && said.gapsOpen === true)) && mayFindMore(now, className, said));
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
 				h("p", { class: "text" }, refusalText(now, className, said)),
@@ -917,6 +918,8 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 			...found,
 			said.notice !== undefined && h("p", { class: "note" }, said.notice),
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
+			unsaved !== null && said.kept !== undefined && said.gone === undefined && press(savingAnswer(now, said) ? "Saving\u2026" : "Save", { kind: "saveAnswer", reply: index }, { class: "again-button save-answer", "data-one-click": "true", ...(savingAnswer(now, said) ? { disabled: "" } : {}) }),
+			unsaved !== null && said.gone === "answer" && !offersAskAgain && askAgain(now, className, { kind: "reaskRefused", reply: index }),
 		),
 	));
 }

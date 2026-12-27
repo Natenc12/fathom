@@ -69,6 +69,7 @@ READS_GO_AHEAD_OF = (
 CHANGES = {
     "add-class",
     "check",
+    "save-answer",
     "rename-class",
     "rename-file",
     "rename-conversation",
@@ -3039,3 +3040,173 @@ def test_a_file_is_listed_only_once_it_can_be_asked_about(
 
     assert served.next()["id"] == "import"
     assert listed() == ["notes.pdf", "rocks.pdf"]
+
+
+@contextlib.contextmanager
+def nothing_can_be_saved(path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Another program writes to the library for longer than the helper waits for it."""
+    with monkeypatch.context() as patience:
+        patience.setattr(helper, "SECONDS_FOR_AN_IMPORT_TO_SAVE", 0.1)
+        patience.setattr(Helper, "_patience", lambda self: 0.1)
+        with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            yield
+            other.execute("ROLLBACK")
+
+
+def ask_unsaved(served: Served, question: str, **fields: object) -> dict[str, Any]:
+    served.send("ask", **{"class": "Hydrology", "question": question, **fields})
+    asked: Any = served.next()
+    assert (asked["ok"], "were not saved" in asked["error"]) == (False, True)
+    return asked["result"]
+
+
+def save_answer(served: Served, answer: object, **fields: object) -> Reply:
+    served.send("save-answer", **{**HYDROLOGY, "conversation": None, "answer": answer, **fields})
+    return served.next()
+
+
+def chats_in(path: Path, name: str) -> dict[int, list[Exchange]]:
+    with Library(path) as library:
+        found = next(each for each in library.list_classes() if each.name == name)
+        chats = library.list_conversations(found.id)
+        return {each.number: library.conversation(found.id, each.number) for each in chats}
+
+
+@pytest.mark.parametrize("mode", ["answer", "example"])
+def test_an_answer_that_could_not_be_saved_is_saved_later_as_it_was_without_asking_again(
+    mode: str, course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    asks: list[int] = []
+
+    def generator() -> Generation:
+        asks.append(1)
+        return StandInGeneration()
+
+    served = serve(generator)
+    with nothing_can_be_saved(course.path, monkeypatch):
+        shown = ask_unsaved(served, "What feeds base flow?", mode=mode)
+        still: Any = save_answer(served, shown["unsaved"])
+        assert (still["ok"], "were not saved" in still["error"]) == (False, True)
+        assert "error_kind" not in still
+    asked = len(asks)
+
+    saved: Any = save_answer(served, shown["unsaved"])
+    assert (saved["ok"], saved["result"]) == (True, {**HYDROLOGY, "conversation": 2})
+    again = save_answer(served, shown["unsaved"])
+    assert (again["ok"], again["error_kind"]) == (False, "answer-gone")
+    served.send("show", **HYDROLOGY, number=2)
+    reopened: Any = served.next()
+    [exchange] = reopened["result"]["exchanges"]
+    assert {name: exchange[name] for name in ("question", "answer", "citations", "example")} == {
+        name: shown[name] for name in ("question", "answer", "citations", "example")
+    }
+    assert len(asks) == asked
+    assert served.rest() == []
+
+
+def test_two_unsaved_answers_of_one_new_chat_go_into_one_chat_after_its_class_was_renamed(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    with nothing_can_be_saved(course.path, monkeypatch):
+        first = ask_unsaved(served, "What feeds base flow?")
+        second = ask_unsaved(served, "What slows the recharge?")
+    served.send("rename-class", **HYDROLOGY, name="Rivers")
+    assert served.next()["ok"] is True
+
+    kept: Any = save_answer(served, second["unsaved"])
+    assert kept["result"] == {"class": "Rivers", "conversation": 2}
+    other: Any = save_answer(served, first["unsaved"], conversation=2)
+    assert other["result"] == {"class": "Rivers", "conversation": 2}
+    served.rest()
+    questions = [each.question for each in chats_in(course.path, "Rivers")[2]]
+    assert questions == ["What slows the recharge?", "What feeds base flow?"]
+
+
+def test_an_unsaved_answer_follows_its_chat_to_another_class(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    with nothing_can_be_saved(course.path, monkeypatch):
+        shown = ask_unsaved(served, "What slows the recharge?", conversation=1)
+    served.send("add-class", name="Geology")
+    served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
+    assert [served.next()["ok"], served.next()["ok"]] == [True, True]
+
+    saved: Any = save_answer(served, shown["unsaved"], **{"class": "Geology", "conversation": 1})
+    assert saved["result"] == {"class": "Geology", "conversation": 1}
+    served.rest()
+    assert len(chats_in(course.path, "Geology")[1]) == 2
+
+
+@pytest.mark.parametrize("gone", ["chat", "class"])
+def test_an_answer_whose_chat_or_class_is_gone_is_saved_nowhere_and_says_so(
+    gone: str, course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    with nothing_can_be_saved(course.path, monkeypatch):
+        shown = ask_unsaved(
+            served, "What slows the recharge?", conversation=1 if gone == "chat" else None
+        )
+    if gone == "chat":
+        served.send("delete-conversation", **HYDROLOGY, number=1)
+        assert served.next()["ok"] is True
+    else:
+        served.send("delete-class", **HYDROLOGY)
+        served.send("add-class", name="Hydrology")
+        assert [served.next()["ok"], served.next()["ok"]] == [True, True]
+
+    lost: Any = save_answer(served, shown["unsaved"], conversation=1 if gone == "chat" else None)
+    assert (lost["ok"], lost["error_kind"]) == (False, "chat-gone")
+    assert lost["error"].startswith(f"That {gone} is no longer in ")
+    served.rest()
+    assert chats_in(course.path, "Hydrology") == {}
+
+
+def test_only_the_last_unsaved_answers_are_kept_and_an_older_one_says_to_ask_again(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(helper, "MOST_UNSAVED_ANSWERS", 2)
+    served = serve()
+    with nothing_can_be_saved(course.path, monkeypatch):
+        kept = [ask_unsaved(served, "What feeds base flow?")["unsaved"] for _ in range(3)]
+    replies = [save_answer(served, each) for each in kept]
+    assert [each["ok"] for each in replies] == [False, True, True]
+    assert (replies[0]["error_kind"], replies[0]["error"]) == ("answer-gone", helper.NOT_KEPT)
+    served.rest()
+
+
+@pytest.mark.parametrize("can_save", [True, False])
+def test_an_answer_saved_just_before_the_quit_is_saved_whole_and_once_or_not_at_all(
+    can_save: bool,
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    model = HeldModel()
+    model.release.set()
+    served = serve(lambda: model)
+    with nothing_can_be_saved(course.path, monkeypatch):
+        shown = ask_unsaved(served, "What feeds base flow?")
+        model.release.clear()
+        model.started.clear()
+        served.send("guide", **HYDROLOGY, question="What slows it?", move="next", turns=[])
+        assert model.started.wait(WAIT)
+        if not can_save:
+            served.send("save-answer", **HYDROLOGY, conversation=None, answer=shown["unsaved"])
+            served.send("quit")
+            model.release.set()
+            ended = served.rest()
+    if can_save:
+        served.send("save-answer", **HYDROLOGY, conversation=None, answer=shown["unsaved"])
+        served.send("quit")
+        first = served.next()
+        model.release.set()
+        ended = [first, *served.rest()]
+
+    assert [each["ok"] for each in ended if each["id"] == "save-answer"] == [can_save]
+    chats = chats_in(course.path, "Hydrology")
+    assert [len(chats[number]) for number in sorted(chats)] == ([1, 1] if can_save else [1])
+    if can_save:
+        assert len(chats[2][0].citations) == len(shown["citations"]) > 0

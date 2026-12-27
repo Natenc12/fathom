@@ -325,6 +325,15 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						return view;
 					})
 				: refused("A question needs a class name, the question, a chat number or null, and optionally the mode example or practice and a list of file IDs."),
+		[channels.saveAnswer]: (_event, className, conversation, answer) =>
+			isText(className) && (conversation === null || isConversation(conversation)) && isText(answer)
+				? library.saveAnswer(className, conversation, answer).then((view) => {
+						if (conversation === null && view.shown === "saved") {
+							questions.chatMade(chatWords(view.className, view.conversation));
+						}
+						return view;
+					})
+				: refused("Saving an answer needs a class name, a chat number or null, and which answer it is."),
 		[channels.stopAsk]: () => library.stopAsk(),
 		[channels.keepQuestion]: (_event, question) => {
 			if (question !== null && !isKeptQuestions(question)) {

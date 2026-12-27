@@ -32,6 +32,7 @@ import type {
 	PageView,
 	PictureView,
 	RenamedView,
+	SaveAnswerView,
 	SignInEnd,
 	SourceView,
 	StatusView,
@@ -70,6 +71,7 @@ const listConversations: Channels["listConversations"] = "tutor:list-conversatio
 const askedQuestions: Channels["askedQuestions"] = "tutor:asked-questions";
 const findPages: Channels["findPages"] = "tutor:find-pages";
 const ask: Channels["ask"] = "tutor:ask";
+const saveAnswer: Channels["saveAnswer"] = "tutor:save-answer";
 const stopAsk: Channels["stopAsk"] = "tutor:stop-ask";
 const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
 const keptQuestion: Channels["keptQuestion"] = "tutor:kept-question";
@@ -172,6 +174,7 @@ const bridge: TutorBridge = {
 	findPages: (query, className, without) => ipcRenderer.invoke(findPages, query, className ?? null, without) as Promise<PagesView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
+	saveAnswer: (className, conversation, answer) => ipcRenderer.invoke(saveAnswer, className, conversation, answer) as Promise<SaveAnswerView>,
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
 	keepQuestion: (question) => ipcRenderer.invoke(keepQuestion, question) as Promise<void>,
 	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,

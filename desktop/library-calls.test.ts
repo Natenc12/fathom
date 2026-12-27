@@ -748,6 +748,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 		"renameConversation",
 		"renameFile",
 		"reviewOverview",
+		"saveAnswer",
 		"setFrame",
 		"setLook",
 		"showConversation",
@@ -778,6 +779,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
 	await bridge["ask"]?.("Hydrology", "sediment loss", 1, "example");
 	await bridge["ask"]?.("Hydrology", "base flow", null, undefined, ["d1"]);
+	await bridge["saveAnswer"]?.("Hydrology", null, "u1");
 	await bridge["keepQuestion"]?.(null);
 	await bridge["keptQuestion"]?.();
 	await bridge["keepDrafts"]?.({ Hydrology: "What is ba" });
@@ -842,6 +844,7 @@ test("the preload gives the page only the fifty-three named calls, each on its o
 		["tutor:ask", "Hydrology", "What is base flow?", null],
 		["tutor:ask", "Hydrology", "sediment loss", 1, "example"],
 		["tutor:ask", "Hydrology", "base flow", null, null, ["d1"]],
+		["tutor:save-answer", "Hydrology", null, "u1"],
 		["tutor:keep-question", null],
 		["tutor:kept-question"],
 		["tutor:keep-drafts", { Hydrology: "What is ba" }],
@@ -1090,6 +1093,41 @@ test("an answer the library could not save comes back unsaved, with the reply an
 		reply: baseFlowReply,
 		message: notSaved,
 	});
+});
+
+test("an unsaved answer is saved by the name the helper gave it, and never by its words, and an answer or a chat that is gone says which", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const asked = calls.ask("Hydrology", "What is base flow?", null);
+	helper.answer(0, false, { class: "Hydrology", notice: null, ...baseFlowExchange, unsaved: "u1" }, "Not saved.");
+	assert.partialDeepStrictEqual(await asked, { shown: "unsaved", message: "Not saved.", kept: "u1" });
+
+	const saves = [null, 1, 1, 1].map((conversation) => calls.saveAnswer("Hydrology", conversation, "u1"));
+	assert.deepEqual(helper.sent.slice(1, 3).map((each) => each.fields), [
+		{ op: "save-answer", class: "Hydrology", conversation: null, answer: "u1" },
+		{ op: "save-answer", class: "Hydrology", conversation: 1, answer: "u1" },
+	]);
+	helper.answer(1, true, { class: "Rivers", conversation: 4 });
+	helper.answer(2, false, null, "The disk is full.");
+	helper.sent[3]?.answer({ reply: { ok: false, result: null, error: "Ask again.", gone: "answer" } });
+	helper.sent[4]?.answer({ reply: { ok: false, result: null, error: "That chat is gone.", gone: "chat" } });
+	assert.deepEqual(await Promise.all(saves), [
+		{ shown: "saved", className: "Rivers", conversation: 4 },
+		{ shown: "problem", message: "The disk is full." },
+		{ shown: "gone", what: "answer", message: "Ask again." },
+		{ shown: "gone", what: "chat", message: "That chat is gone." },
+	]);
+});
+
+test("a chat that a saved answer starts takes on the words kept for its new chat, and a chat it only joins does not", async () => {
+	const made: string[] = [];
+	const helper = new StandInHelper({ reply: { ok: true, result: { class: "Hydrology", conversation: 4 }, error: null } });
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, { ...noQuestions, chatMade: (chat) => made.push(chat) }, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	await page[channels.saveAnswer]?.(event, "Hydrology", 4, "u1");
+	assert.deepEqual(made, []);
+	await page[channels.saveAnswer]?.(event, "Hydrology", null, "u2");
+	assert.deepEqual(made, ["Hydrology\u00004"]);
 });
 
 test("a failed ask comes back as a problem in the helper's exact words", async () => {
@@ -2039,6 +2077,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.stopListening]: [],
 		[channels.stopImport]: [],
 		[channels.stopAsk]: [],
+		[channels.saveAnswer]: ["Hydrology", 1, "u1"],
 		[channels.stopReview]: ["Hydrology", "check"],
 		[channels.stopCheckAnswer]: ["Hydrology", 1, 2],
 		[channels.renameClass]: ["Hydrology", "Rivers"],
@@ -2074,6 +2113,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.moreReview]: [null, null],
 		[channels.checkReview]: ["Hydrology", "3", null, baseFlowPassage],
 		[channels.addReview]: ["Hydrology", 7],
+		[channels.saveAnswer]: ["Hydrology", "1", "u1"],
 		[channels.stopReview]: ["Hydrology", "ask"],
 		[channels.stopCheckAnswer]: ["Hydrology", 1, 0.5],
 		[channels.stopAddReview]: ["Hydrology", 7],
@@ -2152,6 +2192,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "questions" },
 			{ op: "find-pages", query: "krebs", without: ["f2"] },
 			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example" },
+			{ op: "save-answer", class: "Hydrology", conversation: 1, answer: "u1" },
 			{ op: "stop-ask", target: 114 },
 			{ op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" },
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
@@ -2165,16 +2206,16 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "review-start", class: "Hydrology" },
 			{ op: "review-more", class: "Hydrology", file: "watershed-notes.pdf", first_page: 9, last_page: 12 },
 			{ op: "review-check", class: "Hydrology", question: 3, passage: baseFlowPassage, answer: null },
-			{ op: "stop-ask", target: 127 },
-			{ op: "stop-ask", target: 116 },
+			{ op: "stop-ask", target: 128 },
+			{ op: "stop-ask", target: 117 },
 			{ op: "review-add", class: "Hydrology", passage: baseFlowPassage },
-			{ op: "stop-ask", target: 130 },
+			{ op: "stop-ask", target: 131 },
 			{ op: "status" },
 			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[34]?.progress({ id: 35, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[35]?.progress({ id: 36, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[14]?.progress({ id: 15, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importTold, 7],
