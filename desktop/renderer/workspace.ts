@@ -1745,12 +1745,8 @@ export function filesWaitFor(now: Workspace): string | undefined {
 }
 
 export function reviewWaitsFor(now: Workspace): string | undefined {
-	const { importing } = now;
 	const written = beingWritten(now) ?? (checkingAnswer(now) ? "a check" : undefined);
-	if (written !== undefined) {
-		return `${written} to finish`;
-	}
-	return importing !== undefined && unfinished(now) && importing.steps.length > 0 ? `the files being added to ${apart(importing.className)}` : undefined;
+	return written === undefined ? undefined : `${written} to finish`;
 }
 
 export function reviewLine(now: Workspace, writing: string): string {
