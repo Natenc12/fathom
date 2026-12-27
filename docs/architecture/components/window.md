@@ -738,6 +738,10 @@ it needs and draws what comes back.
   In Ask, a letter, digit or sign typed while the cursor is anywhere but in a field, also on the pages of a source, goes to the message box, where the
   caret was there, and the cursor with it. The keys that move the pages stay with them. Space, keys with ⌘, Control or Option, and accents still being composed stay where they are,
   and so does everything while a menu, Search or a name field is open or something covers the box.
+  After a Rename that has to wait no name field opens, so the letters typed for the name go nowhere, and a Space or the
+  Return after them does nothing. That ends with that Return, Esc, Tab, a press of the mouse or a cursor that moved.
+  With no letter typed yet it also ends once the class is free or the notice has gone, so a question typed later is not
+  lost, and with some typed once the notice has gone and nothing was typed for 3 seconds.
   A menu command that needs a class says "Make a class first." and opens the name field when there is
   none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
   While an answer is checked the cursor is in its box, while Review questions are written on the line
