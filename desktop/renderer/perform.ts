@@ -1,6 +1,6 @@
 import type { TutorBridge } from "./contract.ts";
-import { askPaced, fewAtOnceNewestFirst, orUnfinished, peeksAtOnce, realTimers } from "./pacing.ts";
-import type { InTurn, Timers } from "./pacing.ts";
+import { askPaced, orUnfinished, pauseInTyping, realTimers, restAfterTyping, fewAtOnceNewestFirst, peeksAtOnce } from "./pacing.ts";
+import type { Timers, InTurn } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
 export interface Clipboard {
@@ -163,6 +163,19 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "noteWaiting":
 			void tutor.noteWaiting(request.waiting).catch(() => undefined);
 			return;
+		case "noteRefused":
+			void tutor.noteRefused(request.refused).catch(() => undefined);
+			return;
+		case "heldWords":
+			void tutor.heldWords().then(
+				(words) => {
+					reply({ kind: "heldWords", words });
+				},
+				() => {
+					reply({ kind: "questionProblem", action: "restore" });
+				},
+			);
+			return;
 		case "leftImport":
 			void tutor.leftImport().then((left) => {
 				reply({ kind: "leftImport", left });
@@ -236,6 +249,21 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "askedQuestions":
 			void orUnfinished(tutor.askedQuestions()).then((view) => {
 				reply({ kind: "questionsRead", view });
+			});
+			return;
+		case "pauseInTyping":
+			timers.after(pauseInTyping, () => {
+				reply({ kind: "typingPaused", query: request.query });
+			});
+			return;
+		case "restAfterTyping":
+			timers.after(request.wait ?? restAfterTyping, () => {
+				reply({ kind: "typingRested", typed: request.typed, at: timers.now() });
+			});
+			return;
+		case "findPages":
+			void orUnfinished(tutor.findPages(request.query, request.className, request.without)).then((view) => {
+				reply({ kind: "pagesFound", query: request.query, look: request.look, view });
 			});
 			return;
 		case "showConversation":

@@ -447,6 +447,23 @@ def test_a_library_another_fathom_has_open_but_idle_is_left_for_next_time(old: P
     assert usual.current() == new
 
 
+def test_who_has_the_library_open_is_answered_within_the_apps_own_wait(
+    old: Path, monkeypatch: pytest.MonkeyPatch
+):
+    make(old, "Hydrology")
+    monkeypatch.setattr(usual, "LONGEST_LOOK", THE_APPS_LONGEST_LOOK)
+
+    def answered() -> bool:
+        try:
+            return usual._open_only_here(old)
+        except subprocess.TimeoutExpired:
+            return False
+
+    with old.open("rb"):
+        in_time = any(answered() for _ in range(5))
+    assert in_time, "no answer, or a wrong one, in five tries within the wait the app allows"
+
+
 def test_a_write_cut_off_by_a_crash_is_undone_before_the_library_moves(old: Path, new: Path):
     make(old, "Hydrology")
     subprocess.run([sys.executable, "-c", STOPS_HALFWAY, str(old)], check=False)
@@ -919,18 +936,21 @@ def test_a_clean_up_goes_behind_waiting_requests_and_quitting_ends_it(
     make(new, "Hydrology")
     lines: queue.Queue[bytes | None] = queue.Queue()
     sent: queue.Queue[str] = queue.Queue()
-    both_sent, checking = threading.Event(), threading.Event()
+    both_sent, stepped_aside, checking = (threading.Event() for _ in range(3))
     seen: list[str] = []
     real = Library.list_classes
 
     def listed(library: Library) -> object:
         assert both_sent.wait(60)
+        if seen:
+            assert stepped_aside.wait(20)
         seen.append("list")
         return real(library)
 
     def cleaned(now: datetime, stop: Callable[[], bool]) -> bool:
         if stop():
             seen.append("someone waits")
+            stepped_aside.set()
             return False
         checking.set()
         deadline = time.monotonic() + 60

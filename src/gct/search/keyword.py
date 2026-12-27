@@ -8,11 +8,13 @@ from collections.abc import Collection, Sequence
 from gct.contracts import RetrievedChunk
 from gct.library.store import Library, LibraryError
 from gct.search.passages import ClassPassage, class_passages
-from gct.text_forms import comparable
+from gct.text_forms import comparable, one_spelling
 
 DEFAULT_K = 5
 
 _WORD = re.compile(r"[^\W_]+")
+
+_SCRIPT = re.compile(r"[\^_](?<=\w.)(?:\((\w+)\)|(?<=\^)(?=\w))")
 
 _STOP_WORDS = frozenset(
     """
@@ -74,10 +76,16 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
         index.execute("CREATE VIRTUAL TABLE asked_tokens USING fts5vocab (asked, instance)")
         index.executemany(
             "INSERT INTO class_index (rowid, search_text) VALUES (?, ?)",
-            [(number, passage.search_text) for number, passage in enumerate(passages)],
+            [
+                (number, _level(one_spelling(passage.search_text)))
+                for number, passage in enumerate(passages)
+            ],
         )
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
-        lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
+        lengths = {
+            number: _varint(size)
+            for number, size in index.execute("SELECT id, sz FROM class_index_docsize")
+        }
         terms: list[list[str]] = [[] for _ in words]
         for word, term in index.execute("SELECT doc, term FROM asked_tokens ORDER BY doc, offset"):
             terms[word].append(term)
@@ -105,6 +113,13 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
     ]
 
 
+def _varint(data: bytes) -> int:
+    value = 0
+    for byte in data:
+        value = value << 7 | byte & 0x7F
+    return value
+
+
 def _occurrences(index: sqlite3.Connection, terms: Sequence[str]) -> dict[int, int]:
     if not terms:
         return {}
@@ -124,13 +139,17 @@ def _rarity(pages: int, pages_with_word: int) -> float:
     return rarity if rarity > 0.0 else _LEAST_RARITY
 
 
+def _level(text: str) -> str:
+    return _SCRIPT.sub(r"\1", text)
+
+
 def has_words(question: str) -> bool:
     return bool(_WORD.search(comparable(question)))
 
 
 def _words(question: str) -> list[str]:
     words: dict[str, str] = {}
-    for word in _WORD.findall(_CONTRACTION.sub(" ", comparable(question))):
+    for word in _WORD.findall(_CONTRACTION.sub(" ", _level(one_spelling(comparable(question))))):
         if word.lower() not in _STOP_WORDS or (len(word) > 1 and word.isupper()):
             words.setdefault(word.lower(), word)
     return list(words.values())

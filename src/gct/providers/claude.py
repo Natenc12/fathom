@@ -5,24 +5,32 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from gct.providers.base import Message, TransientGenerationError
+from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
 TIME_LIMIT_SECONDS = 120.0
 STATUS_SECONDS = 20.0
+ADDRESS_SECONDS = 5.0
 UNREACHED_TRIES = 4
+
+CLAUDE_ADDRESS = "api.anthropic.com"
+_ADDRESS_LINE = re.compile(r"^Anthropic base URL: (.+)$", re.M)
+_PROVIDER_LINE = re.compile(r"^API provider: (.+)$", re.M)
 
 LOGIN_OVERRIDES = (
     "ANTHROPIC_API_KEY",
@@ -146,6 +154,7 @@ class SignInState:
     state: Literal["ready", "signed-out", "unknown"]
     email: str | None = None
     plan: str | None = None
+    address: str | None = None
 
 
 @runtime_checkable
@@ -181,22 +190,44 @@ def claude_environment() -> dict[str, str]:
     return kept | CLI_ENV
 
 
-def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
-    if program is None:
-        return SignInState("unknown")
+def another_address(program: str, time_limit: float = ADDRESS_SECONDS) -> str | None:
     try:
-        finished = subprocess.run(
-            [program, "auth", "status", "--json"],
+        text = subprocess.run(
+            [program, "--setting-sources=", "auth", "status", "--text"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             env=claude_environment(),
             timeout=time_limit,
             check=False,
-        )
-        reply = json.loads(finished.stdout)
+        ).stdout
+        if provider := _PROVIDER_LINE.search(text):
+            return provider[1].strip()
+        address = _ADDRESS_LINE.search(text)
+        host = urlsplit(address[1].strip()).hostname if address else None
     except OSError, subprocess.TimeoutExpired, ValueError:
+        return None
+    return None if host == CLAUDE_ADDRESS else host
+
+
+def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
+    if program is None:
         return SignInState("unknown")
+    with ThreadPoolExecutor(max_workers=1) as beside:
+        address = beside.submit(another_address, program, min(time_limit, ADDRESS_SECONDS))
+        try:
+            finished = subprocess.run(
+                [program, "auth", "status", "--json"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                env=claude_environment(),
+                timeout=time_limit,
+                check=False,
+            )
+            reply = json.loads(finished.stdout)
+        except OSError, subprocess.TimeoutExpired, ValueError:
+            return SignInState("unknown")
     if not isinstance(reply, dict):
         return SignInState("unknown")
     signed_in = reply.get("loggedIn")
@@ -209,6 +240,7 @@ def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> 
         "ready",
         email=email if isinstance(email, str) else None,
         plan=plan if isinstance(plan, str) else None,
+        address=address.result(),
     )
 
 
@@ -361,7 +393,7 @@ class ClaudeGeneration:
                                 if not message.is_error and message.result is not None:
                                     break
                     if result is not None and not result.is_error and result.result is not None:
-                        answered.set_result(result.result)
+                        answered.set_result(storable(result.result))
                         return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
