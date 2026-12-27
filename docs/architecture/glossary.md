@@ -7,7 +7,8 @@ The words these docs use. Each term is defined once here, with the page that cov
 - **Retrieval.** Finding the passages most likely to answer a question. Here it means search by
   words and by meaning, combined. See [search](components/search.md).
 - **Top-k.** The k best-matching passages, one per page, that go to the Grounder. A slide's own text
-  and its speaker notes count as two places. The default is five.
+  and its speaker notes count as two places. The default is five. A worked example or practice
+  problem searches twice and joins the results, so it can use up to ten.
 - **Chunk.** A passage cut from one page or slide: a few hundred words of a PDF page, a slide's
   whole text, or a slide's speaker notes. A chunk never spans two pages or slides. See
   [import](components/import.md).
