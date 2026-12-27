@@ -1555,7 +1555,7 @@ test("the Map on screen is read again after every file that goes in while more a
 	const onMap = run(addingToHydrology(pick(loaded, given.hydrology).workspace), { kind: "tab", tab: "map" }).workspace;
 	const batch = onMap.importing?.batch ?? 0;
 	const path = onMap.importing?.paths[0] ?? "";
-	const maps = (now: Workspace): number => (run(now, finishedStep(batch, path)).requests ?? []).filter((each) => each.call === "courseMap").length;
+	const maps = (now: Workspace): number => run(now, finishedStep(batch, path)).requests.filter((each) => each.call === "courseMap").length;
 	assert.deepEqual([maps(onMap), maps({ ...onMap, tab: "ask" })], [1, 0]);
 });
 
