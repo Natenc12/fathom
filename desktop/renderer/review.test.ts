@@ -1172,6 +1172,30 @@ test("an answer still being checked when a class with its own review is opened i
 	assert.match(texts(only(withClass(view(back), "feedback"))), /^Remembered/);
 });
 
+test("a class is not deleted while an answer in its review is being checked, from there or from another class, and is once the answer is graded", () => {
+	const checking = run(started(onReview.workspace), { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	const remove: Message = { kind: "remove", target: { kind: "class", name: given.hydrology } };
+	for (const from of [checking.workspace, toCellBiology(checking.workspace), run(toCellBiology(checking.workspace), { kind: "reviewTab", className: given.cellBiology }).workspace]) {
+		const refused: Workspace = run(from, remove).workspace;
+		assert.deepEqual(refused.pending, []);
+		assert.equal(refused.toast?.text, "Wait for your answer in Hydrology to be checked, then try again.");
+		const other = run(from, { kind: "remove", target: { kind: "class", name: given.cellBiology } }).workspace;
+		assert.equal(other.pending.length, 1);
+	}
+	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }, remove).workspace;
+	assert.equal(graded.pending.length, 1);
+});
+
+test("a class is not deleted while its review questions are being written, and is once they are there", () => {
+	const writing = run(onReview.workspace, clicked(button(view(onReview.workspace), "Start review"))).workspace;
+	assert.equal(writing.review.session?.phase, "starting");
+	const remove: Message = { kind: "remove", target: { kind: "class", name: given.hydrology } };
+	const refused = run(writing, remove).workspace;
+	assert.deepEqual(refused.pending, []);
+	assert.equal(refused.toast?.text, "Wait for the review questions in Hydrology to be written, or stop them, then try again.");
+	assert.equal(run(started(onReview.workspace), remove).workspace.pending.length, 1);
+});
+
 test("Start review in a second class while an answer in the first is being checked says to wait, so the first class's grade is still shown", () => {
 	const checking = run(started(onReview.workspace), { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const there = toCellBiology(checking.workspace);
