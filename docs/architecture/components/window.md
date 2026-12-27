@@ -32,7 +32,7 @@ it needs and draws what comes back.
   and a refusal is not an error. The window is where a person would notice a mix-up, so that is where
   it is pinned. (Decisions 0012 and 0015, and the requirements page.) The owner chose how a refusal
   looks: no box, a short red "Not answered" line, a plain sentence that the files do not cover the
-  question, and an "Add files that cover it" button. The sentence names the picked files when the
+  question, and an "Add files that cover it" button. How the adding goes shows under it, in that chat only. The sentence names the picked files when the
   question was limited to them, and adds that nothing in them matched when search found nothing. A
   Worked example or Practice problem can be refused on a topic the files do explain, so there, when
   search did find pages, the sentence says Fathom found no solved problem on it, and an "Answer now"
@@ -135,6 +135,7 @@ it needs and draws what comes back.
   open chat is deleted or moved away. A new chat that has no question yet keeps the files picked for it.
   A first question that failed counts as a question. Undoing the move or the delete does not bring the
   picks back.
+  Files picked for words not sent yet come back with the words after a quit.
   (`desktop/renderer/workspace.ts`)
 - **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
   reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
