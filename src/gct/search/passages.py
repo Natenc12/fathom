@@ -6,8 +6,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
-from gct.library import schema
+from gct.library import adding, schema
 from gct.library.store import (
+    CLASS_GONE,
+    FILE_GONE,
     Library,
     LibraryError,
     UnknownClassError,
@@ -68,9 +70,10 @@ def class_passages(
     dimensions: int,
     document_ids: Collection[str] | None = None,
 ) -> list[ClassPassage]:
+    left_out = adding.unfinished()
     with _snapshot(library) as connection:
         if not connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():
-            raise UnknownClassError("That class is not in this library; refresh the list.")
+            raise UnknownClassError(CLASS_GONE)
         if document_ids is not None:
             held = {
                 each
@@ -79,14 +82,18 @@ def class_passages(
                 )
             }
             if not set(document_ids) <= held:
-                raise UnknownDocumentError("That document is not in this class; refresh the list.")
+                raise UnknownDocumentError(FILE_GONE)
         rows = connection.execute(
             _CLASS_PASSAGES, {"class_id": class_id, "model": model, "size": 4 * dimensions}
         )
         found = [_class_passage(row) for row in rows]
-        if document_ids is None:
-            return found
-        return [each for each in found if each.document_id in set(document_ids)]
+    left_out |= adding.unfinished()
+    return [
+        each
+        for each in found
+        if each.document_id not in left_out
+        and (document_ids is None or each.document_id in document_ids)
+    ]
 
 
 def _class_passage(row: tuple[str, str, str, str, str, int, bytes | None, int]) -> ClassPassage:
@@ -103,7 +110,7 @@ def _snapshot(library: Library) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(
             library.path.absolute().as_uri() + "?mode=rw",
             uri=True,
-            timeout=5.0,
+            timeout=library.timeout,
             isolation_level=None,
         )
     except sqlite3.Error as exc:
