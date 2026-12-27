@@ -77,6 +77,9 @@ Run them with a worktree's `.venv/bin/python`.
 | `SC=busyp ./sc.sh <tree> <size>` | the same, with a profile of the window during the second question and what the page said when |
 | `SC=longprof ./sc.sh <tree>` | processor time and profiles of the app and the window while a 150-question chat opens |
 | `SC=firstapp`, `SC=click`, `SC=cls`, `SC=rename` | first day; a click right after a long chat; a class made, and a chat opened after a rename, during an import |
+| `SC=oldcite ./sc.sh <tree>` | how soon an old citation of a long chat shows its quote and its page |
+| `SC=searchall ./sc.sh <tree>` | each key typed in Search over a term's 3,184 questions |
+| `ci_times.py <run id>` | the steps and lengths of a CI run's jobs |
 | `cpuwho.py` | which part of Fathom uses the processor, twice a second |
 | `sampled.py`, `stall.py <worktree path> <seconds>` | what every helper thread is doing, ten times a second |
 | `mapsize.py`, `maplinks.py <worktree path>` | size and time of the Map's reply |
@@ -93,3 +96,5 @@ Run them with a worktree's `.venv/bin/python`.
 - After adding files, quitting looks 1.5 s slower in a container: ended processes wait for PID 1.
 - Without `GCT_MODEL_DIR` the preparation for search is skipped without a word in `phases.py`.
 - A background command here is stopped after 30 minutes unless it is given more time.
+
+The made-up long chats store their citations' labels as `[S1]`; Fathom stores `S1`, so nothing there can be clicked. Copy the library and run `update citations set label = trim(label, '[]')` first (that is `largecite`).
