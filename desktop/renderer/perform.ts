@@ -303,7 +303,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "deleteFile":
 			void orUnfinished(tutor.deleteFile(request.className, request.fileId)).then((view) => {
-				reply({ kind: "removed", id: request.id, view });
+				reply({ kind: "removed", id: request.id, fileId: request.fileId, view });
 			});
 			return;
 		case "readPage":

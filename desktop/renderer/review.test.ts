@@ -140,7 +140,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 	assert.equal(texts(only(nodes(session, (each) => each.tag === "h3"))), first.question);
 	assert.deepEqual(
 		nodes(session, (each) => each.tag === "button").map(texts).filter((words) => words !== ""),
-		["Check⌘↵", "Show the page", "I don’t know"],
+		["Check↵", "Show the page", "I don’t know"],
 	);
 
 	const form = only(withClass(session, "q-card"));
@@ -539,6 +539,11 @@ test("first class made on a first launch: the review counts are asked for again,
 	const counted: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0, topics: [], week: [], next: null }] } } };
 	const screen = view(run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace);
 	assert.equal(texts(only(withClass(screen, "rv-text"))), "ReviewAdd files to this class to start reviewing.Start review");
+	const counting = run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace;
+	const lineWhile = (...paths: string[]): string => texts(only(withClass(view({ ...counting, queue: [{ batch: 1, className: given.hydrology, paths }] }), "rv-text")));
+	assert.equal(lineWhile("/a/notes.pdf"), "ReviewYou can start reviewing once adding finishes.Start review");
+	const reading = run(counting, { kind: "drop", paths: ["/a/notes.pdf", "/a/tides.pdf"] }).workspace;
+	assert.equal(texts(only(withClass(view({ ...reading, tab: "review" }), "rv-text"))), "ReviewYou can start reviewing once the first file is in.Start review");
 	assert.deepEqual(withClass(screen, "trouble"), []);
 });
 
@@ -1133,11 +1138,12 @@ test("Start review in a second class starts it while the first class's questions
 	const there = toCellBiology(writing);
 	const begun = run(there, clicked(button(view(there), "Start review")));
 	assert.deepEqual(begun.requests, [{ call: "startReview", className: given.cellBiology, ticket: 2 }]);
-	assert.equal(texts(only(withClass(view(begun.workspace), "waiting"))), "Writing questions from your pages…");
+	assert.equal(texts(only(withClass(view(begun.workspace), "waiting"))), "Waiting for the review in Hydrology to finish…");
 	assert.deepEqual(run(begun.workspace, { kind: "review", message: { kind: "begin", className: given.cellBiology } }).requests, []);
 
 	const late = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 2, trouble: null } } });
 	assert.equal(late.workspace.review.session, begun.workspace.review.session);
+	assert.equal(texts(only(withClass(view(late.workspace), "waiting"))), "Writing questions from your pages…");
 	const asking = run(late.workspace, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.cellBiology, cards: [second], total: 1, trouble: null } } }).workspace;
 	assert.equal(asking.review.session?.className, given.cellBiology);
 	assert.equal(texts(only(nodes(view(asking), (each) => each.tag === "h3"))), second.question);
