@@ -41,7 +41,12 @@ function standIn(seen: Seen[]): TutorBridge {
 		onImportProgress: () => undefined,
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
+		askedQuestions: answer("askedQuestions"),
 		ask: answer("ask"),
+		stopAsk: answer("stopAsk"),
+		stopCheck: answer("stopCheck"),
+		stopCheckAnswer: answer("stopCheckAnswer"),
+		stopAddReview: answer("stopAddReview"),
 		keepQuestion: answer("keepQuestion"),
 		leftImport: answer("leftImport"),
 		keptQuestion: answer("keptQuestion"),
@@ -195,6 +200,10 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	deleteFile: { call: "deleteFile", className: "Hydrology", fileId: "d-1c0a", id: 12 },
 	readPage: { call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 },
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
+	stopAsk: { call: "stopAsk" },
+	stopCheck: { call: "stopCheck", className: "Hydrology" },
+	stopCheckAnswer: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 },
+	stopAddReview: { call: "stopAddReview", className: "Hydrology", passageId: "p1" },
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
 	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
@@ -214,6 +223,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	startListening: { call: "startListening" },
 	stopListening: { call: "stopListening" },
 	listConversations: { call: "listConversations", className: "Hydrology", ticket: 3 },
+	askedQuestions: { call: "askedQuestions" },
 	showConversation: { call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
 	renameConversation: { call: "renameConversation", className: "Hydrology", conversation: 4, name: "Base flow" },
 	deleteConversation: { call: "deleteConversation", className: "Hydrology", conversation: 4, id: 13 },
@@ -270,6 +280,7 @@ test("map (review): every request the window can make is answered by exactly one
 		setLook: "looked",
 		stopListening: "listeningEnded",
 		listConversations: "listed",
+		askedQuestions: "questionsRead",
 		showConversation: "shown",
 		renameConversation: "renamed-chat",
 		deleteConversation: "removed",
@@ -282,7 +293,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopCheck", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -308,6 +319,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		courseMap: { kind: "mapped", className: "Hydrology", ticket: 1, view: refused },
 		thumbnails: { kind: "thumbed", view: refused },
 		listConversations: { kind: "listed", className: "Hydrology", ticket: 3, view: refused },
+		askedQuestions: { kind: "questionsRead", view: refused },
 		showConversation: { kind: "shown", className: "Hydrology", ticket: 5, view: refused },
 		renameConversation: { kind: "renamed-chat", className: "Hydrology", view: refused },
 		deleteConversation: { kind: "removed", id: 13, view: refused },
@@ -317,11 +329,16 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		checkReview: { kind: "review", message: { kind: "graded", ticket: 6, view: refused } },
 		moreReview: { kind: "review", message: { kind: "more", ticket: 6, view: refused } },
 		addReview: { kind: "review", message: { kind: "added", passageId: "p1", view: refused } },
+		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
+		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
+		stopCheck: { kind: "stopRefused", request: { call: "stopCheck", className: "Hydrology" } },
+		stopCheckAnswer: { kind: "stopRefused", request: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 } },
+		stopAddReview: { kind: "stopRefused", request: { call: "stopAddReview", className: "Hydrology", passageId: "p1" } },
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
-	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "look", "setLook", "setFrame"];
+	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "look", "setLook", "setFrame"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {

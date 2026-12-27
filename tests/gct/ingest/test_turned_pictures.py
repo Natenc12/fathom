@@ -227,6 +227,30 @@ def test_a_turned_shape_takes_its_text_along_and_never_mirrors_it(tmp_path: Path
     assert label(0, "V").tobytes() == label(10_800_000, "").tobytes()
 
 
+def test_raised_and_lowered_characters_turn_with_their_text(tmp_path: Path):
+    def label(rot: int):
+        def draw(shapes):
+            box = shapes.add_textbox(Inches(3), Inches(2), Inches(4), Inches(2))
+            paragraph = box.text_frame.paragraphs[0]
+            for text, baseline in (("10", 0), ("23", 60_000), ("CO", 0), ("2", -60_000)):
+                run = paragraph.add_run()
+                run.text = text
+                run.font.size = Pt(40)
+                run._r.get_or_add_rPr().set("baseline", str(baseline))
+            turned(box, rot)
+
+        shown = slide_drawn(tmp_path, draw).convert("L")
+        return shown.point(lambda light: 255 * (light < 128))
+
+    upright, over = label(0), label(10_800_000).rotate(180)
+    middle = (Inches(5) / Inches(10) * upright.width, Inches(3) / Inches(7.5) * upright.height)
+    moved = (upright.width - 2 * middle[0], upright.height - 2 * middle[1])
+    wanted, found = upright.getbbox(), over.getbbox()
+    assert wanted is not None and found is not None
+    shifted = [round(each - moved[n % 2]) for n, each in enumerate(found)]
+    assert all(abs(a - b) <= 2 for a, b in zip(shifted, wanted, strict=True))
+
+
 @pytest.mark.parametrize("rot", [5_400_000, 1_800_000])
 def test_a_large_photo_is_made_small_before_it_is_turned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rot: int
