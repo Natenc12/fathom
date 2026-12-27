@@ -883,7 +883,7 @@ function withoutLastTime(now: Workspace): Workspace {
 	return waits && draftOf(asked, question.className) === question.question ? withDraft(asked, question.className, "") : asked;
 }
 
-function inSameChat(held: InChat, { conversation, newChat }: Pick<Talk, "conversation" | "newChat">): boolean {
+function inSameChat(held: InChat, { conversation, newChat }: Omit<ReadyChat, "className">): boolean {
 	return held.conversation === conversation && held.newChat === newChat;
 }
 
