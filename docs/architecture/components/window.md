@@ -5,15 +5,15 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The window is the screen the person uses. It shows the classes, the imported files, the Ask box,
-the answers with their citations, the study guide, review questions, the course map and the voice
-button. It holds no course data and makes no decisions about answers: it asks the bridge for what
+the answers with their citations, Guide me, review questions, the course map and the voice button.
+It holds no course data and makes no decisions about answers: it asks the bridge for what
 it needs and draws what comes back.
 
 ## How it connects
 
-- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
-  The type of that object is written out in the renderer, so a call that the bridge does not
-  provide fails at build time.
+- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise,
+  except adding a listener and reading the paths of dropped files. The type of that object is
+  written out in the renderer, so a call that the bridge does not provide fails at build time.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
@@ -235,8 +235,8 @@ it needs and draws what comes back.
   again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
   name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
-  renaming a file that of a file with the new name in the same class, whatever the capitals,
-  because the library refuses names that differ only in capitals. Anything that has Claude write
+  renaming a file that of a file with the new name in the same class, whatever the capitals or the
+  way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)
   first sends a file delete waiting in that class, so what it writes uses only the files on screen.
   Add to Review writes from one page, the first the answer cites, so it sends no delete while that

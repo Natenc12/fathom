@@ -2871,6 +2871,10 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
+function asRead(filename: string): string {
+	return filename.toLowerCase().normalize("NFC");
+}
+
 export function withoutEnding(filename: string): string {
 	return filename.replace(/\.(?:pdf|pptx)$/i, "");
 }
@@ -4827,7 +4831,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			if (target.kind === "file") {
 				const wanted = withoutEnding(next) === next ? next + target.filename.slice(withoutEnding(target.filename).length) : next;
-				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && held.filename.toLowerCase() === wanted.toLowerCase());
+				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && asRead(held.filename) === asRead(wanted));
 				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {
@@ -5026,20 +5030,23 @@ export function isCaughtUp(info: ReviewClass): boolean {
 export function reviewEnd(now: Workspace, session: ReviewSession): { heading: string; summary: string } {
 	const latest = now.review.overviews[session.className];
 	const info = latest === session.outdated ? undefined : latest;
+	const next = info === undefined ? [] : [sentence(nextLine(info).replace(" \u00b7 ", ", "))];
+	const done = info !== undefined && info.due > 0 ? "Done for now" : "Done for today";
 	if (session.cards.length === 0) {
-		if (session.topic !== undefined) {
-			return { heading: "Nothing to review yet", summary: `Nothing on ${apart(session.topic.title)} is due today, and no new question could be written from its pages.` };
+		if (session.topic === undefined && session.message === undefined && info !== undefined && isCaughtUp(info)) {
+			return { heading: "All caught up", summary: sentence(nextLine(info)) };
 		}
-		return session.message === undefined && info !== undefined && isCaughtUp(info)
-			? { heading: "All caught up", summary: sentence(nextLine(info)) }
-			: { heading: "Nothing to review yet", summary: sentence(session.message ?? "There is nothing to review in this class yet.") };
+		const nothing = session.topic !== undefined
+			? `Nothing on ${apart(session.topic.title)} is due today, and no new question could be written from its pages.`
+			: sentence(session.message ?? "There is nothing to review in this class yet.");
+		const reviewedBefore = info !== undefined && (info.due > 0 || info.next !== null || isCaughtUp(info));
+		return reviewedBefore ? { heading: done, summary: [nothing, ...next].join(" ") } : { heading: "Nothing to review yet", summary: nothing };
 	}
 	const good = remembered(session);
 	const back = session.cards.length - good;
 	const score = `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.`;
-	const next = info === undefined ? [] : [sentence(nextLine(info).replace(" \u00b7 ", ", "))];
 	const why = session.message === undefined ? [] : [sentence(session.message)];
-	return { heading: info !== undefined && info.due > 0 ? "Done for now" : "Done for today", summary: [score, ...next, ...why].join(" ") };
+	return { heading: done, summary: [score, ...next, ...why].join(" ") };
 }
 
 function guideWords(now: Workspace, guided: Guided): string {
