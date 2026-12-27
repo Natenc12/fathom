@@ -2673,7 +2673,7 @@ kbd {
 	margin: 0 0 16px;
 }
 
-.older {
+.earlier {
 	margin: 0 0 16px;
 	padding: 12px 14px;
 	border: 1px solid var(--ln);
@@ -2684,39 +2684,64 @@ kbd {
 }
 
 @media (min-height: 500px) {
-	.files-screen .older {
+	.files-screen .earlier {
 		position: sticky;
 		top: var(--fade);
 		z-index: 1;
 	}
 
-	.files-screen .scroll:has(.older) {
-		scroll-padding-top: 184px;
+	.files-screen .scroll:has(.earlier) {
+		scroll-padding-top: calc(var(--offer-height, 184px) + var(--fade) + 8px);
 	}
 }
 
-.replies .older {
+.replies .earlier {
 	margin: 12px 0 0;
 }
 
-.older p {
+.earlier p {
 	margin: 0;
 	overflow-wrap: anywhere;
 }
 
-.older .muted {
+.earlier .muted {
 	margin-top: 2px;
 	font-size: 12px;
 }
 
-.older-acts {
+.earlier ul {
+	max-height: max(64px, 15vh);
+	margin: 8px 0 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.earlier li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 2px 4px 2px 0;
+}
+
+.earlier .name {
+	flex: 1;
+	overflow: hidden;
+	font-weight: 500;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.earlier-acts {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
 	margin-top: 10px;
 }
 
-.older-acts .quiet-button {
+.earlier .quiet-button {
+	overflow-wrap: anywhere;
+	text-align: start;
 	padding: 3px 10px;
 	font-size: 13px;
 	line-height: 20px;

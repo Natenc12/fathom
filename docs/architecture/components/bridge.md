@@ -39,7 +39,7 @@ closed on.
   sends one last event when an import ends, on the events' own way, and the preload holds the reply
   until that event is there. The window can then count the files that could not be added. The last
   event about a file that was added carries the id it is saved under, so the window can tell the new
-  file from an older one whose name it had.
+  file from the one that already had its name.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
   it started has stopped. The helper gets three seconds to finish. If it is packing the library
   file, that is waited for first, up to a minute, so that a delete sent as the window closes is

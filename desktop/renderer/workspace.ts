@@ -115,6 +115,7 @@ export interface Pending {
 	id: number;
 	target: Target;
 	committing: boolean;
+	withOthers?: true;
 }
 
 export interface Menu {
@@ -316,7 +317,7 @@ export type Message =
 	| { kind: "renamed-file"; className: string; id: string; view: RenamedView }
 	| { kind: "remove"; target: Target; others?: Target[] }
 	| { kind: "removed"; id: number; fileId?: string; view: DoneView }
-	| { kind: "keep-older" }
+	| { kind: "keep-earlier" }
 	| { kind: "undo"; id?: number }
 	| { kind: "attend"; on: boolean }
 	| { kind: "expired"; id: number }
@@ -479,7 +480,6 @@ export interface Importing extends Batch {
 	result: ImportView | undefined;
 	listing?: boolean;
 	earlier?: true;
-	keepsOlder?: true;
 	told?: true;
 	takenOff?: string[];
 }
@@ -553,6 +553,7 @@ export interface Workspace {
 	menu: Menu | undefined;
 	renaming: { target: Target; refused: string | undefined; sendable?: true } | undefined;
 	pending: Pending[];
+	keptEarlier: string[];
 	changing: readonly Change[];
 	toast: Toast | undefined;
 	earlier: Toast[];
@@ -650,6 +651,7 @@ export const opening: Workspace = {
 	menu: undefined,
 	renaming: undefined,
 	pending: [],
+	keptEarlier: [],
 	changing: [],
 	toast: undefined,
 	earlier: [],
@@ -1168,9 +1170,9 @@ function filesReady(before: Workspace, step: Step): Step {
 		const allIn = now.classes?.shown === "classes" && result?.shown === "done" && !result.stopped && added > 0 && result.files.every((each) => each.imported);
 		const more = queuedPaths(now, className).length > 0 || (unfinished(now) && now.importing?.className === className);
 		const seen = now.chosen === className && (now.tab === "files" || (now.tab === "ask" && (noFiles(before, className) || (now.addedFrom?.batch === batch && addedShown(now, className)))));
-		const count = olderVersions(now, className)?.files.length;
-		const older = count === undefined ? "." : `, and the older ${count === 1 ? "one is" : "ones are"} still there.`;
-		return !allIn || more || seen ? sofar : toldReady(sofar, { className, conversation: null, what: "files", lead: `Your new ${added === 1 ? "file" : "files"} in`, tail: `${added === 1 ? " is" : " are"} ready${older}` });
+		const taken = earlierFiles(now, className).some((each) => lot.steps.some((step) => step.step === "finished" && step.added === each.added.id));
+		const why = !taken ? "" : added === 1 ? " Its name was already taken there." : " Some of their names were already taken there.";
+		return !allIn || more || seen ? sofar : toldReady(sofar, { className, conversation: null, what: "files", lead: `Your new ${added === 1 ? "file" : "files"} in`, tail: `${added === 1 ? " is" : " are"} ready.${why}` });
 	}, step);
 }
 
@@ -1822,7 +1824,7 @@ export function latestImports(imports: readonly Importing[]): readonly Importing
 	return latest.length === 0 ? imports : latest;
 }
 
-export function importCounts(imports: readonly Importing[], toldAlready: readonly string[] = []): { added: number; total: number; stopped: boolean; words: string } | undefined {
+export function importCounts(imports: readonly Importing[], sayName: (step: ImportStep) => boolean = () => true): { added: number; total: number; stopped: boolean; words: string } | undefined {
 	const done = latestImports(imports).flatMap(({ steps, result }) => (result?.shown === "done" ? [{ steps, result }] : []));
 	const total = done.flatMap(({ result }) => result.files).length;
 	if (total === 0) {
@@ -1830,47 +1832,43 @@ export function importCounts(imports: readonly Importing[], toldAlready: readonl
 	}
 	const added = done.flatMap(({ steps, result }) => result.files.filter(({ file, imported }) => imported && !steps.some((step) => step.file === file && finishedWithNothingAdded(step)))).length;
 	const stopped = done.some(({ result }) => result.stopped && result.files.length > 0);
-	return { added, total, stopped, words: `${stopped ? "Stopped. " : ""}${String(added)} of ${plural(total, "file")} added.${addedAs(done.flatMap(({ steps }) => steps).filter((step) => step.step !== "finished" || step.added === undefined || !toldAlready.includes(step.added)))}` };
+	return { added, total, stopped, words: `${stopped ? "Stopped. " : ""}${String(added)} of ${plural(total, "file")} added.${addedAs(done.flatMap(({ steps }) => steps).filter(sayName))}` };
 }
 
-function hasNameOf(wanted: string, filename: string): boolean {
-	const name = asRead(filename);
-	return name === asRead(wanted) || name.replace(/ \((?:[2-9]|[1-9]\d)\)(?=\.[^.]+$)/, "") === asRead(wanted);
+export interface NameTaken {
+	earlier: ShownFile;
+	added: ShownFile;
 }
 
-export interface OlderVersions {
-	files: ShownFile[];
-	newer: string[];
-	words: string;
-	lost: string;
-}
-
-export function olderVersions(now: Workspace, className: string): OlderVersions | undefined {
-	const lots = importsOf(now, className);
+function nameTaken(now: Workspace, className: string, step: ImportStep): NameTaken | undefined {
 	const files = filesOf(now, className);
-	const adds = ({ steps }: Importing, id: string): boolean => steps.some((step) => step.step === "finished" && step.added === id);
-	const found = lots.flatMap((lot, at) => {
-		const before = files.filter(({ id }) => !lots.slice(at).some((each) => adds(each, id)));
-		return lot.keepsOlder === true ? [] : lot.steps.map((step) => ({ file: files.find(({ id }) => step.step === "finished" && step.added === id), older: before.filter((each) => hasNameOf(lastPart(step.file), each.filename)) }));
+	const added = files.find(({ id, filename }) => step.step === "finished" && id === step.added && filename.normalize() === newNameOf(step));
+	const earlier = files.find(({ filename }) => asRead(filename) === asRead(lastPart(step.file)));
+	return added === undefined || earlier === undefined ? undefined : { earlier, added };
+}
+
+export function earlierFiles(now: Workspace, className: string): NameTaken[] {
+	const lots = importsOf(now, className);
+	const taken = lots.flatMap((lot, at) => {
+		const addedSince = lots.slice(at).flatMap(({ steps }) => steps).flatMap((step) => (step.step === "finished" ? [step.added] : []));
+		return lot.steps.flatMap((step) => nameTaken(now, className, step) ?? []).filter(({ earlier }) => !now.keptEarlier.includes(earlier.id) && !addedSince.includes(earlier.id));
 	});
-	const newest = found.flatMap(({ file, older }) => (file === undefined || older.length === 0 ? [] : [file]));
-	const older = files.filter((each) => found.some((pair) => pair.file !== undefined && pair.older.includes(each)));
-	const newer = newest.filter((each) => !older.includes(each));
-	const [first] = older;
-	const [only, ...others] = newer;
-	if (first === undefined || only === undefined) {
-		return undefined;
+	return taken.filter(({ earlier }, at) => !taken.slice(at + 1).some((each) => each.earlier === earlier));
+}
+
+export function earlierWords(className: string, taken: NameTaken[]): string {
+	const [first, ...others] = taken;
+	if (first === undefined) {
+		return "";
 	}
-	const names = older.map(({ filename }) => apart(filename));
-	const listed = names.length > 5 ? plural(names.length, "file") : [names.slice(0, -1).join(", "), ...names.slice(-1)].filter((each) => each !== "").join(" and ");
-	const numbered = newer.every(({ filename }) => / \(\d+\)\.[^.]+$/.test(filename));
-	const called = others.length === 0 ? `the new one is called ${apart(only.filename)}.` : numbered ? "the new ones have a number in their names." : "the new ones are beside them.";
-	return {
-		files: older,
-		newer: newer.map(({ id }) => id),
-		words: `${listed} ${names.length === 1 ? "was" : "were"} already in ${apart(className)}, ${numbered ? "so" : "and"} ${called}`,
-		lost: names.length === 1 ? "Removing it deletes its Review questions and your progress on them too, and answers that cite it can no longer open its pages." : "Removing them deletes their Review questions and your progress on them too, and answers that cite them can no longer open their pages.",
-	};
+	return others.length === 0
+		? `${apart(first.earlier.filename)} was already in ${apart(className)}, so the one you just added is called ${apart(first.added.filename)}.`
+		: `${plural(taken.length, "file")} of the same names were already in ${apart(className)}, so the ones you just added have a number in their names.`;
+}
+
+export function summaryOf(now: Workspace, className: string, imports: readonly Importing[]): ReturnType<typeof importCounts> {
+	const offered = earlierFiles(now, className).map(({ added }) => added.id);
+	return importCounts(imports, (step) => step.step !== "finished" || step.added === undefined || (!offered.includes(step.added) && nameTaken(now, className, step) !== undefined));
 }
 
 function notBegun(batch: Batch, trouble?: ImportView): Importing {
@@ -3445,26 +3443,26 @@ function stopped(now: Workspace): Step {
 	return { workspace: { ...left, stopping }, requests: [stopping] };
 }
 
-function removing(now: Workspace, target: Target, others: Target[] = []): Step {
+function removing(now: Workspace, target: Target, others?: Target[]): Step {
 	const className = owner(target);
 	if (busyWith(now, className)) {
 		return waitForClass(now, className);
 	}
 	const id = now.ticket + 1;
-	const targets = [target, ...others];
+	const targets = [target, ...(others ?? [])];
 	const goes = (id: string): boolean => targets.some((each) => each.kind === "file" && each.id === id);
-	const label = targetsLabel(now, targets);
+	const label = others === undefined ? targetLabel(now, target) : targets.length === 1 ? `the earlier ${targetLabel(now, target)}` : `${String(targets.length)} earlier files`;
 	const waiting = target.kind === "class" ? queuedPaths(now, target.name).length : 0;
 	let next: Workspace = {
 		...now,
 		ticket: id,
 		menu: undefined,
 		renaming: undefined,
-		pending: [...now.pending, ...targets.map((each) => ({ id, target: each, committing: false }))],
+		pending: [...now.pending, ...targets.map((each) => ({ id, target: each, committing: false, ...(targets.length === 1 ? {} : { withOthers: true as const }) }))],
 	};
 	let text = `Deleted ${label}`;
 	if (aimedFiles(now, className).some((file) => goes(file.id)) && aimedFiles(next, className).length === 0) {
-		text = `${label} ${targets.length === 1 ? "was" : "were"} removed, so questions search all files again`;
+		text = `${others === undefined ? label : label.replace(/^t/, "T")} ${targets.length === 1 ? "was" : "were"} removed, so questions search all files again`;
 	}
 	const lost = waiting === 0 ? "" : `. Its ${waiting === 1 ? "waiting file" : `${String(waiting)} waiting files`} will not be added.`;
 	next = withNotice(next, { id, text: `${text}${lost}`, ...(lost === "" ? {} : { name: text }), undo: { kind: "restore" } });
@@ -5079,10 +5077,8 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "remove":
 			return removing(now, message.target, message.others);
-		case "keep-older": {
-			const kept = (each: Importing): Importing => (each.className === chosen && each.result !== undefined ? { ...each, keepsOlder: true } : each);
-			return { workspace: { ...now, importing: now.importing && kept(now.importing), imported: now.imported.map(kept) } };
-		}
+		case "keep-earlier":
+			return { workspace: chosen === undefined ? now : { ...now, keptEarlier: [...now.keptEarlier, ...earlierFiles(now, chosen).map(({ earlier }) => earlier.id)] } };
 		case "undo": {
 			const toast = noticesOf(now).find((each) => each.id === (message.id ?? now.toast?.id));
 			return toast === undefined || !canUndo(now, toast) ? { workspace: now } : undone(now, toast);
@@ -5106,7 +5102,9 @@ function stepFor(now: Workspace, message: Message): Step {
 				return withTopicPages({ workspace: { ...rest, trouble: message.view.message } });
 			}
 			if (message.view.shown === "problem") {
-				return withTopicPages(toasted(rest, message.view.message));
+				const why = message.view.message.replace(/^The file was not deleted[:.]? ?/, "");
+				const told = held.withOthers === true && held.target.kind === "file" ? `${apart(held.target.filename)} was not deleted${why === "" ? "." : why === message.view.message ? `. ${why}` : `: ${why}`}` : message.view.message;
+				return withTopicPages(toasted(rest, told));
 			}
 			const gone = without(rest, held.target);
 			if (held.target.kind === "chat") {
@@ -5265,7 +5263,7 @@ export function lastAnswerIs(now: Workspace, className: string): string | undefi
 
 function importWords(now: Workspace, lot: Importing): string | undefined {
 	const stopped = lot.result?.shown === "done" && lot.result.stopped;
-	const counts = importCounts(stopped ? outcomesOf(now, lot.className) : [lot], olderVersions(now, lot.className)?.newer);
+	const counts = summaryOf(now, lot.className, stopped ? outcomesOf(now, lot.className) : [lot]);
 	if (counts === undefined || stopped) {
 		return counts?.words;
 	}
@@ -5289,18 +5287,19 @@ function lotsListed(before: Workspace, now: Workspace): Importing[] {
 	return importsOf(now).filter((each) => awaited.includes(each.batch) && each.listing === false && each.told !== true);
 }
 
-function olderToRemove(before: Workspace, now: Workspace): string[] {
+function earlierToDelete(before: Workspace, now: Workspace): string[] {
 	const listed = importsOf(before).flatMap((each) => (each.listing === true ? [each.className] : []));
 	return [...new Set(listed)].flatMap((className) => {
-		const older = olderVersions(now, className);
-		return older === undefined || older.words === olderVersions(before, className)?.words ? [] : [`${older.words} You can remove the older ${older.files.length === 1 ? "one" : "ones"}.`];
+		const taken = earlierFiles(now, className);
+		const known = earlierFiles(before, className).map(({ added }) => added.id);
+		return taken.every(({ added }) => known.includes(added.id)) ? [] : [`${earlierWords(className, taken)} You can delete the earlier ${taken.length === 1 ? "one" : "ones"}.`];
 	});
 }
 
 function filesTurnedOut(before: Workspace, now: Workspace): Outcome | undefined {
 	const files = filesAreIn(before, now);
-	const older = olderToRemove(before, now);
-	return older.length === 0 ? files : { className: files === undefined ? now.chosen : files.className, words: [...(files === undefined ? [] : [files.words]), ...older].join(" ") };
+	const earlier = earlierToDelete(before, now);
+	return earlier.length === 0 ? files : { className: files === undefined ? now.chosen : files.className, words: [...(files === undefined ? [] : [files.words]), ...earlier].join(" ") };
 }
 
 function filesAreIn(before: Workspace, now: Workspace): Outcome | undefined {
@@ -5463,8 +5462,8 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 			return filesTurnedOut(before, now);
 		case "stop":
 			return stopWords(before, now);
-		case "keep-older":
-			return { className: chosen, words: "Nothing was removed." };
+		case "keep-earlier":
+			return { className: chosen, words: "Nothing was deleted." };
 		case "off-list":
 			return { className: chosen, words: `\u201c${apart(lastPart(message.file))}\u201d is off the list.` };
 		case "kept": {

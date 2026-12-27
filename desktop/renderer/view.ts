@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, olderVersions, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, earlierFiles, earlierWords, summaryOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
@@ -799,7 +799,7 @@ function importHere(now: Workspace, className: string, batch: number): Child[] {
 		return [];
 	}
 	if (importing.result !== undefined) {
-		return [importSummary(now, className, [importing]) || troubleNote([importing]), olderNote(now, className), partlyRead(now, className, [importing])];
+		return [importSummary(now, className, [importing]) || troubleNote([importing]), earlierNote(now, className), partlyRead(now, className, [importing])];
 	}
 	const holds = filesWaitFor(now);
 	if (holds !== undefined) {
@@ -1417,29 +1417,38 @@ function troubleNote(imports: Importing[]): Node | false {
 }
 
 function importSummary(now: Workspace, className: string, imports: Importing[]): Node | false {
-	const counts = importCounts(imports, olderVersions(now, className)?.newer);
+	const counts = summaryOf(now, className, imports);
 	return counts !== undefined && h("span", { class: "note" }, counts.words);
 }
 
-function olderNote(now: Workspace, className: string): Child {
-	const older = olderVersions(now, className);
-	const [target, ...others] = (older?.files ?? []).map(({ id, filename }): Target => ({ kind: "file", className, id, filename }));
-	return keyedIf(
-		"older",
-		older !== undefined &&
-			target !== undefined &&
+function earlierNote(now: Workspace, className: string): Child {
+	const taken = earlierFiles(now, className);
+	const targets = taken.map(({ earlier: { id, filename } }): Target => ({ kind: "file", className, id, filename }));
+	const [target, ...others] = targets;
+	if (target === undefined) {
+		return false;
+	}
+	const names = taken.map(({ earlier }) => apart(earlier.filename));
+	const [name = ""] = names;
+	const many = others.length > 0;
+	const described = { "aria-describedby": "earlier-words earlier-lost" };
+	return keyed(
+		"earlier",
+		h(
+			"div",
+			{ class: "earlier", role: "group", "aria-label": "Files that were already here" },
+			h("p", { id: "earlier-words" }, earlierWords(className, taken)),
+			h("p", { class: "muted", id: "earlier-lost" }, `Deleting ${many ? "an earlier file" : `the earlier ${name}`} also deletes its Review questions and your progress on them, and answers that cite it can no longer open its pages.`),
+			many && h("ul", { "aria-label": "Earlier files" }, ...targets.map((each, at) => keyed(`earlier-${taken[at]?.earlier.id ?? ""}`, h("li", {}, h("span", { class: "name", title: names[at] ?? "" }, names[at] ?? ""), press("Delete", { kind: "remove", target: each, others: [] }, { class: "quiet-button delete-earlier", "aria-label": `Delete the earlier ${names[at] ?? ""}` }))))),
 			h(
 				"div",
-				{ class: "older", role: "group", "aria-label": "Older files" },
-				h("p", { id: "older-words" }, older.words),
-				h("p", { class: "muted", id: "older-lost" }, older.lost),
-				h(
-					"div",
-					{ class: "older-acts" },
-					press(others.length === 0 ? "Remove the older one" : `Remove the ${String(others.length + 1)} older ones`, { kind: "remove", target, others }, { class: "quiet-button", "aria-describedby": "older-words older-lost" }),
-					press(others.length + older.newer.length === 1 ? "Keep both" : "Keep all", { kind: "keep-older" }, { class: "quiet-button", "aria-describedby": "older-words" }),
-				),
+				{ class: "earlier-acts" },
+				many
+					? press(`Delete all ${String(targets.length)} earlier ones`, { kind: "remove", target, others }, { class: "quiet-button", ...described })
+					: press(`Delete the earlier ${name}`, { kind: "remove", target, others }, { class: "quiet-button delete-earlier", ...described }),
+				press(many ? "Keep all" : "Keep both", { kind: "keep-earlier" }, { class: "quiet-button", ...described }),
 			),
+		),
 	);
 }
 
@@ -1475,7 +1484,7 @@ function filesScreen(now: Workspace, className: string): Node {
 				),
 				keyedIf("adding-trouble", troubleNote(imports)),
 				keyedIf("not-added", problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems)),
-				olderNote(now, className),
+				earlierNote(now, className),
 				partlyRead(now, className, imports),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), ...waiting.map((path) => comingCard("queued", path, holds === undefined ? "Waiting" : `Waiting for ${holds}`)), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
 				files.length === 0 && progress.length === 0 && waiting.length === 0 && imports.length === 0 && picking === false && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),

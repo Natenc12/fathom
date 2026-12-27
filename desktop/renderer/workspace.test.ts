@@ -12146,6 +12146,7 @@ for (const name of ["constructor", "__proto__", "toString"]) {
 }
 
 type Lists = [id: string, filename: string][];
+type Added = [path: string, id: string, filename: string][];
 
 function holds(files: Lists, className: string = given.hydrology): Message {
 	const { library } = given;
@@ -12154,123 +12155,146 @@ function holds(files: Lists, className: string = given.hydrology): Message {
 	return { kind: "classes", view: { shown: "classes", classes: library.classes.map((each) => (each.name === className ? { ...each, files: shown } : each)) } };
 }
 
-function correctedIn(batch: number, added: [path: string, id: string][], className: string = given.hydrology): Message[] {
-	const steps = added.map(([file, id]): Message => ({ kind: "progress", progress: { batch, step: "finished", file, imported: true, message: "Added.", length: "2 pages", added: id } }));
-	return [...steps, { kind: "imported", view: { shown: "done", className, stopped: false, files: added.map(([file]) => ({ file, imported: true, message: "" })) } }];
+function correctedIn(batch: number, added: Added): Message[] {
+	const steps = added.map(([file, id, name]): Message => ({ kind: "progress", progress: { batch, step: "finished", file, imported: true, message: `Added ${name} (2 pages).`, length: "2 pages", added: id } }));
+	return [...steps, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files: added.map(([file]) => ({ file, imported: true, message: "" })) } }];
+}
+
+function addedTo(now: Workspace, batch: number, before: Lists, added: Added): Workspace {
+	return run(dropping(now, given.hydrology, ...added.map(([file]) => file)).workspace, ...correctedIn(batch, added), holds([...before, ...added.map(([, id, name]): Lists[number] => [id, name])])).workspace;
+}
+
+function filesOpen(files: Lists): Workspace {
+	return run(loaded, holds(files), { kind: "pick", className: given.hydrology }, { kind: "tab", tab: "files" }).workspace;
 }
 
 const lectures: Lists = [["d-3", "Lecture 3.pdf"], ["d-9", "Syllabus.pdf"]];
-const inLectures = run(loaded, holds(lectures), { kind: "pick", className: given.hydrology }, { kind: "tab", tab: "files" }).workspace;
+const lecture3Again: Added = [["/new/Lecture 3.pdf", "d-32", "Lecture 3 (2).pdf"]];
+const inLectures = filesOpen(lectures);
 const corrected = dropping(inLectures, given.hydrology, "/new/Lecture 3.pdf").workspace;
-const withBoth: Lists = [["d-3", "Lecture 3.pdf"], ["d-32", "Lecture 3 (2).pdf"], ["d-9", "Syllabus.pdf"]];
-const bothListed = run(corrected, ...correctedIn(1, [["/new/Lecture 3.pdf", "d-32"]]), holds(withBoth)).workspace;
-const lecture3 = "Lecture 3.pdf was already in Hydrology, so the new one is called Lecture 3 (2).pdf.";
+const withBoth: Lists = [...lectures, ["d-32", "Lecture 3 (2).pdf"]];
+const bothListed = run(corrected, ...correctedIn(1, lecture3Again), holds(withBoth)).workspace;
+const lecture3 = "Lecture 3.pdf was already in Hydrology, so the one you just added is called Lecture 3 (2).pdf.";
+const five = ["1", "2", "3", "4", "5"];
+const oldFive = five.map((each): Lists[number] => [`d-${each}`, `Lecture ${each}.pdf`]);
+const fiveAgain = five.map((each): Added[number] => [`/new/Lecture ${each}.pdf`, `d-${each}2`, `Lecture ${each} (2).pdf`]);
+const fiveListed = addedTo(filesOpen(oldFive), 1, oldFive, fiveAgain);
 
-function olderWords(now: Workspace): string | undefined {
-	const [older] = withClass(view(now), "older");
-	return older && texts(only(nodes(older, (each) => each.attrs["id"] === "older-words")));
+function offerWords(now: Workspace): string | undefined {
+	const [offer] = withClass(view(now), "earlier");
+	return offer && texts(only(nodes(offer, (each) => each.attrs["id"] === "earlier-words")));
 }
 
-function olderButton(now: Workspace, words: string): Message {
-	return clicked(button(only(withClass(view(now), "older")), words));
+function offerButton(now: Workspace, words: string): Message {
+	return clicked(only(nodes(only(withClass(view(now), "earlier")), (each) => each.tag === "button" && (each.attrs["aria-label"] ?? texts(each)) === words)));
 }
 
-test("a file whose name an older one in its class has (issue 1033) is said beside a button that removes the older one with the usual Undo, once for a screen reader", () => {
-	assert.equal(olderWords(corrected), undefined, "nothing is offered before the file is in");
-	assert.equal(olderWords(bothListed), lecture3);
-	assert.equal(spoken(bothListed), `1 of 1 file added. ${lecture3} You can remove the older one.`);
+function headerNote(now: Workspace): string {
+	return texts(only(withClass(view(now), "note")));
+}
+
+test("a file that got a number because its name was taken (issue 1033) is said beside a button that deletes the file that had the name, with the usual Undo, once for a screen reader", () => {
+	assert.equal(offerWords(corrected), undefined, "nothing is offered before the file is in");
+	assert.equal(offerWords(bothListed), lecture3);
+	assert.equal(spoken(bothListed), `1 of 1 file added. ${lecture3} You can delete the earlier one.`);
 	assert.deepEqual(spokenElsewhere(bothListed, lecture3), []);
-	assert.match(texts(only(withClass(view(bothListed), "older"))), /deletes its Review questions and your progress on them too, and answers that cite it can no longer open its pages/);
+	const box = texts(only(withClass(view(bothListed), "earlier")));
+	assert.match(box, /Deleting the earlier Lecture 3\.pdf also deletes its Review questions and your progress on them, and answers that cite it can no longer open its pages\./);
+	assert.doesNotMatch(box, /older|[Rr]emov/);
 
-	const removed = run(bothListed, olderButton(bothListed, "Remove the older one"));
-	const id = removed.workspace.toast?.id ?? assert.fail("there is no Undo");
-	assert.deepEqual(removed.requests, [{ call: "hold", id, ms: 7000 }], "nothing is deleted while Undo is there");
-	assert.equal(spoken(removed.workspace), "Deleted Lecture 3.pdf. Undo is available.");
-	assert.equal(olderWords(removed.workspace), undefined);
-	assert.equal(olderWords(run(removed.workspace, { kind: "undo" }).workspace), lecture3, "Undo brings the offer back with the file");
-	assert.deepEqual(run(removed.workspace, { kind: "expired", id }).requests, [{ call: "deleteFile", className: given.hydrology, fileId: "d-3", id }]);
-
-	const kept = run(bothListed, olderButton(bothListed, "Keep both"));
-	assert.deepEqual([olderWords(kept.workspace), kept.requests, spoken(kept.workspace)], [undefined, [], "Nothing was removed."]);
+	const deleted = run(bothListed, offerButton(bothListed, "Delete the earlier Lecture 3.pdf"));
+	const id = deleted.workspace.toast?.id ?? assert.fail("there is no Undo");
+	assert.deepEqual(deleted.requests, [{ call: "hold", id, ms: 7000 }], "nothing is deleted while Undo is there");
+	assert.equal(spoken(deleted.workspace), "Deleted the earlier Lecture 3.pdf. Undo is available.");
+	assert.equal(offerWords(deleted.workspace), undefined);
+	assert.equal(headerNote(deleted.workspace), "1 of 1 file added.", "the header goes on about the name of a deleted file");
+	assert.equal(offerWords(run(deleted.workspace, { kind: "undo" }).workspace), lecture3, "Undo brings the offer back with the file");
+	assert.deepEqual(run(deleted.workspace, { kind: "expired", id }).requests, [{ call: "deleteFile", className: given.hydrology, fileId: "d-3", id }]);
 	assert.equal(run(bothListed, { kind: "closing" }).requests.length, 0, "closing before a press deletes nothing");
 });
 
-test("five corrected files are one offer that names each older file once, and one Undo brings all of them back", () => {
-	const five = ["1", "2", "3", "4", "5"];
-	const old = five.map((each): Lists[number] => [`d-${each}`, `Lecture ${each}.pdf`]);
-	const added = five.map((each): [string, string] => [`/new/Lecture ${each}.pdf`, `d-${each}2`]);
-	const before = run(loaded, holds(old), { kind: "pick", className: given.hydrology }, { kind: "tab", tab: "files" }).workspace;
-	const listed = holds([...old, ...five.map((each): Lists[number] => [`d-${each}2`, `Lecture ${each} (2).pdf`])]);
-	const now = run(dropping(before, given.hydrology, ...added.map(([file]) => file)).workspace, ...correctedIn(1, added), listed).workspace;
-	assert.equal(olderWords(now), "Lecture 1.pdf, Lecture 2.pdf, Lecture 3.pdf, Lecture 4.pdf and Lecture 5.pdf were already in Hydrology, so the new ones have a number in their names.");
+test("five files whose names were taken are one offer with a row and a button for each, one for all of them, and one Undo for those deleted together", () => {
+	assert.equal(offerWords(fiveListed), "5 files of the same names were already in Hydrology, so the ones you just added have a number in their names.");
+	assert.deepEqual(nodes(only(withClass(view(fiveListed), "earlier")), (each) => each.tag === "li").map(texts), five.map((each) => `Lecture ${each}.pdfDelete`));
 
-	const removed = run(now, olderButton(now, "Remove the 5 older ones")).workspace;
-	const id = removed.toast?.id ?? assert.fail("there is no Undo");
-	assert.equal(spoken(removed), "Deleted 5 files. Undo is available.");
-	const back = run(removed, { kind: "undo" });
+	const one = run(fiveListed, offerButton(fiveListed, "Delete the earlier Lecture 2.pdf")).workspace;
+	assert.deepEqual([one.toast?.text, one.pending.length, offerWords(one)?.slice(0, 7)], ["Deleted the earlier Lecture 2.pdf", 1, "4 files"]);
+
+	const all = run(fiveListed, offerButton(fiveListed, "Delete all 5 earlier ones")).workspace;
+	const id = all.toast?.id ?? assert.fail("there is no Undo");
+	assert.equal(spoken(all), "Deleted 5 earlier files. Undo is available.");
+	assert.equal(headerNote(all), "5 of 5 files added.");
+	const back = run(all, { kind: "undo" });
 	assert.deepEqual([spoken(back.workspace), back.workspace.pending, back.requests], ["5 files are back.", [], []]);
 
-	const sent = run(removed, { kind: "expired", id });
+	const sent = run(all, { kind: "expired", id });
 	assert.deepEqual(sent.requests.map((each) => each.call === "deleteFile" && each.fileId), five.map((each) => `d-${each}`));
 	const failed = run(sent.workspace, { kind: "removed", id, fileId: "d-4", view: { shown: "problem", message: "The file was not deleted: the disk is full; free some space and try again." } }, { kind: "removed", id, fileId: "d-1", view: { shown: "done" } }).workspace;
+	assert.equal(failed.toast?.text, "Lecture 4.pdf was not deleted: the disk is full; free some space and try again.");
+	assert.equal(run(sent.workspace, { kind: "removed", id, fileId: "d-4", view: { shown: "problem", message: "The tutor is busy." } }).workspace.toast?.text, "Lecture 4.pdf was not deleted. The tutor is busy.");
 	const shown = nodes(view(failed), (each) => each.attrs["data-file"] !== undefined).map((each) => each.attrs["data-file"]);
 	assert.deepEqual(shown, ["d-4", ...five.map((each) => `d-${each}2`)], "only the file that could not be deleted is back");
 
-	const renamed = run(removed, { kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-12", filename: "Lecture 1 (2).pdf" } }, { kind: "rename", name: "Lecture 1" });
+	const renamed = run(all, { kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-12", filename: "Lecture 1 (2).pdf" } }, { kind: "rename", name: "Lecture 1" });
 	assert.deepEqual(renamed.requests.filter((each) => each.call === "deleteFile" || each.call === "renameFile").map((each) => each.fileId).sort(), [...five.map((each) => `d-${each}`), "d-12"].sort(), "taking one name back sends all of them");
 	assert.equal(renamed.workspace.toast, undefined);
 });
 
-test("what counts as an older file: one that was in the same class before and whose name the added file had, however it is written", () => {
-	const after = (added: [string, string][], files: Lists): string | undefined => olderWords(run(dropping(inLectures, given.hydrology, ...added.map(([file]) => file)).workspace, ...correctedIn(1, added), holds(files)).workspace);
-	const cases: [string, [string, string][], Lists, string | undefined][] = [
-		["other capitals", [["/new/LECTURE 3.PDF", "d-32"]], [...lectures, ["d-32", "LECTURE 3 (2).PDF"]], "Lecture 3.pdf was already in Hydrology, so the new one is called LECTURE 3 (2).PDF."],
-		["a third version", [["/new/Lecture 3.pdf", "d-33"]], [...withBoth, ["d-33", "Lecture 3 (3).pdf"]], "Lecture 3.pdf and Lecture 3 (2).pdf were already in Hydrology, so the new one is called Lecture 3 (3).pdf."],
-		["a third version once the first is gone", [["/new/Lecture 3.pdf", "d-33"]], [["d-32", "Lecture 3 (2).pdf"], ["d-33", "Lecture 3.pdf"]], "Lecture 3 (2).pdf was already in Hydrology, and the new one is called Lecture 3.pdf."],
-		["a name nobody had", [["/new/Lecture 4.pdf", "d-4"]], [...lectures, ["d-4", "Lecture 4.pdf"]], undefined],
-		["a year in its name", [["/new/Lecture 3.pdf", "d-4"]], [["d-1", "Lecture 3 (2023).pdf"], ["d-4", "Lecture 3.pdf"]], undefined],
-		["two of one name added together", [["/a/Quiz.pdf", "d-4"], ["/b/Quiz.pdf", "d-5"]], [...lectures, ["d-4", "Quiz.pdf"], ["d-5", "Quiz (2).pdf"]], undefined],
-		["the older one deleted meanwhile", [["/new/Lecture 3.pdf", "d-32"]], [["d-32", "Lecture 3 (2).pdf"]], undefined],
-		["the older one renamed meanwhile", [["/new/Lecture 3.pdf", "d-32"]], [["d-3", "Old.pdf"], ["d-32", "Lecture 3 (2).pdf"]], undefined],
-		["more than five", ["1", "2", "3", "4", "5", "6"].map((each): [string, string] => [`/new/${each}.pdf`, `n-${each}`]), ["1", "2", "3", "4", "5", "6"].flatMap((each): Lists => [[`o-${each}`, `${each}.pdf`], [`n-${each}`, `${each} (2).pdf`]]), "6 files were already in Hydrology, so the new ones have a number in their names."],
+test("the offer is only about the file that has the exact name a new one asked for, however it is written, and never about one whose numbered name looks alike", () => {
+	const cases: [string, Lists, Added, string | undefined][] = [
+		["other capitals", lectures, [["/new/LECTURE 3.PDF", "d-32", "LECTURE 3 (2).PDF"]], "Lecture 3.pdf was already in Hydrology, so the one you just added is called LECTURE 3 (2).PDF."],
+		["a third version", withBoth, [["/new/Lecture 3.pdf", "d-33", "Lecture 3 (3).pdf"]], "Lecture 3.pdf was already in Hydrology, so the one you just added is called Lecture 3 (3).pdf."],
+		["the plain name once more, after the earlier file was deleted", [["d-52", "Lecture 5 (2).pdf"]], [["/old/Lecture 5.pdf", "d-5", "Lecture 5.pdf"]], undefined],
+		["beside a file truly named so", [["d-1", "Quiz (2).pdf"]], [["/new/Quiz.pdf", "d-2", "Quiz.pdf"]], undefined],
+		["a number of its own", lectures, [["/new/Lecture 3 (2).pdf", "d-32", "Lecture 3 (2).pdf"]], undefined],
+		["a name nobody had", lectures, [["/new/Lecture 4.pdf", "d-4", "Lecture 4.pdf"]], undefined],
+		["two of one name added together", lectures, [["/a/Quiz.pdf", "d-4", "Quiz.pdf"], ["/b/Quiz.pdf", "d-5", "Quiz (2).pdf"]], undefined],
 	];
-	for (const [what, added, files, words] of cases) {
-		assert.equal(after(added, files), words, what);
+	for (const [what, before, added, words] of cases) {
+		assert.equal(offerWords(addedTo(filesOpen(before), 1, before, added)), words, what);
 	}
 	const elsewhere = run(bothListed, { kind: "pick", className: given.cellBiology }, { kind: "tab", tab: "files" }).workspace;
-	assert.equal(olderWords(elsewhere), undefined, "another class");
-	assert.equal(olderWords(run(bothListed, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace), lecture3.replace("Hydrology", "Rivers"));
+	assert.equal(offerWords(elsewhere), undefined, "another class");
+	assert.equal(offerWords(run(bothListed, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace), lecture3.replace("Hydrology", "Rivers"));
+	for (const id of ["d-3", "d-32"]) {
+		const renamed = run(bothListed, { kind: "renamed-file", className: given.hydrology, id, view: { shown: "renamed", name: "Mine.pdf" } }).workspace;
+		assert.deepEqual([offerWords(renamed), headerNote(renamed)], [undefined, "1 of 1 file added."], `${id} renamed`);
+	}
 });
 
-test("an offer to remove an older file outlives the next files added, waits while the class is busy, and does not cover files added after Keep both", () => {
+test("Keep both is remembered for the file that was kept, so its next version is not offered again, while another file still is", () => {
+	const kept = run(bothListed, offerButton(bothListed, "Keep both"));
+	assert.deepEqual([offerWords(kept.workspace), kept.requests, spoken(kept.workspace)], [undefined, [], "Nothing was deleted."]);
+	assert.equal(offerWords(addedTo(kept.workspace, 2, withBoth, [["/newer/Lecture 3.pdf", "d-33", "Lecture 3 (3).pdf"]])), undefined);
+	const other = addedTo(kept.workspace, 2, withBoth, [["/newer/Lecture 3.pdf", "d-33", "Lecture 3 (3).pdf"], ["/newer/Syllabus.pdf", "d-92", "Syllabus (2).pdf"]]);
+	assert.equal(offerWords(other), "Syllabus.pdf was already in Hydrology, so the one you just added is called Syllabus (2).pdf.");
+	assert.equal(offerWords(run(fiveListed, offerButton(fiveListed, "Keep all")).workspace), undefined);
+});
+
+test("the offer outlives the next files added and waits while the class is busy", () => {
 	const adding = dropping(bothListed, given.hydrology, "/new/Extra.pdf");
-	assert.equal(olderWords(adding.workspace), lecture3);
-	const waits = run(adding.workspace, olderButton(adding.workspace, "Remove the older one"));
+	const waits = run(adding.workspace, offerButton(adding.workspace, "Delete the earlier Lecture 3.pdf"));
 	assert.deepEqual([waits.workspace.pending, waits.workspace.toast?.text], [[], "Wait for Hydrology to finish what it is doing, then try again."]);
-	const extra: Lists = [...withBoth, ["d-10", "Extra.pdf"]];
-	const ended = run(adding.workspace, ...correctedIn(2, [["/new/Extra.pdf", "d-10"]]), holds(extra)).workspace;
-	assert.equal(olderWords(ended), lecture3);
+	const ended = addedTo(bothListed, 2, withBoth, [["/new/Extra.pdf", "d-10", "Extra.pdf"]]);
+	assert.equal(offerWords(ended), lecture3);
 	assert.equal(spoken(ended), "1 of 1 file added.", "an offer said before is not said again");
-
-	const third: Lists = [...withBoth, ["d-33", "Lecture 3 (3).pdf"]];
-	const again = run(dropping(bothListed, given.hydrology, "/newer/Lecture 3.pdf").workspace, ...correctedIn(2, [["/newer/Lecture 3.pdf", "d-33"]]), holds(third)).workspace;
-	assert.deepEqual(nodes(view(again), (each) => each.tag === "button" && texts(each).startsWith("Remove the")).map(texts), ["Remove the 2 older ones"]);
-	assert.equal(olderWords(run(again, olderButton(again, "Keep all")).workspace), undefined);
-	const keptWhileAdding = run(dropping(bothListed, given.hydrology, "/newer/Syllabus.pdf").workspace, { kind: "keep-older" }, ...correctedIn(2, [["/newer/Syllabus.pdf", "d-92"]]), holds([...withBoth, ["d-92", "Syllabus (2).pdf"]])).workspace;
-	assert.equal(olderWords(keptWhileAdding), "Syllabus.pdf was already in Hydrology, so the new one is called Syllabus (2).pdf.");
+	const again = addedTo(bothListed, 2, withBoth, [["/newer/Lecture 3.pdf", "d-33", "Lecture 3 (3).pdf"]]);
+	assert.equal(offerWords(again), lecture3.replace("(2)", "(3)"), "one file is offered once");
 });
 
-test("an older file beside a new one is also said on another page, after a Stop and beside a file that was refused", () => {
-	const away = run(corrected, { kind: "home" }, ...correctedIn(1, [["/new/Lecture 3.pdf", "d-32"]]), holds(withBoth)).workspace;
-	assert.equal(away.toast?.text, "Your new file in Hydrology is ready, and the older one is still there.");
-	assert.equal(spoken(away), `Hydrology: 1 of 1 file added. ${lecture3} You can remove the older one.`);
+test("a taken name is also said on another page, after a Stop and beside a file that was refused", () => {
+	const away = run(corrected, { kind: "home" }, ...correctedIn(1, lecture3Again), holds(withBoth)).workspace;
+	assert.equal(away.toast?.text, "Your new file in Hydrology is ready. Its name was already taken there.");
+	assert.equal(spoken(away), `Hydrology: 1 of 1 file added. ${lecture3} You can delete the earlier one.`);
+	const plain = run(dropping(bothListed, given.hydrology, "/new/Extra.pdf").workspace, { kind: "home" }, ...correctedIn(2, [["/new/Extra.pdf", "d-10", "Extra.pdf"]]), holds([...withBoth, ["d-10", "Extra.pdf"]])).workspace;
+	assert.equal(plain.toast?.text, "Your new file in Hydrology is ready.");
 
 	const two = dropping(inLectures, given.hydrology, "/new/Lecture 3.pdf", "/new/broken.pdf").workspace;
-	const [step] = correctedIn(1, [["/new/Lecture 3.pdf", "d-32"]]);
+	const [step] = correctedIn(1, lecture3Again);
 	assert.ok(step);
 	const files = [{ file: "/new/Lecture 3.pdf", imported: true, message: "" }, { file: "/new/broken.pdf", imported: false, message: "" }];
 	const stopped = run(two, step, { kind: "stop" }, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: true, files } }, holds(withBoth)).workspace;
-	assert.deepEqual([olderWords(stopped), spoken(stopped).includes(`${lecture3} You can remove the older one.`)], [lecture3, true]);
+	assert.deepEqual([offerWords(stopped), spoken(stopped).includes(`${lecture3} You can delete the earlier one.`)], [lecture3, true]);
 	const refused = run(two, step, finishedStep(1, "/new/broken.pdf", false), { kind: "imported", view: { shown: "done", className: given.hydrology, stopped: false, files } }, holds(withBoth)).workspace;
-	assert.equal(olderWords(refused), lecture3);
+	assert.equal(offerWords(refused), lecture3);
 });

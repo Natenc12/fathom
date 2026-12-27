@@ -275,19 +275,23 @@ it needs and draws what comes back.
   waiting; the window tells the bridge which wait each time that changes, so the next start can name them with those
   that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
-- **A new file with an older one's name says so, and offers to remove the older one.** Once a file is
-  in whose name an older file of its class had, the class's Files screen says which file was there and
-  what the new one is called, with "Remove the older one" and "Keep both" (issue #1033). Files added under an
-  unanswered question say it there too. Nothing is removed without a press. The press is an ordinary
-  delete with its seven seconds of Undo, also for several files, which go and come back together. What goes
-  with a removed file stands beside the button: its Review questions with their progress, and the pages
-  behind older answers. One offer covers all such files in the class and names each older one once, up
-  to five by name. It also counts "Lecture 3 (2).pdf" as older when the plain name was free
-  again, but not a file added in the same lot. The offer stays, at the top of the page while its files scroll under it, until it is answered or no such pair is
-  left, so a rename or delete of either file ends it and Undo brings it back. It is not kept
-  over a quit, and then both files stay. On another page the notice that the files are ready says that older ones are still there.
-  The new file keeps its number after the older one is gone, because old answers still show the older
-  file's name. (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **A new file whose name was taken says so, and offers to delete the file that had it.** When a file
+  got a number because its class already had a file of that exact name, the class's Files screen
+  names both, with "Delete the earlier Lecture 3.pdf" and "Keep both" (issue #1033). Fathom knows
+  which file was there first, not which is newer, so it only says "earlier". Several are one offer: a
+  row with its own button for each file, in a list that scrolls by itself, then one button for all of
+  them and "Keep all". Files added under an unanswered question say it there too. A file with another
+  name is never offered, however alike its numbered name looks, nor is one added in the same lot.
+  Nothing is deleted without a press, and the press is an ordinary delete with its seven seconds of Undo.
+  Files deleted together come back together, and one that could not be deleted is named. What
+  goes with a deleted file stands in the offer: its Review questions with their progress, and the pages behind
+  answers that cite it. The offer stays until it is answered; a rename or delete of either file ends
+  it, and Undo of the delete brings it back. A file that was kept is not offered again while the window
+  is open. After a quit there is no offer, and both files stay. On another page the notice that the files
+  are ready says that a name was taken. The offer stays at the top while the files scroll under it, and the
+  page keeps its measured height clear, so what the cursor is on is never under it. The new file
+  keeps its number once the earlier one is gone, because old answers still show that file's name.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.

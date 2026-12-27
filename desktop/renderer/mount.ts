@@ -271,6 +271,32 @@ function followMessageBox(root: PageRoot): void {
 	}
 }
 
+function keepFocusClearOf(page: PageElement, offer: PageElement, cursor: PageElement | null): void {
+	const height = `--offer-height: ${String(offer.getBoundingClientRect?.().height ?? 0)}px`;
+	if (page.getAttribute("style") === height) {
+		return;
+	}
+	page.setAttribute("style", height);
+	const [over, under] = [offer.getBoundingClientRect?.(), cursor?.getBoundingClientRect?.()];
+	if (cursor !== null && over !== undefined && under !== undefined && inside(cursor, ".shelf") && under.top < over.bottom && under.bottom > over.top) {
+		cursor.scrollIntoView({ block: "nearest" });
+	}
+}
+
+function followOffer(root: PageRoot): void {
+	const offer = root.querySelector(".files-screen .earlier");
+	const page = offer?.closest?.(".scroll") ?? null;
+	if (offer === null || page === null) {
+		root.querySelector(".files-screen .scroll")?.removeAttribute("style");
+		return;
+	}
+	const keep = (): void => {
+		keepFocusClearOf(page, offer, root.ownerDocument.activeElement);
+	};
+	keep();
+	whenResized(offer, keep);
+}
+
 const roomKept = new WeakMap<object, { newest: number; all: number }>();
 
 function roomFor(root: PageRoot): number {
@@ -877,6 +903,15 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 function placesAfterRow(root: PageRoot, held: PageElement | null): () => PageElement[] {
 	const others = neighbours([...root.querySelectorAll(".off-list")], held);
 	return () => [...others, ...root.querySelectorAll(".files-title h2")];
+}
+
+function placesAfterEarlier(root: PageRoot, now: Workspace, message: Extract<Message, { kind: "remove" | "keep-earlier" }>, held: PageElement | null, cards: boolean): () => PageElement[] {
+	if (message.kind === "keep-earlier") {
+		return () => placesOn(root, now);
+	}
+	const rows = neighbours([...root.querySelectorAll(".delete-earlier")], held);
+	const beyond = now.tab === "files" ? placesAfterRemoving(root, message.target, cards) : () => placesOn(root, now);
+	return () => [...rows, ...root.querySelectorAll(".delete-earlier"), ...beyond()];
 }
 
 function rest(place: PageElement): void {
@@ -1681,7 +1716,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = inside(held, ".older") && (message?.kind === "keep-older" || now.tab === "ask") ? () => placesOn(root, now) : message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
+			const afterRemoving = inside(held, ".earlier") && (message?.kind === "keep-earlier" || message?.kind === "remove") ? placesAfterEarlier(root, now, message, held, cards) : message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
 			const quoted = held !== null && inside(held, ".quote-actions") ? pageArea(held) : null;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
@@ -1691,6 +1726,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const returnToResult = leaveResult(before);
 			wasReading = reader.reading();
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			followOffer(root);
 			forgetReplacedWords();
 			returnToPlace();
 			if (message?.kind === "topic" && pressedByKey) {
