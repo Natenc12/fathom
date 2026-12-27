@@ -320,7 +320,8 @@ it needs and draws what comes back.
   What asks Claude does not wait for files being added, but files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
   and for what, and Stop is there. A review that is starting says the same of an answer it waits for, but not of files, since it starts while they are added. A question that
-  has not begun says in the same way that it waits for a check or for Review. The review's one
+  has not begun says in the same way that it waits for a check or for Review. Each names only work sent before it, the first of it,
+  since the helper asks Claude in the order things were sent. The review's one
   button to stop it is called Cancel while it waits, and Stop writing once its questions are being written.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When

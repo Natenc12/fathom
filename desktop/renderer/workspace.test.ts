@@ -1815,6 +1815,43 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	assert.equal(run(answered, { kind: "late" }).workspace, answered);
 });
 
+test("what waits for Claude names the work that was sent before it, never what was sent after it", () => {
+	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
+	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology } };
+	const check: Message = { kind: "check", reply: 0, answer: "3" };
+	const toAsk: Message = { kind: "tab", tab: "ask" };
+	const toReview: Message = { kind: "tab", tab: "review" };
+	const begins: Message = { kind: "stage", stage: { stage: "searching" } };
+	const solved = afterAnswers(given.solvedExample);
+
+	assert.equal(waitingLine(run(solved, begin, toAsk, check, toReview).workspace), "Writing questions from your pages\u2026");
+	assert.equal(waitingLine(run(solved, check, toReview, begin).workspace), "Waiting for a check to finish\u2026");
+
+	const asked = ask(run(solved, begin, toAsk).workspace, "What is base flow?").workspace;
+	const thenChecked = run(asked, check).workspace;
+	assert.equal(waitingLine(thenChecked), "Waiting for Review to finish\u2026");
+	assert.doesNotMatch(thenChecked.announcement, /Waiting for a check/);
+	const checkedAfter = run(ask(solved, "What is base flow?").workspace, check).workspace;
+	assert.match(waitingLine(checkedAfter), /^Looking through your/);
+	assert.equal(waitingLine(run(checkedAfter, begins, toReview, begin).workspace), "Waiting for an answer to finish\u2026");
+
+	const files = dropping(run(solved, begin, toAsk, check).workspace, "Medieval Trade", "/a/towns.pdf").workspace;
+	assert.equal(filesTitle(files, "Medieval Trade"), "Files1 file waiting for Review to finish");
+	const filesFirst = run(dropping(run(solved, begin, toAsk).workspace, "Medieval Trade", "/a/towns.pdf").workspace, { kind: "pick", className: given.hydrology }, check).workspace;
+	assert.equal(filesTitle(filesFirst, "Medieval Trade"), "Files1 file waiting for Review to finish");
+});
+
+test("what waits for Claude: the next question, sent once the first is answered, waits for a check that was sent in between", () => {
+	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
+	const solved = afterAnswers(given.solvedExample);
+	const first = ask(solved, "What is base flow?").workspace;
+	const checked = run(first, { kind: "check", reply: 0, answer: "3" }, { kind: "draft", question: "And in summer?" }, { kind: "send", question: "And in summer?" }).workspace;
+	assert.equal(checked.next?.question, "And in summer?");
+	const answered = run(checked, { kind: "asked", view: { shown: "answered", className: given.hydrology, conversation: 1, notice: null, reply: { ...given.grounded, citations: [] } } }, { kind: "sendNext" }).workspace;
+	assert.equal(answered.asking?.question, "And in summer?");
+	assert.equal(waitingLine(answered), "Waiting for a check to finish\u2026");
+});
+
 test("ask: a question sent while Review, a check or an adding to Review is under way says it waits for that until the tutor starts it, in each way of asking and from another class; files being added hold it up in none (issue 1039)", () => {
 	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
 	const askedEachWay = (now: Workspace): Record<string, Workspace> => {

@@ -921,6 +921,10 @@ function addingSeveral(now: Workspace, className: string): boolean {
 	return importsOf(now, className).some((each) => each.result === undefined && each.paths.length > 1);
 }
 
+function firstFileIn(now: Workspace, className: string): string {
+	return addingSeveral(now, className) ? "the first file is in" : "adding finishes";
+}
+
 function addingNow(now: Workspace, className: string): boolean {
 	return importsOf(now, className).some((each) => each.result === undefined || each.listing === true);
 }
@@ -940,7 +944,7 @@ function composer(now: Workspace, className: string): Node {
 				dir: "auto",
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-				placeholder: addingFirst(now, className) ? `You can ask once ${addingSeveral(now, className) ? "the first file is in" : "adding finishes"}` : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : unsentWordsKept(now, className) ? "Your unsent words are kept" : trying ? (guideHere(now, className)?.how === "write" ? "Type your try" : "Type your try, or pick above") : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
+				placeholder: addingFirst(now, className) ? `You can ask once ${firstFileIn(now, className)}` : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : unsentWordsKept(now, className) ? "Your unsent words are kept" : trying ? (guideHere(now, className)?.how === "write" ? "Type your try" : "Type your try, or pick above") : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
 				"aria-label": trying ? "Your try" : "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
@@ -1759,7 +1763,9 @@ function reviewStart(now: Workspace, className: string): Node {
 	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : nothingLeft ? "Nothing to review yet" : covered === undefined ? "Review" : "Nothing due today";
 	const line =
 		files === 0
-			? addFiles
+			? addingFirst(now, className)
+				? `You can start reviewing once ${firstFileIn(now, className)}.`
+				: addFiles
 			: info.due > 0
 				? [sessionLength(now, info), ...(covered === undefined ? [] : [covered])].join(". ")
 				: covered !== undefined || caughtUp

@@ -545,6 +545,7 @@ export interface Workspace {
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
 	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; next?: true; stopping?: StopRequest | undefined; stopRefused?: string; guide?: number; mode?: ExampleMode; searched?: string[]; picked?: string[]; pickedIds?: string[]; away?: Talk | undefined } | undefined;
+	sentToClaude: readonly Sent[];
 	next: ({ className: string; question: string; mode: Mode; files: readonly string[] } & InChat) | undefined;
 	ready: readonly Ready[];
 	unsavedAway: readonly { className: string; talk: Talk }[];
@@ -648,6 +649,7 @@ export const opening: Workspace = {
 	ticket: 0,
 	asking: undefined,
 	next: undefined,
+	sentToClaude: [],
 	ready: [],
 	unsavedAway: [],
 	failedAsks: [],
@@ -1471,6 +1473,11 @@ function namesOf(now: Workspace, className: string, files: string[]): string[] {
 	return filesOf(now, className).flatMap((file) => (files.includes(file.id) ? [file.filename] : []));
 }
 
+interface Sent {
+	what: "question" | "check" | "review" | "files";
+	key: string;
+}
+
 function notYetIn(view: Trouble): { notYet?: true } {
 	return view.shown === "problem" && view.notYet === true ? { notYet: true } : {};
 }
@@ -1742,7 +1749,7 @@ export function waitingLine(now: Workspace, className: string): string {
 	if (asking.stopping !== undefined) {
 		return "Stopping…";
 	}
-	const before = asking.begun === true ? undefined : checkOrReview(now);
+	const before = asking.begun === true ? undefined : sentBefore(now, "question");
 	if (before !== undefined) {
 		return `Waiting for ${before} to finish…`;
 	}
@@ -1773,27 +1780,45 @@ function beingWritten({ asking }: Workspace): string | undefined {
 	return asking.guide !== undefined ? "a hint" : asking.mode === "example" ? "an example" : asking.mode === "practice" ? "a practice problem" : "an answer";
 }
 
-function checkingAnswer(now: Workspace): boolean {
-	return Object.values(now.worked).some((each) => each.attempt !== undefined && each.attempt.view === undefined);
+function underWay(now: Workspace): Sent[] {
+	const checks = Object.entries(now.worked).flatMap(([key, { attempt }]): Sent[] => (attempt !== undefined && attempt.view === undefined ? [{ what: "check", key }] : []));
+	const reviews = [now.review.session, ...now.review.aside].flatMap((session): Sent[] => {
+		if (session === undefined) {
+			return [];
+		}
+		const works = [...(busy(session) ? [session.phase] : []), ...(session.fetching || session.phase === "writing" ? ["fetching"] : [])];
+		return works.map((work) => ({ what: "review", key: `${String(session.ticket)} ${work}` }));
+	});
+	const kept = Object.keys(now.review.adding).map((key): Sent => ({ what: "review", key: `add ${key}` }));
+	return [...checks, ...reviews, ...kept, ...(now.asking === undefined ? [] : [{ what: "question", key: "" } as const]), ...(unfinished(now) ? [{ what: "files", key: String(now.importing?.batch) } as const] : [])];
 }
 
-function reviewing(now: Workspace): boolean {
-	return [now.review.session, ...now.review.aside].some((session) => session !== undefined && (session.fetching || session.phase === "starting" || session.phase === "checking" || session.phase === "writing"));
+function inOrderSent(before: Workspace, step: Step): Step {
+	const now = step.workspace;
+	const askedAnew = step.requests?.some(({ call }) => call === "ask" || call === "guide") === true;
+	const isOf = (all: readonly Sent[], each: Sent): boolean => all.some(({ what, key }) => what === each.what && key === each.key);
+	const left = underWay(now);
+	const known = [...before.sentToClaude, ...underWay(before).filter((each) => !isOf(before.sentToClaude, each))].filter((each) => isOf(left, each) && !(askedAnew && each.what === "question"));
+	const sentToClaude = [...known, ...left.filter((each) => !isOf(known, each))];
+	const same = sentToClaude.length === now.sentToClaude.length && sentToClaude.every((each, at) => each === now.sentToClaude[at]);
+	return same ? step : { ...step, workspace: { ...now, sentToClaude } };
 }
 
-function checkOrReview(now: Workspace): string | undefined {
-	return checkingAnswer(now) ? "a check" : reviewing(now) || Object.keys(now.review.adding).length > 0 ? "Review" : undefined;
+function sentBefore(now: Workspace, own: Sent["what"]): string | undefined {
+	const at = now.sentToClaude.findIndex(({ what }) => what === own);
+	const first = now.sentToClaude.slice(0, at === -1 ? undefined : at).find(({ what }) => what === "check" || what === "review");
+	return first === undefined ? undefined : first.what === "check" ? "a check" : "Review";
 }
 
 export function filesWaitFor(now: Workspace): string | undefined {
 	if (!unfinished(now) || now.stopping !== undefined || now.importing?.steps.length !== 0) {
 		return undefined;
 	}
-	return beingWritten(now) ?? checkOrReview(now);
+	return beingWritten(now) ?? sentBefore(now, "files");
 }
 
 export function reviewWaitsFor(now: Workspace): string | undefined {
-	const written = beingWritten(now) ?? (checkingAnswer(now) ? "a check" : undefined);
+	const written = beingWritten(now) ?? sentBefore(now, "review");
 	return written === undefined ? undefined : `${written} to finish`;
 }
 
@@ -6044,7 +6069,8 @@ export function update(now: Workspace, message: Message): Step {
 	const settled = { ...applied, workspace: answersKept(now, message, withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review })) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
 	const moved = lookingAgain(now, notingRefused(now, notingWaiting(now, nextImport(newClassesSent(now, onlyAsLeft(signed), message)))));
-	const step = { ...moved, workspace: goBackNamed(message, announced(now, message, moved.workspace)) };
+	const inOrder = inOrderSent(now, moved);
+	const step = { ...inOrder, workspace: goBackNamed(message, announced(now, message, inOrder.workspace)) };
 	const left =
 		hearing(step.workspace) &&
 		(!sameBox(now, step.workspace) ||

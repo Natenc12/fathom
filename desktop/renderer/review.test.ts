@@ -499,6 +499,11 @@ test("first class made on a first launch: the review counts are asked for again,
 	const counted: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0, topics: [], week: [], next: null }] } } };
 	const screen = view(run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace);
 	assert.equal(texts(only(withClass(screen, "rv-text"))), "ReviewAdd files to this class to start reviewing.Start review");
+	const counting = run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace;
+	const lineWhile = (...paths: string[]): string => texts(only(withClass(view({ ...counting, queue: [{ batch: 1, className: given.hydrology, paths }] }), "rv-text")));
+	assert.equal(lineWhile("/a/notes.pdf"), "ReviewYou can start reviewing once adding finishes.Start review");
+	const reading = run(counting, { kind: "drop", paths: ["/a/notes.pdf", "/a/tides.pdf"] }).workspace;
+	assert.equal(texts(only(withClass(view({ ...reading, tab: "review" }), "rv-text"))), "ReviewYou can start reviewing once the first file is in.Start review");
 	assert.deepEqual(withClass(screen, "trouble"), []);
 });
 
