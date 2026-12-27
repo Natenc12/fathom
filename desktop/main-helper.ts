@@ -387,8 +387,8 @@ function answered(outcome: Outcome): Record<string, unknown> | undefined {
 }
 
 function addClassView(made: Outcome, classes: ClassesView): AddClassView {
-	const { class: name, pair } = answered(made) ?? {};
-	return isText(name) && isWholeNumber(pair) ? { shown: "made", name, pair, classes } : failed(made);
+	const { class: name, pair, new_library: newLibrary } = answered(made) ?? {};
+	return isText(name) && isWholeNumber(pair) ? { shown: "made", name, pair, classes, ...(newLibrary === true ? { newLibrary } : {}) } : failed(made);
 }
 
 function importView(outcome: Outcome): ImportView {

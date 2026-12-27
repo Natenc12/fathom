@@ -5,6 +5,7 @@ import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
 import { keepingImportsIn } from "./kept-import.ts";
 import { keepingIn } from "./kept-question.ts";
+import { removeLeftOver } from "./left-over.ts";
 import { usedBeforeIn } from "./library-before.ts";
 import { restartAfterCrash } from "./main-crash.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
@@ -195,6 +196,7 @@ function start(setup: Setup): void {
 		void crashed(reason);
 	});
 	const signIn = new ClaudeSignIn(setup.signIn);
+	removeLeftOver(app.getPath("userData"));
 	const imports = keepingImportsIn(app.getPath("userData"), library);
 	const questions = keepingIn(app.getPath("userData"), library);
 	const calls = pageCalls(libraryCalls, () =>
