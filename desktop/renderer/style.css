@@ -4094,8 +4094,8 @@ mark {
 }
 
 .track-step.is-done .track-dot {
-	background: light-dark(rgb(226, 238, 231), rgba(115, 196, 185, 0.16));
-	color: light-dark(rgb(45, 106, 79), #73c4b9);
+	background: var(--tag-bg);
+	color: var(--t2);
 }
 
 .track-step.is-current .track-dot,
