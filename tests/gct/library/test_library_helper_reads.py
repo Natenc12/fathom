@@ -1126,7 +1126,7 @@ def test_quitting_saves_each_waiting_change_once_in_order_and_starts_nothing_els
     seconds, so a change that waited for its turn would be lost and the class would be back."""
     served = serve()
     held = hold(monkeypatch, running)
-    served.send(running)
+    served.send(running, **HYDROLOGY)
     assert held.started.wait(WAIT)
     rocks = str(write_pdf(tmp_path / "rocks.pdf"))
     changes: list[tuple[str, dict[str, object]]] = [
