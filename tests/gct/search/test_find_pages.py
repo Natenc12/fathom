@@ -8,7 +8,12 @@ words alone still find pages.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Sequence
+import json
+import re
+import sqlite3
+import unicodedata
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -17,13 +22,14 @@ import pytest
 
 from gct.ingest.parse import NOTES_HEADING, ParsedUnit
 from gct.library import Library
-from gct.search import meaning, model
+from gct.search import meaning, model, pages
 from gct.search.pages import (
     CLOSE_IN_MEANING,
     MOST_PAGES,
     MOST_WORDS,
     NEAR_THE_CLOSEST,
     PageFinder,
+    _folded,
 )
 
 SLIDES = [
@@ -214,6 +220,79 @@ def test_accents_joined_letters_and_other_scripts_are_found(
     assert words_only(library, query) == [("a.pdf", 1)]
 
 
+LETTER_FORMS = json.loads(Path(__file__).with_name("letter_forms.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("spellings", LETTER_FORMS["same"], ids=lambda row: row[0])
+def test_a_word_is_found_and_marked_whole_however_its_letters_are_typed(
+    library: Library, spellings: list[str]
+):
+    folded, *written = spellings
+    pages = [f"{each} أمثلة\n\nWeek 2 {each} here" for each in written]
+    ids = [add(library, "Biology", f"{at}.pdf", [page]) for at, page in enumerate(pages)]
+    finder = PageFinder(missing)
+
+    for each in written:
+        assert _folded(each) == folded
+    for typed in spellings:
+        for query in (typed, f"{typed} امثله"):
+            found = {page.document_id: page for page in finder.find(library, query)}
+            assert found.keys() == set(ids), query
+            for document_id, each in zip(ids, written, strict=True):
+                parts = [unicodedata.normalize("NFC", part) for part in re.split(r"[ -]", each)]
+                assert found[document_id].title[1::2][: len(parts)] == parts
+                assert [*found[document_id].snippet[1::2]] == parts
+
+
+@pytest.mark.parametrize(("written", "typed"), LETTER_FORMS["different"])
+def test_words_with_other_letters_stay_apart(library: Library, written: str, typed: str):
+    add(library, "Biology", "a.pdf", [written])
+
+    assert words_only(library, typed) == []
+
+
+@pytest.mark.parametrize("query", ["خلية", "الخليه", "خلية كبيرة"])
+def test_an_arabic_word_is_found_behind_its_article_or_a_letter_joined_to_it(
+    library: Library, query: str
+):
+    add(library, "Biology", "a.pdf", ["والخلية كبيرة", "بالخلية كبيرة", "الكلية كبيرة"])
+
+    assert words_only(library, query) == [("a.pdf", 1), ("a.pdf", 2)]
+
+
+def test_a_word_that_only_ends_in_the_typed_one_comes_last(library: Library):
+    add(library, "Biology", "a.pdf", ["فكرة جديدة", "الكرة جديدة", "وكرة جديدة", "تذكرة جديدة"])
+
+    assert words_only(library, "كرة") == [("a.pdf", 2), ("a.pdf", 1), ("a.pdf", 3)]
+    assert words_only(library, "كرة جديدة") == [("a.pdf", 2), ("a.pdf", 1), ("a.pdf", 3)]
+
+
+def test_a_title_with_the_word_behind_a_lone_letter_is_not_a_title_with_the_word(
+    library: Library,
+):
+    titles = ["فكرة اللعبة\n\nكرة صغيرة", "الكرة الأرضية\n\nكوكب", "كرة القدم الحديثة\n\nلعبة"]
+    add(library, "Biology", "a.pdf", titles)
+
+    found = words_only(library, "كرة")
+    assert found[-1] == ("a.pdf", 1) and len(found) == 3
+
+
+@pytest.mark.parametrize(("written", "typed"), [("بچشم", "چشم"), ("بگل", "گل")])
+def test_letters_are_not_looked_behind_in_a_word_only_persian_or_urdu_can_write(
+    library: Library, written: str, typed: str
+):
+    add(library, "Biology", "a.pdf", [f"{written} اینجا"])
+
+    assert words_only(library, typed) == []
+
+
+@pytest.mark.parametrize("query", ["дыхание клетки", "श्वसन कोशिका", "دورة كريبس"])
+def test_every_finished_word_of_another_script_is_found(library: Library, query: str):
+    add(library, "Biology", "a.pdf", [f"{query} 3"])
+
+    assert words_only(library, query) == [("a.pdf", 1)]
+
+
 def test_the_words_found_are_pieces_of_their_own_in_one_short_line(library: Library):
     long = " ".join(f"filler{number}" for number in range(40))
     add(library, "Biology", "a.pdf", [f"Krebs\tcycle\n\n{long}\nThe Krebs   cycle\nturns. {long}"])
@@ -226,6 +305,27 @@ def test_the_words_found_are_pieces_of_their_own_in_one_short_line(library: Libr
     assert "The Krebs cycle turns. filler0" in line
     assert line.startswith("…filler") and line.endswith("…")
     assert set(line.strip("…").split()) <= set(f"{long} The Krebs cycle turns.".split())
+
+
+def test_the_line_shown_for_a_page_that_holds_the_words_very_many_times_is_picked_in_one_pass(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    looked_at = 0
+
+    class Counted(list[tuple[int, int, int]]):
+        def __iter__(self) -> Iterator[tuple[int, int, int]]:
+            nonlocal looked_at
+            for each in super().__iter__():
+                looked_at += 1
+                yield each
+
+    hits = pages._hits
+    monkeypatch.setattr(pages, "_hits", lambda line, held: Counted(hits(line, held)))
+    add(library, "Biology", "a.pdf", [f"Rivers\n\n{'water ' * 500}water flow {'flow ' * 500}"])
+
+    (found,) = PageFinder(missing).find(library, "water flow")
+    assert found.snippet[1::2].count("flow") > 0
+    assert looked_at < 5000
 
 
 def test_a_page_is_found_by_meaning_only_when_it_is_really_close(library: Library):
@@ -259,6 +359,102 @@ def test_finding_pages_leaves_the_library_as_it_was_and_sees_what_changes(librar
     assert {each.document_id for each in finder.find(library, "osmosis")} == {file, second}
     library.delete_document(library.list_classes()[0].id, file)
     assert [each.document_id for each in finder.find(library, "osmosis")] == [second]
+
+
+def test_pages_are_read_a_few_files_at_a_time_and_made_ready_while_the_library_is_free(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pages, "PAGES_READ_AT_ONCE", 2, raising=False)
+    files = [add(library, "Biology", f"{at}.pdf", ["Osmosis."]) for at in range(6)]
+    read_at_once: list[int] = []
+    in_hand = 0
+    is_open = False
+    snapshot, folded = pages._snapshot, pages._folded_page
+
+    @contextmanager
+    def watched(library: Library) -> Iterator[sqlite3.Connection]:
+        nonlocal in_hand, is_open
+        read_at_once.append(in_hand)
+        in_hand, is_open = 0, True
+        with snapshot(library) as connection:
+            yield connection
+        is_open = False
+
+    def counted(document_id: str, number: int, text: str) -> pages._Page:
+        nonlocal in_hand
+        assert not is_open, "the library is free while a page is made ready"
+        in_hand += 1
+        return folded(document_id, number, text)
+
+    monkeypatch.setattr(pages, "_snapshot", watched)
+    monkeypatch.setattr(pages, "_folded_page", counted)
+
+    found = PageFinder(missing).find(library, "osmosis")
+    assert {each.document_id for each in found} == set(files)
+    assert max(read_at_once) == 2 and sum(read_at_once) == 6
+
+
+def test_a_file_deleted_renamed_or_added_while_pages_are_read_is_found_as_it_is_now(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pages, "PAGES_READ_AT_ONCE", 1, raising=False)
+    files = [add(library, "Biology", f"{at}.pdf", ["Osmosis."]) for at in range(4)]
+    class_id = library.list_classes()[0].id
+    folded = pages._folded_page
+    ready: list[str] = []
+    expected: set[str] = set()
+
+    def meanwhile(document_id: str, number: int, text: str) -> pages._Page:
+        page = folded(document_id, number, text)
+        ready.append(document_id)
+        if len(ready) == 2:
+            waiting = next(each for each in files if each not in ready)
+            for gone in (ready[0], document_id, waiting):
+                library.delete_document(class_id, gone)
+            library.rename_class(class_id, "Botany")
+            expected.update({*files} - {*ready, waiting})
+            expected.add(add(library, "Botany", "new.pdf", ["Osmosis again."]))
+            expected.add(add(library, "Chemistry", "other.pdf", ["Osmosis."]))
+            left_out.append(add(library, "Chemistry", "left out.pdf", ["Osmosis."]))
+        return page
+
+    left_out: list[str] = []
+    monkeypatch.setattr(pages, "_folded_page", meanwhile)
+    finder = PageFinder(missing)
+
+    found = [each.document_id for each in finder.find(library, "osmosis", "botany", left_out)]
+    assert set(found) == expected and len(found) == 3
+    assert finder._pages.keys().isdisjoint({*files} - expected)
+    last = library.list_documents(library.list_classes()[1].id)
+    assert found[-1] in {each.id for each in last}, "the open class goes by its name now"
+
+
+def test_a_file_deleted_just_before_its_lines_are_read_is_not_shown(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+):
+    kept, gone = (add(library, "Biology", f"{at}.pdf", ["Osmosis."]) for at in range(2))
+    in_order = pages._in_order
+
+    def then_deleted(
+        held: Sequence[pages._Word], words: Sequence[str], files: Mapping[str, bool]
+    ) -> list[pages._Page]:
+        library.delete_document(library.list_classes()[0].id, gone)
+        return in_order(held, words, files)
+
+    monkeypatch.setattr(pages, "_in_order", then_deleted)
+
+    found = PageFinder(missing).find(library, "osmosis")
+    assert [each.document_id for each in found] == [kept]
+
+
+def test_a_file_deleted_while_the_search_model_loads_is_not_shown(library: Library):
+    file = add(library, "Biology", "a.pdf", ["Osmosis moves water."])
+
+    def load() -> meaning.Embeds:
+        library.delete_document(library.list_classes()[0].id, file)
+        return Turned({})
+
+    assert PageFinder(load).find(library, "osmosis") == []
 
 
 def test_the_search_model_is_loaded_only_when_few_pages_hold_the_words(library: Library):
