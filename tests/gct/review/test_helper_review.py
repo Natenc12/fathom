@@ -629,6 +629,24 @@ def test_a_class_whose_replies_were_unusable_can_be_reviewed_once_claude_answers
     assert (started["trouble"], started["again"]) == (None, False)
 
 
+@pytest.mark.parametrize(
+    ("op", "found"), [("review-start", "questions"), ("review-more", "question")]
+)
+def test_pages_that_never_give_a_usable_question_do_not_keep_the_pages_after_them_from_review(
+    start_helper, hydrology_path, op, found
+):
+    class FiveBadPages(StandInGeneration):
+        def generate(self, messages):
+            bad = any(f"sample {page} " in messages[-1]["content"] for page in range(1, 6))
+            return "" if bad else super().generate(messages)
+
+    geology_pages(hydrology_path, 8)
+    request = start_helper(FiveBadPages)
+
+    assert not result(request(op, **GEOLOGY))[found]
+    assert result(request(op, **GEOLOGY))[found]
+
+
 RECHARGE_AND_WELLS = {"file": "Lecture 07 Groundwater.pdf", "first_page": 2, "last_page": 3}
 SCOPE_REFUSED = (
     "This request needs 'file' as text with 'first_page' and 'last_page' as whole "

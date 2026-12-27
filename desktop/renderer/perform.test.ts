@@ -624,3 +624,13 @@ test("a rename sends every source still waiting its turn before it, so they come
 		assert.deepEqual(asked.slice(21).toSorted(), passages(50 - peeksAtOnce, 49));
 	}
 });
+
+test("moving a chat reaches the bridge with the number it had before when undone, and the reply says which chat moved from where", async () => {
+	const move = { call: "moveConversation", className: "Hydrology", conversation: 2, to: "Cell Biology" } as const;
+	const moved = await perform({ ...move, undoing: false });
+	assert.deepEqual(moved.seen, [{ method: "moveConversation", args: ["Hydrology", 2, "Cell Biology", undefined] }]);
+	assert.deepEqual(moved.messages, [{ kind: "moved", from: "Hydrology", number: 2, undoing: false, view: trouble("moveConversation") }]);
+	const undone = await perform({ ...move, undoing: true, want: 7 });
+	assert.deepEqual(undone.seen, [{ method: "moveConversation", args: ["Hydrology", 2, "Cell Biology", 7] }]);
+	assert.deepEqual(undone.messages, [{ kind: "moved", from: "Hydrology", number: 2, undoing: true, view: trouble("moveConversation") }]);
+});
