@@ -496,7 +496,8 @@ it needs and draws what comes back.
   answer. So the window hands each question to the bridge before it sends it, and lets it go
   once the answer, a refusal or an error the person has seen is in. At the next start a question still
   waiting opens its class and chat, or a new chat if that one is gone, and is put in the message box
-  with its mode and picked files and a plain line saying why. Nothing is sent by itself. It comes back
+  with its mode and picked files and a plain line saying why: Fathom closed before it was answered, you stopped it,
+  or, when it had failed (`failed` on the kept question), only that it was not answered. Nothing is sent by itself. It comes back
   at each start until a question is answered or, in its own class, none of its words are left in the
   box, whether they were erased or typed over. Its line leaves the page with them. If the person edits
   the question in the box and closes Fathom before sending it, it comes back once, as edited, with its

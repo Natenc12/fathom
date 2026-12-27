@@ -449,6 +449,7 @@ export interface FailedAsk {
 	inBox?: true | undefined;
 	cleared?: true | undefined;
 	stopped?: true;
+	failed?: true;
 	fromAnswer?: boolean;
 	followUp?: boolean;
 	picked: string[];
@@ -1356,12 +1357,14 @@ function notAnswered(className: string, what: "question" | "practice problem"): 
 	return `Your ${what} in ${apart(className)} was not answered. Go back to it to try again.`;
 }
 
-function waitsOnCard({ mode, stopped }: FailedAsk): { lead: string; tail: string } {
+function waitsOnCard({ mode, stopped, failed }: FailedAsk): { lead: string; tail: string } {
 	return stopped === true
 		? { lead: "You stopped your question in", tail: ". Go back to it to try again." }
-		: mode === "practice"
-			? { lead: "Fathom closed before your practice problem in", tail: " was ready. Go back to it to ask for it again." }
-			: { lead: "Fathom closed before your question in", tail: " was answered. Go back to it to try again." };
+		: failed === true
+			? { lead: `Your ${mode === "practice" ? "practice problem" : "question"} in`, tail: " was not answered. Go back to it to try again." }
+			: mode === "practice"
+				? { lead: "Fathom closed before your practice problem in", tail: " was ready. Go back to it to ask for it again." }
+				: { lead: "Fathom closed before your question in", tail: " was answered. Go back to it to try again." };
 }
 
 function stoppedByStudent(className: string): string {
@@ -1556,8 +1559,13 @@ function namesOf(now: Workspace, className: string, files: string[]): string[] {
 	return filesOf(now, className).flatMap((file) => (files.includes(file.id) ? [file.filename] : []));
 }
 
-function asKept({ className, conversation, question, mode, picked, stopped }: FailedAsk): KeptQuestion {
-	return { className, conversation, question, mode, files: picked, ...(stopped === undefined ? {} : { stopped }) };
+function howItEnded({ stopped, failed }: { stopped?: true | undefined; failed?: true | undefined }): { stopped?: true; failed?: true } {
+	return { ...(stopped === undefined ? {} : { stopped }), ...(failed === undefined ? {} : { failed }) };
+}
+
+function asKept({ className, conversation, question, mode, picked, stopped, failed, leftByQuit }: FailedAsk): KeptQuestion {
+	const ended = stopped === undefined && leftByQuit === undefined ? { failed: true as const } : { stopped, failed };
+	return { className, conversation, question, mode, files: picked, ...howItEnded(ended) };
 }
 
 function cardsToKeep(now: Workspace): FailedAsk[] {
@@ -1647,8 +1655,8 @@ function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean,
 	const gone = kept.files.filter((name) => !filesOf(now, kept.className).some((file) => file.filename === name));
 	return [
 		kept.mode === "practice"
-			? `Fathom closed before this practice problem was ready. ${hasFiles ? "Press" : "Once this class has a file, press"} ${inBox ? "Practice problem" : "Ask again"} to ask for it again.`
-			: `${kept.stopped === true ? "You stopped this question." : "Fathom closed before this was answered."} ${!inBox ? (hasFiles ? "Press Ask again to send it." : "Once this class has a file, press Ask again to send it.") : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
+			? `${kept.failed === true ? "This practice problem was not answered." : "Fathom closed before this practice problem was ready."} ${hasFiles ? "Press" : "Once this class has a file, press"} ${inBox ? "Practice problem" : "Ask again"} to ask for it again.`
+			: `${kept.stopped === true ? "You stopped this question." : kept.failed === true ? "This question was not answered." : "Fathom closed before this was answered."} ${!inBox ? (hasFiles ? "Press Ask again to send it." : "Once this class has a file, press Ask again to send it.") : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
 		kept.mode === "guide" ? "Guide me starts again from the first step." : "",
 		kept.chatGone === true ? "The chat it was asked in could not be opened, so this is a new one." : "",
 		gone.length === 0 ? "" : `${gone.map(apart).join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,
@@ -1676,7 +1684,7 @@ function withCard(now: Workspace, kept: KeptQuestion, newChat?: number): { works
 		mode,
 		files,
 		picked: kept.files,
-		...(kept.stopped === undefined ? {} : { stopped: kept.stopped }),
+		...howItEnded(kept),
 		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
@@ -1748,7 +1756,7 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	};
 	const guided = mode !== "practice" && conversation !== null && now.guides.some((each) => each.className === className && each.conversation === conversation && each.step !== undefined);
 	if (guided || otherWords) {
-		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, ...(kept.stopped === undefined ? {} : { stopped: kept.stopped }), leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } });
+		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, ...howItEnded(kept), leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } });
 		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => (each.id === asked.ticket ? { ...each, picked: kept.files, after: Infinity } : each)) } };
 	}	if (mode === "practice") {
 		return conversation === null ? { workspace: back, requests: [...(opened.requests ?? []), noLongerKept] } : { ...opened, workspace: { ...back, waiting: kept, unseen: "practice" } };

@@ -434,6 +434,7 @@ export interface KeptQuestion {
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
 	stopped?: true;
+	failed?: true;
 	chatGone?: true;
 	edited?: true;
 	newChat?: number;
