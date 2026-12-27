@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     import onnxruntime
 
 MODEL_DIR_ENV = "GCT_MODEL_DIR"
+NO_REPORTS_ENV = "ORT_DISABLE_TELEMETRY"
 REPOSITORY = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 NAME = f"all-MiniLM-L6-v2@{REVISION[:12]}"
@@ -211,6 +212,7 @@ def quietly[T](action: Callable[[], T]) -> T:
 
 
 def _start_session(model: bytes) -> onnxruntime.InferenceSession:
+    os.environ[NO_REPORTS_ENV] = "1"
     import onnxruntime
 
     options = onnxruntime.SessionOptions()

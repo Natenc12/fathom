@@ -11,7 +11,7 @@ from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from itertools import groupby, pairwise
 from pathlib import Path
 
@@ -28,6 +28,7 @@ from pptx.oxml import parse_xml
 from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.picture import Picture
 
+from gct.ingest.drawing_order import holds_right_to_left, in_drawing_order
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import (
     MOST_BOXES_PLACED,
@@ -89,6 +90,8 @@ _GEOMETRIES = {
     MSO_SHAPE.DIAMOND: "diamond",
     MSO_SHAPE.FLOWCHART_DECISION: "diamond",
 }
+_JUSTIFIED = ("just", "justLow", "dist", "thaiDist")
+_TITLES = (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
 _ALIGNMENTS = {"ctr": PP_ALIGN.CENTER, "r": PP_ALIGN.RIGHT, "l": PP_ALIGN.LEFT}
 _ROUNDING = 0.17
 _LEVEL_INDENT = 1.6
@@ -97,6 +100,8 @@ _BULLET_GAP = 0.9
 _SCRIPT_SIZE = 0.65
 _RAISED_BY = 0.33
 _LOWERED_BY = 0.14
+_FORM_SIZE = 24
+_IN_NO_FONT = "\U0010ffff"
 _LINE_GAP_MAX_FRACTION = 0.5
 _MOST_WORDS_MISSED = 0.3
 _SAME_LETTERS = {"ی": "ي", "ى": "ي", "ھ": "ه", "ہ": "ه", "ک": "ك"}
@@ -737,12 +742,15 @@ def _font_file(bold: bool) -> str | None:
 
 
 @cache
-def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _font(
+    size: int, bold: bool = False, in_order: bool = False
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     size = max(6, size)
     file = _font_file(bold) or _font_file(False)
     if file is not None:
         try:
-            return ImageFont.truetype(file, size)
+            engine = ImageFont.Layout.BASIC if in_order else None
+            return ImageFont.truetype(file, size, layout_engine=engine)
         except OSError:
             pass
     return ImageFont.load_default(size)
@@ -1092,7 +1100,7 @@ def _paint_text(
     draw: ImageDraw.ImageDraw, shape, box: tuple[float, float, float, float], frame: _Frame
 ) -> None:
     placeholder = shape.placeholder_format.type if shape.is_placeholder else None
-    title = placeholder in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
+    title = placeholder in _TITLES
     drawn_shape = placeholder is None and shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE
     _paint_frame_text(
         draw,
@@ -1120,6 +1128,7 @@ class _Line:
     alignment: object
     indent: float
     bullet: str | None
+    from_the_right: bool
 
 
 def _paint_frame_text(
@@ -1162,7 +1171,7 @@ def _paint_frame_text(
     )
     for line in laid:
         font = _font(line.size, line.bold)
-        left = box[0] + inset + line.indent
+        left = box[0] + inset + (0 if line.from_the_right else line.indent)
         room = width - line.indent
         line_width = _width(line.pieces, line.size, line.bold)
         if line.alignment == PP_ALIGN.CENTER:
@@ -1172,7 +1181,8 @@ def _paint_frame_text(
         top = box[1] + inset + max(0.0, drop) + line.top
         for text, level in line.pieces:
             if level == 0:
-                draw.text((left, top), text, fill=line.colour, font=font)
+                own = _font_for(text, level, line.size, line.bold)
+                draw.text((left, top), text, fill=line.colour, font=own)
             else:
                 rise = _RAISED_BY if level > 0 else -_LOWERED_BY
                 baseline = top + font.getbbox("x")[1] - font.getbbox("x", anchor="ls")[1]
@@ -1180,27 +1190,54 @@ def _paint_frame_text(
                     (left, baseline - rise * line.size),
                     text,
                     fill=line.colour,
-                    font=_script_font(line.size, line.bold),
+                    font=_font_for(text, level, line.size, line.bold),
                     anchor="ls",
                 )
             left += _width([(text, level)], line.size, line.bold)
         if line.bullet is not None:
+            place = box[0] + inset + line.indent - line.size * _BULLET_GAP
+            if line.from_the_right:
+                place = left + line.size * _BULLET_GAP - font.getlength(line.bullet)
             draw.text(
-                (box[0] + inset + line.indent - line.size * _BULLET_GAP, top),
+                (place, top),
                 line.bullet,
                 fill=line.colour,
                 font=font,
             )
 
 
-def _alignment(paragraph, shape, level: int, centred: bool):
-    if paragraph.alignment is not None:
-        return paragraph.alignment
-    if shape is not None:
-        inherited = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@algn")
-        if inherited is not None:
-            return _ALIGNMENTS.get(inherited)
-    return PP_ALIGN.CENTER if centred else None
+def _deck_style(shape, level: int, attribute: str) -> str | None:
+    if shape is None:
+        return None
+    if not shape.is_placeholder:
+        deck = shape.part.package.presentation_part._element
+        found = deck.xpath(f"./p:defaultTextStyle/a:lvl{level + 1}pPr/@{attribute}")
+        return str(found[0]) if found else None
+    kind = "title" if shape.placeholder_format.type in _TITLES else "body"
+    return _inherited(
+        shape, f"/p:sldMaster/p:txStyles/p:{kind}Style/a:lvl{level + 1}pPr/@{attribute}"
+    )
+
+
+def _is_from_the_right(paragraph, shape, level: int) -> bool:
+    properties = paragraph._p.pPr
+    mark = properties.get("rtl") if properties is not None else None
+    if mark is None and shape is not None:
+        mark = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@rtl")
+    return (mark or _deck_style(shape, level, "rtl")) in ("1", "true")
+
+
+def _alignment(paragraph, shape, level: int, centred: bool, from_the_right: bool):
+    own = paragraph._p.pPr.get("algn") if paragraph._p.pPr is not None else None
+    if own is None and shape is not None:
+        own = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@algn")
+    if own is None and centred:
+        return PP_ALIGN.CENTER
+    if own is None and from_the_right:
+        own = _deck_style(shape, level, "algn")
+    if from_the_right and own in _JUSTIFIED:
+        return PP_ALIGN.RIGHT
+    return _ALIGNMENTS.get(own or "l")
 
 
 def _bullet(paragraph, shape, level: int, bulleted: bool) -> str | None:
@@ -1254,8 +1291,10 @@ def _layout(
             continue
         bullet = _bullet(paragraph, shape, level, bulleted)
         indent = level * size * _LEVEL_INDENT + (size * _BULLET_INDENT if bullet else 0.0)
-        alignment = _alignment(paragraph, shape, level, centred)
-        for number, wrapped in enumerate(_wrap(pieces, size, bold, width - indent)):
+        from_the_right = _is_from_the_right(paragraph, shape, level)
+        alignment = _alignment(paragraph, shape, level, centred, from_the_right)
+        wraps = _wrap(pieces, size, bold, width - indent, from_the_right)
+        for number, wrapped in enumerate(wraps):
             lines.append(
                 _Line(
                     wrapped,
@@ -1267,21 +1306,28 @@ def _layout(
                     alignment,
                     indent,
                     bullet if number == 0 else None,
+                    from_the_right,
                 )
             )
             top += line_height
     return lines
 
 
-def _script_font(size: int, bold: bool) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    return _font(round(size * _SCRIPT_SIZE), bold)
+@cache
+def _has_form(bold: bool, form: str) -> bool:
+    font = _font(_FORM_SIZE, bold, True)
+    drawn, missing = font.getmask(form), font.getmask(_IN_NO_FONT)
+    return drawn.size != missing.size or bytes(drawn) != bytes(missing)
+
+
+def _font_for(
+    text: str, level: int, size: int, bold: bool
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    return _font(round(size * _SCRIPT_SIZE) if level else size, bold, holds_right_to_left(text))
 
 
 def _width(pieces: Iterable[Piece], size: int, bold: bool) -> float:
-    return sum(
-        (_script_font(size, bold) if level else _font(size, bold)).getlength(text)
-        for text, level in pieces
-    )
+    return sum(_font_for(text, level, size, bold).getlength(text) for text, level in pieces)
 
 
 def _words(pieces: Iterable[Piece]) -> list[list[Piece]]:
@@ -1295,17 +1341,22 @@ def _words(pieces: Iterable[Piece]) -> list[list[Piece]]:
     return [word for word in words if word]
 
 
-def _wrap(pieces: Iterable[Piece], size: int, bold: bool, width: float) -> Iterator[list[Piece]]:
+def _wrap(
+    pieces: Iterable[Piece], size: int, bold: bool, width: float, from_the_right: bool
+) -> Iterator[list[Piece]]:
     line: list[Piece] = []
+    drawn: list[Piece] = []
+    has_form = partial(_has_form, bold)
     for word in _words(pieces):
         candidate = joined([*line, (" ", 0), *word]) if line else word
-        if line and _width(candidate, size, bold) > width:
-            yield line
-            line = word
+        ordered = in_drawing_order(candidate, from_the_right, has_form)
+        if line and _width(ordered, size, bold) > width:
+            yield drawn
+            line, drawn = word, in_drawing_order(word, from_the_right, has_form)
         else:
-            line = candidate
+            line, drawn = candidate, ordered
     if line:
-        yield line
+        yield drawn
 
 
 def _run_colour(run, palette: Mapping[str, tuple[int, int, int]]) -> tuple[int, int, int]:
