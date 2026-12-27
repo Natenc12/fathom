@@ -30,6 +30,8 @@ const removerPollMs = 500;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
 const keepThePageShownWhileTheDisplaySleeps = "--disable-backgrounding-occluded-windows";
+const drawInSoftwareAtOnce = onMac ? ["--disable-gpu"] : [];
+const mostOfACallShown = 200;
 const run = promisify(execFile);
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -365,7 +367,7 @@ async function connect(address: string): Promise<Connection> {
 			}
 			const id = ++nextId;
 			const timer = setTimeout(() => {
-				settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds` } });
+				settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds to ${JSON.stringify(params).slice(0, mostOfACallShown)}` } });
 			}, chromeCeilingMs);
 			pendingReplies.set(id, (message) => {
 				clearTimeout(timer);
@@ -410,7 +412,7 @@ async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: 
 	const errorFile = path.join(profile, "chrome-errors.txt");
 	const chrome = startChromeThatQuitsWithThisProcess(
 		program,
-		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
+		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, ...drawInSoftwareAtOnce, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
 		profile,
 		errorFile,
 	);
