@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { maxThumbnails, pageCalls, type PageEvent } from "./main-page.ts";
 import { channels, type AskStage, type ImportProgress } from "./preload-bridge.ts";
+import { chatWords } from "./renderer/words.ts";
 
 type Collaborators = Parameters<typeof pageCalls>;
 
@@ -13,6 +14,7 @@ interface Argument {
 interface Channel {
 	arguments: Argument[];
 	reaches?: string;
+	before?: (sent: unknown[]) => unknown[];
 	with?: (sent: unknown[]) => unknown[];
 }
 
@@ -20,12 +22,15 @@ const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDest
 
 function recorder<Kind extends object>(reached: unknown[][], empty: Kind, before = ""): Kind {
 	return new Proxy(empty, {
-		get: (_empty, name) => (...args: unknown[]): Promise<void> => {
+		get: (_empty, name) => (...args: unknown[]): Promise<object> => {
 			reached.push([`${before}${String(name)}`, ...args]);
-			return Promise.resolve();
+			return Promise.resolve({});
 		},
 	});
 }
+
+const nothing = (): void => undefined;
+const ofImport = { begin: () => ({ step: nothing, ended: nothing }), stopping: () => nothing, classGone: nothing, libraryStarted: nothing, closing: nothing, waitsFor: () => true };
 
 function wired(): { calls: ReturnType<typeof pageCalls>; library: Collaborators[0]; reached: unknown[][] } {
 	const reached: unknown[][] = [];
@@ -38,7 +43,20 @@ function wired(): { calls: ReturnType<typeof pageCalls>; library: Collaborators[
 	const voice = recorder(reached, {} as Collaborators[3], "voice.");
 	const signIn = recorder(reached, {} as Collaborators[4], "signIn.");
 	const questions = recorder(reached, {} as Collaborators[5]);
-	const calls = pageCalls(library, chooseFiles, appearance, voice, signIn, questions);
+	const imports: Collaborators[6] = {
+		...ofImport,
+		left: () => {
+			reached.push(["left"]);
+			return Promise.resolve(null);
+		},
+		waiting: (lots) => {
+			reached.push(["waiting", lots]);
+		},
+		refused: (files) => {
+			reached.push(["refused", files]);
+		},
+	};
+	const calls = pageCalls(library, chooseFiles, appearance, voice, signIn, questions, imports);
 	return { calls, library, reached };
 }
 
@@ -75,9 +93,29 @@ const scope: Argument = {
 
 const kept = changed(
 	{ className: "Hydrology", conversation: 4, question: "What is base flow?", mode: "answer", files: ["d-1"] },
-	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true] },
-	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"] },
+	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true], stopped: [true], edited: [true], newChat: [1] },
+	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"], stopped: [false, null], edited: [false, "yes"], newChat: [null, "1"] },
 );
+
+const withOthers: Argument = {
+	good: [...kept.good, ...[[], kept.good].map((others) => ({ ...(kept.good[0] as object), others }))],
+	bad: [...kept.bad, ...[null, "And in winter?", [null], ...kept.bad.map((each) => [kept.good[0], each])].map((others) => ({ ...(kept.good[0] as object), others }))],
+};
+
+const drafts: Argument = {
+	good: [{ Hydrology: { words: "And in winter?", files: ["d-1"] } }, {}, { Hydrology: "And in winter?" }],
+	bad: [null, undefined, "And in winter?", [], { Hydrology: 7 }, { Hydrology: { words: "And in winter?" } }, { Hydrology: { words: 7, files: [] } }, ...badLists.map((files) => ({ Hydrology: { words: "", files } }))],
+};
+
+const lot = changed({ className: "Hydrology", paths: ["/a.pdf"] }, { paths: [[]] }, { className: notText, paths: [null, undefined, "/a.pdf", ["/a.pdf", 7]] });
+const lots: Argument = { good: [[], ...lot.good.map((each) => [each]), lot.good], bad: [null, undefined, {}, [null], ["/a.pdf"], ...lot.bad.map((each) => [lot.good[0], each])] };
+
+const notAdded = changed(
+	{ className: "Hydrology", files: [{ file: "a.pdf", message: "This file cannot be opened." }] },
+	{ files: [[]] },
+	{ className: notText, files: [null, undefined, "a.pdf", [null], ["a.pdf"], [{ file: 7, message: "" }], [{ file: "a.pdf" }]] },
+);
+const refusedFiles: Argument = { good: [[], ...notAdded.good.map((each) => [each]), notAdded.good], bad: [null, undefined, {}, [null], ...notAdded.bad.map((each) => [notAdded.good[0], each])] };
 
 const frame = changed(
 	{ sidebar: 264, panel: 360 },
@@ -90,19 +128,22 @@ const exactly = (length: number): number[] => Array.from({ length }, (_, at) => 
 
 const { calls, library, reached } = wired();
 
-const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage" | "helperStopped" | "command" | "heard">, Channel> = {
+const every: Record<Exclude<keyof typeof channels, "importProgress" | "importTold" | "askStage" | "helperStopped" | "command" | "heard">, Channel> = {
 	listClasses: { arguments: [] },
 	addClass: { arguments: [className] },
 	chooseFiles: { arguments: [] },
 	importFiles: { arguments: [className, { good: [["/a.pdf"], ["/a.pdf", "/b.pptx"]], bad: ["/a.pdf", null, undefined, ["/a.pdf", 7]] }, { good: [7], bad: ["7", null, undefined] }], with: (sent) => sent.slice(0, 2) },
 	stopImport: { arguments: [] },
+	leftImport: { arguments: [], reaches: "left" },
+	noteWaiting: { arguments: [lots], reaches: "waiting" },
+	noteRefused: { arguments: [refusedFiles], reaches: "refused" },
 	renameClass: { arguments: [className, text("Rivers")] },
 	deleteClass: { arguments: [className] },
 	deleteFile: { arguments: [className, text("d-1")] },
 	renameFile: { arguments: [className, text("d-1"), text("week-1.pdf")] },
 	readPage: { arguments: [className, text("d-1"), wholeNumber] },
 	renameConversation: { arguments: [className, wholeNumber, text("Rivers")] },
-	deleteConversation: { arguments: [className, wholeNumber] },
+	deleteConversation: { arguments: [className, wholeNumber], before: ([name, conversation]) => ["chatLeaving", chatWords(String(name), Number(conversation))] },
 	moveConversation: { arguments: [className, wholeNumber, text("Cell Biology"), { good: [undefined, 2], bad: [1.5, "2", null] }] },
 	listConversations: { arguments: [className] },
 	ask: {
@@ -113,9 +154,15 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 			{ good: [undefined, null, "example", "practice"], bad: ["answer", "guide", 7] },
 			{ good: [undefined, [], ["d-1", "d-2"]], bad: [null, ...badLists] },
 		],
-		with: ([name, question, conversation, mode, files]) => [name, question, conversation, mode ?? undefined, files],
+		with: ([name, question, conversation, mode, files]) => [name, question, conversation, mode ?? undefined, files, true],
 	},
-	keepQuestion: { arguments: [{ good: [...kept.good, null], bad: [...kept.bad, undefined, "What is base flow?", []] }], reaches: "keep" },
+	stopAsk: { arguments: [] },
+	askedQuestions: { arguments: [] },
+	keepDrafts: { arguments: [drafts] },
+	findPages: { arguments: [text("base flow", ""), { good: ["Hydrology", null], bad: [7, undefined] }, { good: [[], ["d-1"]], bad: [null, undefined, ...badLists] }], with: ([query, name, without]) => [query, name ?? undefined, without] },
+	heldWords: { arguments: [], with: () => [library] },
+	keptDrafts: { arguments: [], reaches: "drafts" },
+	keepQuestion: { arguments: [{ good: [...withOthers.good, null], bad: [...withOthers.bad, undefined, "What is base flow?", []] }], reaches: "keep" },
 	keptQuestion: { arguments: [], reaches: "unanswered", with: () => [library] },
 	checkAnswer: { arguments: [className, wholeNumber, { good: [2], bad: notWhole }, text("0.2 million")] },
 	guide: {
@@ -127,10 +174,10 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 			{ good: [undefined, null, [], ["d-1", "d-2"]], bad: badLists },
 			{ good: [undefined, 4], bad: [1.5, "4", null] },
 		],
-		with: ([name, question, move, earlier, files, conversation]) => [name, question, move, earlier, files ?? undefined, conversation],
+		with: ([name, question, move, earlier, files, conversation]) => [name, question, move, earlier, files ?? undefined, conversation, true],
 	},
 	showConversation: { arguments: [className, wholeNumber] },
-	openSource: { arguments: [className, text("p-1")] },
+	openSource: { arguments: [className, text("p-1"), { good: [undefined, true], bad: [false, null, "yes"] }], with: ([name, passage, wordsOnly]) => [name, passage, ...(wordsOnly === true ? [true] : [])] },
 	pagePicture: { arguments: pageOfPassage },
 	openInPreview: { arguments: pageOfPassage },
 	courseMap: { arguments: [className] },
@@ -139,7 +186,10 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 	startReview: { arguments: [className, scope] },
 	moreReview: { arguments: [className, scope] },
 	checkReview: { arguments: [className, wholeNumber, { good: ["Groundwater", "", null], bad: [7, undefined] }] },
+	stopReview: { arguments: [className, { good: ["start", "more", "check"], bad: ["add", null, undefined] }] },
+	stopCheckAnswer: { arguments: [className, wholeNumber, { good: [2], bad: notWhole }] },
 	addReview: { arguments: [className, text("p-1")] },
+	stopAddReview: { arguments: [className, text("p-1")] },
 	status: { arguments: [] },
 	signIn: { arguments: [], reaches: "signIn.start" },
 	signInAgain: { arguments: [], reaches: "signIn.again" },
@@ -167,7 +217,7 @@ for (const [name, channel] of Object.entries(every)) {
 			reached.length = 0;
 			await call(page, ...sent);
 			const passedOn = reached.map((each) => each.filter((value) => typeof value !== "function"));
-			assert.deepEqual(passedOn, [[channel.reaches ?? name, ...(channel.with?.(sent) ?? sent)]], JSON.stringify(sent));
+			assert.deepEqual(passedOn, [...(channel.before === undefined ? [] : [channel.before(sent)]), [channel.reaches ?? name, ...(channel.with?.(sent) ?? sent)]], JSON.stringify(sent));
 		}
 	});
 
@@ -198,6 +248,7 @@ for (const [name, sent, on, step] of reports) {
 		const got: unknown[] = [];
 		let closed = false;
 		const window: PageEvent = { ...page, sender: { isDestroyed: () => closed, send: (channel, progress) => got.push([channel, progress]) } };
+		const told = name === "importFiles" ? [[channels.importTold, 7]] : [];
 		const call = calls[channels[name]];
 		assert.ok(call);
 		reached.length = 0;
@@ -205,9 +256,9 @@ for (const [name, sent, on, step] of reports) {
 		const report = reached[0]?.find(isReport);
 		assert.ok(report);
 		report(step);
-		assert.deepEqual(got, [[on, step]]);
+		assert.deepEqual(got, [...told, [on, step]]);
 		closed = true;
 		report(step);
-		assert.deepEqual(got, [[on, step]]);
+		assert.deepEqual(got, [...told, [on, step]]);
 	});
 }

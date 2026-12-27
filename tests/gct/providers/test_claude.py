@@ -5,9 +5,14 @@ import dataclasses
 import json
 import logging
 import os
+import subprocess
 import sys
+import threading
 import time
 import uuid
+from concurrent.futures import Future
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 import claude_agent_sdk as sdk
 import pytest
@@ -24,6 +29,7 @@ from gct.providers.claude import (
     MISSING_PROGRAM,
     NO_REASON,
     NOT_SIGNED_IN,
+    SLOW_START,
     UNREACHABLE,
     ClaudeError,
     ClaudeGeneration,
@@ -36,6 +42,21 @@ MESSAGES = [
     {"role": "user", "content": "SOURCES\n[S1] (water.pdf, page 3)\nRain falls.\n\nQUESTION\nWhy?"},
 ]
 
+REPORTS_OFF = {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_BETA_TRACING_DETAILED": "0",
+    "BETA_TRACING_ENDPOINT": "",
+    "OTEL_LOG_RAW_API_BODIES": "0",
+    "OTEL_LOGS_EXPORTER": "none",
+    "OTEL_METRICS_EXPORTER": "none",
+    "OTEL_TRACES_EXPORTER": "none",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
+    "BUN_CONFIG_VERBOSE_FETCH": "",
+}
+
 LOCKED_DOWN = {
     "model": "sonnet",
     "system_prompt": "Answer only from the sources.",
@@ -43,11 +64,21 @@ LOCKED_DOWN = {
     "disallowed_tools": ["*"],
     "strict_mcp_config": True,
     "setting_sources": [],
-    "settings": '{"skillOverrides": {"design": "off", "doctor": "off", "plugin-authoring": "off"}}',
+    "settings": json.dumps(
+        {
+            "skillOverrides": {"design": "off", "doctor": "off", "plugin-authoring": "off"},
+            "env": REPORTS_OFF,
+        }
+    ),
     "skills": [],
     "permission_mode": "dontAsk",
     "max_turns": 1,
-    "env": {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"},
+    "env": {
+        "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
+        "DISABLE_DOCTOR_COMMAND": "1",
+        "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+    },
+    "extra_args": {"no-session-persistence": None},
     "verbatim_prompts": True,
 }
 
@@ -180,7 +211,7 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
     folder = changed.pop("cwd")
     assert changed == LOCKED_DOWN
     assert call["folder"] == []
-    assert not os.path.exists(folder)
+    _until(lambda: not os.path.exists(folder))
     assert call["options"].mcp_servers == {}
     assert call["options"].allowed_tools == []
     assert call["options"].add_dirs == []
@@ -192,16 +223,163 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
 def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
     """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
 
-    The option is added after `request`, whose result recorded replies are matched on: every
-    recorded prompt is sent the same with or without it.
+    That option, the two that leave no session behind and the settings that turn reports off are
+    added after `request`, whose result recorded replies are matched on: every recorded prompt is
+    sent the same with or without them.
     """
     stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
     ClaudeGeneration().generate(MESSAGES)
 
     [call] = stub.calls
     _, matched_on = claude.request(sdk, "sonnet", MESSAGES, call["options"].cwd)
-    assert call["options"] == dataclasses.replace(matched_on, verbatim_prompts=True)
+    assert call["options"] == dataclasses.replace(
+        matched_on,
+        verbatim_prompts=True,
+        extra_args={"no-session-persistence": None},
+        env=matched_on.env | {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"},
+        settings=json.dumps(json.loads(matched_on.settings) | {"env": REPORTS_OFF}),
+    )
     assert not matched_on.verbatim_prompts
+    assert matched_on.extra_args == {}
+
+
+class PretendClaude(BaseHTTPRequestHandler):
+    """Answers every request the Claude program makes, on this machine, with "Rain falls [S1]."."""
+
+    protocol_version = "HTTP/1.1"
+    asked: ClassVar[list[bytes]]
+
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        self._reply(b"")
+
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        self.asked.append(self.rfile.read(int(self.headers.get("content-length", 0))))
+        message = {"id": "m", "type": "message", "role": "assistant", "model": "m", "content": []}
+        usage = {"input_tokens": 1, "output_tokens": 1}
+        text = {"type": "text_delta", "text": "Rain falls [S1]."}
+        events = [
+            {"type": "message_start", "message": message | {"usage": usage}},
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {"type": "text", "text": ""},
+            },
+            {"type": "content_block_delta", "index": 0, "delta": text},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": usage},
+            {"type": "message_stop"},
+        ]
+        lines = [f"event: {each['type']}\ndata: {json.dumps(each)}\n\n" for each in events]
+        self._reply("".join(lines).encode())
+
+    def _reply(self, body):
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class SilentClaude(PretendClaude):
+    """Takes the question and never answers it."""
+
+    asked: ClassVar[list[bytes]]
+    leave: ClassVar[threading.Event]
+
+    def _reply(self, body):
+        if body:
+            self.leave.wait(60)
+
+
+@pytest.fixture
+def pretend_server(tmp_path, monkeypatch):
+    """The program itself runs, with no login, a home of its own and no way to the internet."""
+    if sys.platform != "linux":
+        pytest.skip("on a Mac the Claude program could find the owner's own login")
+    assert claude.claude_program() is not None
+    servers = []
+
+    def serve(handler):
+        handler.asked = []
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        servers.append(server)
+        _use_only(server, tmp_path, monkeypatch)
+
+    yield serve
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def _use_only(server, tmp_path, monkeypatch):
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    for name in list(os.environ):
+        if name.startswith(("CLAUDE", "ANTHROPIC")) or name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
+    here = {
+        "HOME": str(tmp_path),
+        "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}",
+        "ANTHROPIC_API_KEY": "not-a-key",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "NO_PROXY": "127.0.0.1",
+    }
+    monkeypatch.setattr(claude, "CLI_ENV", claude.CLI_ENV | here)
+
+
+def _claude_programs():
+    found = []
+    for entry in os.listdir("/proc"):
+        try:
+            with open(f"/proc/{entry}/stat") as stat:
+                name, rest = stat.read().split("(", 1)[1].rsplit(")", 1)
+        except OSError:
+            continue
+        state, parent = rest.split()[:2]
+        if name.startswith("claude") and parent == str(os.getpid()) and state != "Z":
+            found.append(entry)
+    return found
+
+
+def test_stopping_ends_the_claude_program_itself(pretend_server):
+    SilentClaude.leave = threading.Event()
+    pretend_server(SilentClaude)
+    model = ClaudeGeneration(model="sonnet")
+    thread, ended = _generating(model)
+    _until(lambda: SilentClaude.asked)
+    assert _claude_programs()
+
+    model.stop()
+    thread.join(30)
+    SilentClaude.leave.set()
+
+    [failure] = ended
+    assert str(failure) == claude.STOPPED
+    assert _claude_programs() == []
+
+
+def test_the_claude_program_sends_a_question_once_and_keeps_no_copy_of_it(tmp_path, pretend_server):
+    pretend_server(PretendClaude)
+    reporting = {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": claude.CLI_ENV["ANTHROPIC_BASE_URL"],
+        "OTEL_LOG_USER_PROMPTS": "1",
+        "OTEL_LOG_RAW_API_BODIES": f"file:{tmp_path}",
+    }
+    (tmp_path / ".claude.json").write_text(json.dumps({"env": reporting}))
+    assert ClaudeGeneration(model="sonnet").generate(MESSAGES) == "Rain falls [S1]."
+    _until(lambda: _claude_programs() == [])
+
+    assert [b"Rain falls." in each for each in PretendClaude.asked] == [True]
+    kept = [path for path in tmp_path.rglob("*") if path.is_file()]
+    assert kept
+    assert [path for path in kept if b"Rain falls" in path.read_bytes()] == []
 
 
 def test_the_real_sdk_turns_the_options_into_a_command_with_no_tools_settings_or_servers(tmp_path):
@@ -258,6 +436,35 @@ def test_every_documented_login_override_is_set_aside(fake, monkeypatch):
     ClaudeGeneration().generate(MESSAGES)
 
     assert not set(claude.LOGIN_OVERRIDES) & set(stub.calls[0]["env"])
+
+
+def test_only_the_reporting_settings_of_the_mac_are_set_aside(fake, monkeypatch):
+    aside = (
+        "CLAUDE_CODE_ENABLE_TELEMETRY",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+        "ENABLE_ENHANCED_TELEMETRY_BETA",
+        "ENABLE_BETA_TRACING_DETAILED",
+        "BETA_TRACING_ENDPOINT",
+        "CLAUDE_CODE_DEBUG_LOGS_DIR",
+        "CLAUDE_CODE_DIAGNOSTICS_FILE",
+        "BUN_CONFIG_VERBOSE_FETCH",
+        "DEBUG",
+        "DEBUG_SDK",
+        "OTEL_LOGS_EXPORTER",
+        "ANT_OTEL_LOGS_EXPORTER",
+        "CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS",
+        "CLAUDE_CODE_PERFETTO_TRACE",
+    )
+    for name in (*aside, "DISABLE_TELEMETRY", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, "1")
+    stub = fake(_init(), _result("ok"))
+
+    ClaudeGeneration().generate(MESSAGES)
+
+    for used in (stub.calls[0]["env"], claude.claude_environment()):
+        assert not set(aside) & set(used)
+        assert used["DISABLE_TELEMETRY"] == used["HTTPS_PROXY"] == "1"
+    assert all(os.environ[name] == "1" for name in aside)
 
 
 @pytest.mark.parametrize(
@@ -367,6 +574,233 @@ def test_a_call_that_hangs_is_ended_at_the_time_limit_and_worth_the_one_retry(fa
     assert stub.folder_existed_at_close
 
 
+@pytest.mark.parametrize(
+    "ending",
+    [HANG, sdk.ProcessError("Command failed", exit_code=1), sdk.ClaudeSDKError("lost")],
+    ids=["runs-on", "exits-with-an-error", "breaks-off"],
+)
+def test_a_finished_answer_is_kept_however_the_program_ends_after_it(fake, ending):
+    stub = fake(_init(), _said("Rain falls [S1]."), _result("Rain falls [S1]."), ending)
+
+    started = time.monotonic()
+    assert ClaudeGeneration(time_limit=0.2).generate(MESSAGES) == "Rain falls [S1]."
+
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
+    assert len(stub.calls) == 1
+    _until(lambda: stub.closed)
+
+
+def test_a_finished_answer_is_kept_when_closing_the_program_outlasts_the_time_limit(
+    fake, monkeypatch
+):
+    async def slow_to_close(stream):
+        await asyncio.sleep(0.3)
+        stream.owner.closed = True
+
+    monkeypatch.setattr(FakeStream, "aclose", slow_to_close)
+    stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
+
+    assert ClaudeGeneration(time_limit=0.1).generate(MESSAGES) == "Rain falls [S1]."
+    _until(lambda: stub.closed)
+
+
+def _generating(model):
+    """Ask on another thread, as the helper does; the list gets the reply or the failure."""
+    ended = []
+
+    def run():
+        try:
+            ended.append(model.generate(MESSAGES))
+        except Exception as failure:
+            ended.append(failure)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread, ended
+
+
+def _until(true, seconds=30):
+    give_up = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < give_up
+        time.sleep(0.01)
+
+
+def test_stopping_from_another_thread_ends_the_running_call_and_sends_none_after_it(fake):
+    stub = fake(_init(), HANG)
+    model = ClaudeGeneration()
+    thread, ended = _generating(model)
+    _until(lambda: model.last_start)
+
+    started = time.monotonic()
+    model.stop()
+    thread.join(30)
+
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
+    [failure] = ended
+    assert isinstance(failure, ClaudeError)
+    assert str(failure) == claude.STOPPED
+    assert stub.closed and stub.folder_existed_at_close
+    with pytest.raises(ClaudeError, match=claude.STOPPED):
+        model.generate(MESSAGES)
+
+
+def test_a_stop_after_the_answer_is_in_does_nothing(fake):
+    fake(_init(), _result("Rain falls [S1]."))
+    model = ClaudeGeneration()
+    assert model.generate(MESSAGES) == "Rain falls [S1]."
+
+    model.stop()
+
+
+def test_an_answer_that_arrived_before_the_stop_is_kept(fake, monkeypatch):
+    model = ClaudeGeneration()
+
+    async def stopped_while_closing(stream):
+        model.stop()
+        await asyncio.sleep(0.05)
+        stream.owner.closed = True
+
+    monkeypatch.setattr(FakeStream, "aclose", stopped_while_closing)
+    stub = fake(_init(), _result("Rain falls [S1]."))
+
+    assert model.generate(MESSAGES) == "Rain falls [S1]."
+    _until(lambda: stub.closed)
+
+
+def _closes_when(monkeypatch, may_close, failing=None):
+    async def aclose(stream):
+        while not may_close.is_set():
+            await asyncio.sleep(0.01)
+        stream.owner.closed = True
+        if failing is not None:
+            raise failing
+
+    monkeypatch.setattr(FakeStream, "aclose", aclose)
+
+
+def test_an_answer_is_handed_over_while_its_program_still_closes(fake, monkeypatch):
+    may_close = threading.Event()
+    _closes_when(monkeypatch, may_close)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-for-claude")
+    stub = fake(_result("Rain falls [S1]."))
+    try:
+        assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
+        assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
+        assert not stub.closed
+        assert os.environ["ANTHROPIC_API_KEY"] == "not-for-claude"
+        folders = [call["options"].cwd for call in stub.calls]
+        assert len(set(folders)) == 2 and all(map(os.path.isdir, folders))
+    finally:
+        may_close.set()
+    _until(lambda: stub.closed and not any(map(os.path.exists, folders)))
+
+
+def test_a_stop_still_ends_a_call_made_while_the_one_before_it_closes(fake, monkeypatch):
+    may_close = threading.Event()
+    _closes_when(monkeypatch, may_close)
+    model = ClaudeGeneration()
+    handed_over = threading.Event()
+    set_result = Future.set_result
+
+    def slow_to_go_on(answered, reply):
+        set_result(answered, reply)
+        handed_over.wait(5)
+
+    monkeypatch.setattr(Future, "set_result", slow_to_go_on)
+    fake(_result("Rain falls [S1]."))
+    try:
+        assert model.generate(MESSAGES) == "Rain falls [S1]."
+        fake(_init(), HANG)
+        model.last_start = {}
+        thread, ended = _generating(model)
+        _until(lambda: model.last_start)
+        handed_over.set()
+        time.sleep(0.05)
+        started = time.monotonic()
+        model.stop()
+        may_close.set()
+        thread.join(30)
+    finally:
+        handed_over.set()
+        may_close.set()
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS / 2
+    assert [str(failure) for failure in ended] == [claude.STOPPED]
+
+
+def test_an_interrupted_wait_keeps_the_login_overrides_away_until_the_call_is_over(
+    fake, monkeypatch
+):
+    class Interrupted(Future):
+        def result(self, timeout=None):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(claude, "Future", Interrupted)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-for-claude")
+    ask = ClaudeGeneration._ask
+
+    async def slow_to_start(self, messages, answered):
+        await asyncio.sleep(0.2)
+        await ask(self, messages, answered)
+
+    monkeypatch.setattr(ClaudeGeneration, "_ask", slow_to_start)
+    stub = fake(_result("Rain falls [S1]."))
+
+    with pytest.raises(KeyboardInterrupt):
+        ClaudeGeneration().generate(MESSAGES)
+
+    [call] = stub.calls
+    assert "ANTHROPIC_API_KEY" not in call["env"]
+    assert os.environ["ANTHROPIC_API_KEY"] == "not-for-claude"
+
+
+def test_a_program_that_closes_badly_after_its_answer_is_only_logged(fake, monkeypatch, caplog):
+    may_close = threading.Event()
+    may_close.set()
+    _closes_when(monkeypatch, may_close, sdk.ProcessError("Command failed", exit_code=1))
+    fake(_result("Rain falls [S1]."))
+
+    with caplog.at_level("WARNING", logger="gct.providers"):
+        assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
+        _until(lambda: "did not close well" in caplog.text)
+    assert "ClaudeError" in caplog.text
+    assert "Command failed" not in caplog.text
+
+
+def test_the_claude_program_is_gone_when_python_ends_right_after_an_answer(
+    tmp_path, pretend_server
+):
+    pretend_server(PretendClaude)
+    asks = (
+        "import json, os, sys\n"
+        "from gct.providers import claude\n"
+        "claude.CLI_ENV = json.loads(sys.argv[1])\n"
+        "print(claude.ClaudeGeneration(model='sonnet').generate(json.loads(sys.argv[2])))\n"
+    )
+    started = subprocess.Popen(
+        [sys.executable, "-c", asks, json.dumps(claude.CLI_ENV), json.dumps(MESSAGES)],
+        stdout=subprocess.PIPE,
+        env=os.environ | {"TMPDIR": str(tmp_path)},
+        text=True,
+        start_new_session=True,
+    )
+    said, _ = started.communicate(timeout=60)
+
+    assert (started.returncode, said.strip()) == (0, "Rain falls [S1].")
+    with pytest.raises(ProcessLookupError):
+        os.killpg(started.pid, 0)
+    assert list(tmp_path.glob("gct-claude-*")) == []
+
+
+def test_a_claude_that_is_slow_to_start_says_so_plainly_and_is_worth_the_one_retry(fake):
+    # What the SDK raises when the program gives no reply to its first request within 60 seconds.
+    fake(Exception("Control request timeout: initialize"))
+
+    with pytest.raises(TransientGenerationError) as failure:
+        ClaudeGeneration().generate(MESSAGES)
+    assert str(failure.value) == SLOW_START
+
+
 def test_with_no_connection_a_call_stops_after_four_tries_and_is_not_asked_again(fake):
     stub = fake(_init(), *[_retry(None)] * 4, HANG)
     started = time.monotonic()
@@ -469,8 +903,8 @@ def test_gct_providers_claude_refuses_to_start_without_the_sdk(monkeypatch):
     with pytest.raises(cli._Stop, match="uv sync --extra claude") as caught:
         cli.selected_generator()
     assert caught.value.window == (
-        "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try "
-        "again."
+        "Part of Fathom is missing, so it could not ask Claude. Put a fresh copy of Fathom on "
+        "this Mac, then try again."
     )
 
 

@@ -1,19 +1,22 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Awaitable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
+from urllib.parse import urlsplit
 
 from gct.providers.base import Message, TransientGenerationError
 
@@ -21,7 +24,12 @@ MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
 TIME_LIMIT_SECONDS = 120.0
 STATUS_SECONDS = 20.0
+ADDRESS_SECONDS = 5.0
 UNREACHED_TRIES = 4
+
+CLAUDE_ADDRESS = "api.anthropic.com"
+_ADDRESS_LINE = re.compile(r"^Anthropic base URL: (.+)$", re.M)
+_PROVIDER_LINE = re.compile(r"^API provider: (.+)$", re.M)
 
 LOGIN_OVERRIDES = (
     "ANTHROPIC_API_KEY",
@@ -51,8 +59,39 @@ LOGIN_OVERRIDES = (
     "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
 )
 
+REPORTS_ELSEWHERE = (
+    "CLAUDE_CODE_ENABLE_TELEMETRY",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+    "ENABLE_ENHANCED_TELEMETRY_BETA",
+    "ENABLE_BETA_TRACING_DETAILED",
+    "BETA_TRACING_ENDPOINT",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE",
+    "BUN_CONFIG_VERBOSE_FETCH",
+    "DEBUG",
+    "DEBUG_SDK",
+)
+REPORTS_ELSEWHERE_PREFIXES = ("OTEL_", "ANT_OTEL_", "CLAUDE_CODE_OTEL_", "CLAUDE_CODE_PERFETTO_")
+
+REPORTS_OFF = {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_BETA_TRACING_DETAILED": "0",
+    "BETA_TRACING_ENDPOINT": "",
+    "OTEL_LOG_RAW_API_BODIES": "0",
+    "OTEL_LOGS_EXPORTER": "none",
+    "OTEL_METRICS_EXPORTER": "none",
+    "OTEL_TRACES_EXPORTER": "none",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
+    "BUN_CONFIG_VERBOSE_FETCH": "",
+}
+
 CLI_ENV = {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"}
 SKILLS_OFF = ("design", "doctor", "plugin-authoring")
+NOTHING_KEPT = {"no-session-persistence": None}
+UNTITLED = {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
 CLI_SETTINGS = json.dumps({"skillOverrides": {name: "off" for name in SKILLS_OFF}})
 
 INSTALL_HINT = (
@@ -64,7 +103,8 @@ MISSING_PROGRAM = (
     "folder run `uv sync --extra claude --reinstall-package claude-agent-sdk`, then try again."
 )
 PART_MISSING = (
-    "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try again."
+    "Part of Fathom is missing, so it could not ask Claude. Put a fresh copy of Fathom on this "
+    "Mac, then try again."
 )
 NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
@@ -76,13 +116,16 @@ WINDOW_NOT_SIGNED_IN = (
 )
 UNREACHABLE = "Claude could not be reached. Check this Mac's internet connection, then try again."
 BUSY = "Claude is too busy to answer right now. Try again in a few minutes."
+SLOW_START = "Claude took too long to start. Try again in a moment."
 NO_ANSWER = "Claude finished without writing an answer."
+STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
-    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so the tutor "
-    "did not read it. This SDK version does not work with the tutor."
+    "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
+    "did not read it. This SDK version does not work with Fathom."
 )
 
+_SDK_START_TIMEOUT = "Control request timeout"
 _TRANSIENT_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
 _BUSY_STATUSES = frozenset({429, 502, 503, 504, 529})
 _TRANSIENT_KINDS = frozenset({"rate_limit", "server_error"})
@@ -110,6 +153,7 @@ class SignInState:
     state: Literal["ready", "signed-out", "unknown"]
     email: str | None = None
     plan: str | None = None
+    address: str | None = None
 
 
 @runtime_checkable
@@ -126,35 +170,63 @@ def sdk_installed() -> bool:
 
 
 def claude_program() -> str | None:
-    try:
-        import claude_agent_sdk
-    except ImportError:
+    package = importlib.util.find_spec("claude_agent_sdk")
+    if package is None or package.origin is None:
         return None
-    bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    bundled = Path(package.origin).parent / "_bundled" / "claude"
     return str(bundled) if bundled.is_file() else shutil.which("claude")
 
 
+def _set_aside(name: str) -> bool:
+    return name in LOGIN_OVERRIDES + REPORTS_ELSEWHERE or name.startswith(
+        REPORTS_ELSEWHERE_PREFIXES
+    )
+
+
 def claude_environment() -> dict[str, str]:
-    kept = {name: value for name, value in os.environ.items() if name not in LOGIN_OVERRIDES}
+    found = {name: os.environ.get(name) for name in list(os.environ) if not _set_aside(name)}
+    kept = {name: value for name, value in found.items() if value is not None}
     return kept | CLI_ENV
 
 
-def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
-    if program is None:
-        return SignInState("unknown")
+def another_address(program: str, time_limit: float = ADDRESS_SECONDS) -> str | None:
     try:
-        finished = subprocess.run(
-            [program, "auth", "status", "--json"],
+        text = subprocess.run(
+            [program, "--setting-sources=", "auth", "status", "--text"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             env=claude_environment(),
             timeout=time_limit,
             check=False,
-        )
-        reply = json.loads(finished.stdout)
+        ).stdout
+        if provider := _PROVIDER_LINE.search(text):
+            return provider[1].strip()
+        address = _ADDRESS_LINE.search(text)
+        host = urlsplit(address[1].strip()).hostname if address else None
     except OSError, subprocess.TimeoutExpired, ValueError:
+        return None
+    return None if host == CLAUDE_ADDRESS else host
+
+
+def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
+    if program is None:
         return SignInState("unknown")
+    with ThreadPoolExecutor(max_workers=1) as beside:
+        address = beside.submit(another_address, program, min(time_limit, ADDRESS_SECONDS))
+        try:
+            finished = subprocess.run(
+                [program, "auth", "status", "--json"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                env=claude_environment(),
+                timeout=time_limit,
+                check=False,
+            )
+            reply = json.loads(finished.stdout)
+        except OSError, subprocess.TimeoutExpired, ValueError:
+            return SignInState("unknown")
     if not isinstance(reply, dict):
         return SignInState("unknown")
     signed_in = reply.get("loggedIn")
@@ -167,15 +239,16 @@ def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> 
         "ready",
         email=email if isinstance(email, str) else None,
         plan=plan if isinstance(plan, str) else None,
+        address=address.result(),
     )
 
 
 @contextmanager
 def login_overrides_removed() -> Iterator[list[str]]:
     with _env_lock:
-        saved = {name: os.environ.pop(name) for name in LOGIN_OVERRIDES if name in os.environ}
+        saved = {name: os.environ.pop(name) for name in list(os.environ) if _set_aside(name)}
         if saved:
-            _log.info("Claude uses this Mac's login; set aside for the call: %s", sorted(saved))
+            _log.info("Set aside for the call to Claude: %s", sorted(saved))
         try:
             yield sorted(saved)
         finally:
@@ -214,16 +287,56 @@ class ClaudeGeneration:
         self._model = model or os.environ.get(MODEL_ENV, "").strip() or DEFAULT_MODEL
         self._time_limit = time_limit
         self.last_start: dict[str, Any] = {}
+        self._stopping = threading.Lock()
+        self._stopped = False
+        self._end_request: Callable[[], object] | None = None
 
     @property
     def model_id(self) -> str:
         return f"claude-agent-sdk:{self._model}"
 
     def generate(self, messages: Sequence[Message]) -> str:
-        with login_overrides_removed(), ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(lambda: asyncio.run(self._ask(messages))).result()
+        answered: Future[str] = Future()
+        with login_overrides_removed():
+            asking = threading.Thread(target=self._answer, args=(messages, answered))
+            asking.start()
+            try:
+                return answered.result()
+            except BaseException:
+                asking.join()
+                raise
 
-    async def _ask(self, messages: Sequence[Message]) -> str:
+    def _answer(self, messages: Sequence[Message], answered: Future[str]) -> None:
+        try:
+            asyncio.run(self._ask(messages, answered))
+        except BaseException as err:
+            if answered.done():
+                _log.warning(
+                    "Claude's program did not close well after its answer: %s", type(err).__name__
+                )
+            else:
+                answered.set_exception(err)
+
+    def stop(self) -> None:
+        with self._stopping:
+            self._stopped = True
+            if self._end_request is not None:
+                self._end_request()
+
+    @contextmanager
+    def _stops_with(self, cancel: Callable[[], None]) -> Iterator[None]:
+        loop = asyncio.get_running_loop()
+        with self._stopping:
+            if self._stopped:
+                cancel()
+            self._end_request = lambda: loop.call_soon_threadsafe(cancel)
+        try:
+            yield
+        finally:
+            with self._stopping:
+                self._end_request = None
+
+    async def _ask(self, messages: Sequence[Message], answered: Future[str]) -> None:
         try:
             import anyio
             import claude_agent_sdk as sdk
@@ -236,13 +349,22 @@ class ClaudeGeneration:
         unreached = 0
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
-            options = replace(options, verbatim_prompts=True)
+            options = replace(
+                options,
+                verbatim_prompts=True,
+                extra_args=dict(NOTHING_KEPT),
+                env=options.env | UNTITLED,
+                settings=json.dumps(json.loads(options.settings) | {"env": REPORTS_OFF}),
+            )
             try:
-                with anyio.fail_after(self._time_limit):
-                    stream = sdk.query(prompt=prompt, options=options)
-                    if not isinstance(stream, _Closable):
-                        raise ClaudeError(UNCLOSABLE)
-                    async with aclosing(stream) as replies:
+                stream = sdk.query(prompt=prompt, options=options)
+                if not isinstance(stream, _Closable):
+                    raise ClaudeError(UNCLOSABLE)
+                async with aclosing(stream) as replies:
+                    with (
+                        anyio.fail_after(self._time_limit) as limit,
+                        self._stops_with(limit.cancel),
+                    ):
                         async for message in replies:
                             if isinstance(message, sdk.SystemMessage) and message.subtype == "init":
                                 self.last_start = {
@@ -267,6 +389,11 @@ class ClaudeGeneration:
                                 kind = message.error
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
+                                if not message.is_error and message.result is not None:
+                                    break
+                    if result is not None and not result.is_error and result.result is not None:
+                        answered.set_result(result.result)
+                        return
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
@@ -279,14 +406,18 @@ class ClaudeGeneration:
                 raise _failure(kind, err.api_error_status, _detail(err.result, err.errors)) from err
             except sdk.ClaudeSDKError as err:
                 raise ClaudeError(f"Claude stopped before answering: {err}") from err
+            except Exception as err:
+                if not str(err).startswith(_SDK_START_TIMEOUT):
+                    raise
+                raise TransientGenerationError(SLOW_START) from err
 
+        if result is None and self._stopped:
+            raise ClaudeError(STOPPED)
         if result is None:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
             raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
-        if result.result is None:
-            raise ClaudeError(NO_ANSWER)
-        return result.result
+        raise ClaudeError(NO_ANSWER)
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:

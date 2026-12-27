@@ -29,10 +29,17 @@ the person falls silent. The words land in the Ask box; nothing is asked on the 
 - **Typing takes over.** Typing in the question box stops a session that is on. Words heard after
   that, including the last ones after a stop, are dropped, so they never replace what was typed.
   (`desktop/renderer/workspace.ts`)
+- **The last words are waited for.** Pressing the microphone again before the last words of the
+  dictation just stopped have come does not lose them: they still go into the box, and the next
+  dictation goes on after them. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **Silence is not an error.** When the person says nothing, the listener stops quietly. Only real
   failures are reported.
+- **A change of microphone is never silent.** When headphones connect or a microphone is unplugged,
+  the Mac stops recording. The listener goes on with the microphone the Mac now uses, or ends and says
+  so.
 - **A stop has a grace period.** The bridge asks the listener to stop, waits three seconds, and only
-  then kills it. A dead listener is reported as stopped unexpectedly.
+  then kills it. A dead listener is reported as stopped unexpectedly. Once it has ended, the words shown
+  stay in the box as if typed, even if no last words came. (`desktop/renderer/perform.ts`)
 
 ## Code files
 

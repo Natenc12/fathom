@@ -8,11 +8,13 @@ from collections.abc import Collection, Sequence
 from gct.contracts import RetrievedChunk
 from gct.library.store import Library, LibraryError
 from gct.search.passages import ClassPassage, class_passages
-from gct.text_forms import comparable
+from gct.text_forms import comparable, one_spelling
 
 DEFAULT_K = 5
 
 _WORD = re.compile(r"[^\W_]+")
+
+_SCRIPT = re.compile(r"[\^_](?<=\w.)(?:\((\w+)\)|(?<=\^)(?=\w))")
 
 _STOP_WORDS = frozenset(
     """
@@ -74,7 +76,10 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
         index.execute("CREATE VIRTUAL TABLE asked_tokens USING fts5vocab (asked, instance)")
         index.executemany(
             "INSERT INTO class_index (rowid, search_text) VALUES (?, ?)",
-            [(number, passage.search_text) for number, passage in enumerate(passages)],
+            [
+                (number, _level(one_spelling(passage.search_text)))
+                for number, passage in enumerate(passages)
+            ],
         )
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
         lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
@@ -84,8 +89,8 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
         counts = [_occurrences(index, word_terms) for word_terms in terms]
     except sqlite3.Error as exc:
         raise LibraryError(
-            "The class could not be searched; try again, and if it keeps happening, quit and open "
-            "the app again."
+            "The class could not be searched; try again, and if it keeps happening, quit Fathom "
+            "and open it again."
         ) from exc
     finally:
         index.close()
@@ -124,13 +129,17 @@ def _rarity(pages: int, pages_with_word: int) -> float:
     return rarity if rarity > 0.0 else _LEAST_RARITY
 
 
+def _level(text: str) -> str:
+    return _SCRIPT.sub(r"\1", text)
+
+
 def has_words(question: str) -> bool:
     return bool(_WORD.search(comparable(question)))
 
 
 def _words(question: str) -> list[str]:
     words: dict[str, str] = {}
-    for word in _WORD.findall(_CONTRACTION.sub(" ", comparable(question))):
+    for word in _WORD.findall(_CONTRACTION.sub(" ", _level(one_spelling(comparable(question))))):
         if word.lower() not in _STOP_WORDS or (len(word) > 1 and word.isupper()):
             words.setdefault(word.lower(), word)
     return list(words.values())

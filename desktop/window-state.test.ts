@@ -106,6 +106,17 @@ test("a saved sidebar width that is missing, no number or outside its limits ope
 	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
 });
 
+test("a window whose place cannot be saved stays open without an error", (t) => {
+	const folder = scratchFolder(t, "window-state-");
+	const said = t.mock.method(console, "error", () => undefined);
+	mkdirSync(stateFile(folder));
+
+	writeState(folder, saved);
+
+	assert.equal(said.mock.callCount(), 1);
+	assert.equal(readState(folder, [laptop, external]), undefined);
+});
+
 test("a burst of moves writes once, 500 ms after the last, and closing writes at once", () => {
 	const pending = new Map<number, { run: () => void; at: number }>();
 	let clock = 0;

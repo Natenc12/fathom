@@ -20,11 +20,15 @@ import socket
 import sqlite3
 import statistics
 import sys
+import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import numpy as np
+import numpy.typing as npt
+import pypdfium2 as pdfium
 import pytest
 from lxml import etree
 from old_library import undo_version_13
@@ -35,7 +39,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.enum.dml import MSO_THEME_COLOR
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
-from pptx.util import Inches
+from pptx.util import Inches, Pt
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
@@ -45,7 +49,8 @@ from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import Library, LibraryError, cli, importer, pictures, schema
 from gct.library.helper import Helper
 from gct.providers.standin import StandInGeneration
-from gct.search.model import ModelError
+from gct.search import keyword, meaning
+from gct.search.model import DIMENSIONS, ModelError
 
 WORDS_PER_LINE = 10
 LINE_PITCH_POINTS = 11
@@ -238,6 +243,151 @@ def test_the_mark_lands_on_the_cited_words_in_the_picture(course, tmp_path: Path
     assert rows_with_ink
     assert top - slack + rows_with_ink[0] == pytest.approx(top, abs=slack)
     assert top - slack + rows_with_ink[-1] == pytest.approx(bottom, abs=slack)
+
+
+def write_worksheet(path: Path, answers: int = 2) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS))
+    for at in range(answers):
+        pdf.drawString(50, 740 - 60 * at, f"Question {at}")
+        pdf.acroForm.textfield(
+            name=f"answer{at}",
+            x=50,
+            y=705 - 60 * at,
+            width=400,
+            height=25,
+            value=" ".join(f"seepage{at}word{word}" for word in range(5)),
+            fontSize=8,
+        )
+    pdf.save()
+    return path
+
+
+def ink_in(page: Image.Image, box: drawing.Box) -> int:
+    inside = page.convert("L").crop(
+        (
+            round(box.x0 * page.width) + 5,
+            round(box.y0 * page.height) + 5,
+            round(box.x1 * page.width) - 5,
+            round(box.y1 * page.height) - 5,
+        )
+    )
+    return sum(inside.histogram()[:128])
+
+
+@pytest.mark.parametrize("kept_drawing", [True, False])
+def test_what_was_typed_into_a_form_is_drawn_found_and_marked(
+    course, tmp_path: Path, kept_drawing: bool
+):
+    library, hydrology = course
+    path = write_worksheet(tmp_path / "lab.pdf")
+    if not kept_drawing:
+        writer = PdfWriter(clone_from=path)
+        for box in writer.pages[0]["/Annots"]:
+            del box.get_object()["/AP"]
+        writer.write(path)
+
+    imported = import_into(library, hydrology.id, path)
+
+    [passage] = passages_of(library, hydrology.id, "lab.pdf")
+    [hit] = keyword.search(library, hydrology.id, "seepage1word3")
+    assert hit.chunk_id == passage
+    marks = library.passage_marks(hydrology.id, passage)
+    edges = sorted((round(box.y0 * PAGE_HEIGHT_POINTS), box) for box in marks)
+    assert [y for y, _ in edges] == pytest.approx([43, 62, 103, 122], abs=2)
+    picture = library.page_picture(imported.document.id, 1)
+    assert picture is not None
+    page = decoded(picture.image)
+    for _, box in (edges[1], edges[3]):
+        assert box.x0 * PAGE_WIDTH_POINTS == pytest.approx(50, abs=1)
+        assert box.x1 * PAGE_WIDTH_POINTS == pytest.approx(450, abs=1)
+        assert ink_in(page, box) > 100
+
+
+def test_an_answer_cut_between_two_passages_is_marked_for_both(tmp_path: Path):
+    path = write_worksheet(tmp_path / "lab.pdf", answers=3)
+    first = "Question 0\nseepage0word0 seepage0word1 seepage0word2 seepage0word3 seepage0word4\n"
+    passages = [
+        drawing.WantedPassage(1, 1, 0, f"{first}Question 1\nseepage1word0 seepage1word1"),
+        drawing.WantedPassage(2, 1, 1, "seepage1word1 seepage1word2 seepage1word3"),
+        drawing.WantedPassage(3, 1, 2, "seepage1word4\nQuestion 2\nseepage2word0"),
+    ]
+
+    marks = drawing.draw_pages(path.read_bytes(), ".pdf", [1], passages).marks
+
+    tops = {key: sorted(round(box.y0 * PAGE_HEIGHT_POINTS) for box in marks[key]) for key in marks}
+    assert tops[1] == pytest.approx([43, 62, 103, 122], abs=2)
+    assert tops[2] == pytest.approx([122], abs=2)
+    assert tops[3] == pytest.approx([122, 163, 182], abs=2)
+
+
+def test_equal_answers_are_each_marked_in_their_own_box(tmp_path: Path):
+    pdf = canvas.Canvas(str(tmp_path / "lab.pdf"), pagesize=(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS))
+    for at in range(3):
+        pdf.drawString(50, 740 - 60 * at, f"Is well {at} deep?")
+        pdf.acroForm.textfield(name=f"{at}", x=50, y=705 - 60 * at, width=90, value="yes")
+    pdf.save()
+    text = "\n".join(f"Is well {at} deep?\nyes" for at in range(3))
+    passage = drawing.WantedPassage(1, 1, 0, text)
+
+    drawn = drawing.draw_pages((tmp_path / "lab.pdf").read_bytes(), ".pdf", [1], [passage])
+
+    assert len({(box.y0, box.y1) for box in drawn.marks[1]}) == 6
+
+
+def test_each_passage_marks_the_boxes_beside_its_own_questions(tmp_path: Path):
+    pdf = canvas.Canvas(str(tmp_path / "lab.pdf"), pagesize=(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS))
+    lines = []
+    for at in range(10):
+        answer = "yes" if at % 2 else "no"
+        pdf.drawString(50, 740 - 60 * at, f"Is well {at} deep?")
+        pdf.acroForm.textfield(name=f"{at}", x=50, y=705 - 60 * at, width=90, value=answer)
+        lines += [f"Is well {at} deep?", answer]
+    pdf.save()
+    passages = [
+        drawing.WantedPassage(1, 1, 0, "\n".join(lines[:12])),
+        drawing.WantedPassage(2, 1, 1, "\n".join(lines[12:])),
+    ]
+
+    marks = drawing.draw_pages((tmp_path / "lab.pdf").read_bytes(), ".pdf", [1], passages).marks
+
+    def rows(key: int) -> list[int]:
+        middles = [(box.y0 + box.y1) / 2 * PAGE_HEIGHT_POINTS for box in marks[key]]
+        return sorted(int((middle - 40) // 60) for middle in middles)
+
+    assert rows(1) == [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+    assert rows(2) == [6, 6, 7, 7, 8, 8, 9, 9]
+
+
+def test_a_page_with_a_great_many_boxes_keeps_its_picture_and_its_words(course, tmp_path: Path):
+    library, hydrology = course
+    pdf = canvas.Canvas(
+        str(tmp_path / "grid.pdf"), pagesize=(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS)
+    )
+    pdf.drawString(50, 770, "Gauge readings")
+    for at in range(3000):
+        x, y = 10 + at % 50 * 12, 740 - at // 50 * 12
+        pdf.acroForm.textfield(
+            name=f"{at}", x=x, y=y, width=10, height=10, value=f"reading{at}", fontSize=4
+        )
+    pdf.save()
+
+    imported = import_into(library, hydrology.id, tmp_path / "grid.pdf")
+
+    assert library.page_picture(imported.document.id, 1) is not None
+    [page] = library.document_pages(hydrology.id, imported.document.id)
+    assert page.text.splitlines() == ["Gauge readings", *(f"reading{at}" for at in range(3000))]
+
+
+def test_a_form_that_cannot_be_opened_costs_no_page_its_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def refuses(_document: object) -> bool:
+        raise pdfium.PdfiumError("no form")
+
+    monkeypatch.setattr(pdfium.PdfDocument, "init_forms", refuses)
+    path = write_worksheet(tmp_path / "lab.pdf")
+
+    assert len(drawing.draw_pages(path.read_bytes(), ".pdf", [1]).pictures) == 1
 
 
 def test_a_passage_with_words_split_by_a_hyphen_at_a_line_end_is_marked(course, tmp_path: Path):
@@ -710,6 +860,75 @@ def test_a_slide_draws_words_on_either_side_of_a_line_break_apart(tmp_path: Path
     assert broken == drawn("spaces.pptx", "Peak flow", "Base flow\n\nEnd")
 
 
+def test_a_slide_draws_raised_and_lowered_characters_smaller_and_off_the_line(tmp_path: Path):
+    def ink(baseline: int) -> tuple[int, int]:
+        def add(slide) -> None:
+            box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+            paragraph = box.text_frame.paragraphs[0]
+            paragraph.add_run().text = "."
+            run = paragraph.add_run()
+            run.text = "H"
+            run.font.size = paragraph.runs[0].font.size = Pt(40)
+            run._r.get_or_add_rPr().set("baseline", str(baseline))
+
+        picture = drawn_with(tmp_path / f"script{baseline}.pptx", 6, add).convert("L")
+        dark = picture.point(lambda shade: 255 if shade < 128 else 0).crop((125, 0, 1000, 600))
+        found = dark.getbbox()
+        assert found is not None
+        return found[1], found[3]
+
+    top, bottom = ink(0)
+    raised_top, raised_bottom = ink(30000)
+    lowered_top, lowered_bottom = ink(-25000)
+
+    assert raised_bottom < bottom - 5
+    assert lowered_top > top + 5
+    assert lowered_bottom > bottom + 2
+    assert raised_bottom - raised_top == pytest.approx(0.65 * (bottom - top), abs=2)
+
+
+def test_a_slide_draws_an_equation_among_its_words(tmp_path: Path):
+    def drawn(name: str, *pieces: str) -> bytes:
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+        paragraph = box.text_frame.paragraphs[0]
+        for piece in pieces:
+            if piece.startswith("<"):
+                paragraph._p.append(etree.fromstring(piece))
+            else:
+                paragraph.add_run().text = piece
+        deck.save(tmp_path / name)
+        return drawn_slide(tmp_path / name).tobytes()
+
+    equation = (
+        '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:oMath>{}</m:oMath></a14:m>"
+    )
+    known = equation.format("<m:r><m:t>Q=KiA</m:t></m:r>")
+    strange = equation.format("<m:new/>")
+
+    assert drawn("known.pptx", "Flow ", known, " here") == drawn("a.pptx", "Flow Q = KiA here")
+    assert drawn("strange.pptx", "Flow ", strange, " here") == drawn(
+        "b.pptx", "Flow [equation] here"
+    )
+
+
+def test_a_raised_number_costs_a_pdf_passage_none_of_its_marks(tmp_path: Path):
+    path = write_lines(tmp_path / "plain.pdf", "about 10-15 m wide")
+
+    [plain, raised] = [
+        drawing.draw_pages(
+            path.read_bytes(), ".pdf", [1], [drawing.WantedPassage(1, 1, 0, words)]
+        ).marks
+        for words in ("about 10-15 m wide", "about 10⁻¹⁵ m wide")
+    ]
+
+    assert len(plain[1]) == 1
+    assert raised == plain
+
+
 def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):
     path = tmp_path / "lib.sqlite3"
     with Library(path) as library:
@@ -748,12 +967,14 @@ def seconds_waiting_for_a_processor() -> float:
     macOS counts the time a process is runnable, which includes the time it runs, so the time it
     ran is taken off. Its counters are in Mach ticks, not nanoseconds. It brings a thread's
     runnable time up to date only when the thread is switched in, wakes or ends its 10 ms time
-    slice, while the time run is current, so a reading can fall short by up to one slice. Off
-    macOS this reads zero and a test timed with it keeps the plain wall clock: CI's Linux check
-    runs on a machine of its own.
+    slice, while the time run is current, so a reading can fall short by up to one slice.
+
+    Linux counts the wait itself, in nanoseconds, for each thread: CI's Linux check runs several
+    tests at once, so this one can wait there too.
     """
     if sys.platform != "darwin":
-        return 0.0
+        threads = Path("/proc/self/task").glob("*/schedstat")
+        return sum(int(each.read_text().split()[1]) for each in threads) / 1e9
     system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
     usage, timebase = _UsageV4(), _Timebase()
     if system.proc_pid_rusage(os.getpid(), RUSAGE_INFO_V4, ctypes.byref(usage)) != 0:
@@ -791,6 +1012,7 @@ def test_the_source_opens_in_under_150_ms(tmp_path: Path):
     assert max(times) < 0.150
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_file_whose_pictures_will_not_draw_still_imports(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -810,6 +1032,7 @@ def test_a_file_whose_pictures_will_not_draw_still_imports(
     assert pictures.fill_some(library) == 0
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_one_page_that_will_not_draw_does_not_cost_the_others(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -859,6 +1082,58 @@ def test_a_deck_leaves_memory_after_each_step_of_drawing_it(
         gc.enable()
 
 
+@pytest.mark.parametrize("kind", ["pdf", "pptx"])
+def test_pictures_are_the_same_when_no_thread_can_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+):
+    file = (
+        write_pdf(tmp_path / "long.pdf", pages=6)
+        if kind == "pdf"
+        else write_deck(tmp_path / "long.pptx")
+    )
+    count = 6 if kind == "pdf" else len(Presentation(str(file)).slides)
+    pages = range(1, count + 1)
+    usual = drawing.draw_pages(file.read_bytes(), f".{kind}", pages)
+
+    def cannot_start(_: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", cannot_start)
+    alone = drawing.draw_pages(file.read_bytes(), f".{kind}", pages)
+
+    assert [each.page_or_slide for each in usual.pictures] == list(pages)
+    assert alone == usual
+
+
+def test_only_a_few_drawn_pages_wait_to_be_packed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    drawn = packed = most = 0
+    counting = threading.Lock()
+    pack, render = drawing._picture, drawing.pdfium.PdfPage.render
+
+    def counted_pack(*given):
+        nonlocal packed
+        made = pack(*given)
+        with counting:
+            packed += 1
+        return made
+
+    def counted_render(*given, **named):
+        nonlocal drawn, most
+        with counting:
+            drawn += 1
+            most = max(most, drawn - packed)
+        return render(*given, **named)
+
+    monkeypatch.setattr(drawing, "_picture", counted_pack)
+    monkeypatch.setattr(drawing.pdfium.PdfPage, "render", counted_render)
+    file = write_pdf(tmp_path / "long.pdf", pages=30)
+    made = drawing.draw_pages(file.read_bytes(), ".pdf", range(1, 31))
+
+    assert len(made.pictures) == 30
+    assert most <= drawing.MOST_PACKED_AT_ONCE
+
+
+@pytest.mark.usefixtures("draws_here")
 def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1027,17 +1302,29 @@ def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents
 ):
     path = tmp_path / "lib.sqlite3"
     older_library(
-        path, monkeypatch, [write_pdf(tmp_path / "a.pdf"), write_pdf(tmp_path / "b.pdf", pages=2)]
+        path,
+        monkeypatch,
+        [
+            write_pdf(tmp_path / "a.pdf"),
+            write_pdf(tmp_path / "b.pdf", pages=2),
+            write_pdf(tmp_path / "c.pdf", lines=59),
+        ],
     )
+
+    class Reader:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            return np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning.prepare_some, "__defaults__", (Reader,))
     request = asker(path)
 
-    remaining = [request("pictures")["result"]["remaining"] for _ in range(3)]
+    remaining = [request("pictures")["result"]["remaining"] for _ in range(4)]
 
-    assert remaining == [1, 0, 0]
+    assert remaining == [2, 1, 1, 0], "the last 1 is for passages not ready to search yet"
 
 
-def test_drawing_and_reading_pictures_uses_no_network(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_reading_a_file_and_drawing_its_pages_uses_no_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen_apart
 ):
     def forbidden(*_: object, **__: object):
         raise AssertionError("the picture code reached for the network")
@@ -1051,7 +1338,12 @@ def test_drawing_and_reading_pictures_uses_no_network(
         import_into(library, hydrology.id, write_deck(tmp_path / "d.pptx"))
         cited = passages_of(library, hydrology.id, "gauge-log.pdf")[0]
 
-    assert asker(path)("source", **{"class": "Hydrology"}, passage=cited)["ok"]
+    shown = asker(path)("source", **{"class": "Hydrology"}, passage=cited)
+
+    assert shown["result"]["picture"] is not None
+    seen = seen_apart()
+    assert seen.network == []
+    assert seen.programs == []
 
 
 def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(course, tmp_path: Path):
@@ -1125,6 +1417,7 @@ def all_drawn(library: Library, class_id: str) -> bool:
     return all(library.page_picture(document.id, page) is not None for page in pages)
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_disk_that_fills_while_pages_are_drawn_costs_no_page_its_picture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

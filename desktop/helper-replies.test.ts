@@ -33,14 +33,15 @@ const hydrology = {
 	total_minutes: 2,
 	daily: 1,
 	week: [{ date: "2026-12-26", label: "Sat", count: 0 }],
-	next: { label: "tomorrow", count: 2 },
-	topics: [{ file: "watershed-notes.pdf", questions: 3, strength: 40 }],
+	next: { date: "2026-12-27", label: "tomorrow", count: 2 },
+	minutes_for: [0],
+	topics: [{ document_id: "d-1c0a", file: "watershed-notes.pdf", pages: 6, questions: 3, strength: 40, due: 0, left: 3, week: [0], next: { date: "2026-12-27", label: "tomorrow", count: 2 } }],
 };
 
 test("review: a class with nothing coming up is shown with no next day, beside one with a next day", async () => {
 	const shown = await replying({ classes: [hydrology, { ...hydrology, name: "Cell Biology", next: null }] }).reviewOverview();
 	assert.ok(shown.shown === "overview");
-	assert.deepEqual(shown.classes.map(({ name, next }) => [name, next]), [["Hydrology", { label: "tomorrow", count: 2 }], ["Cell Biology", null]]);
+	assert.deepEqual(shown.classes.map(({ name, next }) => [name, next]), [["Hydrology", hydrology.next], ["Cell Biology", null]]);
 });
 
 for (const outcome of ["remembered", "missed"] as const) {
