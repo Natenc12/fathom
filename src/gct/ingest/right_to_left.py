@@ -33,6 +33,7 @@ _ENOUGH_ALIKE = 0.8
 _RELATIONS = frozenset("+=<>≤≥≠≈×÷|√→")
 _AROUND_A_FORMULA = ".,:;()-\"'!?"
 _NAMES = re.compile(r"\d+|[^\W\d_]+")
+_JOINED_NUMBERS = re.compile(r"\d+(?:\u05be\d+)+")
 _LONG_NUMBER = re.compile(r"\d{2,}")
 _ADDRESS = re.compile(r"(?:https?://|www\.)\S+")
 _NOT_FROM_THE_RIGHT = re.compile("[^\n\u0590-\u08ff\ufb1d-\ufefc]+")
@@ -175,6 +176,8 @@ def changes_a_formula(told: str, text: str) -> bool:
     digits = "".join(filter(str.isdecimal, unicodedata.normalize("NFKC", told)))
     numbers = _LONG_NUMBER.findall(text)
     if any(number not in digits and number[::-1] not in digits for number in numbers):
+        return True
+    if any(joined not in text for joined in _JOINED_NUMBERS.findall(told)):
         return True
     written = _squeezed(text)
     return any(

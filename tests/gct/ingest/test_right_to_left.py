@@ -335,6 +335,14 @@ def test_a_formula_keeps_its_order_when_the_first_text_does_not_hold_it(inside):
     assert reading.text == f"ידוע לכולם כי {inside} תמיד."
 
 
+@pytest.mark.parametrize("joined", ["1939\u05be1945", "88\u05be133\u05be05"])
+def test_numbers_joined_by_a_hebrew_hyphen_never_change_places(joined):
+    told = f"המלחמה {joined} באירופה"
+    turned = "\u05be".join(reversed(joined.split("\u05be")))
+    assert right_to_left.changes_a_formula(told, f"המלחמה {turned} באירופה")
+    assert not right_to_left.changes_a_formula(told, f"באירופה המלחמה {joined}")
+
+
 def test_a_gap_before_a_comma_is_not_a_space():
     word = [("א", 534, 700, 12), ("ב", 528, 700, 12), (",", 518, 700, 12)]
     data = drawn([*word, *glyphs(HEBREW[0], 670)])
