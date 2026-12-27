@@ -35,9 +35,9 @@ closed on.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
-  it started has stopped. The helper gets three seconds to finish. If it is packing the library
-  file, that is waited for first, up to a minute, so that a delete sent as the window closes is
-  still saved. Then it and every program it started are asked to stop, which is what ends Claude in
+  it started has stopped. The helper gets three seconds to finish. Deletes still being
+  saved, and the library file being packed, are waited for first, up to a minute: clearing the
+  text of a very large class from the file can take longer than three seconds. Then it and every program it started are asked to stop, which is what ends Claude in
   the middle of an answer, and anything still running two seconds later is killed. The programs of a
   helper that ends first, or crashes, are ended the same way.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
