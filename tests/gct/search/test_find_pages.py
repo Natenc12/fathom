@@ -21,7 +21,7 @@ import numpy.typing as npt
 import pytest
 
 from gct.ingest.parse import NOTES_HEADING, ParsedUnit
-from gct.library import Library
+from gct.library import Library, adding
 from gct.search import meaning, model, pages
 from gct.search.pages import (
     CLOSE_IN_MEANING,
@@ -291,6 +291,89 @@ def test_every_finished_word_of_another_script_is_found(library: Library, query:
     add(library, "Biology", "a.pdf", [f"{query} 3"])
 
     assert words_only(library, query) == [("a.pdf", 1)]
+
+
+@pytest.mark.parametrize(
+    ("written", "query", "marked"),
+    [
+        ("שלום עולם רב", "שלום עולם", ["שלום", "עולם"]),
+        ("Η χημική ενέργεια", "χημική ενέργεια ", ["χημική", "ενέργεια"]),
+        ("세포 호흡 자료", "세포 호흡?", ["세포", "호흡"]),
+        ("The β-sheet folds", "β-sheet", ["β", "sheet"]),
+        ("Straße Übung zwei", "Straße Übung ", ["Straße", "Übung"]),
+        ("Here ΔG falls", "ΔG", ["ΔG"]),
+        ("Here ΔG falls", "ΔG falls?", ["ΔG", "falls"]),
+        ("smørrebrød i Łódź", "smørrebrød łódź", ["smørrebrød", "Łódź"]),
+    ],
+)
+def test_words_with_letters_that_are_not_a_to_z_are_found_together_and_finished(
+    library: Library, written: str, query: str, marked: list[str]
+):
+    add(library, "Biology", "a.pdf", [f"Notes\n\n{written}."])
+
+    (found,) = PageFinder(missing).find(library, query)
+    assert found.snippet[1::2] == marked
+
+
+@pytest.mark.parametrize(
+    ("query", "marked"),
+    [
+        ("KM", ["K_(M)", "K_(M)"]),
+        ("km cell", ["K_(M)", "K_(M)", "cell"]),
+        ("K M", ["K", "M", "k", "K", "M"]),
+        ("K_(M)", ["K_(M)", "K_(M)"]),
+        ("Ecel", ["E_(cell)"]),
+        ("kcat/KM", ["K_(M)", "k_(cat)", "K_(M)"]),
+        ("ΔGf", ["ΔG_(f)"]),
+        ("ΔG", ["ΔG"]),
+        ("10^23", ["10^(23)"]),
+        ("H2O", ["H_(2)O"]),
+    ],
+)
+def test_a_variable_is_found_and_marked_whole_with_and_without_its_script(
+    library: Library, query: str, marked: list[str]
+):
+    page = "About K_(M)\n\nThe k_(cat)/K_(M), E_(cell), ΔG_(f) is 10^(23) H_(2)O^(1,2)."
+    add(library, "Biology", "a.pdf", [page, "Other\n\nkilo and more."])
+
+    (found,) = PageFinder(missing).find(library, query)
+    assert "".join(found.title) == "About K_(M)"
+    assert "".join(found.snippet) == page.partition("\n\n")[2]
+    assert [*found.title[1::2], *found.snippet[1::2]] == marked
+
+
+@pytest.mark.parametrize(
+    ("query", "marked"),
+    [
+        ("transpiration", ["transpira- tion"]),
+        ("transpirat", ["transpira- tion"]),
+        ("tion", ["tion"]),
+        ("base-pair", ["base", "pair"]),
+        ("base pair rule", ["base", "pair", "rule"]),
+        ("well known", ["well", "known"]),
+    ],
+)
+def test_a_word_broken_at_the_end_of_a_line_is_found_whole_and_by_its_halves(
+    library: Library, query: str, marked: list[str]
+):
+    page = "Water\n\nPlants lose it by transpira- \ntion. The base-\npair rule is well-known."
+    add(library, "Biology", "a.pdf", [page])
+
+    (found,) = PageFinder(missing).find(library, query)
+    assert found.snippet[1::2] == marked
+    assert words_only(library, "wellknown") == []
+
+
+def test_pages_of_a_file_still_being_added_are_left_out_until_it_is_in(library: Library):
+    kept = add(library, "Biology", "a.pdf", ["Osmosis."] * 3)
+    class_id = library.list_classes()[0].id
+    finder = PageFinder(missing)
+    with adding.new_document() as document_id:
+        units = [ParsedUnit("Osmosis.", "b.pdf", number) for number in range(1, 5)]
+        library.save_document(class_id, "b.pdf", b"b", 4, units, document_id=document_id)
+        assert {each.document_id for each in finder.find(library, "osmosis")} == {kept}
+    found = {each.document_id for each in finder.find(library, "osmosis")}
+    assert found == {kept, document_id}
 
 
 def test_the_words_found_are_pieces_of_their_own_in_one_short_line(library: Library):

@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from itertools import chain
@@ -13,7 +13,7 @@ from os.path import commonprefix
 from typing import TYPE_CHECKING
 
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.library import schema
+from gct.library import adding, schema
 from gct.library.course_map import heading
 from gct.library.store import Library
 from gct.search import keyword, meaning, model
@@ -50,6 +50,10 @@ _BETWEEN_WORDS = re.compile(f"(?:[^\\w{_MARKS}]|_)+")
 _PRINTED_BETWEEN = re.compile(f"[^\\w\x00-\x7f{_MARKS}]+")
 _ASCII_WORDS = {code: " " for code in range(128) if not chr(code).isalnum()}
 _PRINTED_WORD = re.compile(f"{_RUN.pattern}|(?:[^\\W_{_WITHOUT_SPACES}]|{_MARK.pattern})+")
+_WITH_SCRIPTS = re.compile(r"\w+(?:[\^_]\(\w+\)\w*|\^\w+)+")
+_BROKEN_WORD = r"(?<![^\W\d_])([^\W\d_]+)[-\u2010]{}([^\W\d_]+)"
+_BROKEN_AT_LINE_END = re.compile(_BROKEN_WORD.format(r"[^\S\n]*\n\s*"))
+_BROKEN_ON_ONE_LINE = re.compile(_BROKEN_WORD.format(" "))
 _ARABIC = re.compile("[\u0620-\u064a]+")
 _JOINED_LETTERS = frozenset("وفبكل")
 _ARTICLES = frozenset(f"{one}{two}" for one in ("", *"وف") for two in ("ال", "بال", "كال", "لل"))
@@ -151,7 +155,8 @@ class PageFinder:
         for gone in self._pages.keys() - files.keys():
             del self._pages[gone]
             self._vectors.pop(gone, None)
-        return {each: is_here for each, is_here in files.items() if each not in without}
+        left_out = adding.unfinished().union(without)
+        return {each: is_here for each, is_here in files.items() if each not in left_out}
 
     def _read(
         self, library: Library, here: str | None, without: Collection[str]
@@ -231,10 +236,27 @@ def _parts(text: str) -> tuple[str | None, str]:
     return title, f"{own}\n{notes.removeprefix(NOTES_HEADING)}"
 
 
+def _written_apart(text: str, broken_word: re.Pattern[str]) -> Iterator[tuple[int, int, str]]:
+    if "^" in text or "_(" in text:
+        for match in _WITH_SCRIPTS.finditer(text):
+            if (together := keyword._level(match[0])) != match[0]:
+                yield *match.span(), together
+    for match in broken_word.finditer(text):
+        yield *match.span(), match[1] + match[2]
+
+
+def _with_joined(text: str) -> str:
+    words = _only_words(text)
+    if "^" in text or "_(" in text or "-\n" in text or "- \n" in text or "\u2010" in text:
+        joined = [together for _, _, together in _written_apart(text, _BROKEN_AT_LINE_END)]
+        return f"{words} {_only_words(' '.join(joined))}" if joined else words
+    return words
+
+
 def _folded_page(document_id: str, number: int, text: str) -> _Page:
     title, body = _parts(text)
-    top = f" {_only_words(title or '')} "
-    return _Page(document_id, number, top, f"{top}{_only_words(body)} ")
+    top = f" {_with_joined(title or '')} "
+    return _Page(document_id, number, top, f"{top}{_with_joined(body)} ")
 
 
 def _vectors(connection: sqlite3.Connection, document_id: str) -> _Vectors:
@@ -252,12 +274,12 @@ def _vectors(connection: sqlite3.Connection, document_id: str) -> _Vectors:
 
 def _asked_words(query: str) -> list[str]:
     marked = _MARK.search(one_spelling(comparable(query))) is not None
-    words = [query] if marked else keyword._words(query)
+    words = [keyword._level(query)] if marked else keyword._words(query)
     return list(dict.fromkeys(part for word in words for part in _only_words(word).split()))
 
 
 def _still_typed(query: str) -> str | None:
-    return _only_words(query).split(" ")[-1] or None
+    return _only_words(keyword._level(query)).split(" ")[-1] or None
 
 
 def _stems(words: Iterable[str]) -> dict[str, str]:
@@ -397,6 +419,9 @@ def _hits(line: str, held: Sequence[_Word]) -> list[tuple[int, int, int]]:
             elif each.inside:
                 for part in re.finditer(each.inside, "".join(letters)):
                     hits.append((places[part.start()], places[part.end() - 1] + 1, number))
+    for start, end, together in _written_apart(line, _BROKEN_ON_ONE_LINE):
+        word = _folded(together)
+        hits += [(start, end, number) for number, each in enumerate(held) if word in each.forms]
     return sorted(hits)
 
 
