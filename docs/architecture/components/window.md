@@ -191,11 +191,24 @@ it needs and draws what comes back.
   class through a rename and its chat to another class, and goes when either is deleted. Scrolling
   while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.
   (`desktop/renderer/mount.ts`)
+- **An answer does not take a student from what they read.** Someone within 40px of the chat's end when an answer,
+  a failure or a Guide me step arrives is shown it. Someone who scrolled up, or went to an earlier question
+  through Search, since sending keeps their place, and a small button over the message box says "Answer ready",
+  "Hint ready" or "Not answered". It goes there, with the cursor on the answer when pressed from the
+  keyboard, and goes away once the answer is in sight or the next question is sent. A page that only changed
+  its size does not count as scrolled. (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
   for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
   own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
-  holds them all. Three show in full where there is room, and the rest are scrolled to. A notice without
+  holds them all. Three show in full where there is room, and the rest are scrolled to. In a
+  small window (under 900px wide or 620px high) only the newest shows, with how many are under it, and
+  the pointer or the cursor on it brings up the rest, over the message box of a new chat too. Every page and the chat keep room at their end for
+  the notices, so all of them can be scrolled clear. That room stays after a notice goes for as long as
+  taking it away would move the page. While Search is open the notices are at the foot of the window,
+  and its list ends above them. A notice that sends the person back to a question goes when that chat is
+  on screen, though a screen reader is left to finish its words, and one that says to wait names the
+  class that is busy. A notice without
   a button is said beside the newest Undo on offer, not in its place. Whenever an Undo goes unpressed, its delete
   is sent then, also when the window closes. A class's delete is sent after those waiting inside it.
   Undo of a chat in a class deleted since brings it back with the class. Undo of a move is not offered
@@ -295,8 +308,20 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
-- **A Stop that does not get through comes back.** When the call to stop an answer, a check in Review or
-  adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
+- **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands between
+  the typed answer and "Checking…" under a worked example and a practice problem, so "Checking…" keeps
+  Check's place under the pointer. In a narrow window it is only its icon, so the answer can still be
+  read. The typed answer stays in its box, ready to check again, and the cursor goes there. While a
+  question is being added to Review, a Stop stands last among the answer's buttons, which stay in sight
+  and do not move, and the button is back at Add to Review afterwards. If the work ends while the cursor
+  is on Stop, the cursor goes to the typed answer, to the shown answer when it was right, or to the
+  Review button. The question is saved whole or not at all. A verdict or question that was already
+  finished is shown. A notice says what was stopped, and a new
+  check or adding again takes its notice away.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/review.ts`, `desktop/renderer/view.ts`,
+  `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **A Stop that does not get through comes back.** When the call to stop an answer, a check, a question
+  being added to Review or adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
   said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
   go when Stop is pressed again or the work ends. The cursor
   goes to the message box, the answer or, on the Files screen, its heading when Stop is pressed, and
@@ -329,8 +354,8 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
   right up to the box's top edge and stops before its lower corners, so no words show below it.
-  Scrolled to its end, the last message stops 26px above the box, or 58px while a notice such as
-  Undo sits there. The box is as tall as its words, up to 160px, and fits them again whenever the page
+  Scrolled to its end, the last message stops 26px above the box, or 16px above a notice such as
+  Undo that sits there. The box is as tall as its words, up to 160px, and fits them again whenever the page
   gets narrower or wider. The window measures how much the box covers whenever the box changes height,
   and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
@@ -489,8 +514,8 @@ it needs and draws what comes back.
   stopped, is said in the words of its notice. The words of every passing notice go in the line too,
   with that Undo is there, until the notice goes, and no notice is a status itself. A step for a guide
   that was put aside is said with the guide's question. A Review question is not put in the line: it
-  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
-  are taken away again, nothing else in that notice is said a second time. What Undo brings back is
+  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop,
+  or of a check or an add that was stopped, are taken away again, nothing else in that notice is said a second time. What Undo brings back is
   said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
   quote is said there too. Search has a hidden line of its own, which says once that it is
   looking through the questions, and once that nothing matches.
@@ -525,8 +550,8 @@ it needs and draws what comes back.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
   `desktop/renderer/style.css`)
 - **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
-  four icons, New chat in the top bar, a chat's title and the button that hides the class list take
-  one press, so the cursor stays where that press put it, such as in the message box. On any button
+  four icons, New chat in the top bar, a chat's title, the button that hides the class list, and Check
+  under an example with its Stop take one press, so the cursor stays where that press put it, such as in the message box. On any button
   the second press does nothing when the first was on a different one, so a double click on a class on
   Home does not open a source on the page that came up. A button that stays in place, such as Next
   page, counts every press. So do two that move or are drawn anew, which `data-repeats` marks: the ×
