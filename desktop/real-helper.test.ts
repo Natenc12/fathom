@@ -161,6 +161,7 @@ test("real helper: classes are made and course files imported page by page, then
 	assert.deepEqual(steps.filter((step) => step.file === file), [
 		{ step: "started", file },
 		...[1, 2, 3, 4].map((number) => ({ step: "read", file, unit: "page", number, of: 4 })),
+		{ step: "ready", file, percent: 50 },
 		{ step: "finished", file, imported: true, message: "Added notes.pdf (4 pages).", length: "4 pages" },
 	]);
 	assert.equal(steps.filter((step) => step.step === "finished").length, 2);
@@ -249,8 +250,13 @@ test("real helper: an import stops when asked to, and says which files were left
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
 });
 
+function manyChanges(className: string): Promise<unknown>[] {
+	const names = [...Array.from({ length: 100 }, (_, index) => `${className} ${String(index)}`), className];
+	return [calls.addClass(`${className} 0`), ...names.slice(1).map((name, index) => calls.renameClass(names[index] ?? "", name))];
+}
+
 test("real helper: a question still waiting behind a change is stopped when asked to, and nothing is saved", async () => {
-	const waitsBehind = [calls.addClass("Stops"), calls.renameClass("Stops", "Stopping"), calls.renameClass("Stopping", "Stopped")];
+	const waitsBehind = manyChanges("Stopped");
 	const asking = calls.ask("Stopped", "What is base flow?", null);
 	await calls.stopAsk();
 	as(await asking, "cancelled");
@@ -308,7 +314,7 @@ test("real helper: a worked example keeps its cited parts, a practice problem ci
 	assert.equal(wrong.verdict, "not yet");
 	assert.notEqual(wrong.feedback, "");
 
-	const waitsBehind = [calls.addClass("Tries"), calls.renameClass("Tries", "Trying"), calls.renameClass("Trying", "Tried")];
+	const waitsBehind = manyChanges("Tried");
 	const checking = calls.checkAnswer("Hydrology", example.conversation, 2, "7");
 	await calls.stopCheckAnswer("Hydrology", example.conversation, 2);
 	as(await checking, "cancelled");
@@ -372,7 +378,7 @@ test("real helper: the Map names each page's passage, a page with no words has n
 test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, stops a check when asked to, and grades an answer against the page", async () => {
 	const passageId = await passageOnPageOne();
 	const documentId = await fileId("Hydrology");
-	const beforeAdding = [calls.addClass("Adds"), calls.renameClass("Adds", "Adding"), calls.renameClass("Adding", "Added")];
+	const beforeAdding = manyChanges("Added");
 	const adding = calls.addReview("Hydrology", passageId);
 	await calls.stopAddReview("Hydrology", passageId);
 	as(await adding, "cancelled");
@@ -390,7 +396,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	const more = as(await calls.moreReview("Hydrology", { ...scope, firstPage: 3 }), "more");
 	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
 
-	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
+	const waitsBehind = manyChanges("Checked");
 	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
 	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
