@@ -310,7 +310,10 @@ it needs and draws what comes back.
   screen reader hears each lot begin and how many wait, that files wait, Stop and how each lot ended, once each and
   in the hidden line, not each page. A lot that begins behind another is said with how that one ended. Under an
   unanswered question the files are followed only in the chat they were added in. A class made meanwhile does not
-  wait for the lot being read. While an answer is being written it waits in the window and stands in the list at once, marked as waiting. While
+  wait for the lot being read, nor for what Claude is writing or checking in another class; nor does a rename, a move or a delete.
+  Changes are done one after the other, though, so when one names the class in which Claude is at work, as when a class is
+  renamed while a review answer in it is checked, that one and those after it wait, and a rename, a move or a new class says so. A new class
+  that has to wait stays in the window and stands in the list at once, marked as waiting. While
   its form stays open, another name and Return replace its name. Classes named after the form was closed wait too, and all are
   made in order, before the next lot. The window goes to a class it made only while the open form still holds that class's
   name, or when the form is closed and no class is open. A form with other words keeps them and the cursor, and why an earlier name was refused is then a notice that names it. The names are not kept on disk, so a forced quit loses the classes still waiting. A new class

@@ -1780,6 +1780,10 @@ function mapScreen(now: Workspace, className: string): Node {
 function reviewStart(now: Workspace, className: string): Node {
 	const info = overviewOf(now, className);
 	const files = filesOf(now, className).length;
+	const addFiles = "Add files to this class to start reviewing.";
+	if (info === undefined && now.review.overviewProblem === undefined && noFiles(now, className) && !addingFirst(now, className)) {
+		return h("div", { class: "column wide" }, h("div", { class: "rv-text" }, h("h2", {}, "Review"), h("p", { class: "muted" }, addFiles), beginButton(className, "Start review", true)));
+	}
 	if (info === undefined) {
 		return h("div", { class: "column wide" }, now.review.overviewProblem === undefined ? status("working", "Opening Review…") : status("trouble", now.review.overviewProblem));
 	}
@@ -1789,7 +1793,7 @@ function reviewStart(now: Workspace, className: string): Node {
 	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : nothingLeft ? "Nothing to review yet" : covered === undefined ? "Review" : "Nothing due today";
 	const line =
 		files === 0
-			? "Add files to this class to start reviewing."
+			? addFiles
 			: info.due > 0
 				? [sessionLength(now, info), ...(covered === undefined ? [] : [covered])].join(". ")
 				: covered !== undefined || caughtUp
