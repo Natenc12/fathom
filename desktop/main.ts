@@ -179,7 +179,9 @@ function start(setup: Setup): void {
 			);
 		},
 		tellWhatIsSent: () => {
-			void dialog.showMessageBox(window, whatIsSent());
+			if (!window.isDestroyed()) {
+				void dialog.showMessageBox(window, whatIsSent());
+			}
 		},
 		tellHowToRemove: () => {
 			void tellHowToRemove();
@@ -187,7 +189,11 @@ function start(setup: Setup): void {
 	});
 	const tellHowToRemove = async (): Promise<void> => {
 		const folder = app.getPath("userData");
-		const { response } = await dialog.showMessageBox(window, howToRemove(folder, await libraryCalls.libraryFile()));
+		const library = await libraryCalls.libraryFile();
+		if (window.isDestroyed()) {
+			return;
+		}
+		const { response } = await dialog.showMessageBox(window, howToRemove(folder, library));
 		if (response === showButton) {
 			shell.showItemInFolder(folder);
 		}

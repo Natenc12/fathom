@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
 import { endGroup } from "./main-process-group.ts";
@@ -953,8 +954,11 @@ export class LibraryCalls {
 		}
 	}
 
-	async libraryFile(): Promise<string | undefined> {
-		const result = answered(await this.#helper.request({ op: "library-file" }));
+	async libraryFile(longest = 2000): Promise<string | undefined> {
+		const slow = new AbortController();
+		const outcome = await Promise.race([this.#helper.request({ op: "library-file" }), sleep(longest, undefined, { signal: slow.signal })]);
+		slow.abort();
+		const result = outcome === undefined ? undefined : answered(outcome);
 		const file = result?.["file"];
 		return isText(file) && result?.["exists"] === true ? file : undefined;
 	}
