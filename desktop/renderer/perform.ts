@@ -197,6 +197,16 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "stopRefused", request });
 			});
 			return;
+		case "stopCheckAnswer":
+			void tutor.stopCheckAnswer(request.className, request.conversation, request.reply).catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
+			return;
+		case "stopAddReview":
+			void tutor.stopAddReview(request.className, request.passageId).catch(() => {
+				reply({ kind: "stopRefused", request });
+			});
+			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
 				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
