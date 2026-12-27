@@ -97,7 +97,8 @@ pictures of pages and slides for the window.
     names, and a sign such as `+`, `=`, `<` or `√`) is not in the new text, or the new text holds a number
     of two or more digits that the old one does not. Pages with stacked fractions mostly fall here;
   - the page has over 50,000 letters or 1,000 on one line, or PDFium cannot read it or gives less than
-    half of it;
+    three quarters of it, or gives other words, as it can in a damaged file;
+  - some page of the file could not be read, or only in part;
   - reading it again takes over 2 seconds of work or ends the process. After three such pages, or after a
     minute and a quarter of a second for each page, ten minutes at most, the pages left keep their old
     text too. The file is always added.
