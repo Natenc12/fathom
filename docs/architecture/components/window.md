@@ -5,15 +5,15 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The window is the screen the person uses. It shows the classes, the imported files, the Ask box,
-the answers with their citations, the study guide, review questions, the course map and the voice
-button. It holds no course data and makes no decisions about answers: it asks the bridge for what
+the answers with their citations, Guide me, review questions, the course map and the voice button.
+It holds no course data and makes no decisions about answers: it asks the bridge for what
 it needs and draws what comes back.
 
 ## How it connects
 
-- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
-  The type of that object is written out in the renderer, so a call that the bridge does not
-  provide fails at build time.
+- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise,
+  except adding a listener and reading the paths of dropped files. The type of that object is
+  written out in the renderer, so a call that the bridge does not provide fails at build time.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
@@ -87,13 +87,19 @@ it needs and draws what comes back.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
-  A turned page starts at its top in both readers. In the source reader a page whose top is already
-  in view does not move, so the page arrow stays under the pointer. Pressing a source's number
-  again, or Show the page in Review, goes back to the cited words.
+  The page box and the arrows stand in the header of both readers, so they stay under the pointer
+  while pages turn, and the header names the page that is shown. A turned page starts at its top,
+  with its words under its picture. In the source reader the cited quote goes with the cited page.
+  Pressing a source's number again, or Show the page in Review, goes back to both.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
   the next time it is opened or turned to.
+- **A control says what it is by name alone.** The mode button is "Mode: Guide me", the message box
+  is "Your try" while a guide's step waits for one, a topic on the Map says whether it was asked
+  about, and Where this sits says that it goes to the Map. Opening a source or a file puts the
+  cursor on its close button, which a screen reader describes with the file's name and page. A page's
+  picture is called by its page and file. (`desktop/renderer/view.ts`)
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
