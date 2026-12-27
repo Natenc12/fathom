@@ -24,6 +24,9 @@ Two front doors to the same library code.
   it. There are three exceptions. Renaming or deleting the class that gets the files waits for them,
   and so does a check of the library. Deleting the file that is being added waits for that one file.
   A file deleted meanwhile stays deleted when the same file comes again later in the same lot.
+- An import looks up its class by name at its place in the order of changes, not when its turn for long
+  work comes. The files go to that class even if another copy of Fathom renames it while they wait. If it
+  is deleted, the import is refused, also when a new class has its name.
 - What asks Claude (a question, an example, Guide me, an answer check, a review question) has a worker
   of its own, so it starts while files are being added. The review overview runs there too, after the
   review question whose result it counts. A question waits there for the last change sent before it, and

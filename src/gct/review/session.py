@@ -202,9 +202,10 @@ def answer(
     given: str,
     generator: Generation,
     now: datetime,
+    passage_id: str | None = None,
 ) -> Result | Unchecked:
     last = library.last_review_attempt(question_id)
-    asked = library.review_question(class_id, question_id)
+    asked = library.review_question(class_id, question_id, passage_id)
     today = now.astimezone().date()
     if last is not None and asked.due_on > today and (asked.streak or last.given == given.strip()):
         return _saved(asked)
@@ -221,6 +222,7 @@ def answer(
         counted = library.record_review(
             class_id,
             question_id,
+            asked.passage_id,
             after=last,
             outcome=verdict.outcome,
             given=given.strip(),
@@ -231,6 +233,6 @@ def answer(
         if counted:
             return Result(verdict.outcome, verdict.quote, streak, due_on)
         last = library.last_review_attempt(question_id)
-        asked = library.review_question(class_id, question_id)
+        asked = library.review_question(class_id, question_id, asked.passage_id)
         if asked.streak or last is None or last.given == given.strip():
             return _saved(asked)
