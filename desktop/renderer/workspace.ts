@@ -470,6 +470,7 @@ export interface Workspace {
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined; listing?: boolean } | undefined;
+	pastImport: { importing: Workspace["importing"]; addedFrom: Workspace["addedFrom"] } | undefined;
 	addedFrom: (InChat & { batch: number; reply: number; question: string; files: number | undefined }) | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
@@ -545,6 +546,7 @@ export const opening: Workspace = {
 	note: undefined,
 	batch: 0,
 	importing: undefined,
+	pastImport: undefined,
 	reading: undefined,
 	returnTo: undefined,
 	refusedName: undefined,
@@ -756,9 +758,10 @@ function withReply(now: Workspace, className: string, conversation: number | nul
 	const replies = [...talk.replies, said];
 	const saved = conversation === null ? talk : { ...talk, conversation, newChat: undefined };
 	const inSaved = <Held extends InChat & { className: string }>(held: Held): Held => (held.className === className && inSameChat(held, talk) ? { ...held, conversation: saved.conversation, newChat: saved.newChat } : held);
-	const { addedFrom, importing } = now;
-	const addedHere = addedFrom !== undefined && importing?.className === className && inSameChat(addedFrom, talk);
-	return { ...now, hint: 0, addedFrom: addedHere ? { ...addedFrom, conversation: saved.conversation, newChat: saved.newChat } : addedFrom, failedAsks: now.failedAsks.map(inSaved), guides: now.guides.map(inSaved), talks: { ...now.talks, [className]: { ...saved, replies } } };
+	const addedIn = ({ addedFrom, importing }: NonNullable<Workspace["pastImport"]>): Workspace["addedFrom"] =>
+		addedFrom !== undefined && importing?.className === className && inSameChat(addedFrom, talk) ? { ...addedFrom, conversation: saved.conversation, newChat: saved.newChat } : addedFrom;
+	const pastImport = now.pastImport && { ...now.pastImport, addedFrom: addedIn(now.pastImport) };
+	return { ...now, hint: 0, addedFrom: addedIn(now), pastImport, failedAsks: now.failedAsks.map(inSaved), guides: now.guides.map(inSaved), talks: { ...now.talks, [className]: { ...saved, replies } } };
 }
 
 function classList(now: Workspace, changed: "library" | "progress" = "library"): Step {
@@ -775,7 +778,10 @@ function homeShown(step: Step): Step {
 }
 
 function listedAfterImport(now: Workspace, view: ClassesView): Workspace {
-	const { importing } = now;
+	const { importing, pastImport } = now;
+	if (pastImport?.importing?.listing === true) {
+		return { ...now, pastImport: { ...pastImport, importing: { ...pastImport.importing, listing: false } } };
+	}
 	if (importing?.listing !== true) {
 		return now;
 	}
@@ -2397,6 +2403,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 			aside: review.aside.filter((each) => each.className !== className),
 		},
 		importing: now.importing?.className === className ? undefined : now.importing,
+		pastImport: now.pastImport?.importing?.className === className ? undefined : now.pastImport,
 		failedAsks: now.failedAsks.filter((each) => each.className !== className),
 		leftByQuit: now.leftByQuit?.className === className ? undefined : now.leftByQuit,
 		waiting: now.waiting?.className === className ? undefined : now.waiting,
@@ -2493,6 +2500,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 			overviews: rekey(now.review.overviews),
 		},
 		importing: place(now.importing),
+		pastImport: now.pastImport && { ...now.pastImport, importing: place(now.pastImport.importing) },
 		asking: place(now.asking),
 		failedAsks: now.failedAsks.map((each) => (each.className === from ? { ...each, className: to } : each)),
 		leftByQuit: place(now.leftByQuit),
@@ -2764,6 +2772,28 @@ function dropSays(now: Workspace, message: string): Step {
 	const { workspace, requests } = toasted(now, message);
 	const id = offeredLast(now)?.id ?? workspace.toast?.id;
 	return { workspace: withNotices(workspace, noticesOf(workspace).map((each) => (each.id === id ? { ...each, fromDrop: message } : each))), requests: requests ?? [] };
+}
+
+function withoutChoosing(now: Workspace): Workspace {
+	return { ...now, importing: now.pastImport?.importing, addedFrom: now.pastImport?.addedFrom, pastImport: undefined };
+}
+
+function addedShown(now: Workspace, className: string): boolean {
+	const guide = guideHere(now, className);
+	const underGuide = guide !== undefined && guide.ended?.shown !== "unchecked" && addedFromHere(now, className, -guide.id);
+	return underGuide || talkOf(now, className).replies.some(({ reply }, index) => reply.state === "REFUSAL" && addedFromHere(now, className, index, reply.question));
+}
+
+function sayRefused(now: Workspace, { className, steps }: NonNullable<Workspace["importing"]>, view: ImportView): Step {
+	const onScreen = now.chosen === className && (now.tab === "files" || (now.tab === "ask" && addedShown(now, className)));
+	const refused = steps.flatMap((step) => (step.step === "finished" && !step.imported ? [step.file.split("/").pop() ?? step.file] : []));
+	const [only] = refused;
+	if (onScreen || view.shown === "stopped" || (view.shown === "done" && only === undefined)) {
+		return { workspace: now };
+	}
+	const what = refused.length === 1 && only !== undefined ? `\u201c${apart(only)}\u201d was` : `${String(refused.length)} files were`;
+	const text = `${view.shown === "problem" ? "Not every file was" : `${what} not`} added to ${apart(className)}. See Files in that class.`;
+	return toasted(now, text, undefined, undoWindow);
 }
 
 function dropped(now: Workspace, paths: string[]): Step {
@@ -3386,7 +3416,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const batch = now.batch + 1;
 			const importing = { className: chosen, batch, steps: [], result: undefined };
-			return { workspace: { ...now, batch, importing, stopping: undefined, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
+			return { workspace: { ...now, batch, importing, pastImport: { importing: now.importing, addedFrom: now.addedFrom }, stopping: undefined, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
 		}
 		case "addHere": {
 			const added = update(now, { kind: "add" });
@@ -3414,8 +3444,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			const stays = fromRefusal !== undefined || now.chosen !== className || asksForFiles(now, className);
 			const flushed = commitFileDeletes(dropMessageGone(now), className);
 			return message.paths.length === 0
-				? { workspace: { ...now, importing: undefined } }
-				: { workspace: { ...flushed.workspace, tab: stays ? now.tab : "files", addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
+				? { workspace: withoutChoosing(now) }
+				: { workspace: { ...flushed.workspace, pastImport: undefined, tab: stays ? now.tab : "files", addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
 		}
 		case "guideStart": {
 			const question = message.question.trim();
@@ -3614,7 +3644,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
 		}
 		case "chooserFailed":
-			return toasted({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
+			return toasted(withoutChoosing(now), "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
 		case "stepPage":
 			return turnedTo(now, (page) => page + message.by);
 		case "goToPage":
@@ -3885,7 +3915,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			const tab = asksForFiles(now, importing.className) && !allAdded(importing.steps, message.view) ? "files" : now.tab;
 			const refreshed = classList({ ...again.workspace, tab, stopping: undefined, stopRefused: undefined, importing: { ...importing, result: message.view, listing: true } });
 			const listed = { ...refreshed, requests: [...(refreshed.requests ?? []), ...(again.requests ?? [])] };
-			return now.maps[importing.className] === undefined ? listed : joined(listed, mapping(listed.workspace, importing.className));
+			const told = joined(listed, sayRefused(listed.workspace, importing, message.view));
+			return now.maps[importing.className] === undefined ? told : joined(told, mapping(told.workspace, importing.className));
 		}
 		case "stage":
 			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stage: message.stage, begun: true } } };
