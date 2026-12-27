@@ -1859,6 +1859,30 @@ test("question box: the files picked for unsent words are saved with them, also 
 	assert.deepEqual(drafts(next.sent).at(-1), { [given.hydrology]: { words: "What is base fl", files: [] } });
 });
 
+test("the list of files to pick (issue 967): how many match is said once the typing pauses, not at every letter, and Escape empties the field", () => {
+	const { dispatch, root, timers } = started();
+	const said = (): string => root.querySelectorAll(".sr-only").map((each) => each.textContent).join("");
+	dispatch({ kind: "adding", open: "files" });
+	dispatch({ kind: "filter", words: "" });
+	const field = root.querySelector('[name="filter"]');
+	assert.ok(field);
+	for (const words of ["g", "gr", "gro", "gr"]) {
+		field.value = words;
+		field.fire("input");
+	}
+	const waiting = timers.splice(0);
+	waiting.slice(0, -1).forEach(({ run }) => {
+		run();
+	});
+	assert.doesNotMatch(said(), /match/);
+	waiting.at(-1)?.run();
+	assert.match(said(), /1 file matches\./);
+	root.querySelector(".composer")?.fire("keydown", { key: "Escape" });
+	assert.deepEqual([field.value, root.querySelectorAll(".file-rows").length], ["", 1]);
+	root.querySelector(".composer")?.fire("keydown", { key: "Escape" });
+	assert.equal(root.querySelectorAll(".file-rows").length, 0);
+});
+
 test("question box: dictated words are saved in the class they were spoken in, and a dictation left by opening another class keeps the words heard so far there", () => {
 	const spokenThere = started();
 	typeQuestion(spokenThere.root, "Explain");
