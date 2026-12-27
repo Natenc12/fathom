@@ -9,10 +9,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A full run on main's newest commit, started by hand, for a time when pushes to main come faster
+  # than its Mac jobs finish.
+  workflow_dispatch:
 
-# A newer push to the same PR/branch cancels the older, still-running job.
+# A newer push to the same PR/branch cancels the older, still-running job. A run started by hand is
+# in a group of its own, so a push does not cancel it.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -74,6 +78,10 @@ jobs:
           echo "Runner: $seen; image ${ImageOS:-unknown} ${ImageVersion:-unknown}; $(uname -sr)"
           if [ "$seen" != "github-hosted/Linux/X64" ]; then
             echo "::error::This job runs only on a GitHub-hosted Linux X64 runner, not $seen."
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Only main has runs started by hand: they skip a pull request's own check."
             exit 1
           fi
 
@@ -156,13 +164,91 @@ jobs:
         timeout-minutes: 2
         run: uv run python tools/drive.py
 
+      # -n auto runs one worker process for each processor, four on this runner; worksteal gives an
+      # idle worker the tests another has not reached. Each test makes its own library and home
+      # folder, so they do not meet.
       - name: Tests (everything except paid-API `live`)
-        run: uv run pytest -m "not live"
+        run: uv run pytest -m "not live" -n auto --dist worksteal
 
-  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/ and
-  # desktop/, and the Python tests that only run on a Mac. Three Macs share them, side by side. The
-  # window checks are most of the work, so two Macs take half of them each, and `rest` does
-  # everything else (checks/parts.ts).
+  # The desktop code's checks run in the three jobs below, side by side: the TypeScript compiler and
+  # eslint; the window checks of what the window does, which only need Google Chrome; and what needs
+  # a Mac. GitHub gives few Macs at a time, so a check runs on one only when it needs one
+  # (checks/parts.ts says which part runs where).
+  desktop-lint:
+    name: desktop types and lint
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      # As in `check`: before the pull request's code is on the machine.
+      - name: Require a GitHub-hosted Linux X64 runner
+        run: test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = "github-hosted/Linux/X64"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx tsc --noEmit
+        timeout-minutes: 3
+
+      # It takes about ten seconds here. On GitHub's Macs it hung twice in one day, for over
+      # thirteen minutes, so a limit of its own ends it soon.
+      - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
+        timeout-minutes: 3
+
+  # On a pull request these run on Linux only; a run on main has them all on Macs as well.
+  desktop-windows:
+    name: desktop windows (${{ matrix.part }}, ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [redraw-1, redraw-2]
+        runner: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      # As in `check`: before the pull request's code is on the machine.
+      - name: Require a GitHub-hosted X64 runner
+        run: test "$RUNNER_ENVIRONMENT/$RUNNER_ARCH" = "github-hosted/X64"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
+      - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
+        env:
+          TMPDIR: ${{ runner.temp }}
+          FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
+
+  # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
+  # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
+  # checks/window-browser/share.ts), shared by two Macs; and `rest`, which is every other node test
+  # in checks/ and desktop/ and the Python tests that only run on a Mac. Most of the node tests in
+  # `rest` would pass on Linux too; they stay with the few that need a Mac, such as the speech
+  # helper's build, because they add about two minutes, and the window checks beside them take
+  # longer.
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:
@@ -211,12 +297,6 @@ jobs:
 
       - run: npm ci
 
-      - run: npx tsc --noEmit
-        if: matrix.part == 'rest'
-
-      - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
-        if: matrix.part == 'rest'
-
       # The Python tests that `check` skips on Linux run here, on this job's Mac: where the search
       # model lives in a Mac's Application Support folder, and the refusal to open a library in the
       # owner's home folder written with other capitals or through the macOS firmlink. The tests of
@@ -260,17 +340,22 @@ jobs:
           tests/gct/library/test_library_usual_place.py
           tests/gct/search/test_model_root.py
 
+      # On GitHub's Intel Macs a run now and then never ends. run-tests.ts ends one that has not
+      # ended after nine minutes, more than any good run has taken, and says which tests and
+      # processes were left; the step's own limit is for when that hangs too.
       - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        timeout-minutes: 12
         env:
           TMPDIR: ${{ runner.temp }}
           FATHOM_REQUIRE_BROWSER: "1"
+          FATHOM_TEST_LIMIT_SECONDS: "540"
 
   # The check the branch rule requires. It passes only when every part passed. GitHub counts a
   # required job that was skipped as passed, and skips a job whose needs failed, so this one always
   # runs and reads the result itself: failure, cancelled and skipped all fail it.
   desktop:
     name: desktop
-    needs: desktop-parts
+    needs: [desktop-lint, desktop-windows, desktop-parts]
     if: always()
     runs-on: ubuntu-26.04
     permissions: {}
@@ -278,7 +363,9 @@ jobs:
     steps:
       - name: Every part passed
         env:
+          LINT: ${{ needs.desktop-lint.result }}
+          WINDOWS: ${{ needs.desktop-windows.result }}
           PARTS: ${{ needs.desktop-parts.result }}
         run: |
-          echo "The parts on the Macs: $PARTS"
-          test "$PARTS" = success
+          echo "Types and lint: $LINT; window checks: $WINDOWS; the parts on the Macs: $PARTS"
+          test "$LINT/$WINDOWS/$PARTS" = success/success/success
