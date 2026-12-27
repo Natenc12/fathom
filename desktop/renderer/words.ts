@@ -56,3 +56,10 @@ export function typedSince(words: KeptDrafts, before: KeptDrafts): KeptDrafts {
 	const old = new Set(Object.entries(before).map(told));
 	return Object.fromEntries(Object.entries(words).filter((each) => !old.has(told(each))));
 }
+
+const bigFrom = 8_000_000;
+
+export function bigFilesLast<File>(files: readonly File[], size: (file: File) => number): File[] {
+	const place = (file: File): number => (size(file) > bigFrom ? size(file) : 0);
+	return files.toSorted((a, b) => place(a) - place(b));
+}

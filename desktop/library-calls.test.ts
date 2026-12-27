@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync, truncateSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
@@ -617,7 +617,7 @@ test("on quit the helper stops only after the window has closed, so a delete the
 	assert.deepEqual(steps, ["helper stopped", "quit"]);
 });
 
-test("the file picker asks for one or more PDF and PowerPoint files, and a cancel chooses none", async () => {
+test("the file picker asks for one or more PDF and PowerPoint files, and a cancel chooses none", async (t) => {
 	const asked: unknown[] = [];
 	const picked = await chosenFiles((options) => {
 		asked.push(options);
@@ -627,6 +627,15 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 
 	assert.deepEqual(picked, ["/a.pdf", "/b.pptx"]);
 	assert.deepEqual(cancelled, []);
+	const folder = scratchFolder(t, "fathom-chosen-");
+	const sized = Object.entries({ "atlas.pdf": 30_000_000, "rocks.pdf": 40, "book.pdf": 9_000_000, "sand.pdf": 20 }).map(([name, size]) => {
+		const file = path.join(folder, name);
+		writeFileSync(file, "");
+		truncateSync(file, size);
+		return file;
+	});
+	const inOrder = await chosenFiles(() => Promise.resolve({ canceled: false, filePaths: [...sized, path.join(folder, "gone.pdf")] }));
+	assert.deepEqual(inOrder.map((file) => path.basename(file)), ["rocks.pdf", "sand.pdf", "gone.pdf", "book.pdf", "atlas.pdf"]);
 	assert.deepEqual(asked, [
 		{
 			properties: ["openFile", "multiSelections"],
@@ -1474,6 +1483,31 @@ test("a delete is answered at once, and only five seconds later is the library f
 		t.mock.timers.tick(5000);
 		assert.deepEqual(await sent(), ["pack", "pack"]);
 	}
+});
+
+test("after a start, once the pages are drawn, the space of a delete that a quit left in the file is given back", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const helper = new StandInHelper();
+	const step = async (ms: number): Promise<unknown[]> => {
+		await settled();
+		t.mock.timers.tick(ms);
+		await settled();
+		return helper.ops();
+	};
+	const calls = new LibraryCalls(helper);
+	const listed = calls.listClasses();
+	const done = calls.doQuietWork();
+	helper.answer(0, true, { classes: [] });
+	await listed;
+	await settled();
+	helper.answer(1, true, { remaining: 1 });
+	assert.deepEqual(await step(50), ["list", "pictures", "pictures"]);
+	helper.answer(2, true, { remaining: 0 });
+	assert.deepEqual(await step(4999), ["list", "pictures", "pictures"]);
+	assert.deepEqual(await step(1), ["list", "pictures", "pictures", "pack"]);
+	helper.answer(3, true, { remaining: 0 });
+	await done;
+	assert.deepEqual(await step(5000), ["list", "pictures", "pictures", "pack"]);
 });
 
 test("a delete that was refused asks for no space back, and a refused try to give it back is the last one and is not shown", async (t) => {
