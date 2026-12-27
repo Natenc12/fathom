@@ -1752,7 +1752,7 @@ export function waitingLine(now: Workspace, className: string): string {
 	if (asking.stage.stage === "writing" && (asking.claude !== undefined || asking.late)) {
 		return asking.claude === undefined ? "Waiting for Claude…" : asking.claude === "thinking" ? "Claude is thinking…" : `Claude is writing ${work}…`;
 	}
-	if (asking.late) {
+	if (asking.late && asking.stage.stage !== "checking") {
 		return "Still working…";
 	}
 	switch (asking.stage.stage) {

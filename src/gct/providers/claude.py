@@ -394,7 +394,9 @@ class ClaudeGeneration:
                                 limit.deadline = min(
                                     anyio.current_time() + self._time_limit, latest
                                 )
-                            elif isinstance(message, sdk.SystemMessage) and message.subtype == "init":
+                            elif (
+                                isinstance(message, sdk.SystemMessage) and message.subtype == "init"
+                            ):
                                 self.last_start = {
                                     key: message.data.get(key)
                                     for key in (

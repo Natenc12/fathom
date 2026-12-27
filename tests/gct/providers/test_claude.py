@@ -235,9 +235,9 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
 def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
     """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
 
-    That option, the one that tells each piece of an answer as it comes, the two that leave no
-    session behind and the settings that turn reports off are added after `request`, whose result recorded replies are matched on: every recorded prompt is
-    sent the same with or without them.
+    That option, the one that passes on each piece of an answer, the two that leave no session
+    behind and the settings that turn reports off are added after `request`, whose result recorded
+    replies are matched on: every recorded prompt is sent the same with or without them.
     """
     stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
     ClaudeGeneration().generate(MESSAGES)

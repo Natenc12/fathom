@@ -1756,8 +1756,9 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	const retried = run(checking, { kind: "stage", stage: { stage: "writing" } }).workspace;
 	assert.equal(waitingLine(retried), "Writing the answer…");
 
+	assert.equal(waitingLine(run(asking, { kind: "late" }).workspace), "Still working…");
 	const late = run(checking, { kind: "late" }).workspace;
-	assert.equal(waitingLine(late), "Still working…");
+	assert.equal(waitingLine(late), "Checking 2 citations…");
 	assert.equal(waitingLine(run(late, { kind: "stage", stage: { stage: "writing" } }).workspace), "Waiting for Claude…");
 
 	const answered = run(checking, { kind: "asked", view: given.answered(given.grounded, 4) }).workspace;
