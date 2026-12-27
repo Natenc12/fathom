@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { scratchFolder } from "../checks/scratch.ts";
+import { removeLeftOver } from "./left-over.ts";
+
+const id = "0d9e2b1c-5a4f-4e8b-9c3d-7f6a5b4c3d2e";
+
+test("files in the app folder at the start", (t) => {
+	const folder = scratchFolder(t, "left-over-");
+	const old = ["question.json", "drafts.json", "import.json"].map((name) => `${name}.${id}.tmp`);
+	const others = ["question.json", "drafts.json", "import.json", "window.json", `window.json.${id}.tmp`, `my-question.json.${id}.tmp`, "question.json.tmp", "question.json.1.tmp", `question.json.${id}.tmp.txt`, `tutor.sqlite3.${id}.tmp`];
+	for (const name of [...old, ...others]) {
+		writeFileSync(path.join(folder, name), "words");
+		utimesSync(path.join(folder, name), 1, 1);
+	}
+	const underWay = "question.json.1d9e2b1c-5a4f-4e8b-9c3d-7f6a5b4c3d2e.tmp";
+	writeFileSync(path.join(folder, underWay), "words");
+	const linked = "drafts.json.2d9e2b1c-5a4f-4e8b-9c3d-7f6a5b4c3d2e.tmp";
+	symlinkSync("window.json", path.join(folder, linked));
+	const inner = "import.json.3d9e2b1c-5a4f-4e8b-9c3d-7f6a5b4c3d2e.tmp";
+	mkdirSync(path.join(folder, inner));
+	utimesSync(path.join(folder, inner), 1, 1);
+
+	removeLeftOver(folder);
+
+	assert.deepEqual(readdirSync(folder).sort(), [...others, underWay, linked, inner].sort());
+	removeLeftOver(path.join(folder, "not there"));
+});
+
+test("the window's own start looks after its folder before it reads what was kept", () => {
+	assert.match(readFileSync(new URL("main.ts", import.meta.url), "utf8"), /removeLeftOver\(app\.getPath\("userData"\)\);\s+const imports = keepingImportsIn\(/);
+});

@@ -15,7 +15,9 @@ import type {
 	CheckView,
 	ClaudeView,
 	ClassesView,
+	AskedQuestion,
 	ConversationsView,
+	QuestionsView,
 	ConversationSummary,
 	ConversationView,
 	ExampleBody,
@@ -45,6 +47,7 @@ import type {
 	ReviewScope,
 	ReviewStartView,
 	ReviewTopic,
+	ReviewWork,
 	MovedView,
 	PageView,
 	Part,
@@ -62,14 +65,19 @@ import type {
 } from "./preload-bridge.ts";
 
 export const couldNotStart =
-	"The tutor could not start properly. Quit the app and open it again.";
+	"Fathom could not start properly. Quit Fathom and open it again.";
 export const stoppedWorking =
-	"The tutor lost touch with your library. Quit the app and open it again.";
+	"Fathom lost touch with your library. Quit Fathom and open it again.";
 
 export const unfinished =
-	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
+	"Something went wrong and this was not finished. Try again, and if it keeps happening, quit Fathom and open it again.";
 
-export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
+const signedOutWhy = "Claude isn’t signed in on this Mac, or its sign-in has expired.";
+export const claudeSignedOut = `Fathom couldn’t answer: ${signedOutWhy}`;
+
+export function libraryGone(file: string): string {
+	return `The library Fathom used last isn’t there any more. Fathom looked for it at ${file}. If you moved it, put it back there and try again. If you make a class now, Fathom starts a new, empty library.`;
+}
 
 export const noLibraryYet = "There is no library yet. Fathom makes one when you make your first class.";
 
@@ -80,6 +88,7 @@ interface Reply {
 	result: unknown;
 	error: string | null;
 	signedOut?: true;
+	cancelled?: true;
 }
 
 export type Outcome = { reply: Reply } | { stopped: string };
@@ -113,6 +122,7 @@ function parsedLine(line: string): Line | undefined {
 			result: found["result"],
 			error: typeof error === "string" ? error : null,
 			...(found["error_kind"] === "claude-signed-out" ? { signedOut: true as const } : {}),
+			...(found["error_kind"] === "stopped" ? { cancelled: true as const } : {}),
 		},
 	};
 }
@@ -204,6 +214,14 @@ function conversationSummary(found: unknown): ConversationSummary | undefined {
 	return isWholeNumber(number) && isText(startedAt) && isWholeNumber(questions) && isText(firstQuestion) && isTextOrNull(title) && isText(lastAskedAt)
 		? { number, startedAt, questions, firstQuestion, title, lastAskedAt }
 		: undefined;
+}
+
+function askedQuestion(found: unknown): AskedQuestion | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { class: className, conversation, reply, question } = found;
+	return isText(className) && isWholeNumber(conversation) && isWholeNumber(reply) && isText(question) ? { className, conversation, reply, question } : undefined;
 }
 
 function citation(found: unknown): Citation | undefined {
@@ -299,19 +317,26 @@ function savedReply(found: unknown): SavedReply | undefined {
 	};
 }
 
-export function isNewUserWithNoLibrary(): boolean {
-	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
-	const usualPlaces = [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
-	return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+export function usualPlaces(): [string, string] {
+	return [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
 }
 
-export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
+export function isNewUserWithNoLibrary(): boolean {
+	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
+	try {
+		return chosen === "" && usualPlaces().every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+	} catch {
+		return false;
+	}
+}
+
+export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary, usedBefore = false): ClassesView {
 	if ("stopped" in outcome) {
 		return { shown: "stopped", message: outcome.stopped };
 	}
 	const { reply } = outcome;
 	if (!reply.ok && isNewUser()) {
-		return { shown: "classes", classes: [] };
+		return usedBefore ? { shown: "problem", message: libraryGone(usualPlaces()[1]) } : { shown: "classes", classes: [] };
 	}
 	const classes = reply.ok ? shownClasses(reply.result) : undefined;
 	if (classes !== undefined) {
@@ -321,7 +346,7 @@ export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUs
 		shown: "problem",
 		message:
 			reply.error ??
-			"Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again.",
+			"Something went wrong and your classes could not be listed. Quit Fathom and open it again.",
 	};
 }
 
@@ -332,6 +357,15 @@ function failed(outcome: Outcome): Trouble {
 	return outcome.reply.signedOut === true
 		? { shown: "problem", message: claudeSignedOut, signedOut: true }
 		: { shown: "problem", message: outcome.reply.error ?? unfinished };
+}
+
+function notDone(outcome: Outcome, what: string): Trouble {
+	const trouble = failed(outcome);
+	return "signedOut" in trouble ? { ...trouble, message: `${what}: ${signedOutWhy} Sign in to Claude, then try again.` } : trouble;
+}
+
+function wasCancelled(outcome: Outcome): boolean {
+	return "reply" in outcome && outcome.reply.cancelled === true;
 }
 
 function claudeView(found: unknown): ClaudeView {
@@ -352,9 +386,9 @@ function answered(outcome: Outcome): Record<string, unknown> | undefined {
 		: undefined;
 }
 
-function addClassView(made: Outcome, listed: Outcome, isNewUser: () => boolean): AddClassView {
-	const { class: name, pair } = answered(made) ?? {};
-	return isText(name) && isWholeNumber(pair) ? { shown: "made", name, pair, classes: classesView(listed, isNewUser) } : failed(made);
+function addClassView(made: Outcome, classes: ClassesView): AddClassView {
+	const { class: name, pair, new_library: newLibrary } = answered(made) ?? {};
+	return isText(name) && isWholeNumber(pair) ? { shown: "made", name, pair, classes, ...(newLibrary === true ? { newLibrary } : {}) } : failed(made);
 }
 
 function importView(outcome: Outcome): ImportView {
@@ -389,8 +423,9 @@ function pageView(outcome: Outcome): PageView {
 		return failed(outcome);
 	}
 	const { class: className, id, file, unit, page_or_slide: pageOrSlide, page_count: pageCount, text } = result;
+	const picture = sourcePicture(result["picture"]);
 	return isText(className) && isText(id) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isWholeNumber(pageCount) && isText(text)
-		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text }
+		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text, ...(picture === null ? {} : { picture }) }
 		: failed(outcome);
 }
 
@@ -403,12 +438,20 @@ function conversationsView(outcome: Outcome): ConversationsView {
 		: failed(outcome);
 }
 
+function questionsView(outcome: Outcome): QuestionsView {
+	const questions = shownList(answered(outcome)?.["questions"], askedQuestion);
+	return questions === undefined ? failed(outcome) : { shown: "questions", questions };
+}
+
 function understoodIn(found: Record<string, unknown>): { understoodAs?: string } | undefined {
 	const understoodAs = found["understood_as"] ?? null;
 	return isTextOrNull(understoodAs) ? (understoodAs === null ? {} : { understoodAs }) : undefined;
 }
 
 function guideView(outcome: Outcome): GuideView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	if (result === undefined) {
 		return failed(outcome);
@@ -444,6 +487,9 @@ function guideView(outcome: Outcome): GuideView {
 }
 
 function askView(outcome: Outcome): AskView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	if ("stopped" in outcome) {
 		return failed(outcome);
 	}
@@ -679,6 +725,10 @@ function scopeFields(scope: ReviewScope | null): Record<string, string | number>
 	return scope === null ? {} : { file: scope.file, first_page: scope.firstPage, last_page: scope.lastPage, ...documentField(scope.documentId) };
 }
 
+function againField(result: Record<string, unknown> | undefined): { again?: true } {
+	return result?.["again"] === true ? { again: true } : {};
+}
+
 function reviewStartView(outcome: Outcome): ReviewStartView {
 	const result = answered(outcome);
 	const className = result?.["class"];
@@ -686,8 +736,8 @@ function reviewStartView(outcome: Outcome): ReviewStartView {
 	const total = result?.["total"];
 	const trouble = result?.["trouble"];
 	return isText(className) && cards !== undefined && isWholeNumber(total) && isTextOrNull(trouble)
-		? { shown: "started", className, cards, total, trouble }
-		: failed(outcome);
+		? { shown: "started", className, cards, total, trouble, ...againField(result) }
+		: notDone(outcome, "Review did not start");
 }
 
 function reviewMoreView(outcome: Outcome): ReviewMoreView {
@@ -697,14 +747,17 @@ function reviewMoreView(outcome: Outcome): ReviewMoreView {
 	const card = found === null ? null : reviewCard(found);
 	const trouble = result?.["trouble"];
 	return isText(className) && card !== undefined && isTextOrNull(trouble)
-		? { shown: "more", className, card, trouble }
-		: failed(outcome);
+		? { shown: "more", className, card, trouble, ...againField(result) }
+		: notDone(outcome, "No more questions were written");
 }
 
 function reviewResultView(outcome: Outcome): ReviewResultView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	if (result === undefined) {
-		return failed(outcome);
+		return notDone(outcome, "Your answer was not checked");
 	}
 	const { class: className, question, outcome: verdict, quote, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part, days } = result;
 	return isText(className) &&
@@ -717,14 +770,17 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 		isText(passageId) &&
 		isWholeNumber(days)
 		? { shown: "result", className, question, outcome: verdict, quote, file, unit, pageOrSlide, passageId, ...partOf(part), days }
-		: failed(outcome);
+		: notDone(outcome, "Your answer was not checked");
 }
 
 function reviewAddView(outcome: Outcome): ReviewAddView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	const className = result?.["class"];
 	const added = result?.["added"];
-	return isText(className) && typeof added === "boolean" ? { shown: "added", className, added } : failed(outcome);
+	return isText(className) && typeof added === "boolean" ? { shown: "added", className, added } : notDone(outcome, "Nothing was added to Review");
 }
 
 function askStage(progress: Progress): AskStage | undefined {
@@ -742,7 +798,7 @@ function askStage(progress: Progress): AskStage | undefined {
 }
 
 function importStep(progress: Progress): ImportStep | undefined {
-	const { step, file, unit, number, of, imported, message, length } = progress;
+	const { step, file, unit, number, of, percent, imported, message, length } = progress;
 	if (!isText(file)) {
 		return undefined;
 	}
@@ -751,6 +807,9 @@ function importStep(progress: Progress): ImportStep | undefined {
 	}
 	if (step === "read" && isUnit(unit) && isWholeNumber(number) && isWholeNumber(of)) {
 		return { step, file, unit, number, of };
+	}
+	if (step === "ready" && isWholeNumber(percent)) {
+		return { step, file, percent };
 	}
 	const ended = typeof imported === "boolean" && isText(message);
 	if (step === "finished" && ended && isTextOrNull(length)) {
@@ -783,7 +842,9 @@ export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>
 		event.preventDefault();
 		void stop().then(() => {
 			stopped = true;
-			app.quit();
+			setImmediate(() => {
+				app.quit();
+			});
 		});
 	});
 }
@@ -799,15 +860,45 @@ const waitBeforePacking = 5000;
 const answeredBesideTheRest = "status";
 const deletes: readonly unknown[] = ["delete-class", "delete-file", "delete-conversation"];
 
+const reviewing = (work: ReviewWork, className: string): string => `review-${work}\u0000${className}`;
+const answerCheck = (className: string, conversation: number, reply: number): string => `check-answer\u0000${className}\u0000${String(conversation)}\u0000${String(reply)}`;
+const reviewAdd = (className: string, passageId: string): string => `review-add\u0000${className}\u0000${passageId}`;
+
+function heard(outcome: Outcome): void {
+	if ("reply" in outcome && !outcome.reply.ok) {
+		throw new Error(outcome.reply.error ?? "The helper refused to stop.");
+	}
+}
+
+export interface UsedBefore {
+	was: () => boolean;
+	note: () => void;
+}
+
+function usedThisTime(): UsedBefore {
+	let used = false;
+	return {
+		was: () => used,
+		note: () => {
+			used = true;
+		},
+	};
+}
+
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
+	readonly #usedBefore: UsedBefore;
+	readonly #classesListed = Promise.withResolvers<undefined>();
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
+	#asking: number | undefined;
+	readonly #underWay = new Map<string, number>();
 
-	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
+	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary, usedBefore = usedThisTime()) {
 		this.#helper = helper;
 		this.#isNewUser = isNewUser;
+		this.#usedBefore = usedBefore;
 	}
 
 	async status(): Promise<StatusView> {
@@ -830,18 +921,29 @@ export class LibraryCalls {
 		} else if (result?.["exists"] === true) {
 			show(file);
 		} else {
-			tell(this.#isNewUser() ? noLibraryYet : `There is no library at ${file}.`);
+			const missing = result?.["missing"];
+			tell(this.#isNewUser() ? (this.#usedBefore.was() ? libraryGone(file) : noLibraryYet) : isText(missing) ? missing : `There is no library at ${file}.`);
 		}
 	}
 
 	async listClasses(): Promise<ClassesView> {
-		return classesView(await this.#helper.request({ op: "list" }), this.#isNewUser);
+		const listed = await this.#helper.request({ op: "list" });
+		this.#classesListed.resolve(undefined);
+		return this.#classes(listed);
+	}
+
+	#classes(listed: Outcome): ClassesView {
+		const view = classesView(listed, this.#isNewUser, this.#usedBefore.was());
+		if (view.shown === "classes" && answered(listed) !== undefined) {
+			this.#usedBefore.note();
+		}
+		return view;
 	}
 
 	async addClass(name: string): Promise<AddClassView> {
 		const made = this.#helper.request({ op: "add-class", name });
 		const listed = this.#helper.request({ op: "list" });
-		return addClassView(await made, await listed, this.#isNewUser);
+		return addClassView(await made, this.#classes(await listed));
 	}
 
 	importFiles(
@@ -872,7 +974,7 @@ export class LibraryCalls {
 
 	async stopImport(): Promise<void> {
 		if (this.#running !== undefined) {
-			await this.#helper.request({ op: "stop-import", target: this.#running });
+			heard(await this.#helper.request({ op: "stop-import", target: this.#running }));
 		}
 	}
 
@@ -929,6 +1031,37 @@ export class LibraryCalls {
 		return conversationsView(await this.#helper.request({ op: "conversations", class: className }));
 	}
 
+	async askedQuestions(): Promise<QuestionsView> {
+		return questionsView(await this.#helper.request({ op: "questions" }));
+	}
+
+	async #asked(fields: Record<string, unknown>, onStage: (stage: AskStage) => void): Promise<Outcome> {
+		let sent: number | undefined;
+		const outcome = await this.#helper.request(
+			fields,
+			(progress) => {
+				const stage = askStage(progress);
+				if (stage !== undefined) {
+					onStage(stage);
+				}
+			},
+			(id) => {
+				sent = id;
+				this.#asking = id;
+			},
+		);
+		if (this.#asking === sent) {
+			this.#asking = undefined;
+		}
+		return outcome;
+	}
+
+	async stopAsk(): Promise<void> {
+		if (this.#asking !== undefined) {
+			heard(await this.#helper.request({ op: "stop-ask", target: this.#asking }));
+		}
+	}
+
 	async ask(
 		className: string,
 		question: string,
@@ -937,22 +1070,18 @@ export class LibraryCalls {
 		mode?: ExampleMode,
 		files?: string[],
 	): Promise<AskView> {
-		return askView(
-			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, (progress) => {
-				const stage = askStage(progress);
-				if (stage !== undefined) {
-					onStage(stage);
-				}
-			}),
-		);
+		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, onStage));
 	}
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
-		const outcome = await this.#helper.request({ op: "check-answer", class: className, conversation, reply, answer });
+		const outcome = await this.#stoppable(answerCheck(className, conversation, reply), { op: "check-answer", class: className, conversation, reply, answer });
+		if (wasCancelled(outcome)) {
+			return { shown: "cancelled" };
+		}
 		const result = answered(outcome);
 		const verdict = result?.["verdict"];
 		const feedback = result?.["feedback"];
-		return (verdict === "correct" || verdict === "not yet") && isText(feedback) ? { shown: "checked", verdict, feedback } : failed(outcome);
+		return (verdict === "correct" || verdict === "not yet") && isText(feedback) ? { shown: "checked", verdict, feedback } : notDone(outcome, "Your answer was not checked");
 	}
 
 	async guide(
@@ -966,12 +1095,7 @@ export class LibraryCalls {
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, (progress) => {
-				const stage = askStage(progress);
-				if (stage !== undefined) {
-					onStage(stage);
-				}
-			}),
+			await this.#asked({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, onStage),
 		);
 	}
 
@@ -995,22 +1119,54 @@ export class LibraryCalls {
 	}
 
 	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
-		return reviewStartView(await this.#helper.request({ op: "review-start", class: className, ...scopeFields(scope) }));
+		return reviewStartView(await this.#stoppable(reviewing("start", className), { op: "review-start", class: className, ...scopeFields(scope) }));
 	}
 
 	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {
-		return reviewMoreView(await this.#helper.request({ op: "review-more", class: className, ...scopeFields(scope) }));
+		return reviewMoreView(await this.#stoppable(reviewing("more", className), { op: "review-more", class: className, ...scopeFields(scope) }));
 	}
 
 	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
-		return reviewResultView(await this.#helper.request({ op: "review-check", class: className, question, answer }));
+		return reviewResultView(await this.#stoppable(reviewing("check", className), { op: "review-check", class: className, question, answer }));
+	}
+
+	async #stoppable(name: string, fields: Record<string, unknown>): Promise<Outcome> {
+		let sent: number | undefined;
+		const outcome = await this.#helper.request(fields, undefined, (id) => {
+			sent = id;
+			this.#underWay.set(name, id);
+		});
+		if (this.#underWay.get(name) === sent) {
+			this.#underWay.delete(name);
+		}
+		return outcome;
+	}
+
+	async #stop(name: string): Promise<void> {
+		const target = this.#underWay.get(name);
+		if (target !== undefined) {
+			heard(await this.#helper.request({ op: "stop-ask", target }));
+		}
+	}
+
+	async stopReview(className: string, work: ReviewWork): Promise<void> {
+		await this.#stop(reviewing(work, className));
+	}
+
+	async stopCheckAnswer(className: string, conversation: number, reply: number): Promise<void> {
+		await this.#stop(answerCheck(className, conversation, reply));
+	}
+
+	async stopAddReview(className: string, passageId: string): Promise<void> {
+		await this.#stop(reviewAdd(className, passageId));
 	}
 
 	async addReview(className: string, passageId: string): Promise<ReviewAddView> {
-		return reviewAddView(await this.#helper.request({ op: "review-add", class: className, passage: passageId }));
+		return reviewAddView(await this.#stoppable(reviewAdd(className, passageId), { op: "review-add", class: className, passage: passageId }));
 	}
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {
+		await this.#classesListed.promise;
 		for (;;) {
 			const result = answered(await this.#helper.request({ op: "pictures" }));
 			if (result === undefined || result["remaining"] === 0) {

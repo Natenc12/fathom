@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 Message = dict[str, str]
 
@@ -20,3 +20,8 @@ class Generation(Protocol):
     def model_id(self) -> str: ...
 
     def generate(self, messages: Sequence[Message]) -> str: ...
+
+
+@runtime_checkable
+class Stoppable(Protocol):
+    def stop(self) -> None: ...

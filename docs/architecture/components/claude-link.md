@@ -11,7 +11,7 @@ Claude answers for the eval.
 
 ## How it connects
 
-- The Grounder, the study guide, the worked examples and the review code all call `generate`. None
+- The Grounder, Guide me, the worked examples and the review code all call `generate`. None
   of them knows which implementation answered.
 - The Terminal command and the helper choose the implementation from the provider setting, and an
   unset setting means Claude, except in a git worktree.
@@ -57,6 +57,11 @@ Claude answers for the eval.
   the request that recorded replies are matched on, because the answering request is the same either
   way. A test runs the real program against a pretend server on the same machine, so an update that
   brings either back fails there.
+- **A running request can be ended.** `ClaudeGeneration.stop()` may be called from another thread.
+  It cancels the request inside its time limit, so the stream is closed and the Claude program ends:
+  the Agent SDK gives it five seconds to leave by itself, then ends it. An answer that has already
+  arrived is kept. A test runs the real program against a server that never answers and checks that
+  no program is left. The stand-in and the recorded replies need no stop.
 - **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
   refusal, and the helper marks it with its own kind so the window can offer to sign in. The Claude
