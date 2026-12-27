@@ -18,7 +18,7 @@ from gct.library.course_map import heading
 from gct.library.store import Library
 from gct.search import keyword, meaning, model
 from gct.search.passages import _snapshot
-from gct.text_forms import comparable
+from gct.text_forms import comparable, one_spelling
 
 if TYPE_CHECKING:
     import numpy as np
@@ -29,6 +29,7 @@ MOST_OF_ONE_FILE = 3
 FEW_PAGES = 2
 MOST_WORDS = 12
 MOST_LETTERS = 300
+PAGES_READ_AT_ONCE = 2000
 CLOSE_IN_MEANING = 0.36
 NEAR_THE_CLOSEST = 0.1
 SNIPPET_LENGTH = 90
@@ -44,17 +45,21 @@ _WITHOUT_SPACES = (
 )
 _RUN = re.compile(f"[{_WITHOUT_SPACES}]+")
 _MARK = re.compile(f"[{_MARKS}]")
-_ACCENT = re.compile("[\u0300-\u036f\u064b-\u0652]")
+_ACCENT = re.compile("[\u0300-\u036f]")
 _BETWEEN_WORDS = re.compile(f"(?:[^\\w{_MARKS}]|_)+")
 _PRINTED_BETWEEN = re.compile(f"[^\\w\x00-\x7f{_MARKS}]+")
 _ASCII_WORDS = {code: " " for code in range(128) if not chr(code).isalnum()}
 _PRINTED_WORD = re.compile(f"{_RUN.pattern}|(?:[^\\W_{_WITHOUT_SPACES}]|{_MARK.pattern})+")
+_ARABIC = re.compile("[\u0620-\u064a]+")
+_JOINED_LETTERS = frozenset("وفبكل")
+_ARTICLES = frozenset(f"{one}{two}" for one in ("", *"وف") for two in ("ال", "بال", "كال", "لل"))
 _ENOUGH_TIMES = 1.2
 
 _FILES = """
     SELECT documents.id, classes.name FROM documents JOIN classes ON classes.id = class_id
     ORDER BY classes.name, filename, documents.id
 """
+_PAGES = "SELECT page_or_slide, text FROM pages WHERE document_id = ? ORDER BY page_or_slide"
 _VECTORS = f"""
     SELECT passages.id, page_or_slide, vector FROM passages
     LEFT JOIN passage_vectors ON passage_id = passages.id
@@ -89,6 +94,7 @@ class _Vectors:
 @dataclass(frozen=True)
 class _Word:
     forms: frozenset[str]
+    title_forms: frozenset[str]
     whole: dict[_Page, int]
     counts: dict[_Page, int]
     inside: str = ""
@@ -107,14 +113,16 @@ class PageFinder:
         query = query[:MOST_LETTERS].encode(errors="ignore").decode()
         words = _asked_words(query)[:MOST_WORDS]
         with self._one_at_a_time:
+            files = self._read(library, here, without)
+            if not words:
+                return []
+            held = _holding(
+                (page for each in files for page in self._pages[each]), words, _still_typed(query)
+            )
+            ordered = [(each.document_id, each.page) for each in _in_order(held, words, files)]
             with _snapshot(library) as connection:
-                files = self._files(connection, here, without)
-                if not words:
-                    return []
-                pages = (page for each in files for page in self._pages[each])
-                held = _holding(pages, words, _still_typed(query))
-                ordered = [(each.document_id, each.page) for each in _in_order(held, words, files)]
-                found = [_shown(connection, *place, held) for place in _best(ordered)]
+                texts = _texts(connection, dict.fromkeys(_best(ordered)))
+            found = [_shown(*each, held) for each in texts]
             if len(found) > FEW_PAGES or not _has_a_meaning(query):
                 return found
             try:
@@ -122,13 +130,15 @@ class PageFinder:
             except model.ModelError:
                 return found
             with _snapshot(library) as connection:
-                close = self._close(connection, self._files(connection, here, without), asked)
+                files = self._files(connection, here, without)
+                close = self._close(connection, files, asked)
                 more = _best([*ordered, *(place for place in close if place not in ordered)])
-                return found + [
-                    _shown(connection, *place, held, close[place])
-                    for place in more
-                    if place not in ordered
-                ]
+                texts = _texts(
+                    connection, {place: close[place] for place in more if place not in ordered}
+                )
+            return [each for each in found if each.document_id in files] + [
+                _shown(*each, held) for each in texts
+            ]
 
     def _files(
         self, connection: sqlite3.Connection, here: str | None, without: Collection[str]
@@ -141,16 +151,23 @@ class PageFinder:
         for gone in self._pages.keys() - files.keys():
             del self._pages[gone]
             self._vectors.pop(gone, None)
-        for document_id in files.keys() - self._pages.keys():
-            self._pages[document_id] = [
-                _folded_page(document_id, number, text)
-                for number, text in connection.execute(
-                    "SELECT page_or_slide, text FROM pages WHERE document_id = ? "
-                    "ORDER BY page_or_slide",
-                    (document_id,),
-                )
-            ]
         return {each: is_here for each, is_here in files.items() if each not in without}
+
+    def _read(
+        self, library: Library, here: str | None, without: Collection[str]
+    ) -> dict[str, bool]:
+        while True:
+            texts: dict[str, list[tuple[int, str]]] = {}
+            with _snapshot(library) as connection:
+                files = self._files(connection, here, without)
+                for document_id in files.keys() - self._pages.keys():
+                    texts[document_id] = connection.execute(_PAGES, (document_id,)).fetchall()
+                    if sum(map(len, texts.values())) >= PAGES_READ_AT_ONCE:
+                        break
+            if not texts:
+                return files
+            for document_id, rows in texts.items():
+                self._pages[document_id] = [_folded_page(document_id, *row) for row in rows]
 
     def _close(
         self,
@@ -195,7 +212,7 @@ def _has_a_meaning(query: str) -> bool:
 def _folded(text: str) -> str:
     if text.isascii():
         return text.lower()
-    apart = unicodedata.normalize("NFD", comparable(text).lower())
+    apart = unicodedata.normalize("NFD", one_spelling(comparable(text)).lower())
     return unicodedata.normalize("NFC", _ACCENT.sub("", apart))
 
 
@@ -234,7 +251,7 @@ def _vectors(connection: sqlite3.Connection, document_id: str) -> _Vectors:
 
 
 def _asked_words(query: str) -> list[str]:
-    marked = _MARK.search(comparable(query)) is not None
+    marked = _MARK.search(one_spelling(comparable(query))) is not None
     words = [query] if marked else keyword._words(query)
     return list(dict.fromkeys(part for word in words for part in _only_words(word).split()))
 
@@ -251,7 +268,7 @@ def _stems(words: Iterable[str]) -> dict[str, str]:
         index.execute("CREATE VIRTUAL TABLE asked_tokens USING fts5vocab (asked, instance)")
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", numbered)
         stems = dict(index.execute("SELECT doc, term FROM asked_tokens"))
-    return {word: stems.get(number, word) for number, word in enumerate(given)}
+    return {word: stems.get(number, word.strip()) for number, word in enumerate(given)}
 
 
 def _holding(pages: Iterable[_Page], words: Sequence[str], typed: str | None) -> list[_Word]:
@@ -266,7 +283,9 @@ def _holding(pages: Iterable[_Page], words: Sequence[str], typed: str | None) ->
 def _word(pages: Iterable[_Page], word: str, *, still_typed: bool) -> _Word:
     if _RUN.match(word):
         inside = {page: times for page in pages if (times := page.text.count(word))}
-        return _Word(frozenset(), inside, inside, word)
+        return _Word(frozenset(), frozenset(), inside, inside, word)
+    if _ARABIC.fullmatch(word):
+        return _arabic_word(pages, word, still_typed=still_typed)
     stem = _stems([word])[word]
     root = commonprefix([word, stem]).removesuffix("e") or word
     start = f" {root}"
@@ -275,7 +294,30 @@ def _word(pages: Iterable[_Page], word: str, *, still_typed: bool) -> _Word:
     stems = _stems(set(chain.from_iterable(met.values())))
     whole = {each for each, its_stem in stems.items() if its_stem == stem}
     forms = whole | {each for each in stems if still_typed and each.startswith(f" {word}")}
-    return _Word(frozenset(each[1:] for each in forms), _times(met, whole), _times(met, forms))
+    shown = frozenset(each[1:] for each in forms)
+    return _Word(shown, shown, _times(met, whole), _times(met, forms))
+
+
+def _arabic_word(pages: Iterable[_Page], word: str, *, still_typed: bool) -> _Word:
+    met = {page: _behind_joined(page.text, word) for page in pages if word in page.text}
+    before = {each: each.partition(word)[0] for each in set(chain.from_iterable(met.values()))}
+    forms = {each for each in before if still_typed or each == f"{before[each]}{word}"}
+    titles = {each for each in forms if before[each] not in _JOINED_LETTERS or word[:2] == "ال"}
+    whole = {each for each in titles if each == f"{before[each]}{word}"}
+    return _Word(frozenset(forms), frozenset(titles), _times(met, whole), _times(met, forms))
+
+
+def _behind_joined(text: str, word: str) -> list[str]:
+    found: list[str] = []
+    at = text.find(word)
+    while at != -1:
+        start, end = text.rfind(" ", 0, at) + 1, text.find(" ", at)
+        before = text[start:at]
+        if not before or before in _JOINED_LETTERS or before in _ARTICLES:
+            found.append(text[start:end])
+            at = end
+        at = text.find(word, at + 1)
+    return found
 
 
 def _times(met: Mapping[_Page, list[str]], forms: Collection[str]) -> dict[_Page, int]:
@@ -291,7 +333,7 @@ def _in_order(
     def place(page: _Page) -> tuple[bool, bool, bool, int, bool, float]:
         top = page.heading.split()
         in_heading = all(
-            each.inside in page.heading if each.inside else not each.forms.isdisjoint(top)
+            each.inside in page.heading if each.inside else not each.title_forms.isdisjoint(top)
             for each in held
         )
         often = sum(each.counts[page] / (each.counts[page] + _ENOUGH_TIMES) for each in held)
@@ -307,23 +349,29 @@ def _in_order(
     return sorted(held[-1].counts, key=place)
 
 
+def _texts(
+    connection: sqlite3.Connection, places: Mapping[tuple[str, int], int | None]
+) -> list[tuple[str, int, str, str | None]]:
+    texts: list[tuple[str, int, str, str | None]] = []
+    for (document_id, number), passage in places.items():
+        near = connection.execute("SELECT text FROM passages WHERE id = ?", (passage,)).fetchone()
+        texts += (
+            (document_id, number, text, near and near[0])
+            for (text,) in connection.execute(
+                "SELECT text FROM pages WHERE document_id = ? AND page_or_slide = ?",
+                (document_id, number),
+            )
+        )
+    return texts
+
+
 def _shown(
-    connection: sqlite3.Connection,
-    document_id: str,
-    number: int,
-    held: Sequence[_Word],
-    passage: int | None = None,
+    document_id: str, number: int, text: str, near: str | None, held: Sequence[_Word]
 ) -> FoundPage:
-    (text,) = connection.execute(
-        "SELECT text FROM pages WHERE document_id = ? AND page_or_slide = ?", (document_id, number)
-    ).fetchone()
     title, body = _parts(text)
     line = _on_one_line(body)
     start = 0
-    if passage is not None:
-        (near,) = connection.execute(
-            "SELECT text FROM passages WHERE id = ?", (passage,)
-        ).fetchone()
+    if near is not None:
         start = max(0, line.find(_on_one_line(near.removeprefix(NOTES_HEADING))[:SNIPPET_LENGTH]))
     return FoundPage(
         document_id,
@@ -356,11 +404,17 @@ def _around(line: str, held: Sequence[_Word], start: int) -> str:
     hits = _hits(line, held)
     if hits:
         room = SNIPPET_LENGTH - BEFORE_THE_MATCH
-
-        def held_from(at: int) -> int:
-            return len({number for place, _, number in hits if at <= place < at + room})
-
-        match = max((place for place, _, _ in hits), key=lambda at: (held_from(at), -at))
+        near: Counter[int] = Counter()
+        most = match = end = 0
+        for place, _, number in hits:
+            while end < len(hits) and hits[end][0] < place + room:
+                near[hits[end][2]] += 1
+                end += 1
+            if len(near) > most:
+                most, match = len(near), place
+            near[number] -= 1
+            if not near[number]:
+                del near[number]
         start = max(0, min(match - BEFORE_THE_MATCH, len(line) - SNIPPET_LENGTH))
         if start > 0 and line[start - 1] != " " and not _RUN.match(line, start):
             start = line.find(" ", start, match) + 1 or match
