@@ -5,15 +5,15 @@ const redraw = "checks/window-redraw.test.ts";
 
 export const windowChecks: readonly string[] = [layout, redraw];
 
-const shares = 2;
+export const startsPrograms: readonly string[] = ["checks/run-tests.test.ts", "checks/window-browser.test.ts", "desktop/packaging/speech-build.test.ts"];
 
-const shared = (kind: string): readonly string[] => Array.from({ length: shares }, (_, before) => `${kind}-${String(before + 1)}`);
+const shared = (kind: string, among: number): readonly string[] => Array.from({ length: among }, (_, before) => `${kind}-${String(before + 1)}`);
 
-export const partsOnLinux: readonly string[] = shared("redraw");
+export const partsOnLinux: readonly string[] = shared("redraw", 2);
 
-export const windowPartsOnAMac: readonly string[] = shared("windows");
+export const windowPartsOnAMac: readonly string[] = shared("windows", 3);
 
-export const partsOnAMac: readonly string[] = [...windowPartsOnAMac, "rest"];
+export const partsOnAMac: readonly string[] = [...windowPartsOnAMac, "programs", "rest"];
 
 export const whatOnlyAMacShows = "mac ";
 
@@ -35,7 +35,7 @@ function testsWithoutAWindow(root: string): string[] {
 
 export const everyTestFile = (root: string): string[] => [...windowChecks, ...testsWithoutAWindow(root)];
 
-const sideBySide = 2;
+const sideBySide = 4;
 
 const processorsThatKeepsBusy = 2;
 
@@ -49,12 +49,12 @@ export function partCalled(name: string, root: string): Part {
 	if (!parts.includes(name)) {
 		throw new Error(`There is no part "${name}" of the tests. The parts are ${parts.join(", ")}.`);
 	}
-	const share = (among: readonly string[]): string => `${String(among.indexOf(name) + 1)}/${String(shares)}`;
+	const share = (among: readonly string[]): string => `${String(among.indexOf(name) + 1)}/${String(among.length)}`;
 	if (partsOnLinux.includes(name)) {
 		return { files: [redraw], share: share(partsOnLinux) };
 	}
 	if (windowPartsOnAMac.includes(name)) {
 		return { files: windowChecks, share: `${whatOnlyAMacShows}${share(windowPartsOnAMac)}` };
 	}
-	return { files: testsWithoutAWindow(root) };
+	return { files: name === "programs" ? startsPrograms : testsWithoutAWindow(root).filter((file) => !startsPrograms.includes(file)) };
 }

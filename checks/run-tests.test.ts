@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { everyTestFile, partCalled, parts, partsOnAMac, partsOnLinux, sharesSideBySide, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
+import { everyTestFile, partCalled, parts, partsOnAMac, partsOnLinux, sharesSideBySide, startsPrograms, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
 import { inShare, needsAMac } from "./window-browser/share.ts";
 
@@ -296,7 +297,8 @@ test("every test file is in one of CI's parts, and a part that does not exist is
 	assert.ok(tests.includes("checks/window-layout.test.ts") && tests.includes("desktop/renderer/workspace.test.ts"), "the test files are found");
 
 	const rest = partCalled("rest", repositoryRoot).files;
-	assert.deepEqual([...rest, ...windowChecks].sort(), tests.sort(), "every test file is in the rest or among the window checks");
+	assert.deepEqual(partCalled("programs", repositoryRoot).files, startsPrograms);
+	assert.deepEqual([...rest, ...startsPrograms, ...windowChecks].sort(), tests.sort(), "every test file is in the rest, among those that start programs or among the window checks");
 	assert.deepEqual(everyTestFile(repositoryRoot).sort(), tests, "a run without a part has every test file");
 	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
 });
@@ -306,7 +308,9 @@ test("each window check of what the window does runs in one of the parts on Linu
 	const onMacs = windowPartsOnAMac.map((part) => partCalled(part, repositoryRoot));
 	for (let nth = 0; nth < 100; nth += 1) {
 		assert.equal(redraw.filter(({ share }) => inShare(share ?? "", nth)).length, 1, `check ${String(nth)}`);
-		assert.equal(onMacs.filter(({ share }) => inShare((share ?? "").slice(whatOnlyAMacShows.length), nth)).length, 1, `check ${String(nth)} on the Macs`);
+		for (const fromTheLast of [false, true]) {
+			assert.equal(onMacs.filter(({ share }) => inShare((share ?? "").slice(whatOnlyAMacShows.length), nth, fromTheLast)).length, 1, `check ${String(nth)} on the Macs`);
+		}
 	}
 	assert.deepEqual(new Set(redraw.flatMap(({ files }) => files)), new Set(["checks/window-redraw.test.ts"]));
 	for (const { files, share } of onMacs) {
@@ -425,20 +429,22 @@ test("with more than two idle processors each window check is in one of the proc
 	assert.deepEqual(inParts(windowPartsOnAMac), checksRunBy(["--test"], `${whatOnlyAMacShows}1/1`, windowChecks));
 });
 
-test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
+test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", async (t) => {
 	const where = machine(t);
 	const noChrome = withoutChrome(where);
-	const status = (required: string, ...wanted: string[]): number | null =>
-		spawnSync(process.execPath, [runTests, ...wanted], {
+	const status = async (required: string, wanted: string[]): Promise<number | null> => {
+		const run = spawn(process.execPath, [runTests, ...wanted], {
 			cwd: repositoryRoot,
 			env: { ...environment(where), NODE_OPTIONS: `--import=${noChrome}`, FATHOM_REQUIRE_BROWSER: required },
 			stdio: "ignore",
-		}).status;
-	const inRest = partCalled("rest", repositoryRoot).files.filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
-	assert.deepEqual(inRest, ["checks/window-browser.test.ts"]);
-	for (const wanted of [...parts.filter((part) => part !== "rest").map((part) => ["--part", part]), inRest]) {
-		assert.equal(status("1", ...wanted), 1, wanted.join(" "));
-		assert.equal(status("", ...wanted), 0, wanted.join(" "));
+		});
+		await once(run, "close");
+		return run.exitCode;
+	};
+	const opensAWindow = [...partCalled("rest", repositoryRoot).files, ...startsPrograms].filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
+	assert.deepEqual(opensAWindow, ["checks/window-browser.test.ts"]);
+	for (const wanted of [...parts.filter((part) => part !== "programs" && part !== "rest").map((part) => ["--part", part]), opensAWindow]) {
+		assert.deepEqual(await Promise.all([status("1", wanted), status("", wanted)]), [1, 0], wanted.join(" "));
 	}
 });
 
