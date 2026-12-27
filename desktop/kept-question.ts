@@ -4,10 +4,12 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion, KeptQuestions } from "./preload-bridge.ts";
-import { chatOf, followed, typedSince, withoutFile } from "./renderer/words.ts";
+import { chatOf, chatWords, followed, typedSince, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
+
+type Change = (all: Saved[]) => Saved[];
 
 type Chats = Pick<LibraryCalls, "listClasses" | "listConversations" | "showConversation">;
 
@@ -16,15 +18,19 @@ export interface Keeping {
 	unanswered: (library: Chats) => Promise<KeptQuestions | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	drafts: () => KeptDrafts;
+	heldWords: (library: Chats) => Promise<KeptDrafts>;
 	saveDrafts: () => void;
 	classGone: (className: string, newName?: string) => void;
 	libraryStarted: () => void;
+	chatLeaving: (chat: string) => () => void;
+	chatMade: (chat: string) => void;
 	wordsGone: (from: string, to?: string) => void;
 	fileGone: (className: string, fileId: string) => void;
 }
 
 const fileName = "question.json";
 const draftsName = "drafts.json";
+const leavingName = "leaving.json";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -216,9 +222,15 @@ export function draftsFile(folder: string): string {
 	return path.join(folder, draftsName);
 }
 
-function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { changeDrafts: (change: (drafts: KeptDrafts) => KeptDrafts) => void } {
+export function leavingFile(folder: string): string {
+	return path.join(folder, leavingName);
+}
+
+function draftsIn(folder: string, library: string, isHeld: (key: string) => boolean): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { changeDrafts: (change: (drafts: KeptDrafts) => KeptDrafts) => void; held: () => KeptDrafts } {
 	const file = draftsFile(folder);
 	let waiting: { drafts: KeptDrafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
+	const saved = (): KeptDrafts => draftsSaved(file)[library] ?? {};
+	const held = (): KeptDrafts => Object.fromEntries(Object.entries(saved()).filter(([key]) => isHeld(key)));
 	const write = (drafts: KeptDrafts): void => {
 		const others = Object.entries(draftsSaved(file)).filter(([each]) => each !== library);
 		const typed = Object.entries(drafts).filter(([, draft]) => (typeof draft === "string" ? draft : draft.words).trim() !== "");
@@ -235,7 +247,7 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 				const save = (): void => {
 					clearTimeout(waiting?.timer);
 					try {
-						write(waiting?.drafts ?? drafts);
+						write({ ...held(), ...(waiting?.drafts ?? drafts) });
 						waiting = undefined;
 						resolve();
 					} catch (error) {
@@ -246,14 +258,17 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 			}),
 		drafts: () => {
 			saveDrafts();
-			return draftsSaved(file)[library] ?? {};
+			return Object.fromEntries(Object.entries(saved()).filter(([key]) => !isHeld(key)));
 		},
 		saveDrafts,
+		held,
 		changeDrafts: (change) => {
 			if (waiting === undefined) {
-				write(change(draftsSaved(file)[library] ?? {}));
+				write(change(saved()));
 			} else {
-				waiting.drafts = change(waiting.drafts);
+				waiting.drafts = change({ ...held(), ...waiting.drafts });
+				const { drafts } = waiting;
+				write(drafts);
 				saveDrafts();
 			}
 		},
@@ -262,7 +277,32 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 
 export function keepingIn(folder: string, library: string, now: () => Date = () => new Date()): Keeping {
 	const file = questionFile(folder);
+	const atStart = <Kept>(read: () => Kept): Kept | undefined => {
+		try {
+			return read();
+		} catch {
+			return undefined;
+		}
+	};
 	let notYetBack: Saved[] = [];
+	const looking = new Set<Change[]>();
+	const isTexts = (value: unknown): value is string[] => isListOf(value, isText);
+	const leaving = (): string[] => savedIn(leavingFile(folder), isTexts)[library] ?? [];
+	const writeLeaving = (chats: string[]): void => {
+		const others = Object.entries(savedIn(leavingFile(folder), isTexts)).filter(([each]) => each !== library);
+		replace(leavingFile(folder), chats.length === 0 ? others : [...others, [library, chats]]);
+	};
+	const changeLeaving = (change: (chats: string[]) => string[]): void => {
+		const before = leaving();
+		const after = [...new Set(change(before))];
+		unsure = change(unsure);
+		if (!isDeepStrictEqual(before, after)) {
+			writeLeaving(after);
+		}
+	};
+	const noteFollows = (from: string, to: string | undefined): void => {
+		changeLeaving((chats) => Object.keys(followed(Object.fromEntries(chats.map((each) => [each, true])), from, to)));
+	};
 	const lastTime = (): Saved[] => questionsSaved(file)[library] ?? [];
 	const write = (questions: Saved[]): void => {
 		const all = Object.entries(questionsSaved(file)).filter(([each]) => each !== library);
@@ -273,44 +313,92 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		replace(file, entries);
 	};
 	const keep = (question: KeptQuestions | null): void => {
-		const before = lastTime();
+		const before = lastTime().filter((each) => !notYetBack.some((saved) => isDeepStrictEqual(saved, each)));
 		const { others = [], ...latest } = question ?? {};
 		const askedAt = (each: KeptQuestion): string => before.find((saved) => sameQuestion(saved, each))?.askedAt ?? now().toISOString();
 		const kept = (isKeptQuestion(latest) ? [...others, latest] : others).map((each): Saved => {
 			const edits = each.edited === true ? before.findLast((saved) => saved.question === each.question) : undefined;
 			return { ...each, askedAt: edits?.askedAt ?? askedAt(each) };
 		});
-		write([...notYetBack.filter((each) => !kept.some((saved) => sameQuestion(saved, each))), ...kept]);
+		const notAskedAnew: Change = (all) => all.filter((each) => !kept.some((saved) => sameQuestion(saved, each)));
+		notYetBack = notAskedAnew(notYetBack);
+		for (const changes of looking) {
+			changes.push(notAskedAnew);
+		}
+		write([...notYetBack, ...kept]);
 	};
-	const { changeDrafts, ...drafts } = draftsIn(folder, library);
+	let unsure: string[] = atStart(leaving) ?? [];
+	const { changeDrafts, held, ...drafts } = draftsIn(folder, library, (key) => unsure.some((chat) => key.startsWith(`${chat}\u0000`)));
 	const wordsFollow = (from: string, to: string | undefined) => (): void => {
 		changeDrafts((words) => followed(words, from, to));
 	};
 	const changeQuestions = (isOf: (saved: Saved) => boolean, to?: Partial<Saved>): void => {
-		const changed = (all: Saved[]): Saved[] => all.flatMap((saved) => (!isOf(saved) ? [saved] : to === undefined ? [] : [{ ...saved, ...to }]));
+		const changed: Change = (all) => all.flatMap((saved) => (!isOf(saved) ? [saved] : to === undefined ? [] : [{ ...saved, ...to }]));
 		const all = lastTime();
 		notYetBack = changed(notYetBack);
+		for (const changes of looking) {
+			changes.push(changed);
+		}
 		if (all.some(isOf)) {
 			write(changed(all));
 		}
 	};
-	const atStart = <Kept>(read: () => Kept): Kept | undefined => {
-		try {
-			return read();
-		} catch {
-			return undefined;
-		}
-	};
 	const lastQuestions = atStart(lastTime) ?? [];
 	const lastDrafts = atStart(() => draftsSaved(draftsFile(folder))[library]) ?? {};
-	const gone = (...forgets: (() => void)[]): void => {
-		for (const forget of forgets) {
-			try {
-				forget();
-			} catch (error) {
-				console.error("What was kept for a class, chat, file or question could not be changed with it.", error);
-			}
+	const gone = (...forgets: (() => void)[]): boolean =>
+		forgets
+			.map((forget) => {
+				try {
+					forget();
+					return true;
+				} catch (error) {
+					console.error("What was kept for a class, chat, file or question could not be changed with it.", error);
+					return false;
+				}
+			})
+			.every(Boolean);
+	const noted = ({ className, conversation }: Saved): boolean => conversation !== null && unsure.includes(chatWords(className, conversation));
+	const wordsGone = (from: string, to?: string): void => {
+		const chat = chatOf(from);
+		const all = gone(() => {
+			changeQuestions((saved) => saved.className === chat?.className && saved.conversation === chat.conversation, to === undefined ? undefined : chatOf(to));
+		}, wordsFollow(from, to));
+		if (all) {
+			gone(() => {
+				noteFollows(from, to);
+			});
 		}
+	};
+	const chatMade = (chat: string): void => {
+		if (leaving().includes(chat)) {
+			wordsGone(chat);
+		}
+	};
+	let released: KeptDrafts = {};
+	const settle = async (chats: Chats): Promise<void> => {
+		const looked = new Set<string>();
+		for (let chat = unsure[0]; chat !== undefined; chat = unsure.find((each) => !looked.has(each))) {
+			looked.add(chat);
+			const there = await isThere(chats, chat);
+			if (!unsure.includes(chat) || there === undefined) {
+				continue;
+			}
+			if (!there) {
+				wordsGone(chat);
+				continue;
+			}
+			released = { ...released, ...Object.fromEntries(Object.entries(held()).filter(([key]) => key.startsWith(`${chat}\u0000`))) };
+			gone(() => {
+				noteFollows(chat, undefined);
+			});
+		}
+	};
+	let settling: Promise<void> | undefined;
+	const settled = (chats: Chats): Promise<void> => {
+		settling ??= settle(chats).finally(() => {
+			settling = undefined;
+		});
+		return settling;
 	};
 	return {
 		...drafts,
@@ -318,13 +406,41 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		classGone: (className, newName) => {
 			gone(() => {
 				changeQuestions((saved) => saved.className === className, newName === undefined ? undefined : { className: newName });
-			}, wordsFollow(className, newName));
+			}, wordsFollow(className, newName), () => {
+				noteFollows(className, newName);
+			});
+		},
+		chatLeaving: (chat) => {
+			const unsureBefore = (atStart(leaving) ?? []).includes(chat);
+			gone(() => {
+				writeLeaving([...new Set([...leaving(), chat])]);
+			});
+			return () => {
+				if (!unsureBefore) {
+					gone(() => {
+						noteFollows(chat, undefined);
+					});
+				}
+			};
+		},
+		chatMade: (chat) => {
+			gone(() => {
+				chatMade(chat);
+			});
 		},
 		wordsGone: (from, to) => {
-			const chat = chatOf(from);
 			gone(() => {
-				changeQuestions((saved) => saved.className === chat?.className && saved.conversation === chat.conversation, to === undefined ? undefined : chatOf(to));
-			}, wordsFollow(from, to));
+				if (to !== undefined) {
+					chatMade(to);
+				}
+			});
+			wordsGone(from, to);
+		},
+		heldWords: async (chats) => {
+			await settled(chats);
+			const words = released;
+			released = {};
+			return words;
 		},
 		libraryStarted: () => {
 			gone(
@@ -334,6 +450,10 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 				() => {
 					changeDrafts((words) => typedSince(words, lastDrafts));
 				},
+				() => {
+					unsure = [];
+					writeLeaving([]);
+				},
 			);
 		},
 		fileGone: (className, fileId) => {
@@ -342,16 +462,39 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			});
 		},
 		unanswered: async (chats) => {
-			const all = lastTime();
-			notYetBack = all.slice(0, -1);
-			const found: { saved: Saved; left: KeptQuestion | null | "unavailable" }[] = [];
-			for (const saved of all) {
-				found.push({ saved, left: await withoutAnswer(chats, saved) });
+			const saved = lastTime();
+			notYetBack = saved.filter((each, at) => at < saved.length - 1 || each.mode !== "practice" || noted(each));
+			const changes: Change[] = [];
+			looking.add(changes);
+			const now = (each: Saved): Saved[] => changes.reduce((left, change) => change(left), [each]);
+			const found: { one: Saved; each: Saved; left: KeptQuestion | null | "unavailable" }[] = [];
+			try {
+				if (unsure.length > 0) {
+					await settled(chats);
+				}
+				for (const one of saved) {
+					for (let [each] = now(one); each !== undefined && !noted(each); ) {
+						const left = await withoutAnswer(chats, each);
+						const [after] = now(one);
+						if (isDeepStrictEqual(after, each)) {
+							found.push({ one, each, left });
+							break;
+						}
+						each = after;
+					}
+				}
+			} finally {
+				looking.delete(changes);
+				notYetBack = notYetBack.filter(noted);
 			}
 			const kept = lastTime();
-			const still = found.filter(({ saved }) => kept.some((each) => isDeepStrictEqual(each, saved)));
-			notYetBack = [];
-			if (all.length === 1 && still.some(({ left }) => left === "unavailable")) {
+			const still = found.flatMap(({ one, each, left }) =>
+				now(one).flatMap((saved) => {
+					const question = left === null || left === "unavailable" ? left : { ...left, className: saved.className, conversation: left.conversation === each.conversation ? saved.conversation : left.conversation };
+					return kept.some((other) => isDeepStrictEqual(other, saved)) ? [{ saved, left: question }] : [];
+				}),
+			);
+			if (saved.length === 1 && still.some(({ left }) => left === "unavailable")) {
 				throw new Error("Fathom couldn’t check the saved practice problem.");
 			}
 			const answered = still.filter(({ left }) => left === null);
@@ -367,6 +510,20 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 
 function parted({ askedAt, ...question }: Saved): { askedAt: string; question: KeptQuestion } {
 	return { askedAt, question };
+}
+
+async function isThere(chats: Chats, chat: string): Promise<boolean | undefined> {
+	const { className, conversation } = chatOf(chat) ?? { className: "", conversation: 0 };
+	try {
+		const listed = await chats.listConversations(className);
+		if (listed.shown === "conversations" && listed.className === className) {
+			return listed.conversations.some((each) => each.number === conversation);
+		}
+		const classes = await chats.listClasses();
+		return classes.shown === "classes" && !classes.classes.some((each) => each.name === className) ? false : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {

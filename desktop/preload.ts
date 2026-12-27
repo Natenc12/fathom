@@ -9,6 +9,7 @@ import type {
 	ClassesView,
 	ConversationsView,
 	QuestionsView,
+	PagesView,
 	ConversationView,
 	Frame,
 	GuideView,
@@ -67,12 +68,14 @@ const deleteConversation: Channels["deleteConversation"] = "tutor:delete-convers
 const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const askedQuestions: Channels["askedQuestions"] = "tutor:asked-questions";
+const findPages: Channels["findPages"] = "tutor:find-pages";
 const ask: Channels["ask"] = "tutor:ask";
 const stopAsk: Channels["stopAsk"] = "tutor:stop-ask";
 const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
 const keptQuestion: Channels["keptQuestion"] = "tutor:kept-question";
 const keepDrafts: Channels["keepDrafts"] = "tutor:keep-drafts";
 const keptDrafts: Channels["keptDrafts"] = "tutor:kept-drafts";
+const heldWords: Channels["heldWords"] = "tutor:held-words";
 const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
@@ -166,6 +169,7 @@ const bridge: TutorBridge = {
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	askedQuestions: () => ipcRenderer.invoke(askedQuestions) as Promise<QuestionsView>,
+	findPages: (query, className, without) => ipcRenderer.invoke(findPages, query, className ?? null, without) as Promise<PagesView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
@@ -176,6 +180,7 @@ const bridge: TutorBridge = {
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestions | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
 	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
+	heldWords: () => ipcRenderer.invoke(heldWords) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>

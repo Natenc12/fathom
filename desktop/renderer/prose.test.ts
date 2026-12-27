@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { apart, blocksOf, direction, inPieces } from "./prose.ts";
+import { apart, blocksOf, direction, inPieces, quoteParts } from "./prose.ts";
 import type { Block } from "./prose.ts";
 
 type Drawn = string | { code: string } | { bullets: Drawn[][] } | { numbered: [number, ...Drawn[]][] };
@@ -149,6 +149,27 @@ test("words that only look like a list or code stay as written", () => {
 	assert.deepEqual(drawn(blocksOf(lines("1. Read.", "2. Revise.", "3. Rest.", "", "The exam is on", "3. of May."))).slice(1), ["The exam is on\n3. of May."]);
 });
 
+test("a divider of spaced dashes or stars stays as written, however long, with or without a title after it, and the lists around it stay lists", () => {
+	for (const mark of ["- ", "* ", "-\t", "-\u00a0"]) {
+		for (const many of [3, 24, 12000]) {
+			for (const title of ["", "Chapter 3 [1]"]) {
+				const divider = `${mark.repeat(many)}${title}`;
+				assert.deepEqual(blocksOf(divider), [{ kind: "text", text: divider }], `${JSON.stringify(mark)} ${String(many)} times before ${title}`);
+			}
+		}
+	}
+	assert.deepEqual(
+		blocksOf("- the first point\n- the second point\n\n- - - -\n\n- the third point\n- the fourth point").map((block) => block.kind),
+		["list", "text", "list"],
+	);
+	for (const around of [(divider: string) => `${divider}\n- the first point\n- the second point`, (divider: string) => `- the first point\n- the second point\n${divider}\n- the third point\n- the fourth point`]) {
+		assert.deepEqual(blocksOf(around("- - -")).map((block) => block.kind), blocksOf(around("---")).map((block) => block.kind), "a list that touches a divider reads the same under either kind");
+	}
+	for (const kept of ["- - the first point\n- - the second point", "- -5 degrees\n- -7 degrees"]) {
+		assert.deepEqual(blocksOf(kept).map((block) => block.kind), ["list"], kept);
+	}
+});
+
 test("a very wide line in or above a list is read at once", () => {
 	const began = performance.now();
 	const above = `${" ".repeat(60_000)}x`;
@@ -201,7 +222,114 @@ test("the script with more words gives a text its direction, however long the wo
 	}
 });
 
+test("a name with marks for writing direction in it is kept apart, so it never turns the words around it", () => {
+	const copied = "\u202anotes.pdf";
+	const turned = "notes\u202e21.pdf";
+	assert.deepEqual(inPieces(`From ${apart(copied)}, page 12`), ["From ", { name: copied, dir: "auto" }, ", page 12"]);
+	assert.deepEqual(inPieces(`${apart(turned)}, ${apart("slides.pdf")}`), [{ name: turned, dir: "auto" }, ", slides.pdf"]);
+	assert.deepEqual(inPieces(`Ask ${apart("מים\u2069 בקרקע")}: now`), ["Ask ", { name: "מים בקרקע", dir: "rtl" }, ": now"]);
+	assert.equal(apart("notes.pdf"), "notes.pdf");
+	for (const mark of ["\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e"]) {
+		assert.deepEqual(inPieces(`From ${apart(`notes${mark}.pdf`)}, page 12`), ["From ", { name: `notes${mark}.pdf`, dir: "auto" }, ", page 12"], `U+${mark.charCodeAt(0).toString(16)}`);
+	}
+	for (const mark of ["\u2066", "\u2067", "\u2068", "\u2069"]) {
+		assert.deepEqual(inPieces(`From ${apart(`notes${mark}.pdf`)}, page 12`), ["From ", { name: "notes.pdf", dir: "auto" }, ", page 12"], `U+${mark.charCodeAt(0).toString(16)}`);
+	}
+});
+
+test("a text runs the way its own sentence does, whatever terms, names or quoted words of the other direction it holds", () => {
+	const directions: Record<string, string> = {
+		"ما هو ATP و NADH في mitochondria؟": "rtl",
+		"ما هو ATP و NADH و FADH2 في glycolysis و Krebs cycle؟": "rtl",
+		"اشرح theory of evolution by natural selection": "rtl",
+		"الفرق بين light reactions و Calvin cycle في chloroplasts": "rtl",
+		"ATP و NADH في mitochondria و cytoplasm": "rtl",
+		"mRNA و tRNA و rRNA": "rtl",
+		"DNA polymerase هو إنزيم يبني strand جديد من nucleotides": "rtl",
+		"ما معنى the cell is the basic unit of life؟": "rtl",
+		"المراحل الأربع هي: glycolysis ثم link reaction ثم Krebs cycle ثم oxidative phosphorylation.": "rtl",
+		"בגליקוליזה glucose הופך ל-pyruvate ונוצרים ATP ו-NADH": "rtl",
+		"מה זה NADH ו-FADH2 ב-electron transport chain?": "rtl",
+		"NADH ו-FADH2 ב-mitochondria": "rtl",
+		"چرخه Krebs cycle در mitochondria": "rtl",
+		"The word كتاب means book.": "ltr",
+		"What does «الكتاب على الطاولة في الغرفة» mean?": "ltr",
+		"What does הספר על השולחן של המורה mean?": "ltr",
+		"Translate: الكتاب على الطاولة الكبيرة": "ltr",
+		"كتاب means book in Arabic, and its plural is kutub.": "ltr",
+		"The sentence «ذهب الولد إلى المدرسة في الصباح» is in the past tense.": "ltr",
+		"Osmosis (انتشار الماء عبر الغشاء) moves water.": "ltr",
+		"Arabic roots: كتب، درس and قرأ": "ltr",
+		"Lecture 3 - Cell membranes (الغشاء الخلوي).pdf": "ltr",
+		"Arabic 101 - كتاب.pdf": "ltr",
+		"الغشاء الخلوي.pdf": "rtl",
+		"علم المياه (Hydrology) - ملخص.pdf": "rtl",
+		"دورة كريبس Krebs cycle": "rtl",
+		"Krebs cycle (دورة حمض الستريك)": "ltr",
+		"glycolysis\nدورة كريبس\nالفسفرة التأكسدية": "rtl",
+		"glycolysis\nKrebs cycle\nالفسفرة": "ltr",
+		"דו\"ח על base flow ו-runoff": "rtl",
+		"Lecture 3 - التنفس الخلوي (Respiration) v2.pptx": "ltr",
+		"Overview نظرة عامة": "rtl",
+		"BIO 101 / الأحياء 101": "ltr",
+		"Summary of glycolysis and the Krebs cycle from كتاب في الأحياء": "ltr",
+		"Hebrew object marker את": "ltr",
+		"Hebrew object marker את explained.pdf": "ltr",
+		"Week 4 - Definite article ال.pptx": "ltr",
+		"Preposition في examples": "ltr",
+		"Conjunction و usage": "ltr",
+		"Difference between و & ف": "ltr",
+		"Particle هل vs أ": "ltr",
+		"Arabic pronouns هو vs هي": "ltr",
+		"Pronouns (הוא, היא).pdf": "ltr",
+		"Prepositions في and من": "ltr",
+		"The letter و joins words": "ltr",
+		"كتاب (kitāb): book, writing, scripture": "ltr",
+		"سلام: peace, safety, greeting": "ltr",
+		"שלום: peace, hello, goodbye": "ltr",
+		"كتاب comes from the root k-t-b": "ltr",
+		"שלום translates as peace or hello": "ltr",
+		"كتاب, plural kutub": "ltr",
+		"كتب - to write, يكتب - he writes, كاتب - writer": "ltr",
+		"في means in and من means from": "ltr",
+		"الله in English literature": "ltr",
+		"شكرا! Thanks for your help today": "ltr",
+		"Explain الفرق بين الخلية والنواة": "ltr",
+		"Force (القوة) = mass (الكتلة) × acceleration (التسارع)": "ltr",
+		"Mitochondria هي مصدر الطاقة في الخلية": "rtl",
+		"Python משמש לכתיבת קוד": "rtl",
+		"(ATP) مركب الطاقة": "rtl",
+		"DNA کیا ہے": "rtl",
+		"شرح light reactions of photosynthesis": "rtl",
+	};
+	for (const [text, expected] of Object.entries(directions)) {
+		assert.equal(direction(text), expected, text);
+	}
+});
+
 test("a name kept apart comes back as a piece of its own, with its direction and without the marks", () => {
 	assert.deepEqual(inPieces(`Ask ${apart("מים")}: “${apart("pH הוא מדד")}”`), ["Ask ", { name: "מים", dir: "rtl" }, ": “", { name: "pH הוא מדד", dir: "rtl" }, "”"]);
 	assert.deepEqual(inPieces("Ask Hydrology"), ["Ask Hydrology"]);
+});
+
+test("the cited words keep a slide's own lines, and a page's title and list items, while lines a page only wrapped are joined", () => {
+	const slide = "Osmosis\nWater moves\tto a low water potential.\n\nA plant cell becomes plasmolysed";
+	assert.deepEqual(quoteParts(slide, "slide"), ["Osmosis", "Water moves to a low water potential.", "A plant cell becomes plasmolysed"]);
+	const page = "Active transport\nActive transport moves solutes against their gradient and needs\nATP. The pump moves three sodium ions out for each ATP used, and\ntwo in.\n1. Name the ions that the sodium-potassium pump moves out of a cell\n2. Name the ions it moves in";
+	assert.deepEqual(quoteParts(page, "page"), [
+		"Active transport",
+		"Active transport moves solutes against their gradient and needs ATP. The pump moves three sodium ions out for each ATP used, and two in.",
+		"1. Name the ions that the sodium-potassium pump moves out of a cell",
+		"2. Name the ions it moves in",
+	]);
+	assert.deepEqual(quoteParts("Sodium,\npotassium,\ncalcium", "slide"), ["Sodium,", "potassium,", "calcium"]);
+	assert.deepEqual(quoteParts("The river never ran dry,\nbecause groundwater fed it.\nShow the record.", "notes"), ["The river never ran dry, because groundwater fed it.", "Show the record."]);
+	const columns = "Department of Physiology, University of Edrin, 12 Harbour Street, Edrin, and the Varrow Institute\nActive transport needs energy,\nusually supplied by the hy\u2010\ndrolysis of ATP. The best\nknown example is the pump in\nthe membrane of the cell.";
+	assert.equal(quoteParts(columns, "page").length, 1);
+	assert.deepEqual(quoteParts("the cell and\nin. This keeps the inside of the cell negative and ready to fire again.\n\nThe pump", "page"), ["the cell and in. This keeps the inside of the cell negative and ready to fire again.", "The pump"]);
+	assert.deepEqual(quoteParts("Types\n\u2022Diffusion needs no energy\n\uf0b7 Active transport does", "page"), ["Types", "\u2022Diffusion needs no energy", "\uf0b7 Active transport does"]);
+	for (const list of [["Ions", "\u2022 Sodium,", "\u2022 potassium,", "\u2022 calcium"], ["Which organelle makes ATP in cells?", "A. Nucleus", "B. Mitochondrion", "C. Ribosome"], ["Question 4", "a) Name the ions that move out", "b) Name the ions that move in"]]) {
+		assert.deepEqual(quoteParts(list.join("\n"), "page"), list);
+	}
+	assert.deepEqual(quoteParts(" \n", "page"), []);
 });

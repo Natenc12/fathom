@@ -634,6 +634,53 @@ def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
     assert library.check() == []
 
 
+def write_equations(path: Path, *inside: str) -> Path:
+    made = Presentation()
+    for each in inside:
+        slide = made.slides.add_slide(made.slide_layouts[5])
+        slide.shapes.title.text = "Flow "
+        slide.shapes.title.text_frame.paragraphs[0]._p.append(
+            etree.fromstring(
+                '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+                'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+                f"<m:oMath>{each}</m:oMath></a14:m>"
+            )
+        )
+    made.save(str(path))
+    return path
+
+
+KNOWN_EQUATION, STRANGE_EQUATION = "<m:r><m:t>Q=KiA</m:t></m:r>", "<m:new/>"
+
+
+@pytest.mark.parametrize(
+    ("equations", "said"),
+    [
+        ([KNOWN_EQUATION], ""),
+        (
+            [KNOWN_EQUATION, STRANGE_EQUATION],
+            " Slide 2 has an equation Fathom cannot read, so answers cannot use it. "
+            "You see [equation] in its place.",
+        ),
+        (
+            [STRANGE_EQUATION, STRANGE_EQUATION],
+            " Slides 1 and 2 have equations Fathom cannot read, so answers cannot use them. "
+            "You see [equation] in their place.",
+        ),
+    ],
+)
+def test_the_slides_with_an_equation_that_cannot_be_read_are_named(
+    library, biology, files, equations: list[str], said: str
+):
+    path = write_equations(files / "Wells.pptx", *equations)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    count = f"{len(equations)} slide{'s' * (len(equations) > 1)}"
+    assert result.message == f"Added Wells.pptx ({count}).{said}"
+
+
 def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, biology, files):
     path = write_pdf(files / "Reader.pdf", ["One", "Two", "Three", "Four"])
     writer = PdfWriter(clone_from=path)

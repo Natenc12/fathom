@@ -209,7 +209,7 @@ function busyWindow(library: LibraryCalls): TutorBridge {
 		}
 	};
 	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
-	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
+	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
 	const appearance = { look: () => ({ choice: "system", shown: "light" }) as const, set: () => ({ choice: "system", shown: "light" }) as const, frame: () => ({ sidebar: 264, panel: 360 }), setFrame: () => undefined };
 	const signIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 	const page = pageCalls(library, () => Promise.resolve([]), appearance, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, signIn, questions, nothing);
@@ -297,6 +297,17 @@ test("real helper: an answer arrives with its stages, its citation, the file pic
 	]);
 });
 
+test("real helper: the pages that hold a word still being typed come back with their file and page, the open class first, and other words find none", async () => {
+	const { pages } = as(await calls.findPages("base fl", "Hydrology", []), "pages");
+	const [page] = pages;
+	assert.deepEqual([page?.fileId, page?.page], [await fileId("Hydrology"), 1]);
+	const words = [...(page?.title ?? []), ...(page?.snippet ?? [])];
+	assert.equal(words.join(""), baseFlow);
+	assert.ok(words.includes("base") && words.includes("flow"), "the words found are pieces of their own");
+	assert.deepEqual(as(await calls.findPages("asdf", undefined, []), "pages").pages, []);
+	assert.deepEqual(as(await calls.findPages("base fl", "Hydrology", pages.map(({ fileId }) => fileId)), "pages").pages, []);
+});
+
 test("real helper: a refusal, a bracketed number that is no citation and a citation of speaker notes each reach the window as what they are", async () => {
 	const { reply: refusal } = as(await calls.ask("Hydrology", "Who won the 1998 election?", null), "answered");
 	assert.deepEqual([refusal.state, refusal.nothingMatched, refusal.citations, refusal.gaps.length], ["REFUSAL", true, [], 1]);
@@ -376,12 +387,24 @@ test("real helper: the pages still to be drawn are drawn, and it says when none 
 	});
 });
 
+test("real helper: the quiet work after a start comes to an end", async () => {
+	const quiet = { over: false };
+	const working = calls.doQuietWork().then(() => {
+		quiet.over = true;
+	});
+	while (!quiet.over) {
+		mock.timers.tick(5000);
+		await new Promise((later) => setImmediate(later));
+	}
+	await working;
+});
+
 test("real helper: the Map names each page's passage, a page with no words has none, and a page that names another file's topic links to it", async () => {
 	const { files, links } = as(await calls.courseMap("Hydrology"), "map");
 	const topics = files[0]?.topics ?? [];
 	assert.deepEqual([files[0]?.documentId, topics.map(({ firstPage, lastPage }) => [firstPage, lastPage])], [await fileId("Hydrology"), [[1, 4]]]);
 	assert.deepEqual(topics[0]?.pages.map(({ page, passage }) => [page, passage !== null]), [[1, true], [2, true], [3, true], [4, false]]);
-	assert.deepEqual(links, [{ from: topics[0].id, to: files[1]?.topics[0]?.id, page: 3 }]);
+	assert.deepEqual(links, [0, topics.length, 3]);
 });
 
 test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, stops a check when asked to, and grades an answer against the page", async () => {
@@ -396,7 +419,10 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: true });
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: false });
 	const due = present(as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology"));
-	assert.deepEqual([due.due, due.week.length, due.topics.map(({ file, questions }) => [file, questions])], [1, 7, [["notes.pdf", 1], ["rivers.pdf", 0]]]);
+	assert.deepEqual([due.due, due.week.length, due.topics.map(({ file, questions, due: dueHere, left }) => [file, questions, dueHere, left])], [1, 7, [["notes.pdf", 1, 1, 2], ["rivers.pdf", 0, 0, 0]]]);
+	const notes = present(due.topics[0]);
+	const alone = as(await calls.startReview("Hydrology", { file: notes.file, firstPage: 1, lastPage: notes.pages, documentId: notes.documentId }), "started");
+	assert.deepEqual(alone.cards.map((each) => each.file), ["notes.pdf"]);
 
 	const scope = { file: "notes.pdf", firstPage: 1, lastPage: 3, documentId };
 	const started = as(await calls.startReview("Hydrology", scope), "started");

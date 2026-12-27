@@ -36,6 +36,7 @@ from gct.library.importer import (
     unless_stopped,
 )
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -416,9 +417,15 @@ def _refuse_the_place_it_left(place: _Place) -> None:
 
 
 @contextmanager
-def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Library]:
+def _opened(
+    place: _Place, out: TextIO, *, new: bool = False, timeout: float = 5.0
+) -> Iterator[Library]:
     _refuse_the_place_it_left(place)
-    with usual.opened(new=new) if place.chosen is None else Library(place.chosen) as library:
+    with (
+        usual.opened(new=new, timeout=timeout)
+        if place.chosen is None
+        else Library(place.chosen, timeout=timeout)
+    ) as library:
         if library.upgraded is not None:
             print(library.upgraded.message, file=out, flush=True)
             if place.chosen is None:
@@ -440,7 +447,7 @@ def _no_library(place: _Place) -> str:
 
 
 @contextmanager
-def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
+def _existing(place: _Place, out: TextIO, *, timeout: float = 5.0) -> Iterator[Library]:
     if not place.path.exists():
         _refuse_the_place_it_left(place)
         raise _Stop(
@@ -448,7 +455,7 @@ def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
             f"  {_command('add-class', place, 'CLASS')}",
             window=_no_library(place),
         )
-    with _opened(place, out) as library:
+    with _opened(place, out, timeout=timeout) as library:
         yield library
 
 
@@ -571,6 +578,7 @@ def _import_one(
     incomplete: Callable[[str], str] | None = None,
     added: Callable[[str, bool, str | None], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if unless_stopped(file.is_dir, stop):
         return (
@@ -580,7 +588,9 @@ def _import_one(
         )
     if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
+    outcome = import_file(
+        library, target.id, file, read=read, stop=stop, ready=ready, deleted=deleted
+    )
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
@@ -591,7 +601,8 @@ def _import_one(
         return isinstance(outcome, Imported), outcome.message, None
     saved = outcome.document
     if added is not None:
-        partly = bool(outcome.unsearchable or outcome.unreadable or outcome.cut_short)
+        unread = outcome.unreadable or outcome.cut_short or outcome.unread_equations
+        partly = bool(outcome.unsearchable or unread)
         added(saved.id, partly, outcome.name_taken_by)
     return True, outcome.message, _units(saved.filename, saved.page_count)
 

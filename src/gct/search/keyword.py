@@ -8,7 +8,7 @@ from collections.abc import Collection, Sequence
 from gct.contracts import RetrievedChunk
 from gct.library.store import Library, LibraryError
 from gct.search.passages import ClassPassage, class_passages
-from gct.text_forms import comparable
+from gct.text_forms import comparable, one_spelling
 
 DEFAULT_K = 5
 
@@ -76,7 +76,10 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
         index.execute("CREATE VIRTUAL TABLE asked_tokens USING fts5vocab (asked, instance)")
         index.executemany(
             "INSERT INTO class_index (rowid, search_text) VALUES (?, ?)",
-            [(number, _level(passage.search_text)) for number, passage in enumerate(passages)],
+            [
+                (number, _level(one_spelling(passage.search_text)))
+                for number, passage in enumerate(passages)
+            ],
         )
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
         lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
@@ -136,7 +139,7 @@ def has_words(question: str) -> bool:
 
 def _words(question: str) -> list[str]:
     words: dict[str, str] = {}
-    for word in _WORD.findall(_CONTRACTION.sub(" ", _level(comparable(question)))):
+    for word in _WORD.findall(_CONTRACTION.sub(" ", _level(one_spelling(comparable(question))))):
         if word.lower() not in _STOP_WORDS or (len(word) > 1 and word.isupper()):
             words.setdefault(word.lower(), word)
     return list(words.values())

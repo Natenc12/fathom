@@ -236,7 +236,7 @@ function mapOf(className: string) {
 		})),
 	}));
 	const links = files.flatMap((_, f) =>
-		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].map((step) => ({ from: `t-${String(f)}-${String(t)}`, to: `t-${String(f)}-${String((t + step) % 6)}`, page: t + 1 }))).flat(),
+		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].flatMap((step) => [6 * f + t, 6 * f + ((t + step) % 6), t + 1])).flat(),
 	);
 	return { shown: "map", className, files, links };
 }
@@ -381,6 +381,7 @@ const tutor = {
 	},
 	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
 	leftImport: () => ready(null),
+	heldWords: () => ready({}),
 	noteWaiting: (waiting: WaitingFiles[]) => {
 		log("noteWaiting", waiting);
 		return ready(undefined);
@@ -398,6 +399,18 @@ const tutor = {
 			held.flatMap(({ number, firstQuestion }) => Array.from({ length: replyCount }, (_, i) => ({ className, conversation: number, reply: i + 1, question: i === 0 ? firstQuestion : reply(className, i).question }))),
 		);
 		return later(5, { shown: "questions", questions });
+	},
+	findPages: (query: string, className: string | undefined, without: string[]) => {
+		log("findPages", query, className ?? null, without);
+		const word = query.trim().toLowerCase();
+		const pages = [...classes.filter((each) => each.name === className), ...classes.filter((each) => each.name !== className)].flatMap((each) =>
+			each.files.flatMap((file) => {
+				const line = sentence(1);
+				const at = word === "" ? -1 : line.toLowerCase().indexOf(word);
+				return at < 0 || without.includes(file.id) ? [] : [{ fileId: file.id, page: 2, title: [`${file.filename.replace(/\.\w+$/, "")} notes`], snippet: [line.slice(0, at), line.slice(at, at + word.length), line.slice(at + word.length)] }];
+			}),
+		);
+		return later(5, { shown: "pages", pages: pages.slice(0, 6) });
 	},
 	showConversation: (className: string, conversation: number) => {
 		log("showConversation", className, conversation);

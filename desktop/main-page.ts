@@ -76,7 +76,7 @@ export interface PageEvent {
 
 export type PageCall = (event: PageEvent, ...args: unknown[]) => Promise<unknown>;
 
-type Library = Omit<LibraryCalls, "fillPictures" | "showLibrary">;
+type Library = Omit<LibraryCalls, "fillPictures" | "doQuietWork" | "showLibrary">;
 
 export interface Appearance {
 	look: () => LookView;
@@ -174,6 +174,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						if (view.shown === "made" && view.newLibrary === true) {
 							questions.libraryStarted();
 							imports.libraryStarted();
+						} else if (view.shown === "made") {
+							questions.classGone(view.name);
+							imports.classGone(view.name);
 						}
 						return view;
 					})
@@ -260,15 +263,20 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(conversation) && isText(name)
 				? library.renameConversation(className, conversation, name)
 				: refused("Renaming a chat needs a class name, its number and the new name."),
-		[channels.deleteConversation]: (_event, className, conversation) =>
-			isText(className) && isConversation(conversation)
-				? library.deleteConversation(className, conversation).then((view) => {
-						if (view.shown === "done") {
-							questions.wordsGone(chatWords(className, conversation));
-						}
-						return view;
-					})
-				: refused("Deleting a chat needs a class name and its number."),
+		[channels.deleteConversation]: (_event, className, conversation) => {
+			if (!isText(className) || !isConversation(conversation)) {
+				return refused("Deleting a chat needs a class name and its number.");
+			}
+			const stays = questions.chatLeaving(chatWords(className, conversation));
+			return library.deleteConversation(className, conversation).then((view) => {
+				if (view.shown === "done") {
+					questions.wordsGone(chatWords(className, conversation));
+				} else if (view.shown === "problem") {
+					stays();
+				}
+				return view;
+			});
+		},
 		[channels.moveConversation]: (_event, className, conversation, to, want) =>
 			isText(className) && isConversation(conversation) && isText(to) && (want === undefined || isConversation(want))
 				? library.moveConversation(className, conversation, to, want).then((view) => {
@@ -283,6 +291,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.listConversations(className)
 				: refused("Listing chats needs a class name."),
 		[channels.askedQuestions]: () => library.askedQuestions(),
+		[channels.findPages]: (_event, query, className, without) =>
+			isText(query) && (className === null || isText(className)) && Array.isArray(without) && without.every(isText)
+				? library.findPages(query, className ?? undefined, without)
+				: refused("Finding pages needs the words typed, the open class or null, and the files to leave out."),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&
@@ -300,7 +312,12 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						},
 						mode ?? undefined,
 						files,
-					)
+					).then((view) => {
+						if (conversation === null && view.shown === "answered") {
+							questions.chatMade(chatWords(view.className, view.conversation));
+						}
+						return view;
+					})
 				: refused("A question needs a class name, the question, a chat number or null, and optionally the mode example or practice and a list of file IDs."),
 		[channels.stopAsk]: () => library.stopAsk(),
 		[channels.keepQuestion]: (_event, question) => {
@@ -315,6 +332,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.keepDrafts]: (_event, drafts) =>
 			isDrafts(drafts) ? savedQuestion(() => questions.keepDrafts(drafts)) : refused("Keeping what is typed needs the text for each class."),
 		[channels.keptDrafts]: () => savedQuestion(() => questions.drafts()),
+		[channels.heldWords]: () => savedQuestion(() => questions.heldWords(library)),
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)

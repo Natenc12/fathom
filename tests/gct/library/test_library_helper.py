@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from lxml import etree
 from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
@@ -622,6 +623,28 @@ def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_pa
     )
 
 
+def test_an_import_marks_a_deck_with_an_equation_that_could_not_be_read(start, tmp_path: Path):
+    made = Presentation()
+    title = made.slides.add_slide(made.slide_layouts[5]).shapes.title
+    title.text = "Flow "
+    title.text_frame.paragraphs[0]._p.append(
+        etree.fromstring(
+            '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+            'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+            "<m:oMath><m:new/></m:oMath></a14:m>"
+        )
+    )
+    made.save(str(tmp_path / "wells.pptx"))
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request("import", **HYDROLOGY, files=[str(tmp_path / "wells.pptx")])
+
+    [finished] = [each for each in progress if each["step"] == "finished"]
+    [listed] = result(helper.request("list")[1])["classes"]
+    assert finished["partly_read"] == listed["files"][0]["id"]
+
+
 UNREADABLE = {
     "not JSON": b"this is not json",
     "not UTF-8": b'{"id": 1, "op": "list", "name": "\xff\xfe"}',
@@ -716,10 +739,14 @@ def test_the_status_reads_the_search_model_once_however_often_the_window_asks(
             SignInState("ready", email="you@example.com", plan="max"),
             {"state": "ready", "email": "you@example.com", "plan": "max"},
         ),
+        (
+            SignInState("ready", address="claude.school.example"),
+            {"state": "ready", "email": None, "plan": None, "address": "claude.school.example"},
+        ),
         (SignInState("signed-out"), {"state": "signed-out"}),
         (SignInState("unknown"), {"state": "unknown"}),
     ],
-    ids=["ready", "signed-out", "unknown"],
+    ids=["ready", "through another address", "signed-out", "unknown"],
 )
 def test_the_status_operation_says_whether_claude_is_signed_in_on_this_mac(
     search_model, tmp_path: Path, found: SignInState, shown: dict[str, object]
@@ -1268,7 +1295,7 @@ def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_i
         elif message["step"] == "read":
             page = message["number"]
 
-    assert deleted == [(number, True) for number in waiting]
+    assert sorted(deleted) == [(number, True) for number in waiting]
     assert page < pages
 
 
