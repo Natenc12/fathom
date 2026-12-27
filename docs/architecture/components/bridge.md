@@ -7,8 +7,8 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 The bridge is the only door between the window and everything that does work. On one side it
 offers the window a fixed set of named calls. On the other it sends those calls, one JSON line at a
 time, to the Python helper, and it starts the voice listener. It also opens the window itself, sets
-its menu, and remembers where the window was, how wide its sidebars were and a question Fathom was
-closed on.
+its menu, and remembers where the window was, how wide its sidebars were, words not yet sent, and the
+question or the files Fathom was closed on.
 
 ## How it connects
 
@@ -76,7 +76,7 @@ closed on.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder. Each library has its own entry: the latest question,
-  and under `others` the earlier ones that were stopped or failed and are still on a card. A damaged one
+  and under `others` the earlier ones still on a card that were stopped, or that failed and the person has not seen yet. A damaged one
   costs only itself. Each follows its class and its chat, and goes with them. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
   rename. A failed write leaves the previous questions intact. When no question remains, Fathom
@@ -159,8 +159,8 @@ closed on.
   The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move
   behind an import or an answer is saved in the helper's three seconds, not lost.
   (`desktop/main-helper.ts`)
-- **Claude's sign-in runs beside the helper, never through it.** The helper answers one request at a
-  time, lookups aside, and a sign-in can wait for minutes in the browser. So the main process starts
+- **Claude's sign-in runs beside the helper, never through it.** The helper asks Claude for one thing at a
+  time, and a sign-in can wait for minutes in the browser. So the main process starts
   `gct.providers.sign_in` as its own process group and holds its input open. That module watches
   its input, so the sign-in also ends if the app dies. Only one sign-in runs at a time: a second
   Sign in joins the first. Open the page again ends the running sign-in and starts a fresh one,
