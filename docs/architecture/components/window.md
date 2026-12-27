@@ -339,11 +339,10 @@ it needs and draws what comes back.
   failed has no card: its try stays in the guide, ready to send, until the guide is closed.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
-  being made, Stop has Send's place. In another class, and in another chat while a Guide me step
-  is written, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
+  being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
   sends nor stops, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
-  another class is open in another mode, or a guide's chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  another class is open in another mode, or its chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
   leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
@@ -643,9 +642,18 @@ it needs and draws what comes back.
   Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
   that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
-- **What has to wait for an answer says so.** While an answer is on its way, its chat can be opened from
-  Home's Resume and from Search. The class's other chats and a new one have to wait: their buttons are
-  greyed, and Search and ⌘N say why. (`waitsForAnswer` in `desktop/renderer/workspace.ts`)
+- **What gets ready elsewhere is told once and marked.** An answer, a Guide me step or a set of files that
+  is in while the student is somewhere else is told in a notice that names the class, with Open, which goes
+  there. The class, and the chat, say New in the list, and in the row's name for a screen reader, until it
+  is opened. A question that failed or was stopped, and files that were refused or stopped, keep their own
+  words. The marks are not kept over a quit. (`ready` and `toldReady` in `desktop/renderer/workspace.ts`)
+- **Every chat opens while an answer is on its way.** The chat being answered is put aside as it is, and is
+  back with its question, its unsaved answers and its place when it is opened again. A question in a new
+  chat has a row with its words meanwhile. The answer, a failure and a stopped question go to the chat the
+  question was asked in, also over a quit. In another chat of the class the message box says that Fathom
+  is still answering there, and that the next question can be sent once that is in. An answer that could
+  not be saved is kept in the window until its chat is opened. (`asking.away` and `unsavedAway` in
+  `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not

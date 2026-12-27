@@ -140,7 +140,7 @@ test("a reply that arrives for another class leaves the chat being read where it
 
 test("Guide me kept: a step that arrives after New chat and another chat of the class leaves the chat being read where it is, and Enter on the guide's row shows its last step, with the cursor in the message box", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
-		const row = `[...document.querySelectorAll('.draft-row')].find((e) => e.getAttribute('aria-label').endsWith(', Guide me, not finished'))`;
+		const row = `[...document.querySelectorAll('.draft-row')].find((e) => e.getAttribute('aria-label').includes(', Guide me, not finished'))`;
 		await page.evaluate(guideReplies(hintStep));
 		await openHydrology(page);
 		await page.click(newChat);
@@ -587,7 +587,7 @@ test("an answer leaves the page at an earlier question found in Search meanwhile
 	});
 });
 
-test("a Guide me step written for one chat offers nothing in another chat of the class that is being read, and an ordinary question keeps its own chat on screen", { skip }, (t: TestContext) =>
+test("a Guide me step written for one chat offers nothing in another chat of the class that is being read, nor does the answer to a question, which stays with its own chat (issue 916)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		const other = byText(".chat-row", "Why does infiltration slow down");
 		await page.evaluate(guideReplies(hintStep));
@@ -596,11 +596,22 @@ test("a Guide me step written for one chat offers nothing in another chat of the
 		await holdReplies(page);
 		await page.evaluate("tutor.showConversation = window.__show");
 		await sendQuestion(page);
+		const own = byText(".chat-row", "What is base flow");
+		const otherOpen = `${q(".reply.pending")} === null && ${other}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length === 12`;
 		await page.evaluate(`${other}.click()`);
+		await page.waitFor(otherOpen);
+		assert.equal(await page.evaluate<string>(`${q(".still-answering span")}.textContent`), "Still answering your question in another chat. You can send the next question once it is in.");
+		await page.evaluate(`${own}.click()`);
+		await page.waitFor(`${q(".reply.pending")} !== null && document.querySelectorAll(".replies > li").length === 13`);
+		await page.evaluate(`${other}.click()`);
+		await page.waitFor(otherOpen);
 		await page.wait(100);
-		assert.equal(await page.evaluate(`${q(".reply.pending")} !== null`), true, "another chat waits until the question is answered");
+		assert.equal(await scrollChatTo(page, 300), 300);
 		await releaseReply(page);
-		await page.waitFor(answeredWhole);
+		await page.waitFor(`${q(".still-answering")} === null`);
+		assert.deepEqual(await page.evaluate(`[${scrollTopNow}, ${toAnswerShown}, document.querySelectorAll(".replies > li").length]`), [300, null, 12]);
+		await page.evaluate(`${own}.click()`);
+		await page.waitFor(`${own}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length === 12`);
 		await page.evaluate(`${guideMeThrough}.click()`);
 		await page.waitFor(q(".stop-answer"));
 		await page.click(other);
@@ -831,7 +842,7 @@ test("a chat moved to another class opens there at the place it was left, or at 
 		await scrollChatTo(page, 300);
 		await goTab(page, "Files");
 		await releaseReply(page);
-		await page.waitFor(`!${q(".class[data-chosen] .chat-row")}.disabled`);
+		await page.waitFor(`${q(".toast-open")} !== null`);
 		await page.evaluate("tutor.showConversation = window.__show");
 		await moveTo("Cell Biology");
 		assert.equal(await page.evaluate<boolean>(newestAnswerStartsInSight), true, "the answer not yet seen");
@@ -4245,6 +4256,29 @@ test("Stop is reached with Tab, puts the question back with the cursor in the bo
 		assert.equal(await stops(), 2);
 		await page.click(byText(".class-toggle", "Hydrology"));
 		await page.waitFor(`${typed} === "What is base flow?"`);
+	}),
+);
+
+test("an answer that comes while another class is open is told in a notice whose Open, by keyboard, goes to it with the cursor in the message box, and the class is marked until then (issue 916)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const marks = `[...document.querySelectorAll(".unseen")].filter((each) => each.checkVisibility()).length`;
+		await openChat(page, 12);
+		await page.evaluate("window.__show = tutor.showConversation");
+		await holdReplies(page);
+		await page.evaluate("tutor.showConversation = window.__show");
+		await sendQuestion(page);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".still-answering span")}?.textContent === "Still answering your question in Hydrology."`);
+		assert.equal(await page.evaluate<number>(marks), 0);
+		await releaseReply(page);
+		await page.waitFor(q(".toast-open"));
+		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Your answer in Hydrology is ready.");
+		assert.ok(await page.evaluate<number>(marks) >= 1);
+		await page.evaluate(`${q(".toast-open")}.focus()`);
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(`${q(".toast-open")} === null && ${byText(".class-toggle", "Hydrology")}.getAttribute("aria-current") === "true" && document.querySelectorAll(".replies > li").length >= 12`);
+		assert.deepEqual(await page.evaluate(`[${marks}, ${cursorOn(questionBox)}]`), [0, true]);
 	}),
 );
 
