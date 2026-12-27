@@ -1327,7 +1327,7 @@ function badgeOf(name: string): string {
 function fileRow(kind: string, file: string, state: string, ...after: Child[]): Node {
 	const name = file.split("/").pop() ?? file;
 	const type = badgeOf(name);
-	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name", dir: direction(name) }, name), h("span", { class: "muted" }, state)), ...after);
+	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name", dir: direction(name) }, name), h("span", { class: "muted" }, state.replaceAll(name, () => apart(name)))), ...after);
 }
 
 function notAdded(imports: Importing[]): Node[] {
