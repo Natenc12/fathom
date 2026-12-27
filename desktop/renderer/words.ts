@@ -13,6 +13,15 @@ export function chatOf(words: string): { className: string; conversation: number
 	return /^[0-9]+$/.test(chat) ? { className, conversation: Number(chat) } : undefined;
 }
 
+export function renameNote(from: string, to: string): string {
+	return `${from}\u0000>${to}`;
+}
+
+export function renameOf(note: string): { from: string; to: string } | undefined {
+	const [from = "", to = ""] = note.split("\u0000");
+	return to.startsWith(">") ? { from, to: to.slice(1) } : undefined;
+}
+
 export function questionWords(className: string, question: number): string {
 	return `${className}\u0000?${String(question)}`;
 }
@@ -49,6 +58,38 @@ export function followed<Value>(words: Readonly<Record<string, Value>>, from: st
 	return Object.fromEntries(
 		Object.entries(words).flatMap(([key, value]) => (isOf(key, from) ? (to === undefined ? [] : [[`${to}${key.slice(from.length)}`, value]]) : isOf(key, to) ? [] : [[key, value]])),
 	);
+}
+
+export function together(...texts: string[]): string {
+	return [...new Set(texts.filter((each) => each.trim() !== ""))].join("\n");
+}
+
+function guideAt(words: KeptDrafts, key: string): string {
+	const chat = guideChat(key);
+	if (chat?.conversation !== null) {
+		return key;
+	}
+	let newChat = 1;
+	while (guideKey(chat.className, null, newChat) in words) {
+		newChat += 1;
+	}
+	return guideKey(chat.className, null, newChat);
+}
+
+export function joined(held: KeptDrafts, typed: KeptDrafts): KeptDrafts {
+	return Object.entries(typed).reduce<KeptDrafts>((all, [key, draft]) => {
+		const before = namedIn(all, key);
+		if (before === undefined) {
+			return { ...all, [key]: draft };
+		}
+		if (typeof draft !== "string" && "guide" in draft) {
+			return { ...all, [guideAt(all, key)]: draft };
+		}
+		const [words = "", more = ""] = [before, draft].map((each) => (typeof each === "string" ? each : each.words));
+		const [files] = [draft, before].flatMap((each) => (typeof each !== "string" && "files" in each && each.files.length > 0 ? [each.files] : []));
+		const text = together(words, more);
+		return { ...all, [key]: files === undefined ? text : { words: text, files } };
+	}, held);
 }
 
 export function typedSince(words: KeptDrafts, before: KeptDrafts): KeptDrafts {
