@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ReviewCard, ReviewResultView } from "./contract.ts";
+import type { KeptDrafts, ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { mount, placePreview, gatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
-import { opening } from "./workspace.ts";
+import { fromKept, opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
 
 class FakeText {
@@ -1294,6 +1294,19 @@ test("quit while Claude answered: the question that came back is in the box with
 	assert.deepEqual(keptCalls(emptied.sent).at(-1), null);
 });
 
+test("quit while Claude answered: a class name being typed when the question comes back keeps its words and the keyboard", () => {
+	const open = started();
+	open.dispatch({ kind: "home" });
+	open.dispatch({ kind: "making", open: true });
+	const name = focused(open.root);
+	assert.equal(name?.getAttribute("name"), "name");
+	name.value = "Chem";
+	open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } });
+	assert.equal(questionField(open.root)?.value, "What is base flow?");
+	assert.equal(focused(open.root), name);
+	assert.equal(name.value, "Chem");
+});
+
 test("quit while Claude answered: a question typed over while another class is open is still let go when the box is emptied back in its own class", () => {
 	const open = started();
 	open.dispatch({ kind: "home" });
@@ -1569,7 +1582,7 @@ test("question box (review): deleting a class takes the words in its box with it
 	assert.equal(leftAfterDelete("What is base flow?", [], hint), "");
 });
 
-const drafts = (sent: Request[]): Record<string, string>[] => sent.flatMap((each) => (each.call === "keepDrafts" ? [each.drafts] : []));
+const drafts = (sent: Request[]): KeptDrafts[] => sent.flatMap((each) => (each.call === "keepDrafts" ? [each.drafts] : []));
 
 test("question box: each class has its own words, there after another class, chat, tab or Home, and Enter sends only the words of the class that is open", () => {
 	const { dispatch, root, sent } = started();
@@ -1603,6 +1616,22 @@ test("question box: the words saved from last time are in their class's box, and
 	assert.equal(questionField(root)?.value, "");
 	assert.equal(drafts(sent).length, 1);
 	assert.deepEqual(drafts(started(false, { ...opening, drafts: { [given.hydrology]: "What is base fl" } }).sent), []);
+});
+
+test("question box: the files picked for unsent words are saved with them, also when only the picks change, and are back beside the words at the next start", () => {
+	const chips = (root: FakeElement): string => root.querySelector(".aims")?.textContent ?? "";
+	const { dispatch, root, sent } = started();
+	dispatch({ kind: "aim", className: given.hydrology, id: "d-1c0a" });
+	assert.deepEqual(drafts(sent), [], "picks alone are no unsent question");
+	typeQuestion(root, "What is base fl");
+	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: { words: "What is base fl", files: ["d-1c0a"] } });
+	const kept = drafts(sent).at(-1) ?? {};
+	const next = started(false, { ...opening, ...fromKept(kept) });
+	assert.equal(questionField(next.root)?.value, "What is base fl");
+	assert.match(chips(next.root), /watershed-notes\.pdf/);
+	assert.deepEqual(drafts(next.sent), []);
+	next.dispatch({ kind: "aim", className: given.hydrology, id: "d-1c0a" });
+	assert.deepEqual(drafts(next.sent).at(-1), { [given.hydrology]: { words: "What is base fl", files: [] } });
 });
 
 test("question box: dictated words are saved in the class they were spoken in, and a dictation left by opening another class keeps the words heard so far there", () => {

@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
 from gct.ingest.scripts import Piece, joined, written
 
-TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
+TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long", "too_much_text")
+MOST_TEXT_ON_A_PAGE = 4_000_000
+MOST_TEXT = 30_000_000
 
 _OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
@@ -70,6 +72,17 @@ _PPTX_READ_CHUNK_BYTES = 1024 * 1024
 
 
 Read = Callable[[int, int], None]
+
+
+class _Room:
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._taken = 0
+
+    def take(self, text: str) -> None:
+        self._taken += len(text)
+        if len(text) > MOST_TEXT_ON_A_PAGE or self._taken > MOST_TEXT:
+            raise ParseError("too_much_text", f"{self._name} holds more text than can be added")
 
 
 def _unread(number: int, total: int) -> None:
@@ -540,6 +553,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
     failures: list[Exception] = []
+    room = _Room(path.name)
     for at, i in enumerate(numbers):
         try:
             page = reader.pages[at]
@@ -558,6 +572,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             failures.append(exc)
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
             text, damaged = "", False
+        room.take(text)
         read(i, total)
         if damaged:
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
@@ -760,6 +775,8 @@ def _check_declared_sizes(path: _Source, parts: list[zipfile.ZipInfo], xml: froz
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _DGM = "{http://schemas.openxmlformats.org/drawingml/2006/diagram}"
+_CHART = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+_MOST_ROWS_IN_A_SHEET = 1_048_576
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -845,10 +862,21 @@ def _chart_lines(chart) -> list[str]:
         if categories:
             lines.append("Categories: " + ", ".join(categories))
         for series in plot.series:
-            values = ", ".join(_number(v) for v in series.values)
+            values = ", ".join(_number(v) for v in _series_values(series))
             name = series.name or "Series"
             lines.append(f"{name}: {values}" if values else name)
     return lines
+
+
+def _series_values(series) -> list[float | None]:
+    data = series._element.val
+    if data is None:
+        data = series._element.yVal
+    if data is None:
+        return []
+    points = {point.get("idx"): point for point in reversed(list(data.iter(f"{_CHART}pt")))}
+    count = min(data.ptCount_val, _MOST_ROWS_IN_A_SHEET)
+    return [None if (point := points.get(str(at))) is None else point.value for at in range(count)]
 
 
 def _number(value) -> str:
@@ -886,6 +914,7 @@ def _parse_pptx(path: _Source, read: Read) -> list[ParsedUnit]:
     slides = _load_slides(path)
 
     units: list[ParsedUnit] = []
+    room = _Room(path.name)
     for i, slide in enumerate(slides, start=1):
         try:
             lines = []
@@ -907,6 +936,7 @@ def _parse_pptx(path: _Source, read: Read) -> list[ParsedUnit]:
             notes = ""
 
         text = slide_text(text, notes)
+        room.take(text)
 
         read(i, len(slides))
         if text.strip():
