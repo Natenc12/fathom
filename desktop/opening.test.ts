@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { readdirSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
@@ -53,17 +53,21 @@ test("only one copy of Fathom is open: a second closes itself and brings the fir
 	const refuse = (message: string): void => {
 		did.push(message);
 	};
+	const program = { execPath: process.execPath, args: process.argv.slice(1) };
 	const copy = (first: boolean) => {
 		const events = new EventEmitter();
 		const app = {
-			requestSingleInstanceLock: () => first,
-			on: (event: "second-instance", listener: () => void) => events.on(event, listener),
+			requestSingleInstanceLock: (given: object) => {
+				assert.deepEqual(given, program);
+				return first;
+			},
+			on: (event: "second-instance", listener: (event: unknown, args: string[], folder: string, program: unknown) => void) => events.on(event, listener),
 			focus: () => did.push("focus"),
-			relaunch: () => did.push("opens again"),
+			relaunch: (given?: { execPath: string; args: string[] }) => did.push(`opens ${given === undefined ? "itself" : [path.basename(given.execPath), ...given.args].join(" ")} again`),
 			quit: () => did.push("quit"),
 		};
-		const second = async (): Promise<string[]> => {
-			events.emit("second-instance");
+		const second = async (given: unknown = program): Promise<string[]> => {
+			events.emit("second-instance", {}, [], folder, given);
 			await new Promise((resolve) => setImmediate(resolve));
 			return did.splice(0);
 		};
@@ -87,8 +91,15 @@ test("only one copy of Fathom is open: a second closes itself and brings the fir
 	window.small = false;
 	assert.deepEqual(await first.second(), ["show", "focus"]);
 	window.closed = true;
-	assert.deepEqual(await first.second(), ["opens again"]);
+	const newer = path.join(folder, "Newer Fathom");
+	writeFileSync(newer, "");
+	assert.deepEqual(await first.second({ execPath: newer, args: ["--quiet"] }), ["opens Newer Fathom --quiet again"], "the copy that was just opened, not the one that is closing");
 	assert.deepEqual(await first.second(), [], "once is enough");
+	for (const given of [0, null, {}, { execPath: newer }, { execPath: newer, args: [1] }, { execPath: path.join(folder, "gone"), args: [] }]) {
+		const other = copy(true);
+		onlyCopy(other.app, folder, open, refuse);
+		assert.deepEqual(await other.second(given), ["opens itself again"]);
+	}
 
 	const failed = copy(true);
 	onlyCopy(failed.app, folder, () => Promise.resolve(undefined), refuse);
@@ -107,4 +118,10 @@ test("a folder that cannot be written is not taken for a second copy, and Fathom
 	);
 	assert.equal(did.length, 1);
 	assert.match(did[0] ?? "", /went wrong while Fathom was opening/);
+});
+
+test("the app opens its window only as the one copy, and says why when it cannot", () => {
+	const main = readFileSync(new URL("main.ts", import.meta.url), "utf8");
+	assert.match(main, /onlyCopy\(app, app\.getPath\("userData"\), \(\) => openOnceReady\(app\.whenReady\(\), \(\) => start\(setup\), refused\), refused\);/);
+	assert.equal(main.match(/\bstart\(setup\)/g)?.length, 1, "nothing else starts it");
 });

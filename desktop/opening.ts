@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Refusal } from "./install.ts";
 
@@ -30,11 +30,16 @@ export async function openOnceReady<Opened>(ready: Promise<unknown>, start: () =
 	}
 }
 
+interface Program {
+	execPath: string;
+	args: string[];
+}
+
 interface OneCopy {
-	requestSingleInstanceLock: () => boolean;
-	on: (event: "second-instance", listener: () => void) => unknown;
+	requestSingleInstanceLock: (program: Program) => boolean;
+	on: (event: "second-instance", listener: (event: unknown, args: string[], folder: string, program: unknown) => void) => unknown;
 	focus: (options: { steal: boolean }) => void;
-	relaunch: () => void;
+	relaunch: (program?: Program) => void;
 	quit: () => void;
 }
 
@@ -43,6 +48,12 @@ interface OpenWindow {
 	isMinimized: () => boolean;
 	restore: () => void;
 	show: () => void;
+}
+
+function programOf(given: unknown): Program | undefined {
+	const { execPath, args }: Partial<Record<keyof Program, unknown>> = typeof given === "object" && given !== null ? given : {};
+	const known = typeof execPath === "string" && Array.isArray(args) && args.every((each) => typeof each === "string");
+	return known && existsSync(execPath) ? { execPath, args } : undefined;
 }
 
 function tryToSaveIn(folder: string): void {
@@ -56,7 +67,7 @@ function tryToSaveIn(folder: string): void {
 }
 
 export function onlyCopy(app: OneCopy, folder: string, open: () => Promise<OpenWindow | undefined>, refuse: (message: string) => void): void {
-	if (!app.requestSingleInstanceLock()) {
+	if (!app.requestSingleInstanceLock({ execPath: process.execPath, args: process.argv.slice(1) })) {
 		try {
 			tryToSaveIn(folder);
 		} catch (error) {
@@ -68,14 +79,14 @@ export function onlyCopy(app: OneCopy, folder: string, open: () => Promise<OpenW
 	}
 	const opened = open();
 	let reopens = false;
-	app.on("second-instance", () => {
+	app.on("second-instance", (_event, _args, _folder, program) => {
 		void opened.then((window) => {
 			if (window === undefined || reopens) {
 				return;
 			}
 			if (window.isDestroyed()) {
 				reopens = true;
-				app.relaunch();
+				app.relaunch(programOf(program));
 				return;
 			}
 			if (window.isMinimized()) {

@@ -40,7 +40,7 @@ question or the files Fathom was closed on.
   until that event is there. The window can then count the files that could not be added.
 - **One copy of Fathom at a time.** A second copy, also one in another folder, closes itself and
   brings the open window forward, so two never write the same kept words. If the first is already
-  quitting, it opens again once it has ended. When Fathom's own folder cannot be written, it says
+  quitting, the second one opens again once it has ended. When Fathom's own folder cannot be written, it says
   so, because that also looks like a second copy. A copy run from a worktree has a folder of its
   own and opens beside the installed app.
 - **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
