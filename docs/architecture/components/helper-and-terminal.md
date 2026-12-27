@@ -29,7 +29,7 @@ Two front doors to the same library code.
   review question whose result it counts. A question waits there for the last change sent before it, and
   for packing or a clean-up that is under way, but never for an import. It also keeps its place in the
   order of changes: a change, an import or a pack sent after it waits for the answer.
-- A file that is still being added is left out of answers and new review questions until it is
+- A file that is still being added is left out of answers, new review questions and what Review counts until it is
   completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.
   (`src/gct/library/adding.py`)

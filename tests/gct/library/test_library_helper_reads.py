@@ -1948,6 +1948,27 @@ def test_review_writes_no_question_from_a_file_that_is_still_being_added(
         assert askable() == (before[0] + 1, before[1] + 1)
 
 
+def test_review_does_not_count_a_file_that_is_still_being_added(
+    course: Course, serve: Serve, importing: Held, tmp_path: Path
+):
+    def files(reply: Reply) -> list[object]:
+        result: Any = reply["result"]
+        return [each["file"] for each in result["classes"][0]["topics"]]
+
+    served = serve()
+    add(served, importing, tmp_path / "springs.pdf", "A karst spring drains limestone.")
+    served.send("review")
+    during = served.next()
+    importing.release.set()
+    assert served.next()["id"] == "import"
+    served.send("review")
+    after = served.next()
+    served.rest()
+
+    assert files(during) == ["notes.pdf"]
+    assert sorted(map(str, files(after))) == ["notes.pdf", "springs.pdf"]
+
+
 @pytest.mark.parametrize("sent", ["rename-class", "import", "delete-class"])
 def test_what_is_sent_after_a_question_waits_for_the_answer(
     sent: str, course: Course, serve: Serve, tmp_path: Path
