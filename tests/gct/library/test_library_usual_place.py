@@ -936,18 +936,21 @@ def test_a_clean_up_goes_behind_waiting_requests_and_quitting_ends_it(
     make(new, "Hydrology")
     lines: queue.Queue[bytes | None] = queue.Queue()
     sent: queue.Queue[str] = queue.Queue()
-    both_sent, checking = threading.Event(), threading.Event()
+    both_sent, stepped_aside, checking = (threading.Event() for _ in range(3))
     seen: list[str] = []
     real = Library.list_classes
 
     def listed(library: Library) -> object:
         assert both_sent.wait(60)
+        if seen:
+            assert stepped_aside.wait(20)
         seen.append("list")
         return real(library)
 
     def cleaned(now: datetime, stop: Callable[[], bool]) -> bool:
         if stop():
             seen.append("someone waits")
+            stepped_aside.set()
             return False
         checking.set()
         deadline = time.monotonic() + 60
