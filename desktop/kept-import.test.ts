@@ -212,8 +212,10 @@ test("files still waiting when the ones before them were in, or with nothing bei
 
 	const held = keepingImportsIn(folder, "");
 	held.waiting([cells]);
+	assert.deepEqual(["Biology", "Hydrology"].map((each) => held.waitsFor(each)), [true, false]);
 	assert.equal(await held.left(threeClasses), null);
 	held.waiting([]);
+	assert.equal(held.waitsFor("Biology"), false);
 	assert.equal(await left(), null);
 
 	const stopped = keepingImportsIn(folder, "");

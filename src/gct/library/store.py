@@ -2123,9 +2123,9 @@ class Library:
                         "LEFT JOIN passages ON passages.document_id = documents.id "
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
                         "AND review_questions.class_id = documents.class_id "
-                        "WHERE documents.class_id = ? GROUP BY documents.id "
+                        f"WHERE documents.class_id = ?{_LEFT_OUT} GROUP BY documents.id "
                         f"ORDER BY {_FILE_ORDER}",
-                        (found.id,),
+                        (found.id, json.dumps(list(adding.unfinished()))),
                     )
                 )
                 overviews.append(

@@ -18,6 +18,7 @@ export interface KeepingImports {
 	libraryStarted: () => void;
 	stopping: () => () => void;
 	closing: () => void;
+	waitsFor: (className: string) => boolean;
 	left: (library: Listing) => Promise<LeftImport | null>;
 }
 
@@ -243,6 +244,7 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 		closing: () => {
 			closing = true;
 		},
+		waitsFor: (className) => waiting.some((lot) => lot.className === className && lot.files.length > 0),
 		left: async (calls) => {
 			if (lastTime() === undefined) {
 				return null;

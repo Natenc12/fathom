@@ -93,6 +93,7 @@ interface Reply {
 	error: string | null;
 	signedOut?: true;
 	cancelled?: true;
+	notYet?: true;
 }
 
 export type Outcome = { reply: Reply } | { stopped: string };
@@ -127,6 +128,7 @@ function parsedLine(line: string): Line | undefined {
 			error: typeof error === "string" ? error : null,
 			...(found["error_kind"] === "claude-signed-out" ? { signedOut: true as const } : {}),
 			...(found["error_kind"] === "stopped" ? { cancelled: true as const } : {}),
+			...(found["error_kind"] === "not-found-yet" ? { notYet: true as const } : {}),
 		},
 	};
 }
@@ -370,7 +372,7 @@ function failed(outcome: Outcome): Trouble {
 	}
 	return outcome.reply.signedOut === true
 		? { shown: "problem", message: claudeSignedOut, signedOut: true }
-		: { shown: "problem", message: outcome.reply.error ?? unfinished };
+		: { shown: "problem", message: outcome.reply.error ?? unfinished, ...(outcome.reply.notYet === true ? { notYet: true } : {}) };
 }
 
 function notDone(outcome: Outcome, what: string): Trouble {
@@ -1096,8 +1098,9 @@ export class LibraryCalls {
 		onStage: (stage: AskStage) => void = () => undefined,
 		mode?: ExampleMode,
 		files?: string[],
+		filesWait = false,
 	): Promise<AskView> {
-		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, onStage));
+		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }), ...(filesWait ? { files_waiting: true } : {}) }, onStage));
 	}
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
@@ -1119,10 +1122,11 @@ export class LibraryCalls {
 		onStage: (stage: AskStage) => void = () => undefined,
 		files?: string[],
 		conversation?: number,
+		filesWait = false,
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#asked({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, onStage),
+			await this.#asked({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }), ...(filesWait ? { files_waiting: true } : {}) }, onStage),
 		);
 	}
 
