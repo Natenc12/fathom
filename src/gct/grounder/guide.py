@@ -8,25 +8,24 @@ from typing import Literal
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import (
     _EMPH,
-    _LABEL_RE,
-    ERROR_KIND_PROVIDER_TERMINAL,
-    ERROR_KIND_PROVIDER_TRANSIENT,
-    MAX_GENERATION_ATTEMPTS,
     Citation,
     Coverage,
     Failed,
-    GrounderError,
     Integrity,
     IntegrityFlagged,
     Refusal,
     ReportStage,
     _build_labeled_context,
     _empty_retrieval_refusal,
-    _ignored,
+    _labels,
+    _labels_of_no_source,
     _parse_coverage,
     _resolve,
+    first_sound_reply,
+    ignored,
+    says_nothing,
 )
-from gct.providers.base import GUIDE_PROMPT_START, Generation, Message, TransientGenerationError
+from gct.providers.base import GUIDE_PROMPT_START, Generation, Message
 
 type Move = Literal["next", "hint"]
 
@@ -35,6 +34,7 @@ MOVES: tuple[Move, ...] = ("next", "hint")
 MIN_CHOICES = 2
 MAX_CHOICES = 3
 MAX_QUESTION_CHARS = 160
+QUESTION_MARKS = ("?", "\u061f", "\uff1f")
 MAX_CHOICE_CHARS = 80
 MAX_REPLY_CHARS = 500
 
@@ -98,11 +98,10 @@ _MOVE_LINES: dict[Move, str] = {
 }
 
 _MARKER_RE = re.compile(
-    rf"^[ \t]*{_EMPH}?[ \t]*(?P<label>HINT|QUESTION|CHOICE|ANSWER|COVERAGE)[ \t]*{_EMPH}?[ \t]*:"
-    rf"[ \t]*{_EMPH}?[ \t]*",
+    rf"^[ \t]*+{_EMPH}?[ \t]*+(?P<label>HINT|QUESTION|CHOICE|ANSWER|COVERAGE)"
+    rf"[ \t]*+{_EMPH}?[ \t]*+:[ \t]*+{_EMPH}?[ \t]*+",
     re.I | re.M,
 )
-_TRAILING_EMPH_RE = re.compile(rf"[ \t]*{_EMPH}$")
 
 
 @dataclass(frozen=True)
@@ -172,18 +171,10 @@ def _parse(raw: str) -> _Parsed:
         hint=" ".join(fields.get("HINT", [""])[0].split()),
         question=" ".join(fields.get("QUESTION", [""])[0].split()),
         choices=[" ".join(c.split()) for c in fields.get("CHOICE", [])],
-        coverage=_parse_coverage(_TRAILING_EMPH_RE.sub("", coverages[0]))
-        if len(coverages) == 1
-        else None,
+        coverage=_parse_coverage(coverages[0]) if len(coverages) == 1 else None,
         coverage_markers=len(coverages),
         answer_lines=len(fields.get("ANSWER", [])),
     )
-
-
-def _ordinals(text: str) -> list[int]:
-    return [
-        int(m.group("ordinal")) for m in _LABEL_RE.finditer(text) if len(m.group("ordinal")) < 10
-    ]
 
 
 def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
@@ -198,17 +189,16 @@ def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
         return reasons
     if not parsed.hint:
         reasons.append("the step has no hint")
-    dangling = sorted({o for o in _ordinals(parsed.hint) if not 1 <= o <= n_sources})
-    if dangling:
-        reasons.append(
-            f"cited label(s) {', '.join(f'[S{o}]' for o in dangling)} were not in the "
-            f"{n_sources} sources provided"
-        )
-    if parsed.hint and not _ordinals(parsed.hint):
+    everywhere = _labels(" ".join([parsed.hint, parsed.question, *parsed.choices]))
+    reasons.extend(_labels_of_no_source(*everywhere, n_sources))
+    if parsed.hint and not any(_labels(parsed.hint)):
         reasons.append("the hint carries no citation label")
-    if not parsed.question or not parsed.question.endswith("?"):
+    elif parsed.hint and says_nothing(parsed.hint):
+        reasons.append("the hint has citation labels but no words")
+    marks = sum(parsed.question.count(mark) for mark in QUESTION_MARKS)
+    if not parsed.question.endswith(QUESTION_MARKS):
         reasons.append("the step needs one question ending in a question mark")
-    elif len(parsed.question) > MAX_QUESTION_CHARS or parsed.question.count("?") > 1:
+    elif len(parsed.question) > MAX_QUESTION_CHARS or marks > 1:
         reasons.append("the question must be one short question")
     if not MIN_CHOICES <= len(parsed.choices) <= MAX_CHOICES or any(
         not c or len(c) > MAX_CHOICE_CHARS for c in parsed.choices
@@ -235,47 +225,29 @@ def guide(
     turns: Sequence[Turn] = (),
     on_stage: ReportStage | None = None,
 ) -> GuideResult:
-    report = on_stage or _ignored
+    report = on_stage or ignored
     if not retrieved:
         return _empty_retrieval_refusal()
 
     context, sources = _build_labeled_context(retrieved)
-    messages = build_messages(question, context, move, turns)
 
-    last: tuple[_Parsed, list[str]] | None = None
-    last_transient: str | None = None
-    for _attempt in range(MAX_GENERATION_ATTEMPTS):
-        report("writing", None)
-        try:
-            raw = generator.generate(messages)
-        except TransientGenerationError as err:
-            last_transient, last = str(err), None
-            continue
-        except Exception as err:
-            return Failed(
-                GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
-            )
+    def read(raw: str) -> GuideHint | Refusal | IntegrityFlagged:
         parsed = _parse(raw)
-        report("checking", len(set(_ordinals(parsed.hint))))
+        ordinals, _oversized = _labels(parsed.hint)
+        report("checking", len(set(ordinals)))
         reasons = _validate(parsed, len(sources))
-        if not reasons:
-            assert parsed.coverage is not None
-            if not parsed.hint:
-                return Refusal(coverage=parsed.coverage)
-            return GuideHint(
-                hint=parsed.hint,
-                citations=_resolve(_ordinals(parsed.hint), sources),
-                question=parsed.question,
-                choices=parsed.choices,
-                coverage=parsed.coverage,
-            )
-        last, last_transient = (parsed, reasons), None
-
-    if last is None:
-        return Failed(
-            GrounderError(
-                ERROR_KIND_PROVIDER_TRANSIENT,
-                f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {last_transient}",
-            )
+        if reasons or parsed.coverage is None:
+            return _flagged(parsed, reasons)
+        if not parsed.hint:
+            return Refusal(coverage=parsed.coverage)
+        return GuideHint(
+            hint=parsed.hint,
+            citations=_resolve(ordinals, sources),
+            question=parsed.question,
+            choices=parsed.choices,
+            coverage=parsed.coverage,
         )
-    return _flagged(*last)
+
+    return first_sound_reply(
+        build_messages(question, context, move, turns), generator, report, read
+    )

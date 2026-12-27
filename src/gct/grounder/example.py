@@ -24,6 +24,9 @@ from gct.grounder.answer import (
     _build_labeled_context,
     _labels,
     _resolve,
+    first_sound_reply,
+    ignored,
+    says_nothing,
 )
 from gct.providers.base import (
     EXAMPLE_MODE,
@@ -94,8 +97,8 @@ stating the correct answer>
 {_SOURCES_RULE}"""
 
 _HEADER = re.compile(
-    rf"^[ \t]*{_EMPH}?(?P<name>PROBLEM|STEP[ \t]+(?P<number>\d+)|ANSWER|NO[ \t]+EXAMPLE)"
-    rf"[ \t]*{_EMPH}?[ \t]*:(?:\*\*|__)?[ \t]*(?P<rest>.*)$",
+    rf"^[ \t]*+{_EMPH}?(?P<name>PROBLEM|STEP[ \t]+(?P<number>\d+)|ANSWER|NO[ \t]+EXAMPLE)"
+    rf"[ \t]*+{_EMPH}?[ \t]*+:(?:\*\*|__)?[ \t]*(?P<rest>.*)$",
     re.IGNORECASE,
 )
 
@@ -156,26 +159,25 @@ class _Parsed:
 
 
 def _parse(raw: str) -> _Parsed:
-    sections: list[_Section] = []
+    parts: list[tuple[str, int | None, list[str]]] = []
     stray: list[str] = []
     for line in raw.strip().splitlines():
         header = _HEADER.match(line)
         if header:
             name = header.group("name").upper().split()[0]
             number = header.group("number")
-            sections.append(
-                _Section(
+            parts.append(
+                (
                     "NO EXAMPLE" if name == "NO" else name,
                     int(number) if number else None,
-                    header.group("rest"),
+                    [header.group("rest")],
                 )
             )
-        elif sections:
-            last = sections[-1]
-            sections[-1] = _Section(last.name, last.number, f"{last.text}\n{line}")
+        elif parts:
+            parts[-1][2].append(line)
         elif line.strip():
             stray.append(line.strip())
-    cleaned = [_Section(each.name, each.number, each.text.strip()) for each in sections]
+    cleaned = [_Section(name, number, "\n".join(lines).strip()) for name, number, lines in parts]
     refusal = [each for each in cleaned if each.name == "NO EXAMPLE"]
     return _Parsed(
         sections=[each for each in cleaned if each.name != "NO EXAMPLE"],
@@ -202,7 +204,7 @@ def _shape_problems(parsed: _Parsed, *, steps_required: bool) -> list[str]:
         problems.append("the example has no steps")
     if len(steps) > MAX_STEPS:
         problems.append(f"the example has more than {MAX_STEPS} steps")
-    if any(not each.text for each in parsed.sections):
+    if any(says_nothing(each.text) for each in parsed.sections):
         problems.append("a part is empty")
     return problems
 
@@ -241,50 +243,29 @@ def _refusal(reason: str) -> Refusal:
     return Refusal(coverage=Coverage(complete=False, gaps=[reason]))
 
 
-def _generate(
-    messages: list[Message], generator: Generation, on_stage: ReportStage | None
-) -> tuple[_Parsed | None, str | Failed | None]:
-    if on_stage is not None:
-        on_stage("writing", None)
-    try:
-        raw = generator.generate(messages)
-    except TransientGenerationError as err:
-        return None, str(err)
-    except Exception as err:
-        return None, Failed(
-            GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
-        )
-    return _parse(raw), None
-
-
 def _settle(
     messages: list[Message],
     generator: Generation,
     on_stage: ReportStage | None,
     validate: Callable[[_Parsed], list[str]],
 ) -> _Parsed | Refusal | IntegrityFlagged | Failed:
-    last: _Parsed | None = None
-    last_problems: list[str] = []
-    last_transient: str | None = None
-    for _attempt in range(MAX_GENERATION_ATTEMPTS):
-        parsed, why = _generate(messages, generator, on_stage)
-        if isinstance(why, Failed):
-            return why
-        if parsed is None:
-            last_transient, last, last_problems = why, None, []
-            continue
-        if (
-            parsed.no_example is not None
-            and not parsed.sections
-            and not parsed.stray
-            and parsed.no_example
-        ):
+    def read(raw: str) -> _Parsed | Refusal | IntegrityFlagged:
+        parsed = _parse(raw)
+        if parsed.no_example and not parsed.sections and not parsed.stray:
             return _refusal(parsed.no_example)
         problems = validate(parsed)
-        if not problems:
-            return parsed
-        last, last_problems, last_transient = parsed, problems, None
-    return _unsettled(last, last_problems, last_transient)
+        return _flagged(problems) if problems else parsed
+
+    return first_sound_reply(messages, generator, on_stage or ignored, read)
+
+
+def _flagged(problems: list[str]) -> IntegrityFlagged:
+    return IntegrityFlagged(
+        answer_prose=None,
+        citations=[],
+        coverage=Coverage(complete=False, gaps=[]),
+        integrity=Integrity(ok=False, reasons=problems),
+    )
 
 
 def worked_example(
@@ -321,24 +302,6 @@ def worked_example(
     )
 
 
-def _unsettled(
-    last: _Parsed | None, problems: list[str], transient: str | None
-) -> Failed | IntegrityFlagged:
-    if last is None:
-        return Failed(
-            GrounderError(
-                ERROR_KIND_PROVIDER_TRANSIENT,
-                f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {transient}",
-            )
-        )
-    return IntegrityFlagged(
-        answer_prose=None,
-        citations=[],
-        coverage=Coverage(complete=False, gaps=[]),
-        integrity=Integrity(ok=False, reasons=problems),
-    )
-
-
 def _practice_problems(parsed: _Parsed) -> list[str]:
     problems = _shape_problems(parsed, steps_required=False)
     if any(_LABEL_RE.search(each.text) for each in parsed.sections):
@@ -371,8 +334,10 @@ def practice_problem(
 
 type Verdict = Literal["correct", "not yet"]
 
-_VERDICT = re.compile(r"^\s*VERDICT\s*:\s*(?P<verdict>correct|not yet)\s*$", re.I | re.M)
-_FEEDBACK = re.compile(r"^\s*FEEDBACK\s*:\s*(?P<feedback>.+?)\s*$", re.I | re.M)
+_VERDICT = re.compile(
+    r"^[^\S\n]*+VERDICT\s*+:\s*+(?P<verdict>correct|not yet)[^\S\n]*+$", re.I | re.M
+)
+_FEEDBACK = re.compile(r"^[^\S\n]*+FEEDBACK\s*+:\s*+(?P<feedback>.*\S)", re.I | re.M)
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]+")
 _TOKEN = re.compile(

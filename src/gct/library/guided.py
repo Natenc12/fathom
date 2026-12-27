@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
@@ -35,6 +35,7 @@ def guided_step(
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> GuidedStep:
     understood_as = full_question(question, earlier, generator, on_stage)
     if isinstance(understood_as, Failed):
@@ -44,7 +45,13 @@ def guided_step(
         on_stage("searching", None)
     try:
         found = find(
-            library, class_id, searched, k=k, document_ids=document_ids, load_model=load_model
+            library,
+            class_id,
+            searched,
+            k=k,
+            document_ids=document_ids,
+            load_model=load_model,
+            stop=stop,
         )
     except LibraryError as exc:
         return GuidedStep(result=search_failed(exc), retrieved=[])
