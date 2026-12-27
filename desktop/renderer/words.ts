@@ -13,6 +13,15 @@ export function chatOf(words: string): { className: string; conversation: number
 	return /^[0-9]+$/.test(chat) ? { className, conversation: Number(chat) } : undefined;
 }
 
+export function renameNote(from: string, to: string): string {
+	return `${from}\u0000>${to}`;
+}
+
+export function renameOf(note: string): { from: string; to: string } | undefined {
+	const [from = "", to = ""] = note.split("\u0000");
+	return to.startsWith(">") ? { from, to: to.slice(1) } : undefined;
+}
+
 export function questionWords(className: string, question: number): string {
 	return `${className}\u0000?${String(question)}`;
 }

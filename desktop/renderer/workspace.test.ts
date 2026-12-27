@@ -13346,3 +13346,12 @@ test("Explain it to me (issue 990): after a quit while the explanation is writte
 		assert.deepEqual(guidesKept(run(asking, explanationIn(explainedReply)).workspace), []);
 	}
 });
+
+test("words held back at the start for a class that was being renamed: they come with their picked files, and join what was typed meanwhile", () => {
+	const words = { [given.hydrology]: { words: "What is ba", files: [notesId] } };
+	const back = run(loaded, { kind: "heldWords", words }, { kind: "pick", className: given.hydrology }).workspace;
+	assert.equal(inBox(back), "What is ba");
+	assert.deepEqual(draftsToKeep(back), words);
+	const typed = run(inHydrology, typing("And runoff?"), { kind: "heldWords", words }).workspace;
+	assert.equal(inBox(typed), "And runoff?\nWhat is ba");
+});

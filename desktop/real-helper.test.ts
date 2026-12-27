@@ -195,7 +195,7 @@ function busyWindow(library: LibraryCalls): TutorBridge {
 		}
 	};
 	const nothing = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, refused: () => undefined, classGone: () => undefined, stopping: () => () => undefined, libraryStarted: () => undefined, closing: () => undefined, waitsFor: () => false, left: () => Promise.resolve(null) };
-	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, heldWords: () => Promise.resolve({}), chatLeaving: () => () => undefined, chatMade: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
+	const questions = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined, wordsGone: () => undefined, heldWords: () => Promise.resolve({}), classRenaming: () => () => undefined, chatLeaving: () => () => undefined, chatMade: () => undefined, fileGone: () => undefined, libraryStarted: () => undefined };
 	const appearance = { look: () => ({ choice: "system", shown: "light" }) as const, set: () => ({ choice: "system", shown: "light" }) as const, frame: () => ({ sidebar: 264, panel: 360 }), setFrame: () => undefined };
 	const signIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 	const page = pageCalls(library, () => Promise.resolve([]), appearance, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, signIn, questions, nothing);

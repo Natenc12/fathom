@@ -805,3 +805,97 @@ test("a chat the library said it could not delete keeps its words at once, unles
 	writeFileSync(leavingFile(folder), "{not json");
 	assert.deepEqual(keeping(folder).drafts(), inChat4Words);
 });
+
+const renameWords = { Hydrology: { words: "What is ba", files: ["d1"] }, ...inChat4Words, "Hydrology\u0000?7\u0000d1": "rain", "Hydrology 2": "snow" } satisfies KeptDrafts;
+
+const listing = (...names: string[]): Parameters<Keeping["unanswered"]>[0] => ({
+	...chats({}),
+	listClasses: () => Promise.resolve({ shown: "classes", classes: names.map((name) => ({ name, pair: 0, files: [], pagesCited: 0 })) }),
+	listConversations: (className) => Promise.resolve(names.includes(className) ? { ...withChat4, className } : busy),
+});
+
+function leftRenaming(folder: string): Keeping {
+	const before = keeping(folder);
+	before.keep({ ...inNewChat, others: [inChat4] });
+	void before.keepDrafts(renameWords);
+	before.saveDrafts();
+	before.classRenaming("Hydrology", "Rivers");
+	return keeping(folder);
+}
+
+const underRivers = Object.fromEntries(Object.entries(renameWords).flatMap(([key, words]) => (key === "Hydrology 2" ? [] : [[key.replace("Hydrology", "Rivers"), words]])));
+
+test("a class rename that was not answered: its words, picked files, questions and guide come back under the new name once the class has it, and are saved there", async (t) => {
+	const folder = appFolder(t);
+	const next = leftRenaming(folder);
+	assert.deepEqual(next.drafts(), { "Hydrology 2": "snow" });
+	const [question, words] = await Promise.all([next.unanswered(listing("Rivers", "Hydrology 2")), next.heldWords(listing("Rivers", "Hydrology 2"))]);
+	assert.deepEqual(question, { ...inNewChat, className: "Rivers", others: [{ ...inChat4, className: "Rivers" }] });
+	assert.deepEqual(words, underRivers);
+	assert.equal(existsSync(leavingFile(folder)), false);
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "snow", ...underRivers });
+});
+
+test("a class rename that was not answered and not done: everything is back under the old name, and a helper left running that renames the class later loses nothing at the start after", async (t) => {
+	const folder = appFolder(t);
+	const next = leftRenaming(folder);
+	const { "Hydrology 2": other, ...own } = renameWords;
+	const [question, words] = await Promise.all([next.unanswered(listing("Hydrology")), next.heldWords(listing("Hydrology"))]);
+	assert.deepEqual(question, { ...inNewChat, others: [inChat4] });
+	assert.deepEqual(words, own);
+	void next.keepDrafts({ ...own, Hydrology: "Typed since", "Hydrology 2": other });
+	next.saveDrafts();
+	assert.deepEqual(next.drafts(), { ...own, Hydrology: "Typed since", "Hydrology 2": other });
+	assert.deepEqual(await keeping(folder).heldWords(listing("Rivers")), { ...underRivers, Rivers: "Typed since" });
+});
+
+test("a class rename that was not answered: everything waits while the library cannot be read, goes with a class that is gone, and a second look after it was moved takes nothing away", async (t) => {
+	const folder = appFolder(t);
+	const unread = { ...listing(), listClasses: () => Promise.resolve(busy) };
+	const waits = leftRenaming(folder);
+	assert.deepEqual(await waits.heldWords(unread), {});
+	assert.deepEqual(waits.drafts(), { "Hydrology 2": "snow" });
+	void waits.keepDrafts({ "Hydrology 2": "ice" });
+	waits.saveDrafts();
+	assert.deepEqual(await keeping(folder).heldWords(listing("Rivers")), underRivers);
+	keeping(folder).classRenaming("Hydrology", "Rivers");
+	assert.deepEqual(await keeping(folder).heldWords(listing("Rivers")), {});
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "ice", ...underRivers });
+
+	const gone = appFolder(t);
+	const next = leftRenaming(gone);
+	assert.deepEqual(await next.heldWords(listing("Biology")), {});
+	assert.equal(await keeping(gone).unanswered(listing("Biology")), null);
+	assert.deepEqual(keeping(gone).drafts(), { "Hydrology 2": "snow" });
+	assert.equal(existsSync(leavingFile(gone)), false);
+});
+
+test("a class rename and a delete of one of its chats that were both not answered: the chat is looked for under the class's new name", async (t) => {
+	for (const there of [true, false]) {
+		const folder = appFolder(t);
+		const before = keeping(folder);
+		void before.keepDrafts(renameWords);
+		before.saveDrafts();
+		before.chatLeaving(chat4);
+		before.classRenaming("Hydrology", "Rivers");
+		const library = listing("Rivers");
+		const words = await keeping(folder).heldWords(there ? library : { ...library, listConversations: (className) => Promise.resolve({ shown: "conversations", className, conversations: [] }) });
+		const left = Object.fromEntries(Object.entries(underRivers).filter(([key]) => there || !key.startsWith("Rivers\u00004\u0000")));
+		assert.deepEqual(words, left);
+		assert.equal(existsSync(leavingFile(folder)), false);
+	}
+});
+
+test("a class rename the library answered leaves no note, and one it refused keeps the words at once", (t) => {
+	const folder = appFolder(t);
+	const kept = keeping(folder);
+	void kept.keepDrafts(renameWords);
+	kept.saveDrafts();
+	kept.classRenaming("Hydrology", "Rivers")();
+	assert.equal(existsSync(leavingFile(folder)), false);
+	assert.deepEqual(keeping(folder).drafts(), renameWords);
+	kept.classRenaming("Hydrology", "Rivers");
+	kept.classGone("Hydrology", "Rivers");
+	assert.equal(existsSync(leavingFile(folder)), false);
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "snow", ...underRivers });
+});

@@ -222,16 +222,21 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				throw error;
 			});
 		},
-		[channels.renameClass]: (_event, className, name) =>
-			isText(className) && isText(name)
-				? library.renameClass(className, name).then((view) => {
-						if (view.shown === "renamed") {
-							questions.classGone(className, view.name);
-							imports.classGone(className, view.name);
-						}
-						return view;
-					})
-				: refused("Renaming a class needs its name and the new name."),
+		[channels.renameClass]: (_event, className, name) => {
+			if (!isText(className) || !isText(name)) {
+				return refused("Renaming a class needs its name and the new name.");
+			}
+			const stays = questions.classRenaming(className, name.trim());
+			return library.renameClass(className, name).then((view) => {
+				if (view.shown === "renamed") {
+					questions.classGone(className, view.name);
+					imports.classGone(className, view.name);
+				} else if (view.shown === "problem") {
+					stays();
+				}
+				return view;
+			});
+		},
 		[channels.deleteClass]: (_event, className) =>
 			isText(className)
 				? library.deleteClass(className).then((view) => {

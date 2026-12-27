@@ -772,10 +772,11 @@ function withHeldWords(now: Workspace, words: KeptDrafts): Step {
 		const className = boxClass(key);
 		return className === undefined || typeof draft !== "string" ? [] : [{ className, draft }];
 	});
-	const { drafts, guides } = fromKept(Object.fromEntries(Object.entries(words).filter(([key]) => boxClass(key) === undefined)));
+	const { drafts, aimed, guides } = fromKept(Object.fromEntries(Object.entries(words).filter(([key]) => boxClass(key) === undefined)));
+	const both = Object.entries(drafts).flatMap(([key, draft]) => (key.includes("\u0000") || namedIn(now.drafts, key) === undefined ? [] : [{ className: key, draft }]));
 	const back = guides.filter((each) => !now.guides.some((other) => other.className === each.className && other.conversation === each.conversation)).map((each) => ({ ...each, id: now.ticket + each.id }));
-	const typed: Workspace = { ...now, drafts: { ...drafts, ...now.drafts }, guides: [...now.guides, ...back], ticket: Math.max(now.ticket, ...back.map((each) => each.id)), lastTime: { ...now.lastTime, drafts: { ...now.lastTime.drafts, ...words } } };
-	const workspace = boxes.reduce((left, { className, draft }) => withDraft(left, className, together(draftOf(left, className), draft)), typed);
+	const typed: Workspace = { ...now, drafts: { ...drafts, ...now.drafts }, aimed: { ...aimed, ...now.aimed }, guides: [...now.guides, ...back], ticket: Math.max(now.ticket, ...back.map((each) => each.id)), lastTime: { ...now.lastTime, drafts: { ...now.lastTime.drafts, ...words } } };
+	const workspace = [...both, ...boxes].reduce((left, { className, draft }) => withDraft(left, className, together(draftOf(left, className), draft)), typed);
 	return Object.keys(words).length === 0 ? { workspace: now } : { workspace, requests: back.flatMap((each) => peeksFor(workspace, each.className, [each.step])) };
 }
 

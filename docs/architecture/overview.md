@@ -161,7 +161,8 @@ flowchart TD
   class is deleted. A Guide me under way is kept there too, with its hints and tries, until it ends, is stopped or its chat or class is
   deleted. They are nowhere else and leave the Mac only when the person sends them.
 - **A chat whose delete has not been answered yet** is noted by its class and number in `leaving.json` in the same
-  folder, readable only by the person's account, until the library has said whether the chat is gone.
+  folder, readable only by the person's account, until the library has said whether the chat is gone. A class whose
+  rename has not been answered yet is noted there by its old and new name.
 - **The names of files still to be added, and of files that were refused** are kept in `import.json` in the same
   folder with their class, and a refused one with its reason, readable only by the person's account. A file still to
   be added is there so that the next start can name what closing Fathom left out. A refused one stays until it is
