@@ -5475,6 +5475,7 @@ test("a double click on Send sends once and stops nothing, also when the hand is
 
 test("a Return meant for a Stop button that comes just as the work ends does not start that work again or send what is in the box (issue 894), and a later one counts", { skip }, async (t: TestContext) => {
 	const enter = (page: WindowPage): Promise<void> => press(page, "Enter", "Enter", "\r");
+	const aWhile = (page: WindowPage): Promise<void> => page.evaluate("new Promise((done) => { setTimeout(done, 750); })");
 	await t.test("Stop checking", (each) =>
 		withWindow(each, "set=small", async (page) => {
 			const [tryBox, stop] = [q(".tryi"), q(".try .stop-check")];
@@ -5506,7 +5507,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 				assert.equal(await page.evaluate(cursorOn(tryBox)), true);
 				await enter(page);
 				assert.equal(await checks(), count, end ?? "stopped by Return");
-				await page.wait(750);
+				await aWhile(page);
 			}
 			await enter(page);
 			assert.equal(await checks(), count + 1, "a Return later on checks it");
@@ -5514,7 +5515,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			const held = { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" };
 			await page.send("Input.dispatchKeyEvent", held);
 			await page.waitFor(`${stop} === null`);
-			await page.wait(750);
+			await aWhile(page);
 			await page.send("Input.dispatchKeyEvent", { ...held, autoRepeat: true });
 			await page.wait(60);
 			assert.equal(await checks(), count + 1, "Return still held down");
@@ -5537,7 +5538,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			assert.equal(await page.evaluate(cursorOn(start)), true);
 			await enter(page);
 			assert.equal(await starts(), 1, "a second Return on Stop writing starts no review");
-			await page.wait(750);
+			await aWhile(page);
 			await enter(page);
 			assert.equal(await starts(), 2, "a Return later on does");
 			await page.waitFor(`${stop} !== null`);
@@ -5546,7 +5547,7 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			await page.waitFor(cursorOn(again));
 			await enter(page);
 			assert.equal(await starts(), 2, "nor does one that comes as the writing fails");
-			await page.wait(750);
+			await aWhile(page);
 			await enter(page);
 			assert.equal(await starts(), 3);
 		}),
