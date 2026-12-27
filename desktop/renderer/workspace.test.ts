@@ -13010,3 +13010,18 @@ test("quit while files were being added and a question waited in another class: 
 		assert.deepEqual(toastWords(run(opened, question, left).workspace), [`${alone} ${files}`]);
 	}
 });
+
+test("ready elsewhere: an unread answer that was not saved goes along when its chat is moved, and hides nothing asked there later when the move is undone", () => {
+	const unsaved: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: { ...given.grounded, question: "And in winter?" }, message: "Not saved." } };
+	const there = run(askingInConversation1(), { kind: "home" }, unsaved).workspace;
+	const moved = run(there, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 9 } }).workspace;
+	const before = talkOf(there, given.hydrology).replies.map((each) => each.reply.question);
+	const opened = run(moved, { kind: "chat", className: given.cellBiology, conversation: 9 }).workspace;
+	assert.deepEqual([opened.chosen, talkOf(opened, given.cellBiology).conversation, talkOf(opened, given.cellBiology).replies.map((each) => each.reply.question)], [given.cellBiology, 9, before]);
+	assert.deepEqual([opened.ready, opened.unsavedAway], [[], []]);
+
+	const asked = run(ask(opened, "And in spring?").workspace, { kind: "asked", view: { shown: "answered", className: given.cellBiology, conversation: 9, notice: null, reply: { ...given.grounded, question: "And in spring?" } } }).workspace;
+	const back = run(asked, { kind: "moved", from: given.cellBiology, number: 9, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } });
+	assert.deepEqual(back.workspace.unsavedAway, []);
+	assert.deepEqual(back.requests.flatMap((each) => (each.call === "showConversation" ? [each.conversation] : [])), [1], "the chat is read from the library, with what was asked since");
+});
