@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Protocol, runtime_checkable
+from collections.abc import Callable, Sequence
+from typing import Literal, Protocol, runtime_checkable
 
 Message = dict[str, str]
+Sign = Literal["thinking", "writing", "busy", "unreached"]
+TellSign = Callable[[Sign], None]
 
 EXAMPLE_MODE = "WORKED EXAMPLE MODE"
 PRACTICE_MODE = "PRACTICE PROBLEM MODE"
@@ -25,3 +27,8 @@ class Generation(Protocol):
 @runtime_checkable
 class Stoppable(Protocol):
     def stop(self) -> None: ...
+
+
+@runtime_checkable
+class Telling(Protocol):
+    def tell(self, tell_sign: TellSign) -> None: ...

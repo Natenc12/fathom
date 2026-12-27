@@ -105,7 +105,10 @@ export interface FoundPage {
 
 export type PagesView = { shown: "pages"; pages: FoundPage[] } | Trouble;
 
+export type ClaudeSign = "thinking" | "writing" | "busy" | "unreached";
+
 export type AskStage =
+	| { stage: "claude"; sign: ClaudeSign }
 	| { stage: "reading" }
 	| { stage: "searching" }
 	| { stage: "writing" }

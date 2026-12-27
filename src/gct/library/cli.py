@@ -49,7 +49,7 @@ from gct.library.store import (
     no_permission,
 )
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
-from gct.providers.base import Generation, Message, Stoppable
+from gct.providers.base import Generation, Message, Stoppable, Telling, TellSign
 from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
@@ -953,6 +953,10 @@ class _Watched:
         self._stopped = True
         if isinstance(self._inner, Stoppable):
             self._inner.stop()
+
+    def tell(self, tell_sign: TellSign) -> None:
+        if isinstance(self._inner, Telling):
+            self._inner.tell(tell_sign)
 
     @property
     def model_id(self) -> str:
