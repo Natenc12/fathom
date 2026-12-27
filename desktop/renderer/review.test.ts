@@ -140,7 +140,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 	assert.equal(texts(only(nodes(session, (each) => each.tag === "h3"))), first.question);
 	assert.deepEqual(
 		nodes(session, (each) => each.tag === "button").map(texts).filter((words) => words !== ""),
-		["Check⌘↵", "Show the page", "I don’t know"],
+		["Check↵", "Show the page", "I don’t know"],
 	);
 
 	const form = only(withClass(session, "q-card"));
