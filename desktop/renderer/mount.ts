@@ -1339,16 +1339,9 @@ function placeOf(now: Workspace): string | undefined {
 }
 
 function startAtPageTop(root: PageRoot, { reading: was }: Workspace, { reading: is }: Workspace, message: Message | undefined): void {
-	if (message?.kind === "open" || message?.kind === "showPage") {
-		root.querySelector(".source-body")?.scrollIntoView({ block: "start" });
-		return;
-	}
-	const label = root.querySelector(".source-body .reader-label");
-	const area = root.querySelector(".source-scroll");
-	const topOf = (each: PageElement): number => each.getBoundingClientRect?.().top ?? 0;
 	const turned = was?.source !== undefined && was.source === is?.source && was.page !== is.page;
-	if (turned && label !== null && area !== null && topOf(label) < topOf(area)) {
-		label.scrollIntoView({ block: "start" });
+	if (turned || message?.kind === "open" || message?.kind === "showPage") {
+		root.querySelector(".source-body")?.scrollIntoView({ block: "start" });
 	}
 }
 
@@ -1653,6 +1646,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
+			const quoted = held !== null && inside(held, ".quote-actions") ? pageArea(held) : null;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
@@ -1768,6 +1762,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				owed = undefined;
 				box.focus({ preventScroll: true });
 				waitsInBox = { box, from: held, forFiles: filesAsked };
+			}
+			if (cursor() === null && quoted?.isConnected === true) {
+				quoted.focus({ preventScroll: true });
 			}
 			const meanwhile = cursor() === null || cursor()?.getAttribute("disabled") !== null ? standsMeanwhile(root, message) : null;
 			if (meanwhile !== null && openOver(now).length === 0) {
