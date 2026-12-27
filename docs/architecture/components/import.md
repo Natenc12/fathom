@@ -70,8 +70,8 @@ pictures of pages and slides for the window.
   clearly above or below the line, and nothing stands over it, under it or after it at its height.
   A number beside a root sign, or beside a line drawn over what follows, stays plain. This is a step
   of its own after the file is read, in the same separate process, with small limits (5 seconds of
-  work and 0.02 for each page, at most 15, four times that in all, and 512 MB). When it runs over them or fails,
-  the file is added with the text as it was read. A page of over 10,000 separately placed pieces of
+  work and 0.05 for each page, at most 60, four times that in all, and 512 MB). When it runs over them or stops,
+  the pages it finished keep their marks and the rest keep the text as it was read. A page of over 10,000 separately placed pieces of
   text is not looked at. Fractions, longer exponents, letters, answers typed into a form and the unseen
   text layer of a scan keep the text as it was. A
   form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
@@ -163,6 +163,9 @@ pictures of pages and slides for the window.
 - **Stopping an import removes a file saved after the stop request.** The importer checks for a
   stop between steps while preparing passages for search, and several times a second while pages are
   read or drawn, so one slow page does not hold the stop up.
+  A file that cannot be removed at that moment, as when the disk is full, is still in the class, so
+  it is reported as added. The same goes for a file of scans found out only after it was saved; its
+  message then says that answers can use none of its pages.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
