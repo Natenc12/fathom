@@ -278,6 +278,13 @@ class ReviewQuestion:
 
 
 @dataclass(frozen=True)
+class ReviewAttempt:
+    id: int
+    outcome: str
+    given: str
+
+
+@dataclass(frozen=True)
 class ReviewScope:
     filename: str
     first_page: int
@@ -2027,18 +2034,30 @@ class Library:
             ).fetchone()
         return int(left)
 
+    def last_review_attempt(self, question_id: int) -> ReviewAttempt | None:
+        with self._reading("The review question could not be read"):
+            row = self._connection.execute(
+                "SELECT id, outcome, given FROM review_attempts WHERE question_id = ? "
+                "ORDER BY id DESC LIMIT 1",
+                (question_id,),
+            ).fetchone()
+        return None if row is None else ReviewAttempt(*row)
+
     def record_review(
         self,
         class_id: str,
         question_id: int,
         *,
+        after: ReviewAttempt | None,
         outcome: str,
         given: str,
         answered_at: datetime,
         streak: int,
         due_on: date,
-    ) -> None:
+    ) -> bool:
         with self._transaction("The result was not saved"):
+            if self.last_review_attempt(question_id) != after:
+                return False
             cursor = self._connection.execute(
                 "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
                 (streak, due_on.isoformat(), question_id, class_id),
@@ -2057,6 +2076,7 @@ class Library:
                     given,
                 ),
             )
+        return True
 
     def review_overviews(self, today: date) -> list[ReviewOverview]:
         with self._reading("The review could not be read"):
