@@ -643,7 +643,7 @@ def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
     result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
-    assert result.message == f"Imported Reader.pdf ({pages} pages). {said}"
+    assert result.message == f"Added Reader.pdf ({pages} pages). {said}"
     stored = library.document_pages(biology, result.document.id)
     assert [page.text.strip() for page in stored] == [
         "" if number in broken else text for number, text in enumerate(texts, start=1)
@@ -665,7 +665,7 @@ def test_the_words_of_a_page_that_breaks_off_are_kept_and_it_is_said(library, bi
 
     assert isinstance(result, Imported)
     assert result.message == (
-        "Imported Reader.pdf (4 pages). Page 3 could not be read, so its words are not "
+        "Added Reader.pdf (4 pages). Page 3 could not be read, so its words are not "
         "searchable. Page 2 could be read only in part, so some of its words are not searchable."
     )
     stored = library.document_pages(biology, result.document.id)
@@ -680,7 +680,7 @@ def test_a_broken_page_is_told_apart_from_scans(library, biology, files):
 
     assert isinstance(result, Imported)
     assert result.message == (
-        "Imported Reader.pdf (5 pages). Page 2 could not be read, so its words are not "
+        "Added Reader.pdf (5 pages). Page 2 could not be read, so its words are not "
         "searchable. Answers also cannot use 2 of its pages: scans and pictures have no text "
         "Fathom can search. To use every page, run text recognition (OCR) on the file, or find a "
         "version with text you can select, and add that one."

@@ -590,7 +590,7 @@ def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_pa
     [listed] = result(helper.request("list")[1])["classes"]
     assert finished["partly_read"] == listed["files"][0]["id"]
     assert finished["message"] == (
-        "Imported reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
+        "Added reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
     )
 
 
