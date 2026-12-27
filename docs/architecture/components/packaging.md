@@ -50,7 +50,8 @@ carries runs, and that a class is still there after the helper restarts.
   clone, and checks the built app still passes its proof. A build whose checks fail leaves the earlier app as it was.
 - `desktop/packaging/prove-app.ts`: runs the proof on the built app.
 - `desktop/packaging/electron-package.ts`: tells whether the installed Electron is the version `package-lock.json` names. If not, the build installs the Node packages first.
-- `desktop/packaging/harden.ts`: turns off Electron's developer switches, signs the app and tries starting it.
+- `desktop/packaging/harden.ts`: turns off Electron's developer switches, makes the app readable by every account and
+  changeable only by its owner, signs it and tries starting it.
 - `desktop/packaging/inspect.ts`: checks the built app for forbidden files.
 - `desktop/packaging/layout.ts`: decides which window files ship.
 - `desktop/packaging/model-folder.ts`: refuses a build in a git worktree unless `GCT_MODEL_DIR` is inside its `.work` folder.

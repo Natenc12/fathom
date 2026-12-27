@@ -645,6 +645,61 @@ def test_copies_stay_in_the_home_folder_while_a_second_library_is_there(old: Pat
     assert copy.exists()
 
 
+def test_what_stays_in_the_home_folder_is_its_owners_alone(old: Path, new: Path):
+    make(new, "Hydrology")
+    make(old, "Regolith")
+    copy = upgrade_copy(old, old.parent, "12", days=1)
+    cut_off = old.with_name("tutor.before-upgrade-to-v13.sqlite3.partial")
+    cut_off.write_bytes(copy.read_bytes())
+    unfinished = Path(f"{old}-journal")
+    unfinished.write_bytes(b"")
+    theirs = old.with_name("notes.txt")
+    theirs.write_text("not Fathom's")
+    before = old.read_bytes()
+    for each in (old, copy, cut_off, unfinished, theirs):
+        each.chmod(0o644)
+
+    usual.settle()
+
+    assert [each.stat().st_mode & 0o777 for each in (old, copy, cut_off, unfinished, theirs)] == [
+        0o600,
+        0o600,
+        0o600,
+        0o600,
+        0o644,
+    ]
+    assert old.read_bytes() == before
+
+
+def test_copies_left_with_no_library_beside_them_are_their_owners_alone(
+    old: Path, new: Path, tmp_path: Path
+):
+    make(new, "Hydrology")
+    other = make(tmp_path / "other.sqlite3", "Regolith")
+    copy = upgrade_copy(other, old.parent, "12", days=1)
+    copy.chmod(0o644)
+
+    usual.settle()
+
+    assert copy.exists()
+    assert copy.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_strangers_file_in_the_old_place_is_left_as_it_is_and_copies_beside_it_are_not(
+    old: Path, new: Path
+):
+    make(new, "Hydrology")
+    old.write_text("not a library")
+    copy = upgrade_copy(new, old.parent, "12", days=1)
+    for each in (old, copy):
+        each.chmod(0o644)
+
+    usual.settle()
+
+    assert old.stat().st_mode & 0o777 == 0o644
+    assert copy.stat().st_mode & 0o777 == 0o600
+
+
 def test_a_copy_that_a_linked_library_leads_to_never_moves(old: Path, new: Path):
     copy = old.with_name(f"tutor.before-upgrade-to-v{schema.VERSION + 1}.sqlite3")
     make(copy, "Hydrology")

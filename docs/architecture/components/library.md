@@ -85,8 +85,10 @@ shape.
   citations and picked files that name it, so an old answer never takes the name of another file.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
-- **The library is its owner's alone, and deleted text is cleared.** Opening a library makes it, and
-  the copies earlier upgrades kept beside it, readable only by the account that owns them. SQLite marks
+- **The library is its owner's alone, and deleted text is cleared.** A new library is made readable only
+  by the account that owns it, and opening one gives it, and the copies earlier upgrades kept beside it,
+  the same protection. So do a second library and copies left in the home folder, though nothing in them
+  is changed. SQLite marks
   deleted pages as free but leaves their text in the file; every connection here turns on
   `secure_delete`, which writes over them. Some deleted text can still be in a file: what versions
   before this one deleted, and a small piece SQLite left behind when it moved rows between pages, stay

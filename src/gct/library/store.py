@@ -512,11 +512,19 @@ def _only_for_me(path: str, flags: int) -> int:
     return file
 
 
-def _keep_private(library: Path) -> None:
-    copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}"
-    for path in (library, *library.parent.glob(copies)):
+def _made_private(path: Path) -> None:
+    if str(path) != ":memory:":
         with suppress(OSError):
-            mode = (path.stat() if path == library else path.lstat()).st_mode
+            os.close(os.open(os.path.realpath(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+
+def keep_private(library: Path, *, only_copies: bool = False) -> None:
+    ends = () if only_copies else ("", "-journal", "-wal")
+    beside = [Path(f"{library}{end}") for end in ends]
+    copies = f"{glob.escape(library.stem)}.before-upgrade-to-v*{glob.escape(library.suffix)}*"
+    for path in (*beside, *library.parent.glob(copies)):
+        with suppress(OSError):
+            mode = (path.stat() if path in beside else path.lstat()).st_mode
             if stat.S_ISREG(mode) and mode & 0o077:
                 path.chmod(mode & 0o700)
 
@@ -831,6 +839,8 @@ class Library:
         refusal = library_refusal(self.path)
         if refusal is not None:
             raise OutsideSandboxError(refusal)
+        if create:
+            _made_private(self.path)
         try:
             self._connection = sqlite3.connect(
                 self.path if create else f"{self.path.absolute().as_uri()}?mode=rw",
@@ -894,7 +904,7 @@ class Library:
             raise NewerLibraryError(
                 f"{self.path} was made by a newer version of Fathom; update Fathom to open it."
             )
-        _keep_private(self.path)
+        keep_private(self.path)
         if version < schema.VERSION and all(
             step in schema.UPGRADES for step in range(version, schema.VERSION)
         ):
