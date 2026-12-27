@@ -5,8 +5,9 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 Lets the person speak a question instead of typing it. A small Swift program listens through the
-Mac's speech recognition, streams the words it hears back to the app, and stops when told to or when
-the person falls silent. The words land in the Ask box; nothing is asked on the person's behalf.
+Mac's speech recognition, streams the words it hears back to the app, and stops when told to, or by
+itself when the speech recognition hears no speech at all or ends. The words land in the Ask box;
+nothing is asked on the person's behalf.
 
 ## How it connects
 
