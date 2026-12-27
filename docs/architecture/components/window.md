@@ -183,7 +183,8 @@ it needs and draws what comes back.
 - **Code and lists in an answer are drawn, not shown as marks.** Claude puts code between two lines
   of three backticks, and starts the lines of a list with `- `, `* ` or `1. `. The window draws that
   code as a block that keeps its spaces and scrolls sideways inside itself, and those lines as real
-  lists with the numbers Claude wrote, so a screen reader is told of both. This covers answers,
+  lists with the numbers Claude wrote, so a screen reader is told of both. A divider of spaced
+  dashes, `- - -`, stays as written. This covers answers,
   worked examples and practice problems. The words stay as Claude wrote them; only the marks go, with
   the name of the language after the first backticks, such as `python`. Copy still gives the text
   with its marks. Guide me's hints and Review's questions reach the window as one line each, so they
