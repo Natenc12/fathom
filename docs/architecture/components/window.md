@@ -748,7 +748,10 @@ it needs and draws what comes back.
   still cannot be saved the new reason stands there and Save can be pressed again. When Fathom no
   longer has the answer it says so and offers Ask again; when the chat or the class is gone it only says
   so. The window sends the name the helper gave the answer, never its words. While one is being saved the
-  class counts as changing, so no question is sent in it and nothing in it is renamed, moved or deleted. An answer
+  class counts as changing, so no question is sent in it and nothing in it is renamed, moved or deleted. While
+  Claude is at work in the class, Save says what to wait for and sends nothing, because the save would wait
+  behind Claude and hold up the library. An answer that can still be saved is kept with its chat when another
+  one is opened, also after it was seen. An answer
   saved late stands last in its chat when the chat is opened again. (`saveAnswer` and `answerSaved` in
   `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the

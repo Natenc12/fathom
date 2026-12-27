@@ -929,7 +929,8 @@ function leftAsking(now: Workspace, className: string): Workspace {
 	if (asking !== undefined && answerComing(now, className)) {
 		return { ...now, ticket, asking: { ...asking, away } };
 	}
-	if ((!unseenIn(now, className, talk) || talk.replies.every((each) => each.unsaved === null)) && !talk.replies.some((each) => savingAnswer(now, each))) {
+	const canSave = talk.replies.some((each) => each.unsaved !== null && each.kept !== undefined && each.gone === undefined);
+	if (!canSave && (!unseenIn(now, className, talk) || talk.replies.every((each) => each.unsaved === null))) {
 		return now;
 	}
 	const ready = now.ready.map((each) => (chatReady(each, className, talk) ? { ...each, newChat: away.newChat } : each));
@@ -1085,15 +1086,18 @@ export function savingAnswer(now: Workspace, said: Said): boolean {
 	return said.unsaved !== null && now.changing.some((each) => "saving" in each && each.saving === said.kept);
 }
 
-export function cannotSave(now: Workspace, className: string): boolean {
-	return changing(now, className) || askingIn(now, className);
-}
-
 function saveAnswer(now: Workspace, className: string, reply: number): Step {
 	const { conversation, replies } = talkOf(now, className);
 	const said = replies[reply];
-	if (said === undefined || said.unsaved === null || said.kept === undefined || said.gone !== undefined || cannotSave(now, className)) {
+	if (said === undefined || said.unsaved === null || said.kept === undefined || said.gone !== undefined || savingAnswer(now, said)) {
 		return { workspace: now };
+	}
+	const reviewing = reviewingIn(now, className);
+	if (reviewing !== undefined) {
+		return waitForReview(now, reviewing);
+	}
+	if (changing(now, className) || answeringIn(now).some((each) => folded(each) === folded(className))) {
+		return waitForClass(now, className);
 	}
 	return {
 		workspace: { ...now, changing: [...now.changing, { saving: said.kept, from: className }] },
@@ -3960,6 +3964,14 @@ function waitForClass(now: Workspace, className: string): Step {
 	return toasted({ ...now, menu: undefined }, `Wait for ${apart(className)} to finish what it is doing, then try again.`);
 }
 
+function reviewingIn(now: Workspace, className: string): ReviewSession | undefined {
+	return [now.review.session, ...now.review.aside].find((each) => each?.className === className && busy(each));
+}
+
+function waitForReview(now: Workspace, { className, phase }: ReviewSession): Step {
+	return toasted({ ...now, menu: undefined }, phase === "checking" ? waitForCheck(className) : `Wait for the review questions in ${apart(className)} to be written, or stop them, then try again.`);
+}
+
 function stopped(now: Workspace): Step {
 	const took = queuedPaths(now).length + (now.stopping === undefined ? 0 : (now.stopTook ?? 0));
 	const left = { ...now, stopTook: took, queue: [], imported: [...now.imported, ...now.queue.map((each) => notBegun(each))] };
@@ -3978,9 +3990,9 @@ function removing(now: Workspace, target: Target): Step {
 	if (busyWith(now, className, target.kind === "class")) {
 		return waitForClass(now, className);
 	}
-	const reviewing = target.kind === "class" ? [now.review.session, ...now.review.aside].find((each) => each?.className === className && (each.phase === "checking" || each.phase === "starting")) : undefined;
+	const reviewing = target.kind === "class" ? reviewingIn(now, className) : undefined;
 	if (reviewing !== undefined) {
-		return toasted({ ...now, menu: undefined }, reviewing.phase === "checking" ? waitForCheck(className) : `Wait for the review questions in ${apart(className)} to be written, or stop them, then try again.`);
+		return waitForReview(now, reviewing);
 	}
 	const id = now.ticket + 1;
 	const label = targetLabel(now, target);

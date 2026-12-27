@@ -13522,6 +13522,76 @@ test("a class is not renamed, and its chats are not moved or deleted, while one 
 	const pressed = run(unsavedInNewChat("What is base flow?"), { kind: "saveAnswer", reply: 0 }).workspace;
 	const renaming = run(pressed, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
 	assert.ok(!renaming.requests.some((each) => each.call === "renameClass"));
+	const inSavedChat = run(ask(inConversation1(), "And in winter?").workspace, unsavedAs("u1", "And in winter?"), { kind: "saveAnswer", reply: 3 }).workspace;
+	const waits = `Wait for ${given.hydrology} to finish what it is doing, then try again.`;
+	const changes: Message[] = [
+		{ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } },
+		{ kind: "remove", target: classTarget(given.hydrology) },
+		{ kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology },
+	];
+	for (const change of changes) {
+		const refused = run(inSavedChat, change);
+		assert.deepEqual([refused.workspace.pending, refused.workspace.toast?.text, refused.requests.filter((each) => each.call !== "hold")], [[], waits, []]);
+		const done = run(inSavedChat, savedAs("u1", 1), change);
+		assert.ok(done.workspace.pending.length === 1 || done.requests.some((each) => each.call === "moveConversation"));
+	}
 	const free = run(pressed, savedAs("u1", 4), { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
 	assert.ok(free.requests.some((each) => each.call === "renameClass"));
+});
+
+test("Save says what it waits for while Claude is at work in its class, and sends nothing that would hold up the library", () => {
+	const unsaved = unsavedInNewChat("What is base flow?");
+	const finish = `Wait for ${given.hydrology} to finish what it is doing, then try again.`;
+	const example = run(ask(unsaved, "sediment loss").workspace, { kind: "asked", view: given.answered(given.solvedExample, 4) }).workspace;
+	const atReview = run(unsaved, { kind: "reviewTab", className: given.hydrology }).workspace;
+	const review = run(atReview, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
+	const { session } = review.review;
+	assert.ok(session);
+	const reviewing = (changes: Partial<typeof session>): Workspace => ({ ...review, tab: "ask", review: { ...review.review, session: { ...session, ...changes } } });
+	const cases: [string, Workspace, string][] = [
+		["a question", ask(unsaved, "And in winter?").workspace, finish],
+		["a guide step", run(unsaved, { kind: "guideStart", question: "What is recharge?" }).workspace, finish],
+		["an answer check", run(example, { kind: "workOut", reply: 1 }, { kind: "check", reply: 1, answer: "7" }).workspace, finish],
+		["review questions being written", reviewing({}), `Wait for the review questions in ${given.hydrology} to be written, or stop them, then try again.`],
+		["a review check", reviewing({ phase: "checking" }), `Wait for your answer in ${given.hydrology} to be checked, then try again.`],
+		["the next review question", reviewing({ phase: "asking", fetching: true }), finish],
+		["a page added to Review", run(unsaved, { kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } }).workspace, finish],
+	];
+	for (const [what, now, words] of cases) {
+		const pressed = run(now, { kind: "saveAnswer", reply: 0 });
+		assert.deepEqual([savesSent(pressed.requests), pressed.workspace.toast?.text, saveButtons(now).map((each) => each.attrs["disabled"])], [[], words, [undefined]], what);
+	}
+	assert.equal(savesSent(run(reviewing({ className: given.cellBiology }), { kind: "saveAnswer", reply: 0 }).requests).length, 1, "another class holds nothing up");
+});
+
+test("an unsaved answer that can still be saved is there with Save after other chats of its class were opened, in a new chat and in a saved one", () => {
+	const inNew = unsavedInNewChat("What is base flow?");
+	const inSaved = run(ask(inConversation1(), "And in winter?").workspace, unsavedAs("u1", "And in winter?")).workspace;
+	const back: [Workspace, (now: Workspace) => Workspace, number | null][] = [
+		[inNew, (now) => run(now, clicked(unsavedChat(now, "What is base flow?"))).workspace, null],
+		[inSaved, (now) => run(now, { kind: "chat", className: given.hydrology, conversation: 1 }).workspace, 1],
+	];
+	for (const [unsaved, returned, conversation] of back) {
+		const twice = returned(openedChat(returned(run(unsaved, { kind: "fresh", className: given.hydrology }).workspace), 2));
+		assert.deepEqual([saveButtons(twice).map(texts), withClass(view(twice), "unsaved").map(texts), twice.unsavedAway], [["Save"], [notKept], []]);
+		const reply = talkOf(twice, given.hydrology).replies.length - 1;
+		assert.deepEqual(savesSent(run(twice, { kind: "saveAnswer", reply }).requests), [{ call: "saveAnswer", className: given.hydrology, conversation, answer: "u1" }]);
+	}
+	const lost = run(inNew, { kind: "saveAnswer", reply: 0 }, { kind: "answerSaved", answer: "u1", view: { shown: "gone", what: "answer", message: "Ask again." } }).workspace;
+	assert.deepEqual(openedChat(lost, 2).unsavedAway, []);
+});
+
+test("an answer Fathom no longer has shows one Ask again, also when it was not checked, or a refusal or part of an answer that may find more", () => {
+	const lostAs = (reply: SavedReply): Workspace => run(ask(listedHydrology, reply.question).workspace, unsavedAs("u1", reply.question, reply), { kind: "saveAnswer", reply: 0 }, { kind: "answerSaved", answer: "u1", view: { shown: "gone", what: "answer", message: "Ask again." } }).workspace;
+	const partial = withNewFile(lostAs(given.partial));
+	const cases: [string, Workspace][] = [
+		["not checked", lostAs(given.flagged)],
+		["a refusal", lostAs(given.refusal)],
+		["a refusal that may find more", withNewFile(lostAs(given.refusal))],
+		["part of an answer", partial],
+		["part of an answer, opened", run(partial, { kind: "gaps", reply: 0 }).workspace],
+	];
+	for (const [what, now] of cases) {
+		assert.equal(nodes(view(now), (each) => each.tag === "button" && texts(each) === "Ask again").length, 1, what);
+	}
 });
