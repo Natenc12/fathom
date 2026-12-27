@@ -76,7 +76,7 @@ export interface PageEvent {
 
 export type PageCall = (event: PageEvent, ...args: unknown[]) => Promise<unknown>;
 
-type Library = Omit<LibraryCalls, "fillPictures" | "doQuietWork" | "showLibrary">;
+type Library = Omit<LibraryCalls, "fillPictures" | "doQuietWork" | "showLibrary" | "libraryFile">;
 
 export interface Appearance {
 	look: () => LookView;
@@ -396,15 +396,15 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && (scope === null || isReviewScope(scope))
 				? library.moreReview(className, scope)
 				: refused(reviewNeeds),
-		[channels.checkReview]: (_event, className, question, answer) =>
-			isText(className) && isConversation(question) && (answer === null || isText(answer))
-				? library.checkReview(className, question, answer).then((view) => {
+		[channels.checkReview]: (_event, className, question, answer, passageId) =>
+			isText(className) && isConversation(question) && (answer === null || isText(answer)) && isText(passageId)
+				? library.checkReview(className, question, answer, passageId).then((view) => {
 						if (view.shown === "result") {
 							questions.wordsGone(questionWords(view.className, question));
 						}
 						return view;
 					})
-				: refused("Checking an answer needs a class name, a question number and the answer or null."),
+				: refused("Checking an answer needs a class name, a question number, the answer or null and the passage it is about."),
 		[channels.stopReview]: (_event, className, work) =>
 			isText(className) && (work === "start" || work === "more" || work === "check")
 				? library.stopReview(className, work)

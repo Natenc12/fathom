@@ -1,9 +1,9 @@
-import { randomUUID } from "node:crypto";
 import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion, KeptQuestions } from "./preload-bridge.ts";
+import { writePrivate } from "./private-file.ts";
 import { chatOf, chatWords, followed, joined, renameNote, renameOf, typedSince, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
@@ -41,7 +41,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, notYet, chatGone, edited, newChat } = value;
+	const { className, conversation, question, mode, files, stopped, notYet, failed, chatGone, edited, newChat } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -51,6 +51,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		files.every((file) => typeof file === "string") &&
 		(stopped === undefined || stopped === true) &&
 		(notYet === undefined || notYet === true) &&
+		(failed === undefined || failed === true) &&
 		(chatGone === undefined || chatGone === true) &&
 		(edited === undefined || edited === true) &&
 		(newChat === undefined || isNumber(newChat))
@@ -189,22 +190,6 @@ function draftsSaved(file: string): Record<string, KeptDrafts> {
 	const whole = (drafts: Record<string, FoundDraft>): KeptDrafts =>
 		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || (isDraft(draft) && !lacksSource(draft)) ? draft : draft.words]));
 	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
-}
-
-export function writePrivate(file: string, text: string): void {
-	const temporary = `${file}.${randomUUID()}.tmp`;
-	const handle = fs.openSync(temporary, "wx", 0o600);
-	try {
-		try {
-			fs.writeFileSync(handle, text, { flush: true });
-		} finally {
-			fs.closeSync(handle);
-		}
-		fs.renameSync(temporary, file);
-	} catch (error) {
-		rmSync(temporary, { force: true });
-		throw error;
-	}
 }
 
 function replace(file: string, all: [string, object][]): void {
@@ -613,7 +598,7 @@ async function isThere(chats: Chats, chat: string): Promise<boolean | undefined>
 async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {
 	const { askedAt, question } = parted(saved);
 	const wholeSecond = Math.floor(Date.parse(askedAt) / 1000) * 1000;
-	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question && Date.parse(at) >= wholeSecond;
+	const isAnswer = (asked: string, at: string): boolean => question.stopped !== true && asked === question.question.toWellFormed() && Date.parse(at) >= wholeSecond;
 	const { className, conversation } = question;
 	if (conversation === null) {
 		const listed = await chats.listConversations(className);

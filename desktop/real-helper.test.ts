@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { after, before, mock, test } from "node:test";
@@ -144,6 +144,7 @@ test("real helper: before there is a library, the class list is empty for someon
 	const told: string[] = [];
 	await calls.showLibrary((file) => shown.push(file), (message) => told.push(message));
 	assert.deepEqual([shown.length, told.length], [0, 1]);
+	assert.equal(await calls.libraryFile(60_000), undefined, "there is no file before the first class");
 });
 
 test("real helper: classes are made and course files imported page by page, then listed with their lengths and the shape each class keeps", async () => {
@@ -162,7 +163,7 @@ test("real helper: classes are made and course files imported page by page, then
 		{ step: "started", file },
 		...[1, 2, 3, 4].map((number) => ({ step: "read", file, unit: "page", number, of: 4 })),
 		{ step: "ready", file, percent: 50 },
-		{ step: "finished", file, imported: true, message: "Added notes.pdf (4 pages).", length: "4 pages" },
+		{ step: "finished", file, imported: true, message: "Added notes.pdf (4 pages).", length: "4 pages", added: await fileId("Hydrology") },
 	]);
 	assert.equal(steps.filter((step) => step.step === "finished").length, 2);
 	let last: ImportStep | undefined;
@@ -181,6 +182,20 @@ test("real helper: classes are made and course files imported page by page, then
 	);
 	assert.ok(!Number.isNaN(Date.parse(notes?.addedAt ?? "")));
 	assert.deepEqual(classes.find((each) => each.name === "History")?.files.map((each) => [each.length, each.unit]), [["1 slide", "slide"]]);
+});
+
+test("real helper: a file whose name another file in the class has gets a number, and says which file had the name", async () => {
+	as(await calls.addClass("Rivers"), "made");
+	mkdirSync(course("new"));
+	copyFileSync(course("rivers.pdf"), course("new/notes.pdf"));
+	const ends: Extract<ImportStep, { step: "finished" }>[] = [];
+	as(await calls.importFiles("Rivers", [course("notes.pdf"), course("new/notes.pdf")], (step) => {
+		if (step.step === "finished") {
+			ends.push(step);
+		}
+	}), "done");
+	assert.deepEqual(ends.map((each) => [each.added, each.nameTakenBy]), [[await fileId("Rivers"), undefined], [await fileId("Rivers", "notes (2).pdf"), await fileId("Rivers")]]);
+	as(await calls.deleteClass("Rivers"), "done");
 });
 
 function busyWindow(library: LibraryCalls): TutorBridge {
@@ -438,15 +453,16 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
 
 	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
-	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
+	const checking = calls.checkReview("Hydrology", card.id, "groundwater", passageId);
 	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
 	await Promise.all(waitsBehind);
 	assert.deepEqual(await calls.deleteClass("Checked"), { shown: "done" });
 
-	const graded = as(await calls.checkReview("Hydrology", card.id, "groundwater"), "result");
+	assert.deepEqual(await calls.checkReview("Hydrology", card.id, "groundwater", more.card.passageId), { shown: "problem", message: "That review question is not in this class; it may have been deleted." });
+	const graded = as(await calls.checkReview("Hydrology", card.id, "groundwater", passageId), "result");
 	assert.deepEqual([graded.question, graded.outcome, graded.quote, graded.passageId], [card.id, "remembered", baseFlow, passageId]);
-	assert.equal(as(await calls.checkReview("Hydrology", more.card.id, null), "result").outcome, "missed");
+	assert.equal(as(await calls.checkReview("Hydrology", more.card.id, null, more.card.passageId), "result").outcome, "missed");
 	const later = as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology")?.next;
 	assert.equal(later?.count, 1, JSON.stringify(later));
 	assert.notEqual(later.label, "");
@@ -455,7 +471,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	as(await calls.addReview("History", present(spoken.citations[0]).passageId), "added");
 	const [fromNotes] = as(await calls.startReview("History", null), "started").cards;
 	assert.equal(fromNotes?.part, "notes");
-	assert.equal(as(await calls.checkReview("History", fromNotes.id, "silver"), "result").part, "notes");
+	assert.equal(as(await calls.checkReview("History", fromNotes.id, "silver", fromNotes.passageId), "result").part, "notes");
 });
 
 test("real helper: chats, files and classes are renamed, moved and deleted, and the list shows what is left", async () => {
@@ -477,6 +493,7 @@ test("real helper: chats, files and classes are renamed, moved and deleted, and 
 	const shown: string[] = [];
 	await calls.showLibrary((file) => shown.push(file), assert.fail);
 	assert.deepEqual(shown, [course("library.sqlite3")]);
+	assert.equal(await calls.libraryFile(60_000), course("library.sqlite3"));
 });
 
 test("real helper: every call the window's side can make was made above, each one worked, and the helper never stopped", () => {

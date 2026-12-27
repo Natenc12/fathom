@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from gct.grounder.answer import Failed, GrounderState, Refusal
+from gct.grounder.answer import ERROR_KIND_PROVIDER_TRANSIENT, Failed, GrounderState, Refusal
 from gct.grounder.guide import (
     MAX_GENERATION_ATTEMPTS,
+    MAX_QUESTION_CHARS,
     GuideHint,
     Turn,
     build_messages,
@@ -28,9 +29,13 @@ STEP = (
 )
 
 
-def run(scripted, chunks, reply=STEP, **more):
-    model = scripted(reply)
+def run(scripted, chunks, reply=STEP, tries=1, **more):
+    model = scripted(*[reply] * tries)
     return guide("What is base flow?", chunks(2), generator=model, **more), model
+
+
+def _asking(question):
+    return STEP.replace("Where does a river's base flow come from?", question)
 
 
 def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(scripted, chunks):
@@ -52,6 +57,11 @@ def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(s
     [
         (STEP.replace(" [S1]", ""), "carries no citation label"),
         (STEP.replace("[S1]", "[S9]"), "were not in the 2 sources"),
+        (STEP.replace("[S1]", "[S1] [S99999999999]"), "too long to be one of the 2 sources"),
+        (STEP.replace("[S1]", "[S9999999999]"), "were not in the 2 sources"),
+        (STEP.replace("come from?", "come from [S9]?"), "were not in the 2 sources"),
+        (STEP.replace("Melting snow", "Melting snow [S7]"), "were not in the 2 sources"),
+        (STEP.replace("Melting snow", "Melting snow [S77777777777]"), "too long to be one"),
         (
             STEP.replace("QUESTION: Where does a river's base flow come from?", "QUESTION: Think."),
             "question ending in a question mark",
@@ -63,6 +73,7 @@ def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(s
         ),
         (STEP + "\nANSWER: Groundwater [S1]", "never states the answer"),
         (STEP.replace("COVERAGE: complete", ""), "coverage marker"),
+        ("COVERAGE: complete", "has no step"),
         ("I cannot help with that.", "coverage marker"),
         ("", "coverage marker"),
     ],
@@ -75,6 +86,46 @@ def test_a_step_that_breaks_the_form_is_flagged_after_one_more_try(scripted, chu
     assert result.state is GrounderState.INTEGRITY_FLAGGED
     assert why in " ".join(result.integrity.reasons)
     assert len(model.calls) == MAX_GENERATION_ATTEMPTS
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "من أين يأتي الجريان الأساسي للنهر؟",
+        "河流的基流来自哪里？",
+        "川の基底流はどこから来ますか？",
+    ],
+    ids=["Arabic", "Chinese", "Japanese"],
+)
+def test_a_step_that_asks_with_its_own_script_s_question_mark_is_shown(scripted, chunks, question):
+    result, model = run(scripted, chunks, _asking(question))
+
+    assert isinstance(result, GuideHint), result
+    assert result.question == question
+    assert len(model.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("question", "why"),
+    [
+        ("من أين يأتي؟ ومتى؟", "one short question"),
+        ("它来自哪里？什么时候？", "one short question"),
+        ("What is it called, الجريان؟ And where from?", "one short question"),
+        ("Where from? ومتى؟", "one short question"),
+        ("它来自哪里？ And when?", "one short question"),
+        ("من أين يأتي الجريان الأساسي للنهر.", "question ending in a question mark"),
+        ("من أين؟ فكر في ذلك.", "question ending in a question mark"),
+        ("Από πού έρχεται;", "question ending in a question mark"),
+        ("م" * MAX_QUESTION_CHARS + "؟", "one short question"),
+    ],
+)
+def test_two_questions_or_none_are_still_refused_whichever_marks_they_use(
+    scripted, chunks, question, why
+):
+    result, _ = run(scripted, chunks, _asking(question), tries=MAX_GENERATION_ATTEMPTS)
+
+    assert result.state is GrounderState.INTEGRITY_FLAGGED
+    assert why in " ".join(result.integrity.reasons)
 
 
 def test_a_step_whose_labels_are_in_bold_is_read_like_a_plain_one(scripted, chunks):
@@ -109,6 +160,17 @@ def test_a_retry_after_a_reply_with_no_labels_can_still_give_the_step(scripted, 
 
     assert isinstance(result, GuideHint)
     assert len(model.calls) == 2
+
+
+def test_a_busy_model_after_a_step_that_broke_the_form_is_a_failure_and_not_a_flag(
+    scripted, chunks
+):
+    model = scripted(STEP.replace("[S1]", "[S9]"), TransientGenerationError("busy"))
+
+    result = guide("What is base flow?", chunks(2), generator=model)
+
+    assert isinstance(result, Failed)
+    assert result.error.kind == ERROR_KIND_PROVIDER_TRANSIENT
 
 
 def test_when_the_files_do_not_cover_the_question_it_is_a_refusal_not_a_hint(scripted, chunks):

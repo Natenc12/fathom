@@ -80,11 +80,15 @@ shape.
   expected shape, so a reformatted definition still opens while a changed one does not.
 - **Each passage has one page or slide.** A passage's position is a single page or slide, never a
   range, so a citation always names one place.
-- **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup.
+- **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup. While the file is in the library, a saved
+  citation shows the name the file has now. Deleting a file or its class writes its last name into the
+  citations and picked files that name it, so an old answer never takes the name of another file.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
-- **The library is its owner's alone, and deleted text is cleared.** Opening a library makes it, and
-  the copies earlier upgrades kept beside it, readable only by the account that owns them. SQLite marks
+- **The library is its owner's alone, and deleted text is cleared.** A new library is made readable only
+  by the account that owns it, and opening one gives it, and the copies earlier upgrades kept beside it,
+  the same protection. So do a second library and copies left in the home folder, though nothing in them
+  is changed. SQLite marks
   deleted pages as free but leaves their text in the file; every connection here turns on
   `secure_delete`, which writes over them. Some deleted text can still be in a file: what versions
   before this one deleted, and a small piece SQLite left behind when it moved rows between pages, stay

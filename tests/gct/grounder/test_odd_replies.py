@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from gct.grounder.answer import Grounded, Partial, answer
+from gct.grounder.answer import Failed, Grounded, Partial, answer
 from gct.grounder.example import Judged, check_answer, worked_example
 from gct.grounder.guide import GuideHint, guide
 
@@ -82,3 +82,12 @@ def test_a_wrong_answer_with_a_blank_hint_gets_the_ready_one(scripted):
 
     assert isinstance(judged, Judged)
     assert judged.feedback == "Not quite. Read the steps again and see where yours differs."
+
+
+def test_a_practice_answer_that_cannot_be_checked_says_what_to_do_next(scripted):
+    judged = check_answer("p", "4", "5", generator=scripted("no verdict", "none either"))
+
+    assert isinstance(judged, Failed)
+    assert judged.error.message == (
+        "Your answer could not be checked this time. Press Check to try again."
+    )

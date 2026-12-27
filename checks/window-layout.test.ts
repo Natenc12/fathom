@@ -838,7 +838,7 @@ test("the hint words in an empty field stand out at least 4.5 to 1, in light and
 			await page.key("Escape", "Escape", 27);
 			await openHydrology(page);
 			await page.waitFor(q("textarea[name=question]"));
-			await page.evaluate(`${q(".ghost")}?.remove()`);
+			await page.evaluate(`${q(".ghost")}?.remove(), ${q("textarea[name=question]")}.removeAttribute("data-suggests")`);
 			await readable("the message box", q("textarea[name=question]"));
 			await startReviewOfOneCard(page);
 			await readable("Review", q(".q-card textarea"));
@@ -2026,7 +2026,7 @@ test("the Tab hint beside a cut suggestion ends where the question box's text en
 	}),
 );
 
-test("the question box is whiter than the page in light and lighter than it in dark, its outline and shadow deepen under the pointer, and its outline is as strong while typing", { skip }, async (t: TestContext) => {
+test("the question box is whiter than the page in light and lighter than it in dark, its outline and shadow deepen under the pointer, and it has a clear outline in the accent color while the cursor is in it", { skip }, async (t: TestContext) => {
 	const approved = {
 		light: { fill: "rgb(255, 255, 255)", outline: "1px rgba(28, 28, 24, 0.16)", height: 86, words: "15px" },
 		dark: { fill: "rgb(34, 34, 33)", outline: "1px rgba(255, 255, 245, 0.2)", height: 86, words: "15px" },
@@ -2054,7 +2054,8 @@ test("the question box is whiter than the page in light and lighter than it in d
 			assert.deepEqual(drawnAtRest, approved[look], look);
 			assert.notEqual(under.outline, rest.outline, `${look}: the outline is stronger under the pointer`);
 			assert.notEqual(under.shadow, shadow, `${look}: the shadow is deeper under the pointer`);
-			assert.equal(typing.outline, under.outline, `${look}: the outline while typing is the one under the pointer`);
+			assert.equal(typing.outline, look === "light" ? "1px rgb(47, 111, 104)" : "1px rgb(115, 196, 185)", `${look}: the outline while typing`);
+			assert.ok(typing.shadow.startsWith(look === "light" ? "rgb(47, 111, 104) 0px 0px 0px 1px" : "rgb(115, 196, 185) 0px 0px 0px 1px"), `${look}: it is 2px wide, like the ring of other fields: ${typing.shadow}`);
 			if (look === "light") {
 				assert.equal(shadow, "rgba(28, 28, 24, 0.06) 0px 1px 2px 0px, rgba(28, 28, 24, 0.13) 0px 8px 28px 0px");
 				assert.equal(under.outline, "1px rgba(28, 28, 24, 0.26)");
