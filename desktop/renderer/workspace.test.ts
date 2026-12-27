@@ -5,7 +5,7 @@ import type { CheckView, ClassesView, ConversationSummary, ConversationsView, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, askingElsewhere, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf } from "./workspace.ts";
+import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -6789,6 +6789,29 @@ test("a chat name the library refuses says why, and the old name comes back", ()
 	const back = listed(refused.workspace, given.hydrology, lastTicket(refused.requests), given.hydrologyConversations);
 	assert.deepEqual(withClass(view(back), "toast").map(texts), [message]);
 	assert.equal(texts(past(view(back), 1)), texts(past(view(listedHydrology), 1)));
+});
+
+test("a renamed chat keeps its new name when a list asked for before the rename comes after it, and its class is listed again once the name is saved", () => {
+	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const asked = run(ask(inConversation1(), "And in winter?").workspace, { kind: "asked", view: given.answered(given.grounded, 1) });
+	const sent = run(asked.workspace, { kind: "rename-start", target }, { kind: "rename", name: "Winter flow" });
+	assert.deepEqual(sent.requests, [{ call: "renameConversation", className: given.hydrology, conversation: 1, name: "Winter flow" }]);
+
+	const late = listed(sent.workspace, given.hydrology, lastTicket(asked.requests), given.hydrologyConversations);
+	assert.equal(texts(past(view(late), 1)), "Winter flow");
+
+	const saved = run(late, { kind: "renamed-chat", className: given.hydrology, view: { shown: "renamed", name: "Winter flow" } });
+	assert.deepEqual(saved.requests, [{ call: "listConversations", className: given.hydrology, ticket: lastTicket(saved.requests) }]);
+	const after = summaries(given.hydrologyConversations).map((each) => (each.number === 1 ? { ...each, title: "Winter flow", questions: 9 } : each));
+	const now = listed(saved.workspace, given.hydrology, lastTicket(saved.requests), chatList(given.hydrology, ...after));
+	assert.equal(texts(past(view(now), 1)), "Winter flow");
+	assert.equal(chatsOf(now, given.hydrology).find((each) => each.number === 1)?.questions, 9);
+});
+
+test("a chat's new name saved after its class was renamed asks for no list of the class's old name", () => {
+	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const gone = run(listedHydrology, { kind: "rename-start", target }, { kind: "rename", name: "Winter flow" }, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual(run(gone, { kind: "renamed-chat", className: given.hydrology, view: { shown: "renamed", name: "Winter flow" } }).requests, []);
 });
 
 test("a chat move the library refuses says why, and the chat's class is listed again", () => {
