@@ -10673,6 +10673,73 @@ test("the notice that sends a student back stays, and goes on being said, when i
 	assert.equal(spoken(renamed), spoken(failed));
 });
 
+test("screen reader: beside an Undo, a drop says only its own words, says the same words again as a change, and a drop that goes well says only that files are added", () => {
+	const drop = (...paths: string[]): Message => ({ kind: "drop", paths });
+	const refused = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, drop("/a/notes.txt")).workspace;
+	const only = "Only PDF and PowerPoint files can be added.";
+	assert.equal(spoken(refused), only);
+	const again = run(refused, drop("/a/other.txt")).workspace;
+	assert.equal(spoken(again).trim(), only);
+	assert.notEqual(spoken(again), spoken(refused), "the same words again are a change");
+	assert.equal(spoken(run(refused, drop("/a/notes.pdf", "/a/notes.txt")).workspace), "Adding 1 file to Hydrology. Skipped 1 file that is not PDF or PowerPoint.");
+	assert.equal(spoken(run(refused, drop("/a/notes.pdf")).workspace), "Adding 1 file to Hydrology.");
+});
+
+test("the notice that sends a student back names the class the question is in now, after its chat is moved or its class renamed, and goes once it is on screen", () => {
+	const back = (className: string): string => `Deleted Medieval Trade. Your question in ${className} was not answered. Go back to it to try again.`;
+	const failed = run(ask(inConversation1(), "And in winter?").workspace, { kind: "home" }, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const first = (now: Workspace): string | undefined => noticesOf(now)[0]?.text;
+	assert.equal(first(failed), back(given.hydrology));
+
+	const renamed = run(failed, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.equal(first(renamed), back("Rivers"));
+	assert.equal(spoken(renamed), spoken(failed));
+	assert.equal(first(run(renamed, { kind: "pick", className: "Rivers" }).workspace), "Deleted Medieval Trade");
+
+	const moved = run(failed, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }).workspace;
+	assert.equal(first(moved), back(given.cellBiology));
+	assert.match(spoken(moved), /^Moved .+ Undo is available\.$/);
+	const opening = run(moved, { kind: "chat", className: given.cellBiology, conversation: 7 });
+	const open = run(opening.workspace, { kind: "shown", className: given.cellBiology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.cellBiology, conversation: 7, replies: [given.grounded] } }).workspace;
+	assert.equal(first(open), "Deleted Medieval Trade");
+});
+
+test("a question brought back into the chat on screen is not said to be somewhere to go back to, and a screen reader hears its card's words", () => {
+	const kept = { ...leftByQuit, conversation: 1 };
+	const here = broughtBack(kept, inConversation1()).workspace;
+	assert.equal(here.failedAsks.length, 1);
+	assert.equal(here.toast, undefined);
+	assert.equal(spoken(here), "Fathom closed before this was answered. Press Ask again to send it.");
+	const beside = broughtBack({ ...kept, stopped: true }, run(inConversation1(), { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace).workspace;
+	assert.equal(spoken(beside), "You stopped this question. Press Ask again to send it.");
+	assert.equal(noticesOf(beside)[0]?.text, "Deleted Medieval Trade");
+	const empty = broughtBack(kept, run(holding(inConversation1(), {}), typing("Other words?")).workspace).workspace;
+	assert.equal(spoken(empty), "Fathom closed before this was answered. Once this class has a file, press Ask again to send it.");
+	assert.ok(texts(view(empty)).includes(spoken(empty)), "the card says the same");
+	assert.equal(spoken(broughtBack(kept, run(inConversation1(), { kind: "pick", className: given.cellBiology }).workspace).workspace), "Fathom closed before your question in Hydrology was answered. Go back to it to try again.");
+	assert.match(broughtBack(kept, run(inConversation1(), { kind: "tab", tab: "files" }).workspace).workspace.toast?.text ?? "", /Go back to it/);
+});
+
+test("the notice that sends a student back, when questions wait in two classes or in two chats of one, says each class once and keeps a class where one still waits", () => {
+	const sentence = (className: string): string => `Your question in ${className} was not answered. Go back to it to try again.`;
+	const fails: Message = { kind: "asked", view: { shown: "problem", message: "Claude is busy." } };
+	const failsIn = (now: Workspace): Workspace => run(ask(now, "And in winter?").workspace, { kind: "home" }, fails).workspace;
+	const toBiology: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	const first = (now: Workspace): string | undefined => noticesOf(now)[0]?.text;
+	const deleted = run(inConversation1(), { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	const one = failsIn(deleted);
+
+	const both = failsIn(pick(one, given.cellBiology).workspace);
+	assert.equal(first(both), `Deleted Medieval Trade. ${sentence(given.hydrology)} ${sentence(given.cellBiology)}`);
+	assert.equal(first(run(both, toBiology).workspace), `Deleted Medieval Trade. ${sentence(given.cellBiology)}`);
+
+	const twoChats = { ...one, failedAsks: one.failedAsks.flatMap((each) => [each, { ...each, id: each.id + 100, conversation: 2 }]) };
+	assert.equal(first(run(twoChats, toBiology).workspace), `Deleted Medieval Trade. ${sentence(given.hydrology)}`);
+
+	const name = "Costs $& $1 $$";
+	assert.equal(first(run(one, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name } }).workspace), `Deleted Medieval Trade. ${sentence(name)}`);
+});
+
 test("Return on a blank class name says that a name is needed, once, and makes the class once there is one", () => {
 	const making = run(loaded, { kind: "making", open: true }).workspace;
 	for (const name of ["", "   "]) {
