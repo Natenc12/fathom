@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from gct.contracts import RetrievedChunk
+from gct.ingest.parse import is_slide_deck
 from gct.library import adding
 from gct.library.store import Library, LibraryError, UnknownClassError
 from gct.search import keyword, meaning, model
@@ -13,12 +14,14 @@ from gct.search.named import (
     Named,
     may_name_a_file_or_page,
     named,
-    past_the_end,
+    notices,
     without_words,
 )
 from gct.search.passages import ClassFile, ClassPassage, class_files, class_passages
 
 FUSION_CONSTANT = 60
+BEST_PAGES_KEPT = 3
+PLACES_FOR_NAMED_FILES = 2
 
 KEYWORD_ONLY = "This answer used keyword search only"
 
@@ -68,12 +71,12 @@ def find(
         dimensions=model.DIMENSIONS,
         document_ids=document_ids,
     )
-    if not keyword.has_words(question):
+    searched = f"{question} {also_search}" if also_search else question
+    if not keyword.has_words(searched):
         return Found([])
     asked = Named()
     if may_name_a_file_or_page(question):
         asked = named(question, class_files(library, class_id), document_ids)
-    searched = f"{question} {also_search}" if also_search else question
     notice: str | None = None
     embedder: meaning.Embeds | None = None
     try:
@@ -126,18 +129,19 @@ def _found(
     notice: str | None,
 ) -> Found:
     scores = dict(ranking)
+    asked, both = _with_printed_numbers(asked, passages)
     on_page: dict[tuple[str, int], list[int]] = {(file.id, at): [] for file, at in asked.pages}
     for index, passage in enumerate(passages):
         if passage.page in on_page:
             on_page[passage.page].append(index)
     first = _whole_pages(passages, scores, k, list(on_page.values()))
     chosen = [(index, scores.get(index, 0.0)) for index in first]
-    chosen += _of_files(passages, ranking, k - len(chosen), asked.files)
     taken = {passages[index].place for index, _ in chosen}
     rest = _one_per_page(passages, ranking, k - len(chosen), taken)
     if rest and closest is not None:
         if passages[closest].place not in taken | {passages[index].place for index, _ in rest}:
             rest[-1] = (closest, scores[closest])
+    chosen = _with_named_files(passages, ranking, [*chosen, *rest], len(chosen), k, asked.files)
 
     held = {passage.document_id for passage in passages}
     empty = [(file, at) for file, at in asked.pages if file.id in held and not on_page[file.id, at]]
@@ -150,9 +154,9 @@ def _found(
         )
         for file, at in asked.pages
     ]
-    said = [each for each in (notice, *past_the_end(asked), *without_words(empty)) if each]
+    said = [each for each in (notice, *notices(asked), *both, *without_words(empty)) if each]
     return Found(
-        _chunks(passages, [*chosen, *rest]),
+        _chunks(passages, chosen),
         " ".join(said) or None,
         tuple(
             page
@@ -179,24 +183,56 @@ def _whole_pages(
     return [index for page in pages for index in page if index in kept]
 
 
-def _of_files(
+def _with_printed_numbers(
+    asked: Named, passages: Sequence[ClassPassage]
+) -> tuple[Named, list[str]]:
+    printed: dict[tuple[str, str], set[int]] = {}
+    files = {file.id for file, _ in asked.pages if not is_slide_deck(file.filename)}
+    for each in passages:
+        if each.document_id in files:
+            lines = each.text.split("\n")
+            for line in (lines[0], lines[-1]):
+                printed.setdefault((each.document_id, line.strip()), set()).add(each.page_or_slide)
+    pages: list[tuple[ClassFile, int]] = []
+    said: list[str] = []
+    for file, number in asked.pages:
+        pages.append((file, number))
+        shows_it = printed.get((file.id, str(number)), set())
+        if len(shows_it) == 1 and number not in shows_it:
+            other = next(iter(shows_it))
+            pages.append((file, other))
+            said.append(
+                f"{file.filename} prints the number {number:,} on page {other:,}, so this answer "
+                f"looks at pages {number:,} and {other:,} of the file."
+            )
+    return replace(asked, pages=tuple(dict.fromkeys(pages))), said[:1]
+
+
+def _with_named_files(
     passages: Sequence[ClassPassage],
     ranking: Sequence[tuple[int, float]],
-    room: int,
+    usual: Sequence[tuple[int, float]],
+    named_pages: int,
+    k: int,
     files: Sequence[ClassFile],
 ) -> list[tuple[int, float]]:
-    share = min(room, max((room + 1) // 2, min(len(files), room - 1)))
-    if not files or share < 1:
-        return []
+    kept = usual[: max(named_pages, BEST_PAGES_KEPT, k - PLACES_FOR_NAMED_FILES)]
+    held = {passages[index].document_id for index, _ in kept}
+    own: dict[str, list[tuple[int, float]]] = {f.id: [] for f in files if f.id not in held}
+    room = min(k - len(kept), PLACES_FOR_NAMED_FILES)
+    if not own or room < 1:
+        return list(usual)
     ranked = {index for index, _ in ranking}
-    own: dict[str, list[tuple[int, float]]] = {file.id: [] for file in files}
     for index, score in (*ranking, *((at, 0.0) for at in range(len(passages)) if at not in ranked)):
         if passages[index].document_id in own:
             own[passages[index].document_id].append((index, score))
     turns = [
-        turn for each in own.values() for turn in enumerate(_one_per_page(passages, each, share))
+        turn for each in own.values() for turn in enumerate(_one_per_page(passages, each, room))
     ]
-    return [each for _, each in sorted(turns, key=lambda turn: turn[0])[:share]]
+    promised = [each for _, each in sorted(turns, key=lambda turn: turn[0])[:room]]
+    taken = {passages[index].place for index, _ in (*kept, *promised)}
+    left = _one_per_page(passages, usual[len(kept) :], k - len(kept) - len(promised), taken)
+    return [*kept, *promised, *left]
 
 
 def _one_per_page(

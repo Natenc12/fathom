@@ -2,159 +2,94 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Iterable, Iterator, Sequence
-from dataclasses import dataclass
-from enum import IntEnum
+from dataclasses import dataclass, replace
 
 from gct.ingest.parse import is_slide_deck
 from gct.search.keyword import _STOP_WORDS
 from gct.search.pages import _folded
 from gct.search.passages import ClassFile
 
-MOST_FILES_FOR_WORDS = 3
+MOST_FILES = 3
 MOST_PAGES_LISTED = 3
-MOST_IN_A_RANGE = 20
 MOST_LETTERS = 5000
 
-_SPELLED = {
-    word: number
-    for number, word in enumerate(
-        """
-        one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen
-        sixteen seventeen eighteen nineteen
-        """.split(),
-        start=1,
-    )
-}
 _KINDS = {
-    "lecture": "lecture lectures lec lecs lect l",
-    "chapter": "chapter chapters chap chaps ch",
-    "week": "week weeks wk",
-    "unit": "unit units",
-    "module": "module modules",
-    "lesson": "lesson lessons",
-    "homework": "homework homeworks hw",
-    "assignment": "assignment assignments",
-    "problem set": r"problem[\s_-]*set problem[\s_-]*sets pset psets ps",
-    "lab": "lab labs",
-    "tutorial": "tutorial tutorials tut",
-    "worksheet": "worksheet worksheets",
-    "handout": "handout handouts",
+    "lecture": r"lectures? lecs?\.? lect\.? l",
+    "chapter": r"chapters? chaps?\.? ch\.?",
+    "week": r"weeks? wk\.?",
+    "unit": "units?",
+    "module": "modules?",
+    "lesson": "lessons?",
+    "homework": r"homeworks? hw\.?",
+    "assignment": "assignments?",
+    "problem set": r"problem[\s_-]*sets? psets? ps",
+    "lab": "labs?",
+    "tutorial": r"tutorials? tut\.?",
+    "worksheet": "worksheets?",
+    "handout": "handouts?",
     "quiz": "quiz quizzes",
-    "exam": "exam exams",
-    "midterm": "midterm midterms",
+    "exam": "exams?",
+    "midterm": "midterms?",
 }
-_KINDS_BESIDE_A_PAGE = {
-    "section": "section sections sec",
-    "part": "part parts pt",
-    "topic": "topic topics",
-    "class": "class classes",
-    "session": "session sessions",
-    "day": "day days",
-    "reading": "reading readings",
-    "volume": "volume volumes vol",
-}
-_KIND_OF = {
-    re.sub(r"\[.*?\]\*", "", word): kind
-    for kind, words in (_KINDS | _KINDS_BESIDE_A_PAGE).items()
-    for word in words.split()
-}
-_SHORTENED = frozenset("l lec lecs lect chap chaps ch wk hw pset psets ps tut sec pt vol".split())
-_ALWAYS_A_FILE = frozenset(("syllabus", "textbook"))
-_WORDS_FOR_FILES = frozenset(
-    "deck document file handout lecture notes pdf powerpoint ppt pptx presentation slides".split()
+_KIND = {kind: re.compile("|".join(words.split())) for kind, words in _KINDS.items()}
+_GENERAL = frozenset(
+    """
+    answer answers assignment book chapter class course deck document exam example examples file
+    final guide handout homework intro introduction key lab lecture lectures lesson material midterm
+    module note notes outline overview paper pdf powerpoint ppt pptx practice presentation problem
+    problems project question questions quiz reader reading report review semester session slide
+    slides solution solutions study summary term test textbook tutorial unit week work worksheet
+    """.split()
 )
-_COMMON = (
-    _WORDS_FOR_FILES
-    | _KIND_OF.keys()
-    | frozenset(
-        """
-        answer answers book course example examples final guide intro introduction key material
-        mean note outline overview paper practice problem problems project question questions read
-        reader report review slide solution solutions study summary test work worked
-        """.split()
-    )
+_NOT_A_UNIT = (
+    r"(?!\s*(?:[cdkm]?m|ft|feet|foot|inch(?:es)?|miles?|yards?|(?:centi|kilo|milli)?met(?:er|re)s?"
+    r"|s|secs?|seconds?|mins?|minutes?|hours?|days?|weeks?|months?|years?|times|degrees?"
+    r"|percent)\b)"
 )
-
-
-def _any_of(words: Iterable[str]) -> str:
-    return "|".join(sorted(words, key=len, reverse=True))
-
-
-_KIND_WORDS = _any_of(
-    word for words in (_KINDS | _KINDS_BESIDE_A_PAGE).values() for word in words.split()
-)
-_SPELLED_NUMBER = rf"(?P<spelled>{_any_of(_SPELLED)})(?!\w|\s+(?:hundred|thousand))"
-_NUMBER_SIGN = r"(?:#|no\.?|nr\.?|number)"
-_WHOLE_NUMBER = r"\d{1,6}(?![\w%]|\.\d|,\d{3}(?!\d))"
+_NUMBER = rf"(?P<number>\d{{1,6}})(?![\w%]|\.\d|,\d{{3}}(?!\d)){_NOT_A_UNIT}"
+_SIGN = r"(?:(?:#|no\.?|number)\s*)?"
+_PAGE_WORD = r"(?:slides?|pages?|pgs?|pp?)"
 _PAGE = re.compile(
-    rf"(?<![^\W\d_])(?:(?P<word>slides?|pages?|pgs?|pp)\.?[\s_-]*{_NUMBER_SIGN}?"
-    rf"(?:\s*(?P<number>{_WHOLE_NUMBER})|\s+{_SPELLED_NUMBER})"
-    rf"|(?P<letter>p\.\s*|p\s?|s)(?!0)(?P<short>{_WHOLE_NUMBER}))"
+    rf"(?<![^\W\d_])(?P<word>{_PAGE_WORD}|s(?=\d))\.?[\s_-]*{_SIGN}(?P<numbers>{_NUMBER})"
 )
-_DASH = r"[-\u2010-\u2015\u2212]"
-_TO = r"\s+(?:to|through|thru)\s+"
-_AND = r"\s+(?:and|or|&)\s+"
-
-
-def _then(to: str, also: str) -> re.Pattern[str]:
-    return re.compile(
-        rf"(?:(?P<to>{to})|{also})"
-        rf"(?:(?P<number>{_WHOLE_NUMBER})|{_SPELLED_NUMBER})"
-    )
-
-
-_THEN = _then(f"{_DASH}|{_TO}", _AND)
-_IN_A_LIST = _then(rf"\s*{_DASH}\s*|{_TO}", rf"\s*,\s*(?:(?:and|or|&)\s+)?|{_AND}")
-_PART = r"(?P<part>[.-]\d{1,3}(?!\d)|[a-z](?![^\W_]))?"
+_MORE = re.compile(
+    r"\s*(?:(?P<to>[-\u2010-\u2015\u2212]|to|through)|(?P<comma>,(?:\s*(?:and|or))?)|and|or|&)"
+    rf"\s*(?P<word>{_PAGE_WORD}\.?\s*{_SIGN})?{_NUMBER}"
+)
+_NTH_PAGE = re.compile(r"(?<!\w)(\d{1,4})(?:st|nd|rd|th) (slide|page)(?!\w)")
 _KIND_NUMBER = re.compile(
-    rf"(?<![^\W\d_])(?P<kind>{_KIND_WORDS})(?P<dot>\.?)"
-    rf"(?P<gap>[\s_-]*(?:(?:notes?|{_NUMBER_SIGN})[\s_-]*)?)"
-    rf"(?:(?P<number>\d{{1,4}})(?!\d|[^\W\d_]{{2}}|%){_PART}|{_SPELLED_NUMBER})"
-    r"(?!\s+(?:second|minute|hour|day|week|month|year|time)s\b)"
+    rf"(?<![^\W\d_])(?P<kind>{'|'.join(' '.join(_KINDS.values()).split())})"
+    rf"(?P<gap>[\s_-]*(?:(?:notes?|slides?)[\s_-]*)?{_SIGN})"
+    r"(?P<number>\d{1,4})(?!\d|[^\W\d_]{2}|%)(?P<part>[.-]\d{1,3}(?!\d)|[a-z](?![^\W_]))?"
+    rf"{_NOT_A_UNIT}"
 )
-_KIND_NUMBER_IN_NAME = re.compile(
-    rf"(?<![^\W\d_])(?P<kind>{_KIND_WORDS})[\W_]*"
-    rf"(?:(?:notes?|slides?|decks?|handouts?|exams?|{_NUMBER_SIGN})[\W_]*)*"
-    rf"(?:(?P<number>\d{{1,4}})(?!\d){_PART}|(?P<spelled>{_any_of(_SPELLED)})(?![^\W_]))"
-)
-_NUMBER_FIRST = re.compile(
-    r"[\W_]*(?:(?:class|deck|notes?|presentation|session|slides?|topic)[\W_]*)?"
-    r"(\d{1,3})(?!\d|[.-]\d)"
-)
-_ENDING = re.compile(r"\.(?P<ending>pdf|pptx?)(?!\w)")
-_LETTERS_AFTER_A_NUMBER = re.compile(r"(?<=\d)(?=[^\W\d_]{2})")
-_CAPITAL_AFTER_SMALL = re.compile(r"(?<=[a-z])(?=[A-Z])")
-_COURSE_CODE = re.compile(r"(?<![^\W\d_])([a-z]{2,5})[\s_-]*\d{3,4}(?!\d)")
+_CALLED_THAT = re.compile(r"(?<![^\W\d_])(?:syllabus|textbook)(?![^\W\d_])")
+_ENDING = re.compile(r"\.(?:pdf|pptx?)(?!\w)")
 _WORD = re.compile(r"\d+|[^\W\d_]+")
-_NEXT_WORD = re.compile(r"[\s_:(\"'\u201c\u2018-]*(\d+|[^\W\d_]+)")
-_PUNCTUATION = r"[\s,:;(\"'\u2018-\u201d\u2010-\u2015-]*"
 _WHOSE = r"(?:the|this|that|my|our|your|his|her|their)\s+"
-_QUOTE = r"[\"'\u201c\u2018(]*"
-_OF_A_FILE = re.compile(rf"\s*,?\s*(?:of|in|from|for|on|at)\s+(?:{_WHOSE})?{_QUOTE}")
-_OF_THE = re.compile(rf"\s*,?\s*(?:of|from)\s+{_WHOSE}{_QUOTE}")
-_OF = re.compile(rf"\s*,?\s*(?:(?:of|from)\s+|in\s+{_WHOSE}){_QUOTE}")
-_BESIDE = re.compile(_PUNCTUATION)
-_BEFORE_A_PAGE = re.compile(rf"(?:['\u2019]s)?{_PUNCTUATION}(?:(?:on|at)\s+)?")
-_PART_OF = re.compile(rf"(?:['\u2019]s)?[\s,:(-]*(?:(?:of|in|from|for)\s+)?(?:{_WHOSE})?")
-_AND_ALSO = re.compile(r"\s*(?:,|&|,?\s*(?:and|or|to|vs\.?|versus|with))\s*")
-
-
-class _Counts(IntEnum):
-    BESIDE_A_PAGE = 0
-    WITH_A_PAGE = 1
-    ALONE = 2
+_OPEN = r"[\"'\u2018\u201c(]*"
+_BETWEEN = r"[\s,:;(\"'\u2018-\u201d\u2010-\u2015-]*"
+_NEXT = re.compile(
+    rf"(?P<comma>[\s_:-]*,)?[\s_:(\"'\u2018\u201c-]*(?:(?P<by>of|from|in|on|for)\s+)?"
+    rf"(?:{_WHOSE})?{_OPEN}"
+)
+_TO_A_NAME = re.compile(rf"{_BETWEEN}(?:(?P<of>of|from|in|on|at|for)\s+)?(?:{_WHOSE})?{_OPEN}")
+_TO_A_PAGE = re.compile(rf"(?:['\u2019]s)?{_BETWEEN}(?:(?:on|at)\s+)?")
+_OF_WORDS = re.compile(rf"\s*(?:(?P<of>of|from)\s+(?:{_WHOSE})?|in\s+{_WHOSE}){_OPEN}")
+_LEFT_OUT = re.compile(r"(?<!\w)(?:not|except|without|excluding)\s+(?:(?:for|from|in|the)\s+)*$")
+_ASKED_ABOUT = re.compile(
+    r"(?:^|[.?!:]\s|(?<!\w)(?:on|of|in|at|from|about|with|for|through|over|and|does|do|did|is|me"
+    r"|explain|describe|summari[sz]e|review|read|see|show|understand)\s)[\"'(]*$"
+)
 
 
 @dataclass(frozen=True)
 class _File:
     listed: ClassFile
-    name: str
     words: tuple[str, ...]
     vocabulary: frozenset[str]
     about: frozenset[str]
-    codes: frozenset[str]
-    numbered: frozenset[tuple[str, int, str]]
-    first_number: int | None
+    numbers: frozenset[tuple[str, int, str]]
 
     @property
     def deck(self) -> bool:
@@ -162,22 +97,30 @@ class _File:
 
 
 @dataclass(frozen=True)
-class _Mention:
+class _Name:
     start: int
     end: int
     kind: str
-    files: tuple[_File, ...]
-    counts: _Counts = _Counts.ALONE
-    known: bool = True
+    fits: tuple[_File, ...]
+    alone: bool = True
+    doubtful: bool = False
 
 
 @dataclass(frozen=True)
 class _Pages:
     start: int
     end: int
+    word: str
     spans: tuple[tuple[int, int], ...]
-    deck: bool
-    sure: bool
+
+    @property
+    def deck(self) -> bool:
+        return self.word.startswith("s")
+
+    @property
+    def sure(self) -> bool:
+        several = len(self.spans) > 1 or self.spans[0][0] < self.spans[0][1]
+        return self.word in ("slide", "page") or (several and self.word in ("slides", "pages"))
 
 
 @dataclass(frozen=True)
@@ -185,78 +128,135 @@ class Named:
     pages: tuple[tuple[ClassFile, int], ...] = ()
     files: tuple[ClassFile, ...] = ()
     past_the_end: tuple[tuple[ClassFile, int], ...] = ()
+    unclear: tuple[str, ...] = ()
 
 
 def may_name_a_file_or_page(question: str) -> bool:
-    if len(question) > MOST_LETTERS:
-        return False
-    text = _on_one_line(question)
-    return any(each.search(text) for each in (_PAGE, _KIND_NUMBER, _ENDING)) or any(
-        word in _ALWAYS_A_FILE for word in _WORD.findall(text)
+    text = _on_one_line(question[: MOST_LETTERS + 1])
+    return len(question) <= MOST_LETTERS and any(
+        each.search(text) for each in (_PAGE, _KIND_NUMBER, _ENDING, _CALLED_THAT)
     )
 
 
 def named(question: str, listed: Sequence[ClassFile], picked: Collection[str] | None) -> Named:
     text = _on_one_line(question)
-    asked = list(_pages_asked(text))
-    for each in asked:
-        text = f"{text[: each.start]}{'\0' * (each.end - each.start)}{text[each.end :]}"
     files = [_file(each) for each in listed]
-    reach = [each for each in files if picked is None or each.listed.id in picked]
-    mentions = _mentions(text, files)
-    owners = _owners(text, asked, mentions, files, reach)
+    searched = [each for each in files if picked is None or each.listed.id in picked]
+    if not searched:
+        return Named()
+    whole = _whole_names(text, files)
+    text = _without(text, whole)
+    asked = list(_pages_asked(text))
+    text = _without(text, asked)
+    names = _names(text, whole, files)
 
     pages: list[tuple[ClassFile, int]] = []
     past_the_end: list[tuple[ClassFile, int]] = []
-    for each, (_, owned) in zip(asked, owners, strict=True):
-        of_its_type = [file for file in owned if file.deck is each.deck]
-        here = [file.listed for file in _once([*of_its_type, *owned]) if file in reach]
-        longest = max((file.pages for file in here), default=0)
-        for first, last in each.spans:
-            there = [
-                (file, number)
-                for number in range(max(first, 1), min(last, longest) + 1)
-                for file in here
-                if number <= file.pages
-            ]
-            pages += there
-            if not there and first and each.sure:
-                past_the_end += [(file, first) for file in here]
-    with_a_page = {file for _, owned in owners for file in owned}
-    alone = [
-        file.listed
-        for mention in mentions
-        if mention.counts is _Counts.ALONE
-        for file in mention.files
-        if file in reach and file not in with_a_page
-    ]
-    return Named(_once(pages), _once(alone), _once(past_the_end))
+    unclear: list[str] = []
+    used: set[int] = set()
+    for each in asked:
+        name = _name_of(text, each, names, used, files, searched)
+        if name is None:
+            continue
+        used.add(name.start)
+        here = [file for file in name.fits if file in searched]
+        here = [file for file in here if file.deck is each.deck] or here
+        if name.doubtful or len(here) > MOST_FILES:
+            if name.kind and each.sure:
+                unclear.append(f"{'slide' if each.deck else 'page'} {each.spans[0][0]:,}")
+            continue
+        longest = max((file.listed.pages for file in here), default=0)
+        pages += [
+            (file.listed, number)
+            for first, last in each.spans
+            for number in range(max(first, 1), min(last, longest) + 1)
+            for file in here
+            if number <= file.listed.pages
+        ]
+        most = max(last for _, last in each.spans)
+        past_the_end += [(file.listed, most) for file in here if most > file.listed.pages]
+    alone: list[ClassFile] = []
+    for name in names.values():
+        here = [file for file in name.fits if file in searched]
+        if name.alone and name.start not in used and len(here) <= MOST_FILES:
+            alone += [file.listed for file in here]
+    if len(set(alone)) > MOST_FILES or any(name.doubtful for name in names.values()):
+        alone = []
+    return Named(_once(pages), _once(alone), _once(past_the_end), _once(unclear))
 
 
 def _on_one_line(question: str) -> str:
-    return " ".join(_folded(question).split())
+    return _NTH_PAGE.sub(r"\2 \1", " ".join(_folded(question).split()))
 
 
 def _once[Each](given: Iterable[Each]) -> tuple[Each, ...]:
     return tuple(dict.fromkeys(given))
 
 
+def _without(text: str, taken: Iterable[_Name | _Pages]) -> str:
+    for each in taken:
+        text = f"{text[: each.start]}{'\0' * (each.end - each.start)}{text[each.end :]}"
+    return text
+
+
+def _words(text: str) -> tuple[str, ...]:
+    return tuple(str(int(each)) if each.isdecimal() else each for each in _WORD.findall(text))
+
+
+def _file(listed: ClassFile) -> _File:
+    stem = re.sub(r"\.(?:pdf|pptx?)$", "", listed.filename, flags=re.IGNORECASE)
+    apart = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem)
+    apart = re.sub(r"[\s_#()]+|(?<=[^\W\d_])\.", " ", _folded(apart)).strip()
+    apart = re.sub(r"(?<=\d)(?=[^\W\d_]{2})", " ", apart)
+    vocabulary = frozenset((*_words(_folded(stem)), *_words(apart)))
+    numbers = {
+        (_kind(each["kind"]), int(each["number"]), _part(each))
+        for each in _KIND_NUMBER.finditer(apart)
+    }
+    if first := re.match(r"(\d{1,3})(?!\d|[.-]\d)", apart):
+        numbers.add(("", int(first[1]), ""))
+    about = {each for each in vocabulary if not each.isdecimal()} - _GENERAL - _STOP_WORDS
+    return _File(listed, _words(_folded(stem)), vocabulary, frozenset(about), frozenset(numbers))
+
+
+def _kind(written: str) -> str:
+    return next(kind for kind, words in _KIND.items() if words.fullmatch(written))
+
+
+def _part(found: re.Match[str]) -> str:
+    part = (found["part"] or "").lstrip(".-0")
+    up_to = (found["part"] or "").startswith("-") and int(part or 0) > int(found["number"])
+    return f"-{part}" if up_to else part
+
+
+def _whole_names(text: str, files: Sequence[_File]) -> Iterable[_Name]:
+    said = set(_words(text)) if _ENDING.search(text) else set[str]()
+    longest: dict[int, _Name] = {}
+    for each in sorted(files, key=lambda file: len(file.words)):
+        if each.words and said.issuperset(each.words):
+            words = [rf"(?<!\d)0*{word}" if word.isdecimal() else word for word in each.words]
+            called = rf"{r'[\W_]*'.join(words)}\.{'pptx?' if each.deck else 'pdf'}"
+            for at in re.finditer(rf"(?<![^\W_]){called}(?!\w)", text):
+                longest[at.end()] = _Name(at.start(), at.end(), "file", (each,))
+    return longest.values()
+
+
 def _pages_asked(text: str) -> Iterator[_Pages]:
     at = 0
     while found := _PAGE.search(text, at):
-        word = found["word"] or found["letter"].strip()
-        first = _number(found["number"] or found["spelled"] or found["short"])
-        spans, at = _spans(text, found.end(), first, several=_several(word))
-        yield _Pages(found.start(), at, spans, word.startswith("s"), len(word) > 1)
+        at, word = found.end(), found["word"]
+        if len(word) < 4 and found["number"].startswith("0"):
+            continue
+        spans, at = _spans(text, at, int(found["number"]), several=word[1:].endswith(("s", "p")))
+        yield _Pages(found.start(), at, word, spans)
 
 
 def _spans(
     text: str, at: int, first: int, *, several: bool
 ) -> tuple[tuple[tuple[int, int], ...], int]:
-    then = _IN_A_LIST if several else _THEN
     spans = [(first, first)]
-    while more := then.match(text, at):
-        number, at = _number(more["number"] or more["spelled"]), more.end()
+    while (more := _MORE.match(text, at)) and (several or more["word"] or not more["comma"]):
+        number, at = int(more["number"]), more.end()
         if more["to"]:
             spans[-1] = (spans[-1][0], max(spans[-1][0], number))
         else:
@@ -264,347 +264,150 @@ def _spans(
     return tuple(spans), at
 
 
-def _several(word: str) -> bool:
-    return word == "pp" or (len(word) > 2 and word.endswith("s") and word != "class")
-
-
-def _number(written: str) -> int:
-    return _SPELLED.get(written) or int(written)
-
-
-def _plain(word: str) -> str:
-    return str(int(word)) if word.isdecimal() else word
-
-
-def _words(text: str) -> tuple[str, ...]:
-    return tuple(_plain(word) for word in _WORD.findall(text))
-
-
-def _file(listed: ClassFile) -> _File:
-    stem = re.sub(r"\.(?:pdf|pptx?)$", "", listed.filename, flags=re.IGNORECASE)
-    name, apart = (
-        _LETTERS_AFTER_A_NUMBER.sub(" ", _folded(each))
-        for each in (stem, _CAPITAL_AFTER_SMALL.sub(" ", stem))
-    )
-    codes = frozenset(_COURSE_CODE.findall(name))
-    vocabulary = frozenset((*_words(name), *_words(apart)))
-    first = _NUMBER_FIRST.match(name)
-    return _File(
-        listed,
-        _folded(listed.filename),
-        _words(name),
-        vocabulary,
-        frozenset(each for each in vocabulary - codes if _says_what_it_is_about(each)),
-        codes,
-        frozenset((*_numbered(name), *_numbered(apart))),
-        int(first[1]) if first else None,
-    )
-
-
-def _is_a_word(word: str) -> bool:
-    return not word.isdecimal() and word not in _STOP_WORDS
-
-
-def _says_what_it_is_about(word: str) -> bool:
-    return _is_a_word(word) and word not in _COMMON
-
-
-def _numbered(name: str) -> Iterator[tuple[str, int, str]]:
-    at = 0
-    while found := _KIND_NUMBER_IN_NAME.search(name, at):
-        number = _number(found["number"] or found["spelled"])
-        yield _kind(found["kind"]), number, _part(found["part"])
-        at = found.start() + 1
-
-
-def _kind(written: str) -> str:
-    return _KIND_OF[re.sub(r"[\s_-]", "", written)]
-
-
-def _part(written: str | None) -> str:
-    return (written or "").lstrip(".-0")
-
-
-def _mentions(text: str, files: Sequence[_File]) -> list[_Mention]:
-    found: list[_Mention] = []
-    with_an_ending = list(_with_an_ending(text, files))
-    for each in (
-        *(each for each in with_an_ending if each.files),
-        *_with_a_number(text, files),
-        *_always_a_file(text, files),
-        *(each for each in with_an_ending if not each.files),
-    ):
-        if all(each.end <= other.start or other.end <= each.start for other in found):
-            found.append(each)
-    joined: list[_Mention] = []
-    for each in sorted(found, key=lambda each: each.start):
-        if joined and joined[-1].kind != each.kind:
-            last = joined[-1]
-            if _PART_OF.fullmatch(text, last.end, each.start):
-                joined[-1] = _both(last, each)
-                continue
-        joined.append(each)
-    return joined
-
-
-def _both(one: _Mention, other: _Mention) -> _Mention:
-    if one.known and other.known:
-        files = tuple(each for each in one.files if each in other.files)
-    else:
-        files = one.files or other.files
-    return _Mention(
-        one.start,
-        other.end,
-        other.kind,
-        files,
-        max(one.counts, other.counts),
-        one.known or other.known,
-    )
-
-
-def _with_an_ending(text: str, files: Sequence[_File]) -> Iterator[_Mention]:
-    for ending in _ENDING.finditer(text):
-        before = list(_WORD.finditer(text, 0, ending.start()))
-        if not before:
-            continue
-        alike = [(_same_at_the_end(before, each.words), each) for each in files]
-        most = max((same for same, _ in alike), default=0)
-        fits = [each for same, each in alike if same == most > 0]
-        fits = [each for each in fits if len(each.words) == most] or fits
-        fits = [each for each in fits if each.name.endswith(ending[0])] or fits
-        yield _Mention(before[-max(most, 1)].start(), ending.end(), "file", tuple(fits))
-
-
-def _same_at_the_end(written: Sequence[re.Match[str]], words: Sequence[str]) -> int:
-    same = 0
-    for one, other in zip(reversed(written), reversed(words), strict=False):
-        if _plain(one[0]) != other:
-            break
-        same += 1
-    whole = same == len(words)
-    return same if whole or not all(map(str.isdecimal, words[len(words) - same :])) else 0
-
-
-def _always_a_file(text: str, files: Sequence[_File]) -> Iterator[_Mention]:
-    for found in _WORD.finditer(text):
-        if found[0] in _ALWAYS_A_FILE:
-            fits = tuple(each for each in files if found[0] in each.vocabulary)
-            if fits or found[0] == "syllabus":
-                yield _Mention(found.start(), found.end(), "file", fits)
-
-
-def _with_a_number(text: str, files: Sequence[_File]) -> Iterator[_Mention]:
-    for found in _KIND_NUMBER.finditer(text):
-        written, kind = re.sub(r"[\s_-]", "", found["kind"]), _kind(found["kind"])
-        if found["dot"] and written not in _SHORTENED:
-            continue
-        glued = not found["gap"] and not found["dot"] and found["number"]
-        if kind in _KINDS_BESIDE_A_PAGE or written == "l" or (written == "ch" and glued):
-            counts = _Counts.BESIDE_A_PAGE
-        else:
-            counts = _Counts.WITH_A_PAGE if found["spelled"] else _Counts.ALONE
-        first, part, end = _number(found["number"] or found["spelled"]), found["part"], found.end()
-        if part and part.startswith("-") and _several(written):
-            part, end = "", found.end("number")
-        spans, end = _spans(text, end, first, several=_several(written))
+def _names(text: str, whole: Iterable[_Name], files: Sequence[_File]) -> dict[int, _Name]:
+    found = {each.start: each for each in whole}
+    for at in _KIND_NUMBER.finditer(text):
+        kind, written = _kind(at["kind"]), at["kind"]
+        spans, end = _spans(text, at.end(), int(at["number"]), several=written.endswith("s"))
         fits = _once(
-            each
-            for at, (low, high) in enumerate(spans)
-            for number in range(low, min(high, low + MOST_IN_A_RANGE) + 1)
-            for each in _called(files, kind, number, _part(part) if at == 0 else "")
+            file
+            for turn, (first, last) in enumerate(spans)
+            for file in _called(files, kind, first, last, "" if turn else _part(at))
         )
-        if fits:
-            fits, end = _narrowed(text, end, fits)
-        elif counts is _Counts.BESIDE_A_PAGE:
-            continue
-        known = any(kind == each for file in files for each, _, _ in file.numbered)
-        yield _Mention(found.start(), end, kind, fits, counts, known or bool(fits))
+        alone = written != "l" and (written != "ch" or at["gap"] != "")
+        found[at.start()] = _Name(at.start(), end, kind, fits, alone)
+    for at in _CALLED_THAT.finditer(text):
+        fits = tuple(each for each in files if at[0] in each.vocabulary)
+        if fits or at[0] == "syllabus":
+            found[at.start()] = _Name(at.start(), at.end(), at[0], fits)
+    names: dict[int, _Name] = {}
+    while found:
+        first_name = found.pop(min(found))
+        name = _read_on(text, first_name, found, files)
+        if _LEFT_OUT.search(text[: name.start]):
+            name = replace(name, fits=(), doubtful=False)
+        names[name.start] = name
+    return names
 
 
-def _called(files: Sequence[_File], kind: str, number: int, part: str) -> list[_File]:
-    parts = [
-        (file, its_part)
-        for file in sorted(files, key=lambda each: len(each.words))
-        for its_kind, its_number, its_part in file.numbered
-        if (its_kind, its_number) == (kind, number)
-    ]
+def _called(files: Sequence[_File], kind: str, first: int, last: int, part: str) -> Iterable[_File]:
+    if kind == "lecture" and not any(kind == its for file in files for its, _, _ in file.numbers):
+        kind = ""
+    if part.startswith("-"):
+        last = int(part[1:])
+    alike = sorted(
+        (
+            (file, number, its)
+            for file in files
+            for of, number, its in file.numbers
+            if of == kind and first <= number <= last
+        ),
+        key=lambda each: (each[1], len(each[0].words)),
+    )
     if part:
-        same = [file for file, its_part in parts if its_part == part]
-        return same or [file for file, its_part in parts if not its_part]
-    if parts or kind != "lecture" or any(kind == each for f in files for each, _, _ in f.numbered):
-        return [file for file, _ in parts]
-    return [file for file in files if file.first_number == number]
+        same = [file for file, number, its in alike if (number, its) == (first, part)]
+        return same or [file for file, _, its in alike if not its]
+    return [file for file, _, its in alike if not its.startswith("-")]
 
 
-def _narrowed(text: str, at: int, fits: tuple[_File, ...]) -> tuple[tuple[_File, ...], int]:
-    while True:
-        if ending := _ENDING.match(text, at):
-            at = ending.end()
-        word = _NEXT_WORD.match(text, at)
-        if word is None or word[1].isdecimal() or word[1] in _STOP_WORDS:
-            return fits, at
-        if _KIND_NUMBER.match(text, word.start(1)):
-            return fits, at
-        with_it = tuple(each for each in fits if word[1] in each.vocabulary)
-        if not with_it and word[1] not in _WORDS_FOR_FILES:
-            return fits, at
-        fits, at = with_it or fits, word.end()
+def _read_on(text: str, name: _Name, others: dict[int, _Name], files: Sequence[_File]) -> _Name:
+    while (after := _NEXT.match(text, name.end)) and name.fits:
+        by, comma = after["by"], after["comma"] is not None
+        if (other := others.get(after.end())) and other.kind != name.kind:
+            both = tuple(each for each in name.fits if each in other.fits)
+            if not both and (comma or by not in (None, "of")):
+                break
+            others.pop(other.start)
+            alone = name.alone or other.alone
+            name = _Name(name.start, other.end, other.kind, both, alone, not both)
+            continue
+        word = _WORD.match(text, after.end())
+        if other or comma or word is None or word[0].isdecimal() or word[0] in _STOP_WORDS:
+            break
+        fits = tuple(each for each in name.fits if word[0] in each.vocabulary)
+        if not fits and word[0] not in _GENERAL:
+            another = by not in ("on", "for") and any(word[0] in each.about for each in files)
+            return replace(name, doubtful=by == "of" or another)
+        name = replace(name, end=word.end(), fits=fits or name.fits)
+    return name
 
 
-type _Owner = tuple[int | None, tuple[_File, ...]]
-_NO_FILE: _Owner = (None, ())
-
-
-def _owners(
-    text: str,
-    asked: Sequence[_Pages],
-    mentions: Sequence[_Mention],
-    files: Sequence[_File],
-    reach: Sequence[_File],
-) -> list[_Owner]:
-    owners: list[_Owner | None] = []
-    beside: set[int | None] = set()
-    for each in asked:
-        found = _touching(text, each, mentions, files, reach, beside)
-        if found is not None and found[0] is not None and mentions[found[0]].start >= each.end:
-            beside.add(found[0])
-        owners.append(found)
-    places = range(len(asked))
-    for order, step in ((reversed(places), 1), (places, -1)):
-        for at in order:
-            other = at + step
-            if owners[at] is None and 0 <= other < len(asked) and owners[other] is not None:
-                first, second = sorted((asked[at], asked[other]), key=lambda each: each.start)
-                if _AND_ALSO.fullmatch(text, first.end, second.start):
-                    owners[at] = owners[other]
-    return [
-        owner if owner is not None else _only_one(each, mentions, files, reach)
-        for owner, each in zip(owners, asked, strict=True)
-    ]
-
-
-def _touching(
+def _name_of(
     text: str,
     asked: _Pages,
-    mentions: Sequence[_Mention],
+    names: dict[int, _Name],
+    used: Collection[int],
     files: Sequence[_File],
-    reach: Sequence[_File],
-    taken: Collection[int | None],
-) -> _Owner | None:
-    starts = {each.start: at for at, each in enumerate(mentions)}
-
-    def owner(at: int) -> _Owner:
-        return at, mentions[at].files
-
-    if (of := _OF_A_FILE.match(text, asked.end)) and of.end() in starts:
-        return owner(starts[of.end()])
-    if asked.sure:
-        for pattern in (_OF_THE, _OF):
-            if of := pattern.match(text, asked.end):
-                fits, stopped = _by_words(text, of.end(), files, reach, pattern is _OF_THE)
-                if stopped in starts:
-                    return owner(starts[stopped])
-                if fits:
-                    return None, fits
-    next_to = _BESIDE.match(text, asked.end)
-    after = starts.get(next_to.end()) if next_to else None
-    gap = _BEFORE_A_PAGE if asked.sure else _BESIDE
-    for at, each in enumerate(mentions):
-        if each.end <= asked.start and gap.fullmatch(text, each.end, asked.start):
-            if after is None or at not in taken:
-                return owner(at)
-    if after is not None:
-        return owner(after)
-    if asked.sure and (fits := _by_words_before(text, asked.start, files, reach)):
-        return None, fits
+    searched: Sequence[_File],
+) -> _Name | None:
+    to = _TO_A_NAME.match(text, asked.end)
+    after = names.get(to.end()) if to else None
+    before = max(
+        (each for each in names.values() if each.end <= asked.start),
+        key=lambda each: each.end,
+        default=None,
+    )
+    if before is not None and not _TO_A_PAGE.fullmatch(text, before.end, asked.start):
+        before = None
+    if after is not None and to is not None:
+        if before is not None and to["of"] and len(asked.spans) > 1:
+            return replace(after, doubtful=True)
+        return after if before is None or to["of"] or before.start in used else before
+    if before is not None or not asked.sure:
+        return before
+    other = False
+    if of := _OF_WORDS.match(text, asked.end):
+        every = _Name(asked.end, of.end(), "", tuple(files))
+        words = _read_on(text, every, names, files)
+        told = words.fits[0].vocabulary if of["of"] else words.fits[0].about
+        if told.intersection(_words(text[of.end() : words.end])):
+            return words
+        other = words.end == of.end()
+    if fits := _words_before(text[: asked.start], files):
+        return _Name(asked.start, asked.end, "", fits)
+    clear = [each for each in names.values() if each.alone]
+    if other or len(clear) > 1:
+        return None
+    if clear:
+        alike = [each for each in files if each.deck is asked.deck] or files
+        return replace(clear[0], fits=tuple(each for each in clear[0].fits if each in alike))
+    single = asked.word in ("slide", "page") and len(searched) == 1
+    if single and _ASKED_ABOUT.search(text[: asked.start]):
+        return _Name(asked.start, asked.end, "", tuple(searched))
     return None
 
 
-def _by_words(
-    text: str, at: int, files: Sequence[_File], reach: Sequence[_File], any_word: bool
-) -> tuple[tuple[_File, ...], int]:
-    fits, said = tuple(files), set[str]()
-    tells = _is_a_word if any_word else _says_what_it_is_about
-    while word := _NEXT_WORD.match(text, at):
-        with_it = tuple(each for each in fits if _plain(word[1]) in each.vocabulary)
-        if not with_it:
-            at = word.start(1)
-            break
-        fits, at = with_it, word.end()
-        said.add(_plain(word[1]))
-    named_by = {each for each in said if tells(each)}.difference(*(each.codes for each in fits))
-    return (_few(fits, reach) if named_by else ()), at
+def _words_before(before: str, files: Sequence[_File]) -> tuple[_File, ...]:
+    said = [each for each in _words(re.split(r"[.?!;]\s", before)[-1]) if each not in _GENERAL]
+    return tuple(
+        each
+        for each in files
+        if each.about and said and said[-1] in each.vocabulary
+        if each.about <= set(said[-len(each.vocabulary) :])
+    )
 
 
-def _by_words_before(
-    text: str, end: int, files: Sequence[_File], reach: Sequence[_File]
-) -> tuple[_File, ...]:
-    fits, said = tuple(files), set[str]()
-    for word in reversed(list(_WORD.finditer(text, 0, end))):
-        with_it = tuple(each for each in fits if _plain(word[0]) in each.vocabulary)
-        if not with_it or not _BESIDE.fullmatch(text, word.end(), end):
-            break
-        fits, end = with_it, word.start()
-        said.add(_plain(word[0]))
-    return _few(tuple(each for each in fits if each.about and each.about <= said), reach)
-
-
-def _few(fits: tuple[_File, ...], reach: Sequence[_File]) -> tuple[_File, ...]:
-    here = tuple(each for each in fits if each in reach)
-    return () if len(here) > MOST_FILES_FOR_WORDS else here or fits
-
-
-def _only_one(
-    asked: _Pages,
-    mentions: Sequence[_Mention],
-    files: Sequence[_File],
-    reach: Sequence[_File],
-) -> _Owner:
-    if not asked.sure:
-        return _NO_FILE
-    alike = [each for each in files if each.deck is asked.deck] or files
-    said = [
-        (at, tuple(file for file in each.files if file in alike))
-        for at, each in enumerate(mentions)
-        if each.counts is not _Counts.BESIDE_A_PAGE
-        and (each.known if not each.files else any(file in alike for file in each.files))
-    ]
-    if said:
-        return said[0] if len(said) == 1 else _NO_FILE
-    if len(reach) == 1:
-        return None, tuple(reach)
-    with_that_page = tuple(each for each in reach if each.listed.pages >= asked.spans[0][0])
-    return (None, with_that_page) if len(with_that_page) == 1 else _NO_FILE
-
-
-def past_the_end(asked: Named) -> list[str]:
+def notices(asked: Named) -> list[str]:
     return [
-        f"{file.filename} has {file.pages:,} {_unit(file)}{'' if file.pages == 1 else 's'}, "
-        f"so it has no {_unit(file)} {number:,}."
-        for file, number in asked.past_the_end[:MOST_PAGES_LISTED]
+        *(
+            f"{file.filename} has {file.pages:,} {_unit(file)}{'' if file.pages == 1 else 's'}, "
+            f"so it has no {_unit(file)} {number:,}."
+            for file, number in asked.past_the_end[:MOST_PAGES_LISTED]
+        ),
+        *(
+            f"Fathom could not tell which file {page} is in, so it searched by the words of the "
+            "question."
+            for page in asked.unclear[:1]
+        ),
     ]
 
 
 def without_words(pages: Iterable[tuple[ClassFile, int]]) -> list[str]:
-    by_file: dict[ClassFile, list[int]] = {}
-    for file, number in pages:
-        by_file.setdefault(file, []).append(number)
-    return [_without_words(file, numbers) for file, numbers in by_file.items()]
-
-
-def _without_words(file: ClassFile, numbers: Sequence[int]) -> str:
-    unit, listed = _unit(file), [f"{each:,}" for each in numbers]
-    if len(listed) == 1:
-        which = f"{unit.capitalize()} {listed[0]}"
-    elif len(listed) > MOST_PAGES_LISTED:
-        which = f"{len(listed):,} {unit}s"
-    else:
-        which = f"{unit.capitalize()}s {', '.join(listed[:-1])} and {listed[-1]}"
-    has, it = ("has", "it") if len(listed) == 1 else ("have", "them")
-    return (
-        f"{which} of {file.filename} {has} no text Fathom can search, "
-        f"so this answer does not use {it}."
-    )
+    return [
+        f"{_unit(file).capitalize()} {number:,} of {file.filename} has no text Fathom can search, "
+        "so this answer does not use it."
+        for file, number in list(pages)[:MOST_PAGES_LISTED]
+    ]
 
 
 def _unit(file: ClassFile) -> str:
