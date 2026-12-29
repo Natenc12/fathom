@@ -8,8 +8,8 @@ Given a question and a class, finds the passages most likely to answer it. It ra
 passages two ways, by the words in the question and by meaning, then combines the two rankings and
 keeps the best few, at most one per page, where a slide's speaker notes count as a place of their
 own. The page that fits best by meaning is one of them. A slide or page that the question names comes
-before all of these, and a file named without a page gets the last two places, or all of them when the
-question asks nothing else. This search sees one class only.
+before all of these. A file named without a page gets the last two places, or all of them when the
+question is only about that file. This search sees one class only.
 
 It also finds pages for the window's Search while the words are typed, in every class. That is a list
 of pages to open, never an answer, and it is a way of its own through the same words and vectors.
@@ -48,8 +48,8 @@ of pages to open, never an answer, and it is a way of its own through the same w
   that both of them find, so in a full class a page that says the same thing in other words lost its
   place to pages that only share words with the question. When the five leave out the page that comes
   first by meaning, it takes the last place and the fifth page drops out. The other four, their order
-  and every score stay as they were. Only a file named without a page (below) can take that place back. Without the search model there is no such page, and nothing
-  changes.
+  and every score stay as they were. Only a file named without a page (below) can take that place back.
+  Without the search model there is no such page, and nothing changes.
 - **A slide or page the question names comes first, and whole.** The words and the meaning of a page do not
   say which file it is in or what number it has. For "What does slide 13 of Lecture 10 show?" the ranking
   alone brings slides of other lectures, so the names of the class's files and the numbers Fathom shows for
@@ -58,38 +58,54 @@ of pages to open, never an answer, and it is a way of its own through the same w
   pages are named, each gets one place before any gets a second, and a slide's own text goes before its notes.
   When a name fits two or three files, "slide 2" brings the slide of each deck and "page 2" the page of each
   PDF, or of every file when there is none of that kind.
-- **A file named without a page gets the last two places, and the best three pages stay.** "When is homework 3
-  due?" names the homework and is answered by the syllabus, so the usual ranking keeps its three best pages in
-  their order, and Claude reads those first. When the named file is not among them, its two best pages come
-  after them. When it is, nothing changes. Two or three files named that way share the two places.
-- **A question that is only about one file gets that file.** "What is lecture 4 about?" and "Summarize lecture 4"
-  hold no other word to search by. When one file is named, no page is, and only asking words are left, the file's
-  first two pages with text come first, because they usually say what it is about, and then its best others. The
-  usual ranking only fills places that a short file leaves. One more word, as in "What does lecture 4 say about
-  variance?", "When is exam 2?" or "What do I need to know for homework 3?", and the rule above holds. The asking words are one list, `_ASKING` in
-  `src/gct/search/named.py`.
-- **When a name is not clear, the search is the one without names.** A name is a word for a course file and its
-  number ("lecture 3", "Lec 03", "ch. 3", "HW3"), a file's whole name with its ending ("notes.pdf"), or
-  "syllabus" or "textbook" where a file is called that. Lecture 3 is never lecture 13 or 30, and
-  `Lecture 9-12.pptx` is not lecture 9. Where no file is called a lecture, "lecture 3" is the file whose name
-  starts with that number. Names that stand together are read as one, as in "week 3 lecture 1".
+- **A file named without a page gets the last two places, and the best three pages stay.** "When is homework
+  3 due?" names the homework and is answered by the syllabus, so the usual ranking keeps its three best pages
+  in their order, and Claude reads those first. The named file is then sure of two pages: those it has among
+  the best three count, and its next best ones take the last places. Two or three files named that way are
+  sure of one page each, as far as the two places go.
+- **A question that is only about one file gets that file.** "What is lecture 4 about?" and "Summarize
+  lecture 4" hold no other word to search by. When no page is named and only asking words are left, the
+  file's first two pages with text come first, because they usually say what it is about, and then its best
+  others. The usual ranking only fills places that a short file leaves. "Compare lectures 4 and 5" shares the
+  places between the two in turn, and between three files at most.
+  - The asking words are the list `_ASKING` in `src/gct/search/named.py`. One word that is not in it is a
+    word of substance, and so is a number, as in "What does lecture 4 say about 1948?". Then the rule above
+    holds. Only "in 3 bullet points" and its like may keep their number.
+  - The rule above also holds for work to hand in and for exams ("What does exam 2 cover?" is answered by the
+    syllabus), for a question that begins with "is", "does" or "will", and for "a chapter 7", which is a kind
+    of thing and not a file.
+- **A name that is not clear brings nothing.** The usual search runs instead, and when the question asks for
+  a slide or page of that name, a notice says that Fathom could not tell which file it is in. A name is a
+  word for a course file and its number ("lecture 3", "Lec 03", "ch. 3", "HW3", "lecture three"), a file's
+  whole name with its ending ("notes.pdf"), or "syllabus" or "textbook" where a file is called that. Lecture
+  3 is never lecture 13 or 30, and `Lecture 9-12.pptx` is not lecture 9. Where no file is called a lecture,
+  "lecture 3" is the file whose name starts with that number. Names that stand together are read as one, as
+  in "week 3 lecture 1". Numbers are read as words from one to twenty, because a spoken question may be
+  written that way.
   - A name that then fits more than three files names none of them. In a class with `Chapter 3.1` to
     `Chapter 3.9`, "What does chapter 3 say about the chain rule?" is an ordinary question.
-  - "Chapter 3 of the Miller diary" is not `Chapter 3 Rebuilding.pdf`: words that follow a name and are not in
-    that file's name mean something else, and so does the name of another file, as in "chapter 11 bankruptcy".
-    A name after "not" or "except" is left out.
-  - Any other words of a file's name count only beside a slide or page number, as in "page 7 of the survey" or
-    "Goods, page 7". So do forms that can mean something else, such as "L10 s13" and "ch4 p13".
-  - A slide or page number alone counts only when one file is searched, only as "slide 13" or "page 13", and
-    only where the question asks about it. "Pages 1, 2 and 3 are referenced", "a block slides 5 m" and
-    "(Smith, p. 25)" name nothing.
+  - "Chapter 3 of the Miller diary" is not `Chapter 3 Rebuilding.pdf`: words after "of" that are not in that
+    file's name mean something else. In a question without a page, so does a word from another file's name,
+    as in "chapter 11 bankruptcy". Beside a slide or page number, a kind and number that fit one file are
+    enough: "On slide 13 of lecture 10 the variance is ..." is lecture 10, also where another lecture is
+    called Variance. A name after "not" or "except" is left out.
+  - Any other words of a file's name count only beside a slide or page number, as in "page 7 of the survey"
+    or "Goods, page 7". A number that follows such a word has to follow it in the name too: "page 3 of part
+    2" is never a page of `Part 1 Intro.pdf`. Forms that can mean something else, such as "L10 s13" and "ch4
+    p13", also count only there.
+  - A slide or page number alone counts only when one file is searched, only with the whole word ("slide 13",
+    "pages 3 to 5"), and only where the question asks about it. "Pages 1, 2, 3 are referenced", "a block
+    slides 5 m" and "(Smith, p. 25)" name nothing. Because "Is page 4 in memory?" may mean another kind of
+    page, the usual three best pages stay beside a page that is named this way, as far as there are places.
   - A question longer than 5,000 characters is not read for names.
-- **A named page that Fathom cannot use is said, not replaced.** When a file has no such page, the page is only a
-  picture and so has no passage, or the file is not clear, the usual search still runs, and a notice with the
-  answer says so.
-- **A page number means the page of the file, and the printed one when Fathom can see it.** A textbook's page 12
-  is often a later page of the PDF. When exactly one other page of that PDF begins or ends with a line that is
-  only that number, both pages are brought and a notice names them. Otherwise only the file's own page is.
+- **A named page that Fathom cannot use is said, not replaced.** When a file has no such page, the page is
+  only a picture and so has no passage, or the file is not clear, the usual search still runs, and a notice
+  with the answer says so. That a file has no such page is only said when the name and the page stand
+  together: "For homework 3 I have to read page 45" may mean a book.
+- **A page number means the page of the file, and the printed one when Fathom can see it.** A textbook's page
+  12 is often a later page of the PDF. When exactly one other page of that PDF has a passage that begins or
+  ends with a line that is only that number, both pages are brought and a notice names them. Otherwise only
+  the file's own page is. For several pages of one file, as in "pages 3 to 5", printed numbers are not read.
 - **Search by meaning reads a passage to its end.** The model reads a text as pieces of words, 512 at
   most, which its own table of positions sets. A full 250-word passage of the readings measured was
   about 280 to 400 pieces, so the limit of 256 used before left the end of it unread; only dense

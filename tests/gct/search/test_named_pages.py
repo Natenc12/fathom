@@ -216,6 +216,13 @@ def read(question: str, listed=CLASS, picked=None) -> list[tuple[str, int]]:
         "Sampling slide 13",
         "slide 13 of the Sampling lecture",
         "13th slide of lecture 10",
+        "slide thirteen of lecture ten",
+        "On slide 13 of lecture 10 the variance is divided by n. Why?",
+        "In lecture 10 the normal curve appears on slide 13",
+        "In lecture 10 the variance appears on slide 13. Explain it",
+        "slide 13 of lecture 10 of statistics",
+        "slide 13 of lecture 10 variance",
+        "lecture 10 variance slide 13",
         "L10 s13",
         "L10 slide 13",
         "l10s13",
@@ -264,6 +271,11 @@ def test_ways_of_naming_one_slide(question):
         ("slide 3 lecture 2, slide 5 lecture 4", [(DECKS[1], 3), (DECKS[3], 5)]),
         ("from slide 3 to slide 5 of lecture 2", [(DECKS[1], n) for n in (3, 4, 5)]),
         ("Explain slide 3 of lecture 2 for exam 2", [(DECKS[1], 3)]),
+        ("slides three to five of lecture two", [(DECKS[1], n) for n in (3, 4, 5)]),
+        ("chapter 3 basin survey page 7", [("Basin Survey 2019.pdf", 7)]),
+        ("How does lecture 10 differ from variance slide 3?", [(DECKS[5], 3)]),
+        ("page 7 of the survey of plants", [("Basin Survey 2019.pdf", 7)]),
+        ("page 7 of the 2019 survey", [("Basin Survey 2019.pdf", 7)]),
     ],
 )
 def test_other_ways_of_naming_pages(question, expected):
@@ -299,6 +311,7 @@ def test_other_ways_of_naming_pages(question, expected):
         "page one hundred of the survey",
         "page 3 of something.pdf",
         "What did the lecture two days ago cover?",
+        "What did the lecture two people gave cover?",
         NOTHING_NAMED,
     ],
 )
@@ -388,6 +401,20 @@ def titled(tmp_path_factory) -> Iterator[tuple[Library, str]]:
         ("Give me an overview of the Lecture 10 Sampling slides", "Lecture 10 Sampling.pptx"),
         ("What are lecture 4's 5 key points?", "Lecture 4 Spread.pptx"),
         ("lecture 4", "Lecture 4 Spread.pptx"),
+        ("What was lecture four about?", "Lecture 4 Spread.pptx"),
+        ("Quiz me on lecture 4", "Lecture 4 Spread.pptx"),
+        ("Test me on lecture 4", "Lecture 4 Spread.pptx"),
+        ("Can you review lecture 4 for me?", "Lecture 4 Spread.pptx"),
+        ("Go over lecture 4", "Lecture 4 Spread.pptx"),
+        ("Walk me through lecture 4", "Lecture 4 Spread.pptx"),
+        ("Break down lecture 4", "Lecture 4 Spread.pptx"),
+        ("Outline lecture 4", "Lecture 4 Spread.pptx"),
+        ("I don't understand lecture 4", "Lecture 4 Spread.pptx"),
+        ("I missed lecture 4. What are the takeaways?", "Lecture 4 Spread.pptx"),
+        ("Explain lecture 4 in simple words", "Lecture 4 Spread.pptx"),
+        ("Summarize lecture 4 in one paragraph", "Lecture 4 Spread.pptx"),
+        ("Summarize lecture 4 in 3 bullet points", "Lecture 4 Spread.pptx"),
+        ("What do I need to know from lecture 4?", "Lecture 4 Spread.pptx"),
     ],
 )
 def test_a_question_only_about_one_file_gets_its_first_two_pages_and_its_best_others(
@@ -411,7 +438,11 @@ def test_a_question_only_about_one_file_gets_its_first_two_pages_and_its_best_ot
         "What do I have to know for lecture 4?",
         "What do I need to know about lecture 4?",
         "What are lecture 4 and lecture 40 about?",
-        "What are lecture 4 and lecture 10 about?",
+        "What does lecture 4 say about 1948?",
+        "Is lecture 4 important?",
+        "Was lecture 4 important?",
+        "Will lecture 4 cover this?",
+        "What is a lecture 4?",
     ],
 )
 def test_one_word_of_substance_keeps_the_best_three_pages(titled, search_model, unread, question):
@@ -421,14 +452,54 @@ def test_one_word_of_substance_keeps_the_best_three_pages(titled, search_model, 
     assert found.passages[:3] == unread(lambda: find(*titled, question)).passages[:3]
 
 
+@pytest.mark.parametrize(
+    "name", ["Exam 2 practice", "Midterm 2", "Quiz 2", "HW2", "Assignment 2", "Problem Set 2"]
+)
+def test_work_to_hand_in_is_answered_by_the_usual_pages_first(library, unread, name):
+    class_id = library.create_class("Statistics").id
+    work = name.removesuffix(" practice").replace("HW", "Homework ")
+    save_words(library, class_id, f"{name}.pdf", ["Draw a tree", "Roll the dice", "Toss a coin"])
+    save_words(library, class_id, "Dates.pdf", [f"{work} covers week {n}" for n in range(1, 7)])
+
+    def search():
+        return find(library, class_id, f"What does {work} cover?", load_model=missing).passages
+
+    assert search()[:3] == unread(search)[:3]
+    assert [chunk.file for chunk in search()] == [*["Dates.pdf"] * 3, *[f"{name}.pdf"] * 2]
+
+
+@pytest.mark.parametrize(
+    ("question", "files"),
+    [
+        ("Summarize lectures 4 and 10", ["Lecture 4 Spread.pptx", "Lecture 10 Sampling.pptx"]),
+        ("Compare lecture 4 and lecture 10", ["Lecture 4 Spread.pptx", "Lecture 10 Sampling.pptx"]),
+        (
+            "What are lecture 4, lecture 10 and chapter 3 about?",
+            ["Lecture 4 Spread.pptx", "Lecture 10 Sampling.pptx", "Chapter 3 Dice.pdf"],
+        ),
+    ],
+)
+def test_a_question_only_about_two_or_three_files_shares_the_places(
+    titled, search_model, question, files
+):
+    found = find(*titled, question)
+
+    assert places(found.passages[: len(files)]) == [(file, 1) for file in files]
+    assert len(set(places(found.passages))) == 5
+    assert {chunk.file for chunk in found.passages} == set(files)
+    assert min([chunk.file for chunk in found.passages].count(file) for file in files) == (
+        5 // len(files)
+    )
+
+
 def test_a_short_file_is_followed_by_the_usual_pages(library):
     class_id = library.create_class("Statistics").id
-    save_words(library, class_id, "HW3.pdf", ["Draw a tree", "Roll the dice"])
-    save_words(library, class_id, "Dates.pdf", [f"Homework 3, part {n}" for n in range(1, 7)])
+    save_words(library, class_id, "Lecture 3.pdf", ["Draw a tree", "Roll the dice"])
+    save_words(library, class_id, "Dates.pdf", [f"Lecture 3, part {n}" for n in range(1, 7)])
 
-    found = find(library, class_id, "What is homework 3 about?", load_model=missing)
+    found = find(library, class_id, "What is lecture 3 about?", load_model=missing)
 
-    assert places(found.passages[:2]) == [("HW3.pdf", 1), ("HW3.pdf", 2)]
+    assert places(found.passages[:2]) == [("Lecture 3.pdf", 1), ("Lecture 3.pdf", 2)]
     assert [chunk.file for chunk in found.passages[2:]] == ["Dates.pdf"] * 3
 
 
@@ -441,12 +512,26 @@ def test_two_files_named_without_a_page_share_the_last_two_places(course, search
     assert {file for file, _ in places(found.passages[3:])} == {DECKS[2], DECKS[7]}
 
 
-def test_a_named_file_that_is_among_the_best_three_changes_nothing(course, search_model, unread):
-    question = "What does lecture 6 say about variance?"
-    before = unread(lambda: course.find(question))
+@pytest.mark.parametrize(
+    ("own", "after"),
+    [
+        (0, ["Dates.pdf"] * 3 + ["Lecture 6.pptx"] * 2),
+        (1, ["Lecture 6.pptx"] + ["Dates.pdf"] * 3 + ["Lecture 6.pptx"]),
+        (2, ["Lecture 6.pptx"] * 2 + ["Dates.pdf"] * 3),
+    ],
+)
+def test_a_named_file_among_the_best_three_is_filled_up_to_two_places(library, unread, own, after):
+    class_id = library.create_class("Statistics").id
+    save_words(library, class_id, "Dates.pdf", [f"Variance on day {n}" for n in range(1, 7)])
+    slides = ["Variance, lecture 6"] * own + ["Hello"] * (3 - own)
+    save_words(library, class_id, "Lecture 6.pptx", slides)
 
-    assert DECKS[5] in {file for file, _ in places(before.passages[:3])}
-    assert course.find(question) == before
+    def search():
+        question = "What does lecture 6 say about variance?"
+        return find(library, class_id, question, load_model=missing).passages
+
+    assert search()[:3] == unread(search)[:3]
+    assert [chunk.file for chunk in search()] == after
 
 
 @pytest.mark.parametrize(
@@ -569,6 +654,117 @@ def test_a_name_that_fits_several_files_brings_the_page_of_each_of_the_kind_aske
 
     assert places(found.passages[: len(files)]) == [(file, 2) for file in files]
     assert [each.file for each in found.named] == files
+
+
+PARTS = [
+    *("Part 1 Intro.pdf", "Part 2 Methods.pdf", "Section 2.pptx", "Section 3.pptx"),
+    *("Vorlesung 3.pdf", "Vorlesung 4.pdf", "Lecture One.pptx", "Lecture Two.pptx"),
+    *("CS101_L03_Trees.pdf", "CS101_L04_Graphs.pdf", "CS101-Lec05.pdf", "Part 4 Drills 2.pdf"),
+    *("Module 2 Week 3.pptx", "Module 2 Week 4.pptx", "Week 3 Day 1.pptx", "Week 3 Day 2.pptx"),
+]
+
+
+@pytest.mark.parametrize(
+    ("question", "file"),
+    [
+        ("What is on page 3 of part 2?", "Part 2 Methods.pdf"),
+        ("Explain slide 3 of section 3", "Section 3.pptx"),
+        ("section 2 slide 3", "Section 2.pptx"),
+        ("What is on page 3 of Vorlesung 4?", "Vorlesung 4.pdf"),
+        ("Vorlesung 4, page 3", "Vorlesung 4.pdf"),
+        ("page 3 of CS 101 lecture 4", "CS101_L04_Graphs.pdf"),
+        ("page 3 of CS101 lecture 5", "CS101-Lec05.pdf"),
+        ("module 2 week 3 slide 3", "Module 2 Week 3.pptx"),
+        ("Explain slide 3 of module 2 week 3", "Module 2 Week 3.pptx"),
+        ("week 3 day 2 slide 3", "Week 3 Day 2.pptx"),
+        ("slide 3 of lecture 2", "Lecture Two.pptx"),
+        ("slide three of lecture one", "Lecture One.pptx"),
+    ],
+)
+def test_a_number_in_a_name_has_to_fit(question, file):
+    listed = [ClassFile(each, each, 9) for each in PARTS]
+
+    assert read(question, listed) == [(file, 3)]
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["page 3 of part 5", "slide 3 of section 7", "page 3 of Vorlesung 9", "week 3 day 7 slide 3"],
+)
+def test_a_number_that_fits_no_name_brings_no_page_and_says_so(question):
+    asked = named(question, [ClassFile(each, each, 9) for each in PARTS], None)
+
+    assert (asked.pages, asked.files) == ((), ())
+    assert asked.unclear == ("page 3" if "page" in question else "slide 3",)
+
+
+def test_the_words_after_a_name_that_fits_two_decks_cast_no_doubt_on_it():
+    names = ["Lecture 10 Sampling.pptx", "Lecture 10 Extra.pptx", "Lecture 6 Variance.pptx"]
+    listed = [ClassFile(name, name, 9) for name in names]
+
+    found = read("On slide 3 of lecture 10 the variance is divided by n. Why?", listed)
+
+    assert sorted(found) == [(names[1], 3), (names[0], 3)]
+
+
+def test_only_whole_numbers_up_to_twenty_are_read_in_words():
+    listed = [ClassFile("a", "Lecture 2.pptx", 40)]
+
+    assert read("slide twenty of lecture two", listed) == [("Lecture 2.pptx", 20)]
+    for number in ("twenty one", "twenty-one", "two hundred"):
+        assert read(f"slide {number} of lecture two", listed) == []
+
+
+def test_a_page_the_name_is_not_beside_is_no_page_the_file_lacks():
+    question = "For homework 3 I have to read page 45. What is it about?"
+    asked = named(question, CLASS, None)
+
+    assert (asked.pages, asked.past_the_end) == ((), ())
+    assert [file.filename for file in asked.files] == ["HW3.pdf"]
+    assert named("page 45 of homework 3", CLASS, None).past_the_end[0][1] == 45
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Explain slides 3 to 5", [3, 4, 5]),
+        ("What do slides 3 and 4 say?", [3, 4]),
+        ("Explain slides 3, 4 and 6", [3, 4, 6]),
+        ("Explain pages 3 to 5", [3, 4, 5]),
+        ("With pages 7, 0, 1, 2, 0, 3 and three frames, what is evicted?", []),
+        ("Pages 1, 2, 3, 4, 1, 2, 5 are referenced.", []),
+        ("The block slides 3 to 5 metres", []),
+        ("The block slides 3 and stops", []),
+    ],
+)
+def test_several_pages_are_read_where_one_file_is_searched(question, expected):
+    assert [page for _, page in read(question, picked=[SAMPLING])] == expected
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is page 4 in memory?",
+        "What happens with page 4 when the frame is full?",
+        "What does page 3 map to?",
+        "What do pages 3 and 4 map to?",
+    ],
+)
+def test_a_page_number_alone_leaves_the_best_three_pages_in_place(
+    library, search_model, unread, question
+):
+    class_id = library.create_class("Machines").id
+    memory = ["Frames hold memory pages", "A full frame evicts a page", "A table maps each page"]
+    pages = ["Contents", "Tables", "Loans and banks. " * 200, "Trade\n\nTaxes", *memory, "End"]
+    save_words(library, class_id, "Machine notes.pdf", pages)
+
+    found = find(library, class_id, question)
+    before = unread(lambda: find(library, class_id, question))
+
+    kept = {chunk.chunk_id for chunk in found.passages}
+    assert {chunk.chunk_id for chunk in before.passages[:3]} <= kept
+    assert found.passages[0].page_or_slide == (4 if "page 4" in question else 3)
+    assert len(found.passages) == 5
 
 
 @pytest.mark.parametrize(
@@ -855,6 +1051,7 @@ def test_a_page_number_printed_on_another_page_brings_both(library):
     same = find(library, class_id, "page 5 of the reader", load_model=missing)
     save_words(library, class_id, "Drills.pdf", ["One", "Two", "Three", "Four\n2", "Five\n2"])
     twice = find(library, class_id, "page 2 of the drills", load_model=missing)
+    several = find(library, class_id, "pages 4 to 5 of the textbook", load_model=missing)
 
     assert places(found.passages[:2]) == [
         ("Economics textbook.pdf", 5),
@@ -867,7 +1064,15 @@ def test_a_page_number_printed_on_another_page_brings_both(library):
     )
     assert [each.page_or_slide for each in same.named] == [5]
     assert [each.page_or_slide for each in twice.named] == [2]
-    assert same.notice == twice.notice == MODEL_MISSING
+    assert [each.page_or_slide for each in several.named] == [4, 5]
+    assert same.notice == twice.notice == several.notice == MODEL_MISSING
+
+
+def test_a_number_of_thousands_of_digits_is_no_trouble():
+    digits = "9" * 4500
+
+    for question in (f"{digits}.pdf page 2", f"page {digits}.pdf", f"lecture {digits} slide 3"):
+        assert named(question, [ClassFile("a", f"{digits}.pdf", 3), *CLASS], None) is not None
 
 
 @contextmanager

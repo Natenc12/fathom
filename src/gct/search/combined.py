@@ -135,16 +135,17 @@ def _found(
     for index, passage in enumerate(passages):
         if passage.page in on_page:
             on_page[passage.page].append(index)
-    first = _whole_pages(passages, scores, k, list(on_page.values()))
+    room = min(k, max(len(on_page), k - BEST_PAGES_KEPT)) if asked.page_alone else k
+    first = _whole_pages(passages, scores, room, list(on_page.values()))
     chosen = [(index, scores.get(index, 0.0)) for index in first]
     taken = {passages[index].place for index, _ in chosen}
     rest = _one_per_page(passages, ranking, k - len(chosen), taken)
-    if rest and closest is not None:
+    if closest is not None and len(rest) > (BEST_PAGES_KEPT if asked.page_alone else 0):
         if passages[closest].place not in taken | {passages[index].place for index, _ in rest}:
             rest[-1] = (closest, scores[closest])
     chosen = _with_named_files(passages, ranking, [*chosen, *rest], len(chosen), k, asked.files)
-    if asked.only_about is not None:
-        chosen = _about_one_file(passages, ranking, chosen, k, asked.only_about)
+    if asked.only_about:
+        chosen = _about_files(passages, ranking, chosen, k, asked.files)
 
     held = {passage.document_id for passage in passages}
     empty = [(file, at) for file, at in asked.pages if file.id in held and not on_page[file.id, at]]
@@ -201,7 +202,8 @@ def _with_printed_numbers(
     for file, number in asked.pages:
         pages.append((file, number))
         shows_it = printed.get((file.id, str(number)), set())
-        if len(shows_it) == 1 and number not in shows_it:
+        single = sum(each.id == file.id for each, _ in asked.pages) == 1
+        if single and len(shows_it) == 1 and number not in shows_it:
             other = next(iter(shows_it))
             pages.append((file, other))
             said.append(
@@ -220,41 +222,45 @@ def _with_named_files(
     files: Sequence[ClassFile],
 ) -> list[tuple[int, float]]:
     kept = usual[: max(named_pages, BEST_PAGES_KEPT, k - PLACES_FOR_NAMED_FILES)]
-    held = {passages[index].document_id for index, _ in kept}
-    own: dict[str, list[tuple[int, float]]] = {f.id: [] for f in files if f.id not in held}
-    room = min(k - len(kept), PLACES_FOR_NAMED_FILES)
+    held = [passages[index].document_id for index, _ in kept]
+    want = 1 if len(files) > 1 else PLACES_FOR_NAMED_FILES
+    lacks = {file.id: want - held.count(file.id) for file in files if held.count(file.id) < want}
+    own: dict[str, list[tuple[int, float]]] = {each: [] for each in lacks}
+    room = min(k - len(kept), PLACES_FOR_NAMED_FILES, sum(lacks.values()))
     if not own or room < 1:
         return list(usual)
     ranked = {index for index, _ in ranking}
     for index, score in (*ranking, *((at, 0.0) for at in range(len(passages)) if at not in ranked)):
         if passages[index].document_id in own:
             own[passages[index].document_id].append((index, score))
+    taken = {passages[index].place for index, _ in kept}
     turns = [
-        turn for each in own.values() for turn in enumerate(_one_per_page(passages, each, room))
+        turn
+        for each in own.values()
+        for turn in enumerate(_one_per_page(passages, each, room, taken))
     ]
     promised = [each for _, each in sorted(turns, key=lambda turn: turn[0])[:room]]
-    taken = {passages[index].place for index, _ in (*kept, *promised)}
+    taken |= {passages[index].place for index, _ in promised}
     left = _one_per_page(passages, usual[len(kept) :], k - len(kept) - len(promised), taken)
-    return [*kept, *promised, *left]
+    return [*kept, *left, *promised]
 
 
-def _about_one_file(
+def _about_files(
     passages: Sequence[ClassPassage],
     ranking: Sequence[tuple[int, float]],
     usual: Sequence[tuple[int, float]],
     k: int,
-    file: ClassFile,
+    files: Sequence[ClassFile],
 ) -> list[tuple[int, float]]:
-    scores = dict(ranking)
-    own = [
-        (index, scores.get(index, 0.0))
-        for index, passage in enumerate(passages)
-        if passage.document_id == file.id
-    ]
-    start = [each for each in own if not passages[each[0]].notes]
-    first = _one_per_page(passages, start, FIRST_PAGES_OF_A_FILE)
-    best = [each for each in ranking if passages[each[0]].document_id == file.id]
-    return _one_per_page(passages, [*first, *best, *own, *usual], k)
+    scores, turns = dict(ranking), list[tuple[int, tuple[int, float]]]()
+    for file in files:
+        own = [at for at, passage in enumerate(passages) if passage.document_id == file.id]
+        start = [(at, 0.0) for at in own if not passages[at].notes]
+        first = _one_per_page(passages, start, FIRST_PAGES_OF_A_FILE)
+        best = sorted(own, key=lambda at: -scores.get(at, 0.0))
+        turns += enumerate(_one_per_page(passages, [*first, *((at, 0.0) for at in best)], k))
+    shared = [(at, scores.get(at, 0.0)) for _, (at, _) in sorted(turns, key=lambda turn: turn[0])]
+    return _one_per_page(passages, [*shared, *usual], k)
 
 
 def _one_per_page(
