@@ -17,6 +17,7 @@ import {
 	onStep,
 	openChat,
 	openCitation,
+	openClass,
 	openFiles,
 	openHydrology,
 	openMapTopic,
@@ -40,7 +41,7 @@ const newChat = q('[aria-label="New chat in Hydrology"]');
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
 const openCellBiology = async (page: WindowPage): Promise<void> => {
-	await page.click(byText(".class-toggle", "Cell Biology"));
+	await openClass(page, "Cell Biology");
 	await page.waitFor(`${cellBiologyRows} > 0`);
 };
 
@@ -1572,7 +1573,7 @@ test("while Claude checks or writes, or files are added, the cursor is on what s
 	await t.test("Add files in a class without files", (each) =>
 		withWindow(each, "set=small", async (page) => {
 			await page.evaluate("(() => { tutor.chooseFiles = () => new Promise((chosen) => { window.__choose = chosen; }); Object.assign(__harness, { importPagesPerFile: 3 }); })()");
-			await page.click(byText(".class-toggle", "Medieval Trade"));
+			await openClass(page, "Medieval Trade");
 			const add = q(".empty .add-files, .add-files");
 			await page.waitFor(add);
 			await pressByKey(page, add);
@@ -1598,7 +1599,7 @@ test("while Claude checks or writes, or files are added, the cursor is on what s
 			await page.waitFor("window.__choose !== undefined");
 			await page.evaluate("__choose(['/fictional/new-a.pdf'])");
 			await page.waitFor("window.__add !== undefined");
-			await page.click(byText(".class-toggle", "Medieval Trade"));
+			await openClass(page, "Medieval Trade");
 			const add = q(".empty .add-files");
 			await page.waitFor(add);
 			await pressByKey(page, add);
@@ -2863,7 +2864,7 @@ test("the list of files to pick (issue 967): letters and spaces typed on a file 
 		await page.waitFor(q(".file-rows .menu-item"));
 	};
 	await withWindow(t, "set=small&replies=3", async (page) => {
-		await page.click(byText(".class-toggle", "Cell Biology"));
+		await openClass(page, "Cell Biology");
 		await openFiles(page);
 		assert.deepEqual(await page.evaluate(`[${field}, ${cursorOn(q(".file-rows .menu-item"))}]`), [null, true], "few files have no field");
 		for (const key of ["w", "e", "e", "k"]) await press(page, key, `Key${key.toUpperCase()}`, key);

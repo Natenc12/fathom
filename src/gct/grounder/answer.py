@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, Literal
 
@@ -16,6 +16,7 @@ from gct.formulas import (
     in_plain_words,
     split_outside,
 )
+from gct.grounder.own_labels import named_by_place
 from gct.grounder.quoting import quoted_name, quoted_passage
 from gct.providers.base import Generation, Message, TransientGenerationError
 
@@ -271,6 +272,15 @@ def _resolve(ordinals: Sequence[int], sources: dict[int, RetrievedChunk]) -> lis
     ]
 
 
+def in_named_places(coverage: Coverage, named: Callable[[str], str]) -> Coverage:
+    return replace(coverage, gaps=[named(gap) for gap in coverage.gaps])
+
+
+def _in_named_places(parsed: _ParsedAnswer, named: Callable[[str], str]) -> _ParsedAnswer:
+    coverage = parsed.coverage and in_named_places(parsed.coverage, named)
+    return replace(parsed, prose=named(parsed.prose), coverage=coverage)
+
+
 def _decide(parsed: _ParsedAnswer, citations: list[Citation]) -> GrounderResult:
     coverage = parsed.coverage
     if coverage is None:
@@ -359,10 +369,9 @@ def answer(
         report("checking", len(set(parsed.ordinals)))
         reasons = _validate(parsed, len(sources))
         citations = _resolve(parsed.ordinals, sources)
-        return (
-            _integrity_flagged(parsed, citations, reasons)
-            if reasons
-            else _decide(parsed, citations)
-        )
+        if reasons:
+            return _integrity_flagged(parsed, citations, reasons)
+        named = named_by_place(raw, [question], sources)
+        return _decide(_in_named_places(parsed, named), citations)
 
     return first_sound_reply(_build_messages(question, context), generator, report, read)

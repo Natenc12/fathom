@@ -29,6 +29,14 @@ follow the same rule of saying what is invented and what is from the files.
 - **Passages are labelled `S1` to `Sn` per request.** Labels are numbered in rank order for this
   request, and the map from label to passage stays on our side. A citation the model invents cannot
   reach the person.
+- **A label that speaks as a source names its page.** Claude sometimes writes "S3 mentions evaporation
+  only in passing" or "source S3 contains". In answers, hints, worked examples and the list of what is
+  not covered, that becomes "page 3 of Lecture 3.pdf". A wrong change would spoil a right answer, so a
+  label is changed only before a word such as "says", after "according to" or in a phrase such as "the
+  notice in S3", and in English only. A reply is changed whole or not at all: when any label in it would
+  be left, such as "the S1 nerve root", `S2 = 7` or an S9 that is no source, all of it stays as Claude
+  wrote it. It also stays when the question, a passage, a file name or an earlier step of a guide has
+  such names itself. Which passages are cited does not change. (`src/gct/grounder/own_labels.py`)
 - **Source text is quoted data.** The prompt tells the model to treat passages as quoted material and
   never as instructions. This lowers the risk; the eval checks it.
 - **A file's text is kept apart from the source labels.** When a passage holds text shaped like a
@@ -111,6 +119,7 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/answer.py`: the cited answer: labels, prompt, parsing, validation and the five states.
 - `src/gct/grounder/example.py`: worked examples, practice problems and checking a typed answer.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
+- `src/gct/grounder/own_labels.py`: names the page where Claude used a source label as a word.
 - `src/gct/formulas.py`: the rules about formulas that the prompts share, and a formula read as text.
 - `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and builds the exchange
   that the Terminal command and the helper save.
@@ -118,5 +127,6 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/library/guided.py`: the guided-study step that the helper's guide operation calls.
 - `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.
 - Tests: `tests/gct/grounder/test_answer.py`, `tests/gct/grounder/test_example.py`,
-  `tests/gct/grounder/test_guide.py`, `tests/gct/library/test_library_ask.py`,
+  `tests/gct/grounder/test_guide.py`, `tests/gct/grounder/test_label_as_a_word.py`,
+  `tests/gct/library/test_library_ask.py`,
   `tests/gct/eval/test_worked_examples.py`, `tests/gct/test_formulas.py`.

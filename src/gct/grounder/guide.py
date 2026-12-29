@@ -24,8 +24,10 @@ from gct.grounder.answer import (
     _resolve,
     first_sound_reply,
     ignored,
+    in_named_places,
     says_nothing,
 )
+from gct.grounder.own_labels import named_by_place
 from gct.providers.base import GUIDE_PROMPT_START, Generation, Message
 
 type Move = Literal["next", "hint"]
@@ -233,6 +235,10 @@ def guide(
         return _empty_retrieval_refusal()
 
     context, sources = _build_labeled_context(retrieved)
+    told = [
+        question,
+        *(said for turn in turns for said in (turn.hint, turn.question, turn.said or "")),
+    ]
 
     def read(raw: str) -> GuideHint | Refusal | IntegrityFlagged:
         parsed = _parse(raw)
@@ -241,14 +247,15 @@ def guide(
         reasons = _validate(parsed, len(sources))
         if reasons or parsed.coverage is None:
             return _flagged(parsed, reasons)
+        named = named_by_place(raw, told, sources)
         if not parsed.hint:
-            return Refusal(coverage=parsed.coverage)
+            return Refusal(coverage=in_named_places(parsed.coverage, named))
         return GuideHint(
-            hint=parsed.hint,
+            hint=named(parsed.hint),
             citations=_resolve(ordinals, sources),
-            question=parsed.question,
-            choices=parsed.choices,
-            coverage=parsed.coverage,
+            question=named(parsed.question),
+            choices=[named(choice) for choice in parsed.choices],
+            coverage=in_named_places(parsed.coverage, named),
         )
 
     return first_sound_reply(
