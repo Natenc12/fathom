@@ -316,7 +316,7 @@ it needs and draws what comes back.
   way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)
   first sends a file delete waiting in that class, so what it writes uses only the files on screen.
-  Add to Review writes from one page, the first the answer cites, so it sends no delete while that
+  Add to Review writes from one page, the first with words that the answer cites, so it sends no delete while that
   page's file is on screen. If the delete fails, the file is back on screen with the reason before
   the answer comes. Checking an answer to a question already on screen sends no delete, and while a
   file delete waits in the class under review, the next review question is not written ahead, only

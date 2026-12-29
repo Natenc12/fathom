@@ -262,6 +262,11 @@ def test_a_slide_that_is_only_a_picture_is_cited_saved_opened_and_follows_a_new_
     assert (cited.chunk_id, cited.page_or_slide) == (first.chunk_id, 4)
 
     chat = course.save_answer("Explain slide 4 of lecture 10", asked)
+    [asked_before] = course.library.asked_questions()
+    assert (asked_before.conversation, asked_before.question) == (
+        chat,
+        "Explain slide 4 of lecture 10",
+    )
     opened = course.library.passage(course.id, cited.chunk_id)
     assert (opened.document_id, opened.page_or_slide, opened.text) == (course.deck, 4, "")
 
@@ -346,17 +351,24 @@ def test_a_page_that_cannot_be_drawn_is_answered_from_its_words(course: Course):
     )
 
 
-def test_a_file_deleted_while_its_page_is_drawn_costs_the_answer_nothing(
-    course: Course, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("when", ["before its page is drawn", "after its page is drawn"])
+def test_a_file_deleted_between_the_search_and_the_answer_costs_only_the_picture(
+    course: Course, monkeypatch: pytest.MonkeyPatch, when: str
 ):
     real = pictures.drawn_by
 
-    def drawn_then_deleted(*given, **also):
-        found = real(*given, **also)
+    def delete() -> None:
         course.library.delete_document(course.id, course.deck)
+
+    def drawn_by(*given, **also):
+        if when.startswith("before"):
+            delete()
+            return real(*given, **also)
+        found = real(*given, **also)
+        delete()
         return found
 
-    monkeypatch.setattr(pictures, "drawn_by", drawn_then_deleted)
+    monkeypatch.setattr(pictures, "drawn_by", drawn_by)
     asked = course.ask(QUESTION, Claude())
 
     assert asked.result.state is GrounderState.GROUNDED
@@ -390,13 +402,30 @@ class Slow:
 
     def draw(self, document_id, original, suffix, pages, passages=(), stop=None, words=None):
         self.waiting.set()
-        while True:
+        ends = time.monotonic() + 8
+        while time.monotonic() < ends:
             time.sleep(0.01)
             if stop is not None:
                 try:
                     stop()
                 except BaseException as exc:
                     raise Interrupted from exc
+
+
+class Breaks:
+    def draw(self, *given, **also):
+        raise RuntimeError("the drawing went wrong in a way nobody thought of")
+
+
+def test_trouble_nobody_thought_of_in_the_drawing_costs_only_the_picture(
+    course: Course, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "_drawer", Breaks())
+
+    asked = course.ask(QUESTION, Claude())
+
+    assert asked.result.state is GrounderState.GROUNDED
+    assert "only the words of slide 3" in (asked.notice or "")
 
 
 def test_a_page_that_takes_too_long_to_draw_is_answered_from_its_words(

@@ -87,7 +87,7 @@ shape.
   itself: `page:`, the file's checksum, the class and the page number. Such a citation opens the page
   with no words marked, follows a new file name, and counts as a cited page on Home and the map, as
   any other. Nothing was added to the library's shape for it. An older Fathom that opens the library
-  shows the saved answer, and says of such a source that it is no longer there. It cannot be added to
+  shows the saved answer, and says of such a source that it may have been deleted. It cannot be added to
   Review, because there are no words to ask about.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -245,10 +246,19 @@ def test_a_page_that_waits_for_its_turn_can_be_stopped_and_leaves_the_turn_to_th
         if time.monotonic() - started > 0.2:
             raise Stopped
 
-    with used._alone, pytest.raises(apart.Interrupted) as ended:
-        used.draw("d", lambda: b"", ".pptx", [1], stop=stop)
-    assert isinstance(ended.value.__cause__, Stopped)
-    assert time.monotonic() - started < 5
+    ended: list[BaseException | None] = []
+
+    def draw() -> None:
+        try:
+            used.draw("d", lambda: b"", ".pptx", [1], stop=stop)
+        except apart.Interrupted as interrupted:
+            ended.append(interrupted.__cause__)
+
+    waiting = threading.Thread(target=draw, daemon=True)
+    with used._alone:
+        waiting.start()
+        waiting.join(5)
+        assert [type(each) for each in ended] == [Stopped]
 
     document_id = add_deck(library, class_id, tmp_path)
     assert drawn(library, document_id) == [1, 2, 3, 4, 5]

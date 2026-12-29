@@ -554,8 +554,12 @@ function copyButton(now: Workspace, className: string, index: number, reply: Sav
 	return actButton(done ? "Copied" : "Copy", { kind: "copy", reply: index }, done ? "check" : "copy");
 }
 
+function firstCitedWithWords(reply: SavedReply): Citation | undefined {
+	return reply.citations.find((each) => !each.passageId.startsWith("page:")) ?? reply.citations[0];
+}
+
 function reviewButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	const cited = reply.citations[0];
+	const cited = firstCitedWithWords(reply);
 	if (!copyable(reply) || cited === undefined) {
 		return false;
 	}
@@ -566,12 +570,12 @@ function reviewButton(now: Workspace, className: string, index: number, reply: S
 }
 
 function addingTo(now: Workspace, className: string, reply: SavedReply): Adding | undefined {
-	const cited = reply.citations[0];
+	const cited = firstCitedWithWords(reply);
 	return cited === undefined ? undefined : now.review.adding[addKey(className, cited.passageId)];
 }
 
 function stopAddButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	const cited = reply.citations[0];
+	const cited = firstCitedWithWords(reply);
 	const adding = addingTo(now, className, reply);
 	if (!copyable(reply) || cited === undefined || adding === undefined) {
 		return false;
@@ -636,7 +640,7 @@ export function askedWords(iso: string, now: Workspace): string {
 function actsRow(now: Workspace, className: string, index: number, reply: SavedReply): Child {
 	const buttons = [copyButton(now, className, index, reply), reviewButton(now, className, index, reply), sitsButton(now, className, index, reply), guideButton(now, className, reply), stopAddButton(now, className, index, reply)];
 	const asked = askedWords(reply.askedAt, now);
-	const cited = reply.citations[0];
+	const cited = firstCitedWithWords(reply);
 	const announced = copiedNow(now, className, index) ? "Copied" : cited === undefined ? "" : addingTo(now, className, reply)?.stopping !== undefined ? "Stopping…" : (now.review.adds[addKey(className, cited.passageId)] ?? "");
 	return buttons.some((each) => each !== false) && h("div", { class: "answer-acts" }, ...buttons, asked !== "" && h("span", { class: "asked-at" }, asked), h("span", { class: "sr-only", role: "status", "aria-live": "polite" }, announced));
 }
