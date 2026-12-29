@@ -13,6 +13,11 @@ export const openHydrology = async (page: WindowPage): Promise<void> => {
 		await page.click(byText(".class-toggle", "Hydrology"));
 	}
 };
+const classListIsFilledAndStill = `${q('.class[data-open="true"] .chat-item')} !== null && ${q(".tree")}.getAnimations({ subtree: true }).length === 0`;
+export const openClass = async (page: WindowPage, name: string): Promise<void> => {
+	await page.waitFor(classListIsFilledAndStill);
+	await page.click(byText(".class-toggle", name));
+};
 export const openChat = async (page: WindowPage, replies = 12): Promise<void> => {
 	await openHydrology(page);
 	await page.waitFor(settledUnderPointer(byText(".chat-row", "What is base flow")));

@@ -729,7 +729,7 @@ def _print_understood(understood_as: str | None, out: TextIO) -> None:
 
 
 def _with_fetch(notice: str) -> str:
-    return f"{notice} {FETCH_THE_MODEL}" if notice in NEEDS_THE_MODEL else notice
+    return f"{notice} {FETCH_THE_MODEL}" if notice.startswith(NEEDS_THE_MODEL) else notice
 
 
 def _print_failure(

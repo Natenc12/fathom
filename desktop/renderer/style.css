@@ -5621,7 +5621,7 @@ button.topic:hover {
 	font-weight: 500;
 }
 
-.try-result.not-yet {
+.try-result.missed {
 	color: var(--wa);
 }
 

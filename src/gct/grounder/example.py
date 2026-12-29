@@ -28,6 +28,7 @@ from gct.grounder.answer import (
     ignored,
     says_nothing,
 )
+from gct.grounder.own_labels import named_by_place
 from gct.providers.base import (
     EXAMPLE_MODE,
     JUDGE_MODE,
@@ -216,9 +217,11 @@ def _build_messages(prompt: str, context: str, topic: str) -> list[Message]:
     ]
 
 
-def _cited(section: _Section, sources: dict[int, RetrievedChunk]) -> Part:
+def _cited(
+    section: _Section, sources: dict[int, RetrievedChunk], named: Callable[[str], str]
+) -> Part:
     return Part(
-        text=_LABEL_RE.sub("", section.text).strip(),
+        text=named(_LABEL_RE.sub("", section.text).strip()),
         citations=_resolve(_labels(section.text)[0], sources),
     )
 
@@ -244,6 +247,8 @@ def _refusal(reason: str) -> Refusal:
 
 
 def _settle(
+    topic: str,
+    sources: dict[int, RetrievedChunk],
     messages: list[Message],
     generator: Generation,
     on_stage: ReportStage | None,
@@ -252,7 +257,7 @@ def _settle(
     def read(raw: str) -> _Parsed | Refusal | IntegrityFlagged:
         parsed = _parse(raw)
         if parsed.no_example and not parsed.sections and not parsed.stray:
-            return _refusal(parsed.no_example)
+            return _refusal(named_by_place(raw, [topic], sources)(parsed.no_example))
         problems = validate(parsed)
         return _flagged(problems) if problems else parsed
 
@@ -290,15 +295,21 @@ def worked_example(
         return problems
 
     settled = _settle(
-        _build_messages(_EXAMPLE_PROMPT, context, topic), generator, on_stage, validate
+        topic,
+        sources,
+        _build_messages(_EXAMPLE_PROMPT, context, topic),
+        generator,
+        on_stage,
+        validate,
     )
     if not isinstance(settled, _Parsed):
         return settled
+    named = named_by_place("\n".join(each.text for each in settled.sections), [topic], sources)
     problem, *middle, answer = settled.sections
     return Worked(
-        problem=_cited(problem, sources),
-        steps=[_cited(each, sources) for each in middle],
-        answer=_cited(answer, sources),
+        problem=_cited(problem, sources, named),
+        steps=[_cited(each, sources, named) for each in middle],
+        answer=_cited(answer, sources, named),
     )
 
 
@@ -318,9 +329,14 @@ def practice_problem(
 ) -> ExampleResult:
     if not retrieved:
         return _refusal("no course material was retrieved for this topic")
-    context, _sources = _build_labeled_context(retrieved)
+    context, sources = _build_labeled_context(retrieved)
     settled = _settle(
-        _build_messages(_PRACTICE_PROMPT, context, topic), generator, on_stage, _practice_problems
+        topic,
+        sources,
+        _build_messages(_PRACTICE_PROMPT, context, topic),
+        generator,
+        on_stage,
+        _practice_problems,
     )
     if not isinstance(settled, _Parsed):
         return settled

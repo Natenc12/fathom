@@ -2830,3 +2830,36 @@ test("a long name in Hebrew starts where an English one does, shows its beginnin
 		assert.equal(await page.evaluate(`(() => { const title = ${q(".topic-head h2")}; title.textContent = "זרימה"; const range = document.createRange(); range.selectNodeContents(title); return Math.round(range.getBoundingClientRect().left - title.getBoundingClientRect().left); })()`), 0, "a topic's title too");
 	}),
 );
+
+test("long feedback after Check wraps inside the window, at every width and with a word that has no spaces", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [1] });
+			tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is Q?"), steps: [part("Multiply.")], answer: part("20") }; return view; };
+			tutor.checkAnswer = () => Promise.resolve({ shown: "checked", verdict: "not yet", feedback: "Look again at the step that turns the flow into a volume: " + "the flow is given for one day and the question asks for a whole year. ".repeat(4) + "overflow".repeat(50) });
+		})()`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is lost?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".work-out"));
+		await page.click(q(".work-out"));
+		await page.waitFor(cursorOn(q(".tryi")));
+		await page.type("Q is 20");
+		await page.click(q(".check-button"));
+		await page.waitFor(q(".try-result"));
+		for (const width of [1280, smallest.width, 480]) {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: false });
+			await page.wait(100);
+			const seen = await page.evaluate<{ past: number; lines: number; window: number }>(`(() => {
+				const [words, box] = [".try-result", ".try"].map((each) => ${q(".try-result")}.closest(each));
+				const drawn = document.createRange();
+				drawn.selectNodeContents(words);
+				const lines = [...drawn.getClientRects()];
+				return { past: Math.round(Math.max(...lines.map(({ right }) => right)) - box.getBoundingClientRect().right), lines: new Set(lines.map(({ top }) => Math.round(top))).size, window: document.documentElement.scrollWidth - innerWidth };
+			})()`);
+			assert.ok(seen.past <= 0 && seen.lines > 1 && seen.window <= 0, `${String(width)} px wide: ${JSON.stringify(seen)}`);
+		}
+	}),
+);

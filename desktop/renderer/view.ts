@@ -680,7 +680,7 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				? h("span", { class: "try-result trouble" }, view.message)
 				: right
 					? h("span", { class: "try-result correct" }, icon("check", 14), checkedWords(view))
-					: h("span", { class: "try-result not-yet" }, checkedWords(view));
+					: h("span", { class: "try-result missed" }, checkedWords(view));
 	return h(
 		"div",
 		{ class: "try" },
