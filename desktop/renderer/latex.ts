@@ -3,45 +3,101 @@ export interface Formula {
 	display: boolean;
 }
 
-const inside = String.raw`(?:[^\\]|\\[^()[\]])+?`;
-const formula = new RegExp(String.raw`(?<!\\)(?:\\\((${inside})\\\)|\\\[(${inside})\\\])`, "g");
-const opened = /(?<!\\)\\[([](?:[^\\]|\\[^()[\]])*$/;
-const firstMark = /^(?:[^\\]|\\[^()[\]])*\\([()[\]])/;
-const besideAFormula = /^\s*((?:\[\d+\]\s*)*)([.,;:](?=\s|$))?\s*/;
+const unmarked = String.raw`[^\\]|\\[^()[\]]`;
+const nested = String.raw`\\\((?:${unmarked})*?\\\)`;
+const environments = String.raw`(?:align|gather|equation|multline)(?:ed|at)?\*?|cases|array|[pbvBV]?matrix`;
+const kinds = [
+	String.raw`\x60{3}[\s\S]*?\x60{3}|(?<!\x60)\x60+[^\x60\n]+\x60+|\\\[(?:[0-9]+|[A-Za-z]{3,}(?: [A-Za-z]+)*)\\\]`,
+	String.raw`(?<!\\)\\\((?<inline>(?:\\text\{[^{}\\]*(?:${nested}[^{}\\]*)+\}|${unmarked}){1,4000}?)\\\)`,
+	String.raw`(?<!\\)\\\[(?<display>(?:${nested}|${unmarked}){1,4000}?)\\\]`,
+	String.raw`(?<environment>\\begin\{(?<name>${environments})\}[\s\S]{0,4000}?\\end\{\k<name>\})`,
+	String.raw`\$\$(?=[^$]*\\[A-Za-z])(?<dollars>[^$]{1,4000}?)\$\$`,
+	String.raw`(?<![\\$A-Za-z0-9])\$(?![\s$])(?=[^$\n]*\\[A-Za-z])(?<dollar>(?:[^$\\\n]|\\[^()[\]\n]){1,4000}?)(?<!\s)\$(?![$A-Za-z0-9])`,
+	String.raw`(?<![^\s(])\\[([](?=(?:[^\\\n=^_]|\\[^A-Za-z()[\]\n])*(?:\\[A-Za-z]|[=^_]))(?<open>(?:[^\\\n]|\\[^()[\]\n])*)(?:\\[)\]])?`,
+];
+const found = new RegExp(kinds.join("|"), "g");
+const besideAFormula = /\s*((?:\[\d+\]\s*)*)([.,;:](?=\s|$))?\s*/y;
+const mayHoldOne = /\\[([b]|\$/;
+
+function read(match: RegExpExecArray): string | Formula {
+	const { inline, display, environment, dollars, dollar, open } = match.groups ?? {};
+	const alone = display ?? environment ?? dollars;
+	const tex = alone ?? inline ?? dollar;
+	if (tex !== undefined) {
+		return { tex, display: alone !== undefined };
+	}
+	const words = open === undefined ? "" : plain(open.replace(/(?<!\\)\$/g, "\\$"));
+	const numbersIn = (text: string): number => text.match(/\[\d+\]/g)?.length ?? 0;
+	return open === undefined || numbersIn(words) !== numbersIn(open) ? match[0] : `${words}${/\s$/.test(match[0]) ? " " : ""}`;
+}
 
 export function formulasIn(text: string): (string | Formula)[] {
 	const pieces: (string | Formula)[] = [];
-	let rest = text;
-	for (const [whole, inline, display = ""] of text.matchAll(formula)) {
-		const at = rest.indexOf(whole);
-		const before = rest.slice(0, at);
-		rest = rest.slice(at + whole.length);
-		if (inline !== undefined) {
-			pieces.push(before, { tex: inline, display: false });
+	let [words, from] = ["", 0];
+	for (const match of mayHoldOne.test(text) ? text.matchAll(found) : []) {
+		const piece = read(match);
+		words += text.slice(from, match.index);
+		from = match.index + match[0].length;
+		if (typeof piece === "string") {
+			words += piece;
 			continue;
 		}
-		const [taken = "", numbers = "", stop = ""] = besideAFormula.exec(rest) ?? [];
-		pieces.push(before.trimEnd(), { tex: `${display}${stop}`, display: true });
-		rest = `${numbers.replace(/\s/g, "")}${rest.slice(taken.length)}`;
+		if (!piece.display) {
+			pieces.push(words, piece);
+			words = "";
+			continue;
+		}
+		besideAFormula.lastIndex = from;
+		const [taken = "", numbers = "", stop = ""] = besideAFormula.exec(text) ?? [];
+		pieces.push(words.trimEnd(), { ...piece, tex: `${piece.tex}${stop}` });
+		words = numbers.replace(/\s/g, "");
+		from += taken.length;
 	}
-	return [...pieces, rest].filter((piece) => piece !== "");
+	return [...pieces, words + text.slice(from)].filter((piece) => piece !== "");
 }
 
 export function hasFormula(text: string): boolean {
 	return formulasIn(text).some((piece) => typeof piece !== "string");
 }
 
+function withEach(text: string, instead: (match: RegExpExecArray) => string): string {
+	let [words, from] = ["", 0];
+	for (const match of mayHoldOne.test(text) ? text.matchAll(found) : []) {
+		words += text.slice(from, match.index) + instead(match);
+		from = match.index + match[0].length;
+	}
+	return words + text.slice(from);
+}
+
+export function inPlainWords(text: string): string {
+	return withEach(text, (match) => {
+		const piece = read(match);
+		return typeof piece === "string" ? piece : plain(piece.tex);
+	});
+}
+
 export function withoutFormulas(text: string): string {
-	return text.replace(formula, " ");
+	return withEach(text, (match) => (typeof read(match) === "string" ? match[0] : " "));
 }
 
-export function opensAFormula(text: string): boolean {
-	return opened.test(text);
-}
+const openings: [RegExp, (name: string) => RegExp][] = [
+	[/(?<!\\)\\[([](?!.*(?<!\\)\\[()[\]])/s, () => /(?<!\\)\\[()[\]]/],
+	[/\$\$(?!.*\$\$)/s, () => /\$\$/],
+	[new RegExp(String.raw`\\begin\{(${environments})\}(?!.*\\end\{\1\})`, "s"), (name) => new RegExp(String.raw`\\end\{${name.replace("*", "\\*")}\}`)],
+];
 
-export function nextMark(text: string): "opens" | "closes" | undefined {
-	const mark = firstMark.exec(text)?.[1];
-	return mark === undefined ? undefined : mark === "(" || mark === "[" ? "opens" : "closes";
+const withoutWhole = (text: string): string => withEach(text, (match) => (match.groups?.["open"] === undefined ? " ".repeat(match[0].length) : match[0]));
+
+export function openedIn(text: string): { at: number; closedBy: (line: string) => boolean } | undefined {
+	const left = mayHoldOne.test(text) ? withoutWhole(text) : "";
+	for (const [opens, closing] of openings) {
+		const match = opens.exec(left);
+		if (match !== null) {
+			const closes = closing(match[1] ?? "");
+			return { at: match.index, closedBy: (line) => closes.test(withoutWhole(line)) };
+		}
+	}
+	return undefined;
 }
 
 const signs = new Map(
@@ -61,6 +117,7 @@ const signs = new Map(
 );
 
 const accents: Readonly<Record<string, string>> = { hat: "\u0302", widehat: "\u0302", bar: "\u0304", overline: "\u0304", tilde: "\u0303", widetilde: "\u0303", dot: "\u0307", ddot: "\u0308", vec: "\u20d7" };
+export const readNames: ReadonlySet<string> = new Set([...signs.keys(), ...Object.keys(accents)]);
 const raised = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 
 const given = String.raw`\s*(?:\{([^{}]*)\}|(\\[A-Za-z]+|[^\s\\{}]))`;
@@ -78,25 +135,29 @@ const named = String.raw`\\(?:text|textbf|textit|textrm|textsf|texttt|mathrm|mat
 
 const steps: [RegExp, (...found: string[]) => string][] = [
 	[new RegExp(`${named}${given}`, "g"), (_, group = "", bare = "") => group + bare],
-	[new RegExp(String.raw`\\(${Object.keys(accents).join("|")})(?![A-Za-z])${given}`, "g"), (_, name = "", group = "", bare = "") => (single.test((group + bare).trim()) && !(group + bare).startsWith("(") ? `${(group + bare).trim()}${accents[name] ?? ""}` : `${name.replace(/^wide|^over(?=line)/, "").replace("line", "bar")}(${group.trim()})`)],
+	[new RegExp(String.raw`\\(${Object.keys(accents).join("|")})(?![A-Za-z])${given}`, "g"), (_, name = "", group = "", bare = "") => (single.test((group + bare).trim()) && !(group + bare).startsWith("(") ? `${(group + bare).trim()}${accents[name] ?? ""}` : `${name.replace(/^wide|^over(?=line)/, "").replace("line", "bar")}(${(group + bare).trim()})`)],
 	[new RegExp(String.raw`\\[dtc]?frac(?![A-Za-z])${given}${given}`, "g"), (_, top = "", bareTop = "", under = "", bareUnder = "") => ` ${wrapped(top + bareTop)}/${wrapped(under + bareUnder)} `],
 	[new RegExp(String.raw`\\[dt]?binom(?![A-Za-z])${given}${given}`, "g"), (_, top = "", bareTop = "", under = "", bareUnder = "") => ` (${(top + bareTop).trim()} choose ${(under + bareUnder).trim()}) `],
+	[new RegExp(String.raw`\\cancelto(?![A-Za-z])${given}${given}`, "g"), (_, to = "", bareTo = "", group = "", bare = "") => ` ${wrapped(group + bare)} → ${(to + bareTo).trim()} `],
 	[new RegExp(String.raw`\\sqrt(?![A-Za-z])\s*(?:\[([^\]{}]*)\])?${given}`, "g"), (_, index = "", group = "", bare = "") => `${index.trim().replace(/\d/g, (digit) => raised.charAt(Number(digit)))}√${wrapped(group + bare)}`],
 	[/([_^])\s*\{([^{}]*)\}/g, (_, mark = "", group = "") => `${mark}${wrapped(group, oneWord)}`],
-	[/(\\(?!(?:[dtc]?frac|[dt]?binom|sqrt)(?![A-Za-z]))[A-Za-z]+)\s*\{([^{}]*)\}/g, (_, name = "", group = "") => (signs.has(name.slice(1)) ? `${name} ${group}` : `${name}(${group.trim()})`)],
+	[/(\\(?!(?:[dtc]?frac|[dt]?binom|sqrt|cancelto)(?![A-Za-z]))[A-Za-z]+)\s*\{([^{}]*)\}/g, (_, name = "", group = "") => (signs.has(name.slice(1)) ? `${name} ${group}` : `${name}(${group.trim()})`)],
 	[/\{([^{}]*)\}/g, (_, group = "") => group],
 ];
+
+const mostPasses = 200;
 
 export function plain(tex: string): string {
 	let words = tex
 		.replace(/\\([{}&%$#])/g, (_, mark: string) => kept.charAt(marks.indexOf(mark)))
 		.replace(/\\(?:begin|end)\s*\{[^{}]*\}(?:\s*\{[lcr|\s]*\})?/g, " ")
 		.replace(/\\\\(?:\s*\[[^\]]*\])?/g, "; ")
+		.replace(/\\[()[\]]|\$/g, "")
 		.replace(/\\(?:left|right|middle)\s*\./g, "")
 		.replace(/\\(?:left|right|middle|[bB]igg?[lrm]?|displaystyle|textstyle|limits|nolimits)(?![A-Za-z])/g, "")
 		.replace(/\\!/g, "")
 		.replace(/\\(?:[,;:> ]|q?quad(?![A-Za-z]))|[&~]/g, " ");
-	for (let before = ""; before !== words; ) {
+	for (let [before, pass] = ["", 0]; before !== words && pass < mostPasses; pass++) {
 		before = words;
 		words = steps.reduce((now, [found, instead]) => (now === before ? now.replace(found, instead) : now), words);
 	}
@@ -110,8 +171,4 @@ export function plain(tex: string): string {
 		.replace(/[\ue000-\ue005]/g, (mark) => marks.charAt(kept.indexOf(mark)))
 		.replace(/;\s*$/, "")
 		.trim();
-}
-
-export function inPlainWords(text: string): string {
-	return text.replace(formula, (_, inline: string | undefined, display: string | undefined) => plain(inline ?? display ?? ""));
 }

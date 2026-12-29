@@ -148,7 +148,8 @@ Two front doors to the same library code.
   when it knows which part of the slide it came from. Older sources keep their page or slide
   number alone.
 - **The Terminal prints a formula as text.** Claude writes formulas in LaTeX, which a terminal cannot
-  draw, so `tutor` prints `\(\frac{1}{2}\)` as `1/2`. Code in the answer stays as written.
+  draw, so `tutor` prints `\(\frac{1}{2}\)` as `1/2`. Code in the answer, between backticks too, stays
+  as written. The window and the Terminal take the same words for a formula.
 - **A refusal's heading fits a question and a worked example.** `tutor show` also prints chats from
   the window, where a worked example can be refused on a topic the files do explain, because no
   solved problem on it was found. The library does not save which it was, so the heading says that

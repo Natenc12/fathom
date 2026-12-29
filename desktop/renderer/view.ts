@@ -136,8 +136,53 @@ function status(kind: "working" | "trouble" | "note", text: string, attrs: Reado
 	return h("p", { class: kind, role: kind === "trouble" ? "alert" : "status", ...attrs }, text);
 }
 
-function withFormulas(text: string, words: (text: string) => Child[] = (each) => [each], formula: (formula: Formula) => Child[] = (each) => [drawnFormula(each)]): Child[] {
-	return hasFormula(text) ? formulasIn(text).flatMap((piece) => (typeof piece === "string" ? words(piece) : formula(piece))) : words(text);
+type FormulaDrawn = (formula: Formula) => Child[];
+
+function piecesOf(text: string, words: (text: string) => Child[] = (each) => [each], formula: FormulaDrawn = (each) => [drawnFormula(each)]): Child[] {
+	return formulasIn(text).flatMap((piece) => (typeof piece === "string" ? words(piece) : formula(piece)));
+}
+
+function withFormulas(text: string, formula?: FormulaDrawn): Child[] {
+	return beside(piecesOf(text, undefined, formula));
+}
+
+const isCite = (child: Child): child is Node => typeof child === "object" && child.attrs["class"] === "cite-wrap";
+const isFormula = (child: Child): child is Node => typeof child === "object" && /^formula(?: display)?$/.test(child.attrs["class"] ?? "");
+const opensBefore = /(?<=^|\s)[([{"'\u201c\u2018\u00ab]+$/;
+const staysAfter = /^(?:[-\u2010\u2011'\u2019]?\p{Script=Latin}+)?[.,;:!?)\]}"'\u201d\u2019\u00bb%\u2026]*/u;
+
+function beside(children: Child[]): Child[] {
+	const drawn = children.filter((each) => each !== "");
+	const left = drawn.map((each, at) => (isCite(each) && isCite(drawn[at + 1]) ? { ...each, attrs: { ...each.attrs, "data-next": "cite" } } : each));
+	const placed: Child[] = [];
+	const takeCites = (): Node[] => {
+		const end = left.findIndex((each) => !isCite(each));
+		return left.splice(0, end === -1 ? left.length : end).filter(isCite);
+	};
+	const cutFrom = (list: Child[], at: number, stays: RegExp): string => {
+		const text = list.at(at);
+		const cut = typeof text === "string" ? (stays.exec(text)?.[0] ?? "") : "";
+		if (typeof text === "string" && cut !== "") {
+			list.splice(at, 1, at === 0 ? text.slice(cut.length) : text.slice(0, -cut.length));
+		}
+		return cut;
+	};
+	for (let each = left.shift(); each !== undefined; each = left.shift()) {
+		if (!isFormula(each)) {
+			placed.push(each);
+			continue;
+		}
+		const cites = takeCites();
+		if (each.attrs["class"] === "formula display") {
+			placed.push(cites.length === 0 ? each : { ...each, children: [...each.children, h("span", { class: "formula-cites" }, ...cites)] });
+			continue;
+		}
+		const [before, after] = [cutFrom(placed, -1, opensBefore), cutFrom(left, 0, staysAfter)];
+		const later = left[0] === "" ? [left.shift(), ...takeCites()].filter(isCite) : [];
+		const together = [before, each, ...cites, after, ...later].filter((part) => part !== "");
+		placed.push(together.length === 1 ? each : h("span", { class: "formula-end", style: `--beside: ${String(cites.length + later.length + after.length / 4)}` }, ...together));
+	}
+	return placed.filter((each) => each !== "");
 }
 
 function pointed(items: string[]): Node {
@@ -490,7 +535,7 @@ function citeButton(now: Workspace, className: string, citation: Citation, reply
 	const at = (place: { reply: number; citation?: Citation } | undefined): boolean => place?.reply === reply && place.citation?.number === citation.number;
 	return h(
 		"span",
-		{ class: "cite-wrap" },
+		{ class: "cite-wrap", "data-words": ` [${String(citation.number)}]` },
 		press(
 			String(citation.number),
 			{ kind: "open", reply, citation },
@@ -503,20 +548,6 @@ function citeButton(now: Workspace, className: string, citation: Citation, reply
 		),
 		preview(now, className, citation),
 	);
-}
-
-function sideBySide(children: Child[]): Child[] {
-	const drawn = children.filter((each) => each !== "");
-	const isCite = (child: Child): child is Node => typeof child === "object" && child.attrs["class"] === "cite-wrap";
-	const marked = drawn.map((each, at) => (isCite(each) && isCite(drawn[at + 1]) ? { ...each, attrs: { ...each.attrs, "data-next": "cite" } } : each));
-	return marked.reduce<Child[]>((before, each) => {
-		const last = before.at(-1);
-		if (!isCite(each) || typeof last !== "object" || last.attrs["class"] !== "formula display") {
-			return [...before, each];
-		}
-		const [box, cites] = last.children;
-		return [...before.slice(0, -1), { ...last, children: [box ?? "", h("span", { class: "formula-cites" }, ...(typeof cites === "object" ? cites.children : []), each)] }];
-	}, []);
 }
 
 function paragraphsOf(text: string): string[] {
@@ -543,7 +574,7 @@ function linker(now: Workspace, className: string, said: Pick<SavedReply, "plain
 		});
 		return [drawnFormula({ tex: alone, display }), ...cites];
 	};
-	return (text, isCode) => sideBySide(isCode === true ? words(text) : withFormulas(text, words, formula));
+	return (text, isCode) => beside(isCode === true ? words(text) : piecesOf(text, words, formula));
 }
 
 function wordsIn(blocks: Block[]): string {
@@ -668,7 +699,7 @@ function worked(now: Workspace, className: string, part: ExamplePart, reply: Sav
 	const last = blocks.at(-1);
 	const ending = last?.kind === "text" ? last.text : "";
 	const cited = part.citations.flatMap((number) => reply.citations.filter((each) => each.number === number));
-	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text, isCode) => (isCode === true ? [text] : withFormulas(text))), (ending !== "" || cited.length > 0) && h("p", { class: "text", dir: direction(ending) }, ...sideBySide([...withFormulas(ending), ...cited.map((each) => citeButton(now, className, each, index))]))];
+	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text, isCode) => (isCode === true ? [text] : withFormulas(text))), (ending !== "" || cited.length > 0) && h("p", { class: "text", dir: direction(ending) }, ...beside([...piecesOf(ending), ...cited.map((each) => citeButton(now, className, each, index))]))];
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
@@ -688,7 +719,7 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				? h("span", { class: "try-result trouble" }, view.message)
 				: right
 					? h("span", { class: "try-result correct" }, icon("check", 14), checkedWords(view))
-					: h("span", { class: "try-result not-yet" }, hasFormula(view.feedback) ? h("span", {}, ...withFormulas(checkedWords(view))) : checkedWords(view));
+					: h("span", { class: "try-result missed" }, hasFormula(view.feedback) ? h("span", {}, ...withFormulas(checkedWords(view))) : checkedWords(view));
 	return h(
 		"div",
 		{ class: "try" },
@@ -1168,7 +1199,7 @@ function choiceButtons(now: Workspace, className: string, step: GuideHint): Node
 	return h(
 		"div",
 		{ class: "choices", role: "group", "aria-label": "Choices" },
-		...step.choices.map((choice, at) => press(choice, { kind: "say", text: choice }, { class: "choice", ...(hasFormula(choice) ? { "aria-label": inPlainWords(choice) } : {}), ...off }, h("kbd", { "aria-hidden": "true" }, String.fromCharCode(65 + at)), h("span", { dir: direction(choice) }, ...withFormulas(choice)))),
+		...step.choices.map((choice, at) => press(choice, { kind: "say", text: choice }, { class: "choice", ...(hasFormula(choice) ? { "aria-label": inPlainWords(choice) } : {}), ...off }, h("kbd", { "aria-hidden": "true" }, String.fromCharCode(65 + at)), h("span", { dir: direction(choice) }, ...withFormulas(choice, (each) => [drawnFormula(each, true)])))),
 	);
 }
 

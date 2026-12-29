@@ -61,10 +61,12 @@ follow the same rule of saying what is invented and what is from the files.
 - **Formulas come in LaTeX, as the files state them.** Every prompt whose words the student reads asks
   for a formula between `\(` and `\)`, never dollar signs, so money stays money. Answers, worked
   examples and practice problems may put one on a line of its own, between `\[` and `\]`; hints,
-  Review's questions and the words after Check are one line, so they may not. Where the words come
-  from the files, the prompt says to write the formula the files state and never to complete or
-  correct it, and to copy only the clear part of a garbled one. No check can tell whether Claude did.
-  The labels stay outside the formula. The window draws it (see the window page).
+  Review's questions and the words after Check are one line, so they may not. In answers, worked
+  examples, and Guide me's hints and questions, a formula from the files is copied as it stands there,
+  never corrected or completed; of a garbled one Claude writes the clear part and says that the rest
+  cannot be read. Numbers may be put into it. Guide me's choices have no such rule, because the wrong
+  ones are made up. No check can tell whether Claude did as told. The labels stay outside the formula.
+  The window draws it (see the window page).
 - **Rules about words are applied to a formula as text.** The limits on a hint's question and choices,
   the test that an answer says something, the comparison of a typed answer, and the earlier answers
   given to the rewrite read `\(\frac{1}{4}\)` as `1/4`. The window has the same reading, and one list of
@@ -98,7 +100,9 @@ follow the same rule of saying what is invented and what is from the files.
   before a word or a number, a decimal's trailing zeros and the capital that starts a word of seven
   letters or more do not count. A comma before a symbol does, because 3, −5 and 3 − 5 are different
   answers. Shorter words keep their capitals, because Aabb and aabb, or Mbar and mbar, are different
-  answers too.
+  answers too. After a wrong answer, Claude's nudge is replaced by a general one when it holds the
+  whole answer or one of its numbers. A number that is raised or lowered in a formula, such as the 2
+  in `\(\sigma^2\)`, does not count.
 - **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
   and the model choice need the owner's approval on each change.
 

@@ -84,6 +84,56 @@ test("money, brackets and answers from before formulas look as they did, and cod
 	assert.equal(readable(only(withClass(shown, "code"))), code.replace(" [1]", "<1>"));
 });
 
+test("code between backticks and brackets that are not a formula's stay as Claude wrote them", () => {
+	const answer = String.raw`Match \`\(\d{3}\) \d{3}-\d{4}\` or \`sed 's/\(foo\)bar/\1/'\` or \`\[[0-9]+\]\` [1]. See \[1\] Smith.`;
+	const shown = view(after({ ...given.grounded, answer }));
+	assert.deepEqual(withClass(shown, "formula"), []);
+	assert.deepEqual(withClass(shown, "text").map(readable), [answer.replace(" [1].", "<1>.")]);
+});
+
+test("a formula Claude marks another way is drawn too, and money is not taken for one", () => {
+	const answer = String.raw`So $\frac{1}{2}$ of $5 or $10 [1].
+
+$$
+p = \frac{a}{b}
+$$
+
+\begin{align}
+a &= b \\
+c &= d
+\end{align}
+
+And \[ x = \begin{cases} 1 & \text{if \(x > 0\)} \\ 0 & \text{else} \end{cases} \] at last.`;
+	const shown = view(after({ ...given.grounded, answer }));
+	assert.equal(withClass(shown, "formula").length, 4);
+	assert.equal(withClass(shown, "display").length, 3);
+	const [first = ""] = withClass(shown, "text").map(readable);
+	assert.equal(first, "So {12} of $5 or $10<1>.");
+	assert.doesNotMatch(withClass(shown, "text").map(readable).join(" "), /[\\]|\$\$/);
+});
+
+test("a source written alone in a paragraph under a formula stands beside it, like one written right after it", () => {
+	const under = String.raw`So:
+
+\[ p = \frac{a}{b} \]
+
+[1][2]
+
+Then more [2].`;
+	const beside = under.replace("\\]\n\n[1]", "\\] [1]");
+	assert.deepEqual(paragraphs({ ...given.grounded, answer: under }), paragraphs({ ...given.grounded, answer: beside }));
+	const display = only(withClass(view(after({ ...given.grounded, answer: under })), "display"));
+	assert.equal(withClass(display, "cite").length, 2);
+});
+
+test("the source button and the full stop after a formula stay with its last part when it goes on to a new line", () => {
+	const shown = view(after({ ...given.grounded, answer: String.raw`The list is (\(S = \{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15\}\) [1][2]). And so on.` }));
+	const end = readable(only(withClass(shown, "formula-end")));
+	assert.match(end, /^\(\{S=\}/);
+	assert.match(end, /\{15\}\}<1><2>\)\.$/);
+	assert.equal(readable(only(withClass(shown, "text"))).endsWith("<2>). And so on."), true);
+});
+
 test("a formula that cannot be drawn is read as text in its place, with the words around it", () => {
 	assert.deepEqual(paragraphs({ ...given.grounded, answer: String.raw`Use \(\frac{1}{2} \nosuch\) here [1].` }), ["Use 1/2 nosuch here<1>."]);
 });

@@ -1,9 +1,24 @@
 import temml from "../../node_modules/temml/dist/temml.mjs";
 import type { Drawn } from "../../node_modules/temml/dist/temml.mjs";
-import { plain, type Formula } from "./latex.ts";
+import { plain, readNames, type Formula } from "./latex.ts";
+import { inPieces } from "./pieces.ts";
 import type { Node } from "./view.ts";
 
 export const mathTags = new Set("math mrow mi mn mo ms mtext mspace mfrac msqrt mroot mstyle msub msup msubsup munder mover munderover mtable mtr mtd mpadded mphantom menclose".split(" "));
+
+export const commands: ReadonlySet<string> = new Set([
+	...readNames,
+	...(
+		"frac dfrac tfrac cfrac binom dbinom tbinom sqrt overset underset stackrel substack overbrace underbrace underline overrightarrow xrightarrow xleftarrow not cancel boxed phantom tag begin end " +
+		"text textbf textit textrm textsf texttt mbox mathrm mathbf mathit mathsf mathtt mathbb mathcal mathscr mathfrak boldsymbol bm operatorname " +
+		"left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr displaystyle textstyle limits nolimits quad qquad " +
+		"sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh log ln lg exp lim liminf limsup max min sup inf arg det dim ker deg gcd Pr mod bmod pmod " +
+		"Upsilon varsigma varrho varpi hbar imath jmath Re Im aleph angle triangle square star bullet circledast oplus ominus otimes odot dagger prec succ preceq succeq simeq cong doteq triangleq coloneqq models vdash dashv top bot " +
+		"nmid supseteq subsetneq sqcup bigvee bigwedge iiint uparrow downarrow updownarrow Leftarrow longrightarrow Longrightarrow longleftarrow longleftrightarrow Longleftrightarrow impliedby hookrightarrow rightleftharpoons nearrow searrow lesssim gtrsim nexists complement ddots therefore because lbrace rbrace lbrack rbrack backslash " +
+		"hline nonumber notag label argmax argmin mathop mathbin mathrel mathord abs norm R N Z emph check breve acute grave mathring pmb overleftarrow mathstrut smash vphantom hphantom over choose rm bf it cal color textcolor asymp intercal checkmark pounds S P"
+	).split(" "),
+]);
+const environments = new Set("matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases dcases rcases array align align* aligned alignat alignat* alignedat gather gather* gathered equation equation* split multline multline*".split(" "));
 
 const kept = new Set("display displaystyle scriptlevel mathvariant form fence separator stretchy symmetric largeop movablelimits minsize maxsize lspace rspace linethickness width height depth voffset accent accentunder".split(" "));
 const styles = /^(?:(?:padding|border)(?:Top|Right|Bottom|Left)?|textAlign|mathDepth|math-depth)$/;
@@ -11,14 +26,29 @@ const smallShift = /^-0?\.\d+em$/;
 const sheetsOwn = /^[\w#.%\s-]+$/;
 
 const longest = 4000;
+const deepestBraces = 15;
 const deepest = 80;
-const makesCommands = /\\(?:[egx]?def|let|futurelet|(?:re|provide)?newcommand|global|expandafter|csname|char)(?![A-Za-z])/;
 
 const countsItsParts = new Set(["mfrac", "mroot", "msub", "msup", "msubsup", "munder", "mover", "munderover"]);
 const isLeaf = (drawn: Drawn): boolean => ["mi", "mn", "mo"].includes(drawn.type ?? "");
 const stretched = /^tml-(?:hat|tilde)-/;
 
 class NotDrawn extends Error {}
+
+function braces(tex: string): number {
+	let [open, most] = [0, 0];
+	for (const [mark] of tex.matchAll(/\\[\s\S]|[{}]/g)) {
+		open += mark === "{" ? 1 : mark === "}" ? -1 : 0;
+		most = Math.max(most, open);
+	}
+	return most;
+}
+
+function mayBeDrawn(tex: string): boolean {
+	const named = [...tex.matchAll(/\\([A-Za-z@]+|[\s\S])/g)].map(([, name = ""]) => name).filter((name) => /[A-Za-z@]/.test(name));
+	const begun = [...tex.matchAll(/\\begin\s*\{([^}]*)\}/g)].map(([, name = ""]) => name);
+	return tex.length <= longest && named.every((name) => commands.has(name)) && begun.every((name) => environments.has(name)) && braces(tex) <= deepestBraces;
+}
 
 function styleOf(drawn: Drawn): string {
 	return Object.entries(drawn.style ?? {})
@@ -51,10 +81,12 @@ function nodesOf(drawn: Drawn, depth: number): (Node | string)[] {
 	}
 	const named = classes.filter((each) => each !== "").join(" ");
 	const style = styleOf(drawn);
+	const isWords = type === "mtext" && parts.flat().some(shows);
 	return [
 		{
-			tag: type,
+			tag: isWords ? "mi" : type,
 			attrs: {
+				...(isWords ? { mathvariant: "normal" } : {}),
 				...Object.fromEntries(Object.entries(attributes).flatMap(([name, value]) => (kept.has(name) ? [[name, String(value)]] : []))),
 				...(named === "" ? {} : { class: named }),
 				...(style === "" ? {} : { style }),
@@ -69,20 +101,34 @@ function shows(node: Node | string): boolean {
 }
 
 function mathOf({ tex, display }: Formula): Node | undefined {
-	if (tex.length > longest || makesCommands.test(tex)) {
+	if (!mayBeDrawn(tex)) {
 		return undefined;
 	}
 	const written = tex.replace(/\\[\s\S]|%/g, (found) => (found === "%" ? "\\%" : found));
 	try {
-		const [math] = nodesOf(temml.__renderToMathMLTree(written, { displayMode: display, throwOnError: true, trust: false, wrap: "tex", maxSize: [10, 100], maxExpand: 1000 }), 0);
+		const [math] = nodesOf(temml.__renderToMathMLTree(written, { displayMode: display, throwOnError: true, trust: false, wrap: "none", maxSize: [10, 100], maxExpand: 1000 }), 0);
 		return typeof math === "object" && math.tag === "math" && shows(math) ? math : undefined;
 	} catch {
 		return undefined;
 	}
 }
 
-export function drawn(formula: Formula): Node {
+const alreadyDrawn = new Map<string, Node>();
+const mostKept = 1000;
+
+export function drawn(formula: Formula, inAButton = false): Node {
+	const key = `${String(formula.display)} ${String(inAButton)} ${formula.tex}`;
+	const before = alreadyDrawn.get(key);
+	if (before !== undefined) {
+		return before;
+	}
 	const math = mathOf(formula);
-	const shown = math ?? plain(formula.tex);
-	return formula.display ? { tag: "span", attrs: { class: "formula display" }, children: [{ tag: "span", attrs: { class: "formula-box" }, children: [shown] }] } : { tag: "span", attrs: { class: "formula" }, children: [shown] };
+	const shown = math === undefined ? [{ tag: "span", attrs: { class: "formula-text" }, children: [plain(formula.tex)] }] : formula.display ? [math] : inPieces(math, inAButton);
+	const words = { "data-words": plain(formula.tex) };
+	const node = formula.display ? { tag: "span", attrs: { class: "formula display" }, children: [{ tag: "span", attrs: { class: "formula-box", ...words }, children: shown }] } : { tag: "span", attrs: { class: "formula", ...words }, children: shown };
+	if (alreadyDrawn.size >= mostKept) {
+		alreadyDrawn.clear();
+	}
+	alreadyDrawn.set(key, node);
+	return node;
 }

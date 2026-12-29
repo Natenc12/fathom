@@ -2218,6 +2218,174 @@ test("formulas in an answer are drawn as mathematics in the smallest window and 
 	);
 });
 
+const squares = Array.from({ length: 12 }, (_, at) => `(${String(at + 1)} - 5)^2`).join(" + ");
+const pairsOfDice = [1, 2, 3, 4, 5, 6].flatMap((one) => [1, 2, 3, 4, 5, 6].map((two) => `(${String(one)},${String(two)})`)).join(", ");
+const longFraction = String.raw`\(s^2 = \frac{${squares}}{12 - 1} = 4.57\)`;
+const longList = String.raw`\(S = \{${pairsOfDice}\}\)`;
+const longRoot = String.raw`\(s = \sqrt{\frac{${squares}}{12 - 1}}\)`;
+const longWords = String.raw`\(z = \frac{\text{sample mean} - \text{population mean under the null hypothesis}}{\text{standard error of the sample mean}}\)`;
+const everyPlaceWithALongFormula: Record<string, { start: string; formulas: number; reach: (page: WindowPage) => Promise<void> }> = {
+	"an answer": {
+		start: "set=small",
+		formulas: 4,
+		reach: async (page) => {
+			await page.evaluate(`__harness.answer = ${JSON.stringify(`The space is ${longList} [1]. The variance is ${longFraction} [1][2]. So ${longRoot} [1], and ${longWords} [2].`)}`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is the variance?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".replies .answer .cite"));
+		},
+	},
+	"the list of what is not covered": {
+		start: "set=small&replies=1",
+		formulas: 2,
+		reach: async (page) => {
+			await page.evaluate(`void (tutor.showConversation = ((show) => async (...given) => {
+				const view = await show(...given);
+				Object.assign(view.replies[0], { state: "PARTIAL", gaps: ${JSON.stringify([`why ${longFraction} holds`, `the list ${longList}`])} });
+				return view;
+			})(tutor.showConversation))`);
+			await openChat(page, 1);
+			await page.click(q(".partly-line"));
+			await page.waitFor(q(".partly-box .formula"));
+		},
+	},
+	"a Guide me step": {
+		start: "set=small",
+		formulas: 7,
+		reach: async (page) => {
+			const step = { shown: "hint", hint: `Look at the top of ${longFraction} [1].`, citations: [{ number: 1, passageId: "p-hydrology-week-01.pdf-3", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3 }], question: `What does ${longFraction} measure?`, choices: [longFraction, longWords, longRoot] };
+			await page.evaluate(guideReplies(JSON.stringify(step)));
+			await openHydrology(page);
+			await page.click(q(".mode-button"));
+			await page.click(byText(".menu-item", "Guide me"));
+			await page.click(questionBox);
+			await page.type("What is the variance?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".choice"));
+			await page.evaluate(`${q(".choice")}.click()`);
+			await page.waitFor(q(".guide-past .formula"));
+		},
+	},
+	"a Review question": {
+		start: "set=small",
+		formulas: 2,
+		reach: async (page) => {
+			const card = { id: 1, question: `What does ${longFraction} say, and ${longRoot}?`, file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3" };
+			await page.evaluate(`(() => {
+				tutor.reviewOverview = async () => ({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] }] });
+				tutor.startReview = async () => ({ shown: "started", className: "Hydrology", cards: [${JSON.stringify(card)}], total: 1, trouble: null });
+			})()`);
+			await openHydrology(page);
+			await page.click(q("[role=tab][aria-label=Review]"));
+			await page.waitFor(byText(".review-screen .big-button", "Start review"));
+			await page.click(byText(".review-screen .big-button", "Start review"));
+			await page.waitFor(q("#review-question .formula"));
+		},
+	},
+	"a worked example and the feedback after Check": {
+		start: "set=small&replies=1",
+		formulas: 5,
+		reach: async (page) => {
+			const part = (text: string): { text: string; citations: number[] } => ({ text, citations: [1] });
+			const example = { kind: "example", problem: part(`Find ${longFraction}.`), steps: [part(`Take the root ${longRoot}`), part(`List ${longList}.`)], answer: part(longFraction) };
+			await page.evaluate(`(() => {
+				tutor.showConversation = ((show) => async (...given) => {
+					const view = await show(...given);
+					view.replies[0].example = ${JSON.stringify(example)};
+					return view;
+				})(tutor.showConversation);
+				tutor.checkAnswer = async () => (${JSON.stringify({ shown: "checked", verdict: "not yet", feedback: `Look again at ${longFraction} in step 1.` })});
+			})()`);
+			await openChat(page, 1);
+			await page.click(byText("button", "Show the answer"));
+			await page.waitFor(byText("button", "Work it out yourself"));
+			await page.evaluate(`${byText("button", "Work it out yourself")}.click()`);
+			await page.waitFor(q(".tryi"));
+			await page.evaluate(`${q(".tryi")}.focus()`);
+			await page.type("11");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".try-result .formula"));
+		},
+	},
+};
+
+for (const [place, { start, formulas, reach }] of Object.entries(everyPlaceWithALongFormula)) {
+	test(`a long formula loses no part in ${place}, at 1280 x 800, in the smallest window and at 200%: it goes on to a new line or scrolls in its own box, a button shows it whole, and its source button stays beside its end`, { skip }, (t: TestContext) =>
+		withWindow(
+			t,
+			start,
+			async (page) => {
+				await reach(page);
+				for (const [at, width, height, zoom] of [["at 1280 x 800", 1280, 800, 1], ["in the smallest window", smallest.width, smallest.height, 1], ["at 200%", smallest.width, smallest.height, 2]] as const) {
+					await page.send("Emulation.setDeviceMetricsOverride", { width: width / zoom, height: height / zoom, deviceScaleFactor: zoom, mobile: false });
+					await page.waitFor(`innerWidth === ${String(width / zoom)} && ${sidebarsRest}`);
+					const seen = await page.evaluate<{ formulas: number; faults: string[] }>(`(() => {
+						const rect = (each) => each.getBoundingClientRect();
+						const shown = [...document.querySelectorAll(".formula")];
+						const faults = [];
+						for (const part of document.querySelectorAll(".formula math, .formula-words, .formula-text")) {
+							const room = rect(part.closest(".choice > span, .try-result, .q-card, .guide-card, .worked-problem, .partly-box, .column"));
+							const box = part.closest(".formula-box");
+							const edge = box === null ? 0 : parseFloat(getComputedStyle(box).paddingRight);
+							const [left, right] = [rect(box ?? part).left + edge, rect(box ?? part).right - edge];
+							const name = part.textContent.slice(0, 30);
+							if (right > room.right + 1 || left < room.left - 1) faults.push(name + " sticks out by " + Math.round(Math.max(right - room.right, room.left - left)));
+							if (box !== null && box.scrollHeight > box.clientHeight + 1) faults.push(name + " is cut off below");
+							if (box !== null && box.scrollWidth > box.clientWidth + 1 && box.closest("button") !== null) faults.push(name + " must scroll in a button");
+						}
+						for (const end of document.querySelectorAll(".formula-end:has(.cite)")) {
+							const last = [...end.querySelectorAll(".formula-box, math, .formula-words")].at(-1);
+							const [cite, lines] = [rect(end.querySelector(".cite")), [...last.getClientRects()]];
+							if (cite.top > lines.at(-1).bottom || cite.bottom < lines.at(-1).top) faults.push("a source button left " + last.textContent.slice(0, 30));
+						}
+						for (const words of document.querySelectorAll(".formula-words")) {
+							const next = words.nextElementSibling;
+							if (next?.tagName === "math" && rect(next).top > [...words.getClientRects()].at(-1).bottom - 2) faults.push(next.textContent.slice(0, 10) + " starts a line after " + words.textContent);
+						}
+						for (const row of document.querySelectorAll(".try-result, .choice, .hint, .guide-question")) {
+							if ([...row.querySelectorAll("math")].some((each) => rect(each).bottom > rect(row).bottom + 1)) faults.push(row.className + " is lower than its formula");
+						}
+						for (const list of document.querySelectorAll(".scroll")) if (list.scrollWidth > list.clientWidth) faults.push("the page scrolls sideways");
+						return { formulas: shown.length, faults };
+					})()`);
+					assert.deepEqual(seen, { formulas, faults: [] }, `in ${place} ${at}`);
+				}
+			},
+			{ width: 1280, height: 800 },
+		));
+}
+
+test("copying a selection by hand gives a formula in words and its source in brackets, not one sign to a line, and leaves the page and an ordinary selection as they were", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`__harness.answer = ${JSON.stringify(String.raw`The mean is \(\bar{x} = \frac{1 + 2}{2}\) [1], so
+
+\[ s^2 = \frac{a}{n} \] [2]
+
+is less.`)}`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is the mean?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".replies .answer .cite"));
+		const copied = (select: string): Promise<{ text: string; taken: boolean; left: number }> =>
+			page.evaluate(`(() => {
+				const range = document.createRange();
+				${select};
+				getSelection().removeAllRanges();
+				getSelection().addRange(range);
+				const event = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+				document.dispatchEvent(event);
+				return { text: event.clipboardData.getData("text/plain"), taken: event.defaultPrevented, left: document.querySelectorAll(".copied").length };
+			})()`);
+		const before = await page.evaluate<string>(`${q(".replies .answer")}.innerHTML`);
+		assert.deepEqual(await copied(`const texts = document.querySelectorAll(".answer .text"); range.setStart(texts[0], 0); range.setEnd(texts[texts.length - 1], 1)`), { text: "The mean is x\u0304 = (1 + 2)/2 [1], so\n\ns^2 = a/n [2]\n\nis less.", taken: true, left: 0 });
+		assert.deepEqual(await copied(`range.selectNodeContents(${q(".formula mfrac")}.firstElementChild)`), { text: "x\u0304 = (1 + 2)/2", taken: true, left: 0 });
+		assert.deepEqual(await copied(`const words = ${q(".answer .text")}.firstChild; range.setStart(words, 4); range.setEnd(words, 8)`), { text: "", taken: false, left: 0 });
+		assert.equal(await page.evaluate<string>(`${q(".replies .answer")}.innerHTML`), before);
+	}));
+
 test("long names and zoom (goal): in the smallest window, at 150% and at 200%, Send, Close, Undo, the + menu and the class list stay in the window, a review's card and its page do too, and the class list steps aside while less than 300px is left beside it", { skip }, async (t: TestContext) => {
 	for (const width of [760, 550, 506, 380]) {
 		const size = { width, height: Math.round((width / smallest.width) * smallest.height) };

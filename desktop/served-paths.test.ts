@@ -31,6 +31,7 @@ test("the page server answers the page, its script, the workspace mount and the 
 		"/frame.ts": await served(`${pageOrigin}/frame.ts`),
 		"/latex.ts": await served(`${pageOrigin}/latex.ts`),
 		"/formula.ts": await served(`${pageOrigin}/formula.ts`),
+		"/pieces.ts": await served(`${pageOrigin}/pieces.ts`),
 		[library]: await served(`${pageOrigin}${library}`),
 		"/style.css": await served(`${pageOrigin}/style.css`),
 	};
@@ -50,6 +51,7 @@ test("the page server answers the page, its script, the workspace mount and the 
 			["/frame.ts", 200, "text/javascript; charset=utf-8"],
 			["/latex.ts", 200, "text/javascript; charset=utf-8"],
 			["/formula.ts", 200, "text/javascript; charset=utf-8"],
+			["/pieces.ts", 200, "text/javascript; charset=utf-8"],
 			[library, 200, "text/javascript; charset=utf-8"],
 			["/style.css", 200, "text/css; charset=utf-8"],
 		],
@@ -92,7 +94,7 @@ test("every module the page loads at run time is served, and the contract is imp
 	}
 	assert.deepEqual(
 		loaded.sort(),
-		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "review.ts", "pacing.ts", "prose.ts", "palette.ts", "suggest.ts", "frame.ts", "words.ts", "latex.ts", "formula.ts", library.slice(1)].map((file) => `${pageOrigin}/${file}`).sort(),
+		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "review.ts", "pacing.ts", "prose.ts", "palette.ts", "suggest.ts", "frame.ts", "words.ts", "latex.ts", "formula.ts", "pieces.ts", library.slice(1)].map((file) => `${pageOrigin}/${file}`).sort(),
 	);
 
 	const written = (file: string): string => readFileSync(path.join(import.meta.dirname, "renderer", file), "utf8");

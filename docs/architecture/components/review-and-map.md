@@ -103,8 +103,9 @@ Two study aids built from one class's files.
   is not retried. Passages keep the lines of their page, so an answer or a quote that Claude copied
   over two of those lines is read whole, as long as it is word for word in the passage.
 - **Formulas are for the question only.** The question may hold a formula in LaTeX, which the window
-  draws. The answer line stays word for word as the page has it. The question's length, and whether
-  it holds its whole answer, are judged on the formula read as text. (`src/gct/review/write.py`)
+  draws. It is copied as the passage has it, and a garbled one is not asked about. The answer line stays
+  word for word as the page has it. The question's length, and whether it holds its whole answer, are
+  judged on the formula read as text. (`src/gct/review/write.py`)
 - **Short references.** A question's reference passage is capped at 45 words.
 - **One question per passage.** Add to Review looks for the passage's saved question first, so
   one already in Review costs no call to Claude.

@@ -54,5 +54,65 @@
 	{
 		"written": "The line break \\\\(so\\\\) is no formula.",
 		"plain": "The line break \\\\(so\\\\) is no formula."
+	},
+	{
+		"written": "The pattern `\\(\\d{3}\\) \\d{3}-\\d{4}` matches, and \\(x^2\\) does not.",
+		"plain": "The pattern `\\(\\d{3}\\) \\d{3}-\\d{4}` matches, and x^2 does not."
+	},
+	{
+		"written": "Use `sed 's/\\(foo\\)bar/\\1/'` and `\\[[0-9]+\\]`.",
+		"plain": "Use `sed 's/\\(foo\\)bar/\\1/'` and `\\[[0-9]+\\]`."
+	},
+	{
+		"written": "Run:\n```\ngrep '\\(ab\\)*c'\n```\nthen \\(a\\).",
+		"plain": "Run:\n```\ngrep '\\(ab\\)*c'\n```\nthen a."
+	},
+	{
+		"written": "See [the \\[draft\\] page](https://example.org), \\[1\\] Smith and \\[ A \\].",
+		"plain": "See [the \\[draft\\] page](https://example.org), \\[1\\] Smith and A."
+	},
+	{
+		"written": "\\[ f(x) = \\begin{cases} 1 & \\text{if \\(x > 0\\)} \\\\ 0 & \\text{if $x \\le 0$} \\end{cases} \\]",
+		"plain": "f(x) = 1 if x > 0; 0 if x ≤ 0"
+	},
+	{
+		"written": "So \\(P(A) = 0 \\text{ when \\(A\\) is empty}\\) holds.",
+		"plain": "So P(A) = 0 when A is empty holds."
+	},
+	{
+		"written": "\\begin{align}\n a &= b \\\\\n c &= \\frac{d}{2}\n\\end{align}",
+		"plain": "a = b; c = d/2"
+	},
+	{
+		"written": "With dollars: $\\frac{1}{2}$ and $$\\sum_{i=1}^n x_i$$",
+		"plain": "With dollars: 1/2 and ∑_(i=1)^n x_i"
+	},
+	{
+		"written": "It costs $5 and $10, US$5 \\times US$3, or $5 and \\(\\frac{1}{2}\\) of $3.",
+		"plain": "It costs $5 and $10, US$5 \\times US$3, or $5 and 1/2 of $3."
+	},
+	{
+		"written": "Prices: $x$, $5\\% off, then $6 and \\$7.",
+		"plain": "Prices: $x$, $5\\% off, then $6 and \\$7."
+	},
+	{
+		"written": "Never closed: \\( x = \\frac{1}{2} and $5 more [1].",
+		"plain": "Never closed: x = 1/2 and $5 more [1]."
+	},
+	{
+		"written": "Never closed: \\( x_1 = 2 and \\(y\\) [1].",
+		"plain": "Never closed: x_1 = 2 and y [1]."
+	},
+	{
+		"written": "Never closed: \\( \\sqrt[3]{x} [1] keeps its numbers.",
+		"plain": "Never closed: \\( \\sqrt[3]{x} [1] keeps its numbers."
+	},
+	{
+		"written": "\\[ y = 1 \\) closes with the wrong mark, and C:\\(new) \\alpha stays.",
+		"plain": "y = 1 closes with the wrong mark, and C:\\(new) \\alpha stays."
+	},
+	{
+		"written": "\\(\\cancelto{0}{x} + \\cancel{y}\\)",
+		"plain": "x → 0 + cancel(y)"
 	}
 ]

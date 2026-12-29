@@ -1451,10 +1451,11 @@ kbd {
 	font: inherit;
 }
 
-/* A formula is drawn with the Mac's own mathematics font. One inside a sentence goes on to a new line after a sign such as =
-   when it is wider than the words around it, and one on a line of its own scrolls sideways in its own box, with its sources
-   at the end of its line. */
-.formula math {
+/* A formula is drawn with the Mac's own mathematics font. A long one inside a sentence comes in pieces, each a formula of its
+   own, and the line may break between two of them. A piece that is wider than the line scrolls sideways in its own box, as a
+   formula on a line of its own does. The source buttons and the full stop after a formula stay on the line where it ends. */
+.formula math,
+.formula-words {
 	font-family: math;
 	font-size: 1.12em;
 	font-weight: 400;
@@ -1463,12 +1464,30 @@ kbd {
 	letter-spacing: normal;
 }
 
-.formula:not(.display) math {
+.formula,
+.formula-end {
+	white-space: nowrap;
+}
+
+.formula {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+.formula-words,
+.formula-text {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+/* The box holds back a little room on every side, so that a slanted letter or a hat is not cut off at its edge. */
+.formula-box {
 	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0.4em 0;
-	max-width: 100%;
+	max-width: calc(100% - var(--beside, 0) * 2.2em);
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding: 0.3em 0.15em;
+	margin: -0.15em -0.15em;
 }
 
 .formula.display {
@@ -1478,12 +1497,29 @@ kbd {
 	margin: 0.4em 0;
 }
 
-.formula-box {
+.formula.display > .formula-box {
 	grid-column: 2;
-	white-space: nowrap;
-	overflow-x: auto;
-	overflow-y: hidden;
-	padding-block: 2px;
+	max-width: none;
+	margin: 0;
+}
+
+/* While a selection is copied, its formulas and source numbers stand there in words. */
+.copied + [data-words] {
+	display: none;
+}
+
+.formula.display:has(> .copied) {
+	display: block;
+}
+
+/* Words beside a button or a mark give way, so that a formula in them is not wider than its place. */
+:is(.guide-question, .choice > span, .try-result > span) {
+	min-width: 0;
+}
+
+/* The library leaves no room between a table's own left edge and the first column. */
+.formula mtd[style*="border-left"] {
+	padding-left: 0.4em !important;
 }
 
 .formula .tml-left {
@@ -5693,6 +5729,7 @@ button.topic:hover {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+	max-width: 100%;
 	font-size: 14px;
 	line-height: 20px;
 }
@@ -5702,7 +5739,7 @@ button.topic:hover {
 	font-weight: 500;
 }
 
-.try-result.not-yet {
+.try-result.missed {
 	color: var(--wa);
 }
 

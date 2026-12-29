@@ -281,6 +281,23 @@ def test_a_different_answer_never_matches_a_formula_without_being_checked(
     assert judged == Judged("not yet", "Read the last step again.")
 
 
+@pytest.mark.parametrize(
+    ("expected", "hint"),
+    [
+        (r"\(2\)", r"Check \(\sigma^2\) again."),
+        (r"\(2\)", r"Check \(x_{2} + x_{n-2}\) again."),
+        (r"\(\sigma^2 = 9\)", "Look at step 2 again."),
+        (r"\(x^2\)", r"Read again what \(x\) stands for."),
+    ],
+)
+def test_a_raised_or_lowered_number_in_a_nudge_is_not_taken_for_the_answer(
+    expected, hint, scripted
+):
+    model = scripted(f"VERDICT: not yet\nFEEDBACK: {hint}")
+
+    assert check_answer("p", expected, "5", generator=model) == Judged("not yet", hint)
+
+
 def test_feedback_that_gives_the_answer_away_in_a_formula_is_not_shown(scripted):
     model = scripted(r"VERDICT: not yet" + "\n" + r"FEEDBACK: It is \(\bar{x} = 12\).")
 

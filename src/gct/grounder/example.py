@@ -13,6 +13,7 @@ from gct.formulas import (
     LABEL_OUTSIDE,
     ON_ITS_OWN_LINE,
     in_plain_words,
+    without_raised,
 )
 from gct.grounder.answer import (
     _EMPH,
@@ -72,8 +73,8 @@ Rules:
 5. If the sources do not solve a problem on the topic, reply with exactly one line and nothing
    else: NO EXAMPLE: <what the sources do not contain>
 6. {_SOURCES_RULE}
-7. {AS_LATEX} {ON_ITS_OWN_LINE} {AS_STATED} {LABEL_OUTSIDE}
-   Never write a formula in a NO EXAMPLE line; say it in words."""
+7. {AS_LATEX} {ON_ITS_OWN_LINE} {LABEL_OUTSIDE}
+   {AS_STATED}"""
 
 _PRACTICE_PROMPT = f"""{PRACTICE_MODE}. You are a study tutor. The student wants a NEW practice \
 problem like the ones in their own course materials. The numbered sources below show the \
@@ -105,8 +106,8 @@ VERDICT: not yet
 FEEDBACK: <one short sentence that nudges the student toward the step to look at again, without \
 stating the correct answer>
 
-The problem and the correct answer may hold formulas in LaTeX. The student types plain \
-characters, so 1/4 or 0.25 is the same as \\(\\frac{{1}}{{4}}\\).
+The problem and the correct answer may hold LaTeX; the student types plain characters, so 1/4 \
+or 0.25 is the same as \\(\\frac{{1}}{{4}}\\).
 In FEEDBACK: {AS_LATEX} {IN_ONE_LINE}
 
 {_SOURCES_RULE}"""
@@ -391,16 +392,17 @@ def _numbers(text: str) -> list[str]:
 
 
 def _gives_away(expected: str, hint: str) -> bool:
-    return _normal(expected) in _normal(hint) or not set(_numbers(expected)).isdisjoint(
-        _numbers(hint)
-    )
+    readings = (in_plain_words, without_raised)
+    if all(_normal(read(expected)) in _normal(read(hint)) for read in readings):
+        return True
+    numbers = set(_numbers(without_raised(expected)))
+    return not numbers.isdisjoint(_numbers(without_raised(hint)))
 
 
 def check_answer(
     problem: str, expected: str, given: str, *, generator: Generation
 ) -> Judged | Failed:
-    plain = in_plain_words(expected)
-    if _tokens(given) == _tokens(plain):
+    if _tokens(given) == _tokens(in_plain_words(expected)):
         return Judged("correct", "")
     messages: list[Message] = [
         {"role": "system", "content": _JUDGE_PROMPT},
@@ -427,7 +429,7 @@ def check_answer(
             return Judged("correct", "")
         feedback = _FEEDBACK.search(raw)
         hint = feedback.group("feedback") if feedback else _NEXT_STEP_HINT
-        if _gives_away(plain, in_plain_words(hint)):
+        if _gives_away(expected, hint):
             hint = _NEXT_STEP_HINT
         return Judged("not yet", hint)
     return Failed(

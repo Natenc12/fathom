@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import NoReturn, TextIO, assert_never
 
 from gct.contracts import SPEAKER_NOTES, AskResult, ExampleAsked, Part
-from gct.formulas import in_plain_words, masked
+from gct.formulas import CODE, in_plain_words, masked
 from gct.grounder.answer import (
     _LABEL_RE,
     _MAX_LABEL_DIGITS,
@@ -76,8 +76,7 @@ QUOTES_WHY = (
     "Keep the question in quotes. Without them, a question ending in ? gets 'no matches found' "
     "from Terminal before the tutor runs."
 )
-_CODE = r"(?s:```.*?```)|`++[^`\n]++`++"
-_CODE_OR_NAME = re.compile(rf"{_CODE}|__\w+__")
+_CODE_OR_NAME = re.compile(rf"{CODE}|__\w+__")
 _POWER = r"[\w)\]}]\*\*(?=[-\u2212]?(?:\.?\d|\())"
 _LABEL_REACH = 200
 _BOLD = re.compile(
@@ -781,7 +780,7 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
     shown = _shown(saved)
     prose = _example_text(saved, shown) if saved.example is not None else shown.prose
     if prose:
-        print(f"\n{_in_plain_words(prose)}", file=out)
+        print(f"\n{in_plain_words(prose)}", file=out)
     if saved.unchecked_because:
         print("\nWhy it could not be checked:", file=out)
         for reason in saved.unchecked_because:
@@ -875,11 +874,6 @@ def _printable(prose: str, numbers: dict[str, int]) -> str:
         if (label := _label(found)) in numbers
     ]
     return _edited(prose, [*unbolded, *renumbered])
-
-
-def _in_plain_words(prose: str) -> str:
-    pieces = re.split(f"({_CODE})", prose)
-    return "".join(piece if at % 2 else in_plain_words(piece) for at, piece in enumerate(pieces))
 
 
 def _shortened(text: str, longest: int = LONGEST_GAP) -> str:

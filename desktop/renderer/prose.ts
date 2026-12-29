@@ -1,4 +1,4 @@
-import { nextMark, opensAFormula, withoutFormulas } from "./latex.ts";
+import { formulasIn, hasFormula, openedIn, withoutFormulas } from "./latex.ts";
 
 export type Block = { kind: "text"; text: string } | { kind: "code"; text: string } | { kind: "list"; items: Item[] };
 
@@ -28,6 +28,8 @@ const word = /(?<!\p{L})\p{L}{3,}(?![\p{L}\d(])/u;
 const startsWithNumber = /^[^\p{L}]*\d/u;
 const endsWithColon = /:\**\s*(?:\[\d+\]\s*)*$/;
 const endsSentence = /(?:^|[.!?]["'”’)*]*)\s*(?:\[\d+\]\s*)*$/;
+const mostLinesInAFormula = 60;
+const onlyNumbers = /^\s*(?:\[\d+\]\s*)+[.,;:]?\s*$/;
 const startsLikeATitle = /^\s*(?:#+\s*)?(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
 
 function indentOf(text: string): number {
@@ -46,6 +48,8 @@ function numberOf(line: Line): number | undefined {
 	const number = markOf(line)?.[1];
 	return number === undefined ? undefined : Number(number);
 }
+
+const openedAt = (line: Line): ReturnType<typeof openedIn> => (line.code === undefined ? openedIn(line.text) : undefined);
 
 function linesOf(text: string): Line[] {
 	const written = text.split("\n");
@@ -77,13 +81,22 @@ function withWholeFormulas(lines: Line[]): Line[] {
 	const whole: Line[] = [];
 	for (let at = 0; at < lines.length; at++) {
 		let line = lines[at] ?? { text: "" };
-		while (line.code === undefined && opensAFormula(line.text)) {
-			const end = lines.findIndex((each, later) => later > at && (each.code !== undefined || nextMark(each.text) !== undefined));
-			if (nextMark(lines[end]?.text ?? "") !== "closes") {
+		for (let opened = openedAt(line); opened !== undefined; opened = openedAt(line)) {
+			const { at: from, closedBy } = opened;
+			const ahead = lines.slice(at + 1, at + 1 + mostLinesInAFormula).findIndex((each) => each.code !== undefined || closedBy(each.text));
+			const end = ahead === -1 ? -1 : at + 1 + ahead;
+			const text = [line.text, ...lines.slice(at + 1, end + 1).map((each) => each.text.trim())].join(" ");
+			if (end === -1 || lines[end]?.code !== undefined || !hasFormula(text.slice(from))) {
 				break;
 			}
-			line = { ...line, text: [line.text, ...lines.slice(at + 1, end + 1).map((each) => each.text.trim())].join(" ") };
+			line = { ...line, text };
 			at = end;
+		}
+		const next = lines.findIndex((each, later) => later > at && !isBlank(each));
+		const last = line.code === undefined && onlyNumbers.test(lines[next]?.text ?? "") ? formulasIn(line.text).at(-1) : undefined;
+		if (typeof last === "object" && last.display) {
+			line = { ...line, text: `${line.text} ${lines[next]?.text.trim() ?? ""}` };
+			at = next;
 		}
 		whole.push(line);
 	}
@@ -136,14 +149,14 @@ function isList(run: Marked[], lines: Line[], at: number, inItem: boolean): bool
 	if (endsWithColon.test(above)) {
 		return !loneNumber;
 	}
-	const hasFormula = withoutFormulas(above).includes("=");
+	const underAnEquals = withoutFormulas(above).includes("=");
 	const touches = at > 0 && nearest === at - 1;
 	const underItsItem = inItem && nearest === 0;
 	const underATitle = run.length > 1 && startsLikeATitle.test(above);
-	if (touches && (hasFormula || !(underItsItem || underATitle || endsSentence.test(above)))) {
+	if (touches && (underAnEquals || !(underItsItem || underATitle || endsSentence.test(above)))) {
 		return false;
 	}
-	if (run.length > 1 && !touches && !hasFormula) {
+	if (run.length > 1 && !touches && !underAnEquals) {
 		return true;
 	}
 	return !loneNumber && run.some((item) => item.lines.some((line) => line.code !== undefined || word.test(line.text)));
