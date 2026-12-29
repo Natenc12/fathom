@@ -41,6 +41,13 @@ _GENERAL = frozenset(
     slides solution solutions study summary term test textbook tutorial unit week work worksheet
     """.split()
 )
+_ASKING = (_STOP_WORDS - frozenset("for how when where who whom whose why".split())) | frozenset(
+    """
+    cover covers covered deck describe explain give happens help idea ideas important key know learn
+    main notes overview please point points s say slides summarise summarize summary teach tell
+    topic topics understand
+    """.split()
+)
 _NOT_A_UNIT = (
     r"(?!\s*(?:[cdkm]?m|ft|feet|foot|inch(?:es)?|miles?|yards?|(?:centi|kilo|milli)?met(?:er|re)s?"
     r"|s|secs?|seconds?|mins?|minutes?|hours?|days?|weeks?|months?|years?|times|degrees?"
@@ -127,6 +134,7 @@ class _Pages:
 class Named:
     pages: tuple[tuple[ClassFile, int], ...] = ()
     files: tuple[ClassFile, ...] = ()
+    only_about: ClassFile | None = None
     past_the_end: tuple[tuple[ClassFile, int], ...] = ()
     unclear: tuple[str, ...] = ()
 
@@ -176,13 +184,23 @@ def named(question: str, listed: Sequence[ClassFile], picked: Collection[str] | 
         most = max(last for _, last in each.spans)
         past_the_end += [(file.listed, most) for file in here if most > file.listed.pages]
     alone: list[ClassFile] = []
+    only_about: ClassFile | None = None
     for name in names.values():
         here = [file for file in name.fits if file in searched]
         if name.alone and name.start not in used and len(here) <= MOST_FILES:
             alone += [file.listed for file in here]
+            if len(here) == 1 and not asked and _nothing_else(text, name, here[0]):
+                only_about = here[0].listed
     if len(set(alone)) > MOST_FILES or any(name.doubtful for name in names.values()):
-        alone = []
-    return Named(_once(pages), _once(alone), _once(past_the_end), _once(unclear))
+        alone, only_about = [], None
+    return Named(_once(pages), _once(alone), only_about, _once(past_the_end), _once(unclear))
+
+
+def _nothing_else(text: str, name: _Name, file: _File) -> bool:
+    called = _KIND_NUMBER.sub(" ", text[name.start : name.end])
+    others = _words(f"{text[: name.start]} {text[name.end :]}")
+    left = {*others, *(set(_words(called)) - file.vocabulary)} - _ASKING
+    return all(each.isdecimal() for each in left)
 
 
 def _on_one_line(question: str) -> str:

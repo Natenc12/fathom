@@ -22,6 +22,7 @@ from gct.search.passages import ClassFile, ClassPassage, class_files, class_pass
 FUSION_CONSTANT = 60
 BEST_PAGES_KEPT = 3
 PLACES_FOR_NAMED_FILES = 2
+FIRST_PAGES_OF_A_FILE = 2
 
 KEYWORD_ONLY = "This answer used keyword search only"
 
@@ -142,6 +143,8 @@ def _found(
         if passages[closest].place not in taken | {passages[index].place for index, _ in rest}:
             rest[-1] = (closest, scores[closest])
     chosen = _with_named_files(passages, ranking, [*chosen, *rest], len(chosen), k, asked.files)
+    if asked.only_about is not None:
+        chosen = _about_one_file(passages, ranking, chosen, k, asked.only_about)
 
     held = {passage.document_id for passage in passages}
     empty = [(file, at) for file, at in asked.pages if file.id in held and not on_page[file.id, at]]
@@ -233,6 +236,25 @@ def _with_named_files(
     taken = {passages[index].place for index, _ in (*kept, *promised)}
     left = _one_per_page(passages, usual[len(kept) :], k - len(kept) - len(promised), taken)
     return [*kept, *promised, *left]
+
+
+def _about_one_file(
+    passages: Sequence[ClassPassage],
+    ranking: Sequence[tuple[int, float]],
+    usual: Sequence[tuple[int, float]],
+    k: int,
+    file: ClassFile,
+) -> list[tuple[int, float]]:
+    scores = dict(ranking)
+    own = [
+        (index, scores.get(index, 0.0))
+        for index, passage in enumerate(passages)
+        if passage.document_id == file.id
+    ]
+    start = [each for each in own if not passages[each[0]].notes]
+    first = _one_per_page(passages, start, FIRST_PAGES_OF_A_FILE)
+    best = [each for each in ranking if passages[each[0]].document_id == file.id]
+    return _one_per_page(passages, [*first, *best, *own, *usual], k)
 
 
 def _one_per_page(

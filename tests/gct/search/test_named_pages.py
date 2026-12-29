@@ -366,6 +366,72 @@ def test_a_file_named_beside_five_named_slides_takes_none_of_their_places(course
     assert places(found.passages) == [(DECKS[1], number) for number in range(1, 6)]
 
 
+@pytest.fixture(scope="module")
+def titled(tmp_path_factory) -> Iterator[tuple[Library, str]]:
+    with Library(tmp_path_factory.mktemp("titled") / "titled.sqlite3") as opened:
+        class_id = opened.create_class("Statistics").id
+        for name in ("Lecture 4 Spread.pptx", "Lecture 10 Sampling.pptx", "Chapter 3 Dice.pdf"):
+            pages = [f"Page {number} on variance, idea {number}" for number in range(3, 9)]
+            save_words(opened, class_id, name, ["Hello", "Today", *pages])
+        save_words(opened, class_id, "Dates.pdf", [f"Lecture {n} is on day {n}" for n in range(9)])
+        yield opened, class_id
+
+
+@pytest.mark.parametrize("load_model", [meaning.load_model, missing], ids=["model", "words only"])
+@pytest.mark.parametrize(
+    ("question", "file"),
+    [
+        ("What is lecture 4 about?", "Lecture 4 Spread.pptx"),
+        ("Summarize lecture 4", "Lecture 4 Spread.pptx"),
+        ("What are the main ideas of chapter 3?", "Chapter 3 Dice.pdf"),
+        ("Explain lecture 10 to me", "Lecture 10 Sampling.pptx"),
+        ("Give me an overview of the Lecture 10 Sampling slides", "Lecture 10 Sampling.pptx"),
+        ("What are lecture 4's 5 key points?", "Lecture 4 Spread.pptx"),
+        ("lecture 4", "Lecture 4 Spread.pptx"),
+    ],
+)
+def test_a_question_only_about_one_file_gets_its_first_two_pages_and_its_best_others(
+    titled, search_model, question, file, load_model
+):
+    found = find(*titled, question, load_model=load_model)
+
+    assert places(found.passages[:2]) == [(file, 1), (file, 2)]
+    assert [chunk.file for chunk in found.passages] == [file] * 5
+    assert len(set(places(found.passages))) == 5
+    assert found.named == ()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What does lecture 4 say about variance?",
+        "What does lecture 4 say about spread?",
+        "When is lecture 4?",
+        "Is lecture 4 on the exam?",
+        "What do I have to know for lecture 4?",
+        "What do I need to know about lecture 4?",
+        "What are lecture 4 and lecture 40 about?",
+        "What are lecture 4 and lecture 10 about?",
+    ],
+)
+def test_one_word_of_substance_keeps_the_best_three_pages(titled, search_model, unread, question):
+    found = find(*titled, question)
+
+    assert {chunk.file for chunk in found.passages[:3]} != {"Lecture 4 Spread.pptx"}
+    assert found.passages[:3] == unread(lambda: find(*titled, question)).passages[:3]
+
+
+def test_a_short_file_is_followed_by_the_usual_pages(library):
+    class_id = library.create_class("Statistics").id
+    save_words(library, class_id, "HW3.pdf", ["Draw a tree", "Roll the dice"])
+    save_words(library, class_id, "Dates.pdf", [f"Homework 3, part {n}" for n in range(1, 7)])
+
+    found = find(library, class_id, "What is homework 3 about?", load_model=missing)
+
+    assert places(found.passages[:2]) == [("HW3.pdf", 1), ("HW3.pdf", 2)]
+    assert [chunk.file for chunk in found.passages[2:]] == ["Dates.pdf"] * 3
+
+
 def test_two_files_named_without_a_page_share_the_last_two_places(course, search_model, unread):
     question = "Which spread of a random variable do lecture 3 and lecture 8 use?"
     found, before = course.find(question), unread(lambda: course.find(question))

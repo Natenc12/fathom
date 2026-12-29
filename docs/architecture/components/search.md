@@ -8,8 +8,8 @@ Given a question and a class, finds the passages most likely to answer it. It ra
 passages two ways, by the words in the question and by meaning, then combines the two rankings and
 keeps the best few, at most one per page, where a slide's speaker notes count as a place of their
 own. The page that fits best by meaning is one of them. A slide or page that the question names comes
-before all of these, and a file named without a page gets the last two places. This search sees one
-class only.
+before all of these, and a file named without a page gets the last two places, or all of them when the
+question asks nothing else. This search sees one class only.
 
 It also finds pages for the window's Search while the words are typed, in every class. That is a list
 of pages to open, never an answer, and it is a way of its own through the same words and vectors.
@@ -62,6 +62,12 @@ of pages to open, never an answer, and it is a way of its own through the same w
   due?" names the homework and is answered by the syllabus, so the usual ranking keeps its three best pages in
   their order, and Claude reads those first. When the named file is not among them, its two best pages come
   after them. When it is, nothing changes. Two or three files named that way share the two places.
+- **A question that is only about one file gets that file.** "What is lecture 4 about?" and "Summarize lecture 4"
+  hold no other word to search by. When one file is named, no page is, and only asking words are left, the file's
+  first two pages with text come first, because they usually say what it is about, and then its best others. The
+  usual ranking only fills places that a short file leaves. One more word, as in "What does lecture 4 say about
+  variance?", "When is exam 2?" or "What do I need to know for homework 3?", and the rule above holds. The asking words are one list, `_ASKING` in
+  `src/gct/search/named.py`.
 - **When a name is not clear, the search is the one without names.** A name is a word for a course file and its
   number ("lecture 3", "Lec 03", "ch. 3", "HW3"), a file's whole name with its ending ("notes.pdf"), or
   "syllabus" or "textbook" where a file is called that. Lecture 3 is never lecture 13 or 30, and
