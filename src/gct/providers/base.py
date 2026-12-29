@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Literal, Protocol, runtime_checkable
+from dataclasses import dataclass, field
+from typing import Literal, NotRequired, Protocol, TypedDict, runtime_checkable
 
-Message = dict[str, str]
 Sign = Literal["thinking", "writing", "busy", "unreached", "retrying"]
 TellSign = Callable[[Sign], None]
 
@@ -11,6 +11,18 @@ EXAMPLE_MODE = "WORKED EXAMPLE MODE"
 PRACTICE_MODE = "PRACTICE PROBLEM MODE"
 JUDGE_MODE = "ANSWER CHECK MODE"
 GUIDE_PROMPT_START = "You are a study guide."
+
+
+@dataclass(frozen=True)
+class Picture:
+    words: str
+    webp: bytes = field(repr=False)
+
+
+class Message(TypedDict):
+    role: str
+    content: str
+    pictures: NotRequired[tuple[Picture, ...]]
 
 
 class TransientGenerationError(Exception):

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
+import io
 import json
 import logging
 import os
@@ -18,12 +20,13 @@ from typing import ClassVar
 import claude_agent_sdk as sdk
 import pytest
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+from PIL import Image
 
 import gct.library.cli as cli
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import ERROR_KIND_PROVIDER_TERMINAL, GrounderState, answer
 from gct.providers import active, claude
-from gct.providers.base import TransientGenerationError
+from gct.providers.base import Picture, TransientGenerationError
 from gct.providers.claude import (
     BUSY,
     INSTALL_HINT,
@@ -41,6 +44,42 @@ from gct.providers.claude import (
 MESSAGES = [
     {"role": "system", "content": "Answer only from the sources."},
     {"role": "user", "content": "SOURCES\n[S1] (water.pdf, page 3)\nRain falls.\n\nQUESTION\nWhy?"},
+]
+
+
+def _webp(width, height):
+    made = io.BytesIO()
+    Image.new("RGB", (width, height), "red").save(made, "WEBP")
+    return made.getvalue()
+
+
+GRAPH, TABLE = _webp(80, 60), _webp(60, 80)
+WITH_PICTURES = [
+    MESSAGES[0],
+    {
+        **MESSAGES[1],
+        "pictures": (
+            Picture("Picture of source [S1]:", GRAPH),
+            Picture("Picture of source [S2]:", TABLE),
+        ),
+    },
+]
+
+
+def _image(webp):
+    data = base64.b64encode(webp).decode()
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/webp", "data": data},
+    }
+
+
+BLOCKS = [
+    {"type": "text", "text": "Picture of source [S1]:"},
+    _image(GRAPH),
+    {"type": "text", "text": "Picture of source [S2]:"},
+    _image(TABLE),
+    {"type": "text", "text": MESSAGES[1]["content"]},
 ]
 
 REPORTS_OFF = {
@@ -237,6 +276,77 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
     assert stub.closed and stub.folder_existed_at_close
 
 
+def test_pictures_go_before_the_same_words_in_one_message_with_the_same_options(fake):
+    replies = _init(), _said("Rain falls [S1]."), _result("Rain falls [S1].")
+    stub = fake(*replies)
+    ClaudeGeneration().generate(MESSAGES)
+    assert ClaudeGeneration().generate(WITH_PICTURES) == "Rain falls [S1]."
+
+    words, pictures = stub.calls
+    assert words["prompt"] == MESSAGES[1]["content"]
+    [sent] = asyncio.run(_all_of(pictures["prompt"]))
+    assert sent["type"] == "user"
+    assert sent["message"] == {"role": "user", "content": BLOCKS}
+    options = [_changed_options(call["options"]) for call in (words, pictures)]
+    for each in options:
+        del each["cwd"]
+    assert options == [LOCKED_DOWN] * 2
+
+
+async def _all_of(messages):
+    return [each async for each in messages]
+
+
+PROGRAM = """#!{python}
+import json, sys
+
+def say(**message):
+    print(json.dumps(message), flush=True)
+
+with open({log!r}, "a") as log:
+    for line in sys.stdin:
+        message = json.loads(line)
+        log.write(line)
+        log.flush()
+        if message["type"] == "control_request":
+            request = message["request_id"]
+            say(type="control_response",
+                response=dict(subtype="success", request_id=request, response=dict(commands=[])))
+        elif message["type"] == "user":
+            words = [dict(type="text", text="Rain falls [S1].")]
+            say(type="assistant", session_id="s", parent_tool_use_id=None,
+                message=dict(role="assistant", model="m", content=words))
+            say(type="result", subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                num_turns=1, session_id="s", result="Rain falls [S1].")
+"""
+
+
+def test_the_real_sdk_hands_the_pictures_to_the_program_and_brings_back_its_answer(
+    tmp_path, monkeypatch
+):
+    """The real SDK runs a small program that stands in for Claude Code and keeps what it reads."""
+    log, program = tmp_path / "read.jsonl", tmp_path / "claude"
+    program.write_text(PROGRAM.format(python=sys.executable, log=str(log)))
+    program.chmod(0o700)
+    real = claude.build_options
+    monkeypatch.setattr(
+        claude,
+        "build_options",
+        lambda *given: dataclasses.replace(real(*given), cli_path=str(program)),
+    )
+    monkeypatch.setattr(SubprocessCLITransport, "_find_cli", None)
+    monkeypatch.setenv("CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK", "1")
+
+    for messages in (WITH_PICTURES, MESSAGES):
+        assert ClaudeGeneration(model="sonnet").generate(messages) == "Rain falls [S1]."
+
+    read = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [each["message"] for each in read if each["type"] == "user"] == [
+        {"role": "user", "content": BLOCKS},
+        {"role": "user", "content": MESSAGES[1]["content"]},
+    ]
+
+
 def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
     """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
 
@@ -398,6 +508,23 @@ def test_the_claude_program_sends_a_question_once_and_keeps_no_copy_of_it(tmp_pa
     kept = [path for path in tmp_path.rglob("*") if path.is_file()]
     assert kept
     assert [path for path in kept if b"Rain falls" in path.read_bytes()] == []
+
+
+def test_the_claude_program_sends_a_picture_on_as_it_is(pretend_server):
+    pretend_server(PretendClaude)
+
+    assert ClaudeGeneration(model="sonnet").generate(WITH_PICTURES) == "Rain falls [S1]."
+
+    [asked] = PretendClaude.asked
+    contents = [each["content"] for each in json.loads(asked)["messages"]]
+    blocks = [each for content in contents if isinstance(content, list) for each in content]
+    read = [each["text"] if each["type"] == "text" else _size_of(each) for each in blocks]
+    sent = [each["text"] if each["type"] == "text" else _size_of(each) for each in BLOCKS]
+    assert [each for each in read if each in sent] == sent
+
+
+def _size_of(image):
+    return Image.open(io.BytesIO(base64.b64decode(image["source"]["data"]))).size
 
 
 def test_the_real_sdk_turns_the_options_into_a_command_with_no_tools_settings_or_servers(tmp_path):

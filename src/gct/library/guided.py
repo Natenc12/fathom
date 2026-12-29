@@ -8,6 +8,7 @@ from gct.grounder.answer import Failed, ReportStage
 from gct.grounder.guide import GuideResult, Move, Turn, guide
 from gct.library import Exchange, Library, LibraryError
 from gct.library.ask import full_question, search_failed
+from gct.library.shown import with_pictures
 from gct.providers.base import Generation
 from gct.search import DEFAULT_K, meaning
 from gct.search.combined import find
@@ -53,18 +54,19 @@ def guided_step(
             load_model=load_model,
             stop=stop,
         )
+        shown = with_pictures(library, class_id, found, most=k, stop=stop)
     except LibraryError as exc:
         return GuidedStep(result=search_failed(exc), retrieved=[])
     return GuidedStep(
         result=guide(
             searched,
-            found.passages,
+            shown.passages,
             generator=generator,
             move=move,
             turns=turns,
             on_stage=on_stage,
         ),
-        retrieved=found.passages,
-        notice=found.notice,
+        retrieved=shown.passages,
+        notice=shown.notice,
         understood_as=understood_as,
     )

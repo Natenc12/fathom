@@ -229,6 +229,32 @@ apart._memory = lambda: apart.MOST_MEMORY + 1
     used.stop()
 
 
+class Stopped(BaseException):
+    pass
+
+
+def test_a_page_that_waits_for_its_turn_can_be_stopped_and_leaves_the_turn_to_the_next(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A long file being drawn holds the drawer, and a question must not wait for all of it."""
+    used = drawer(idle=60)
+    monkeypatch.setattr(pictures, "_drawer", used)
+    started = time.monotonic()
+
+    def stop() -> None:
+        if time.monotonic() - started > 0.2:
+            raise Stopped
+
+    with used._alone, pytest.raises(apart.Interrupted) as ended:
+        used.draw("d", lambda: b"", ".pptx", [1], stop=stop)
+    assert isinstance(ended.value.__cause__, Stopped)
+    assert time.monotonic() - started < 5
+
+    document_id = add_deck(library, class_id, tmp_path)
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
+    used.stop()
+
+
 GIVES_BACK = """
 import mmap, sys
 from gct.ingest import apart

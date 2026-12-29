@@ -81,6 +81,10 @@ it needs and draws what comes back.
   calls the picture "The slide these notes belong to" and says its picture carries no mark because
   notes are not on the slide. Slide text keeps "A slide is one passage", and a passage from before
   the library update, which the helper names no part, reads as it did (vision line 4, ruling 5).
+- **A cited page without words says where the answer came from.** Claude can be shown the picture of
+  a page that has no words. The reader then has nothing to quote, so in the quote's place stands
+  "This slide has no text of its own, so the answer was read from its picture." There is no Copy
+  quote and no line about a missing mark.
 - **A slide waiting to be drawn again is asked for again.** The window keeps each source it has
   fetched, so that source opens at once the next time. While a library update still has slides to
   draw again, the helper marks such a slide's picture `earlier`. The window shows it, and asks for

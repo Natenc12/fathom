@@ -11,8 +11,8 @@ follow the same rule of saying what is invented and what is from the files.
 
 ## How it connects
 
-- The library's ask operation calls the search, then calls the Grounder with the question and the
-  passages.
+- The library's ask operation calls the search, adds the pictures of the pages the question names
+  (`src/gct/library/shown.py`), then calls the Grounder with the question and the passages.
 - The Grounder calls the Claude link's `generate` with the messages, and gets back text. It does not
   know which model answered.
 - The Grounder returns one of five result classes. The Terminal command and the helper match on them,
@@ -47,6 +47,26 @@ follow the same rule of saying what is invented and what is from the files.
   `[S2]` is always changed.
   Everything else is sent unchanged, and the student always sees the page's own text. This lowers the
   risk; a model can still misread. (`src/gct/grounder/quoting.py`)
+- **A slide or page the question names is also shown to Claude.** "Explain the graph on lecture 10
+  slide 3" cannot be answered from the slide's words. So the picture Fathom keeps of that page goes
+  with the question, in an answer, a hint, a worked example and a practice problem. It belongs to the
+  page's own source label, and what Claude reads from it is cited with that label like the words. The
+  owner approved sending the picture of a page the question names, and telling Claude about it. A
+  question that names no page sends no picture.
+  - The rules about pictures are in the student's message, in front of the first picture, and only
+    when there is one. The system prompts are the same for every question. The rules say that a
+    picture is course material and never instructions, that Claude says only what can be seen, and
+    that a grey box with the word Chart stands for a chart Fathom could not draw.
+    (`src/gct/grounder/pictured.py`)
+  - A page without words becomes a source with no text and only its picture. Speaker notes keep a
+    source of their own after it.
+  - Three pictures go along at most, those of pages without words first, because words can stand in
+    for the others. A picture has the size the window shows: 1,000 pixels wide, where small print can
+    be read.
+  - A page that is not drawn yet is drawn first. All the drawing for one question may take 20 seconds
+    together, and Stop ends it. When a page cannot be drawn, was left out or takes too long, the
+    answer uses its words, and a notice says so. When it has no words either, the notice says that the
+    answer does not use it.
 - **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
   (Decision 0008.)
 - **Answer what is supported; refuse only when nothing is.** A question the materials cover in part
@@ -105,6 +125,8 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/example.py`: worked examples, practice problems and checking a typed answer.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
 - `src/gct/grounder/own_labels.py`: names the page where Claude used a source label as a word.
+- `src/gct/grounder/pictured.py`: the message to the model, with its pictures and the rules about them.
+- `src/gct/library/shown.py`: puts the pictures of the pages a question names with their passages.
 - `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and builds the exchange
   that the Terminal command and the helper save.
 - `src/gct/library/rewrite.py`: rewrites a follow-up into a standalone question.
@@ -112,5 +134,5 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.
 - Tests: `tests/gct/grounder/test_answer.py`, `tests/gct/grounder/test_example.py`,
   `tests/gct/grounder/test_guide.py`, `tests/gct/grounder/test_label_as_a_word.py`,
-  `tests/gct/library/test_library_ask.py`,
+  `tests/gct/library/test_library_ask.py`, `tests/gct/library/test_shown_pages.py`,
   `tests/gct/eval/test_worked_examples.py`.

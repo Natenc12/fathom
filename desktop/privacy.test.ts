@@ -6,9 +6,9 @@ import { howToRemove, showButton, whatIsSent } from "./privacy.ts";
 
 const folder = "/Users/ana/Library/Application Support/Fathom";
 
-test("what is sent names Claude, the passages, earlier turns, typed answers, the number for this Mac and that the Claude program's own reports are off", () => {
+test("what is sent names Claude, the passages, the pictures of named pages, earlier turns, typed answers, the number for this Mac and that the Claude program's own reports are off", () => {
 	const said = whatIsSent().detail ?? "";
-	for (const part of ["on your own Claude account", "few passages", "names and page numbers", "five earlier questions", "earlier hints and your replies", "Add to Review", "what you look up in Search, and your voice", "the answer you typed", "a number that stands for this Mac", "reports about how it runs; Fathom turns those off", "Everything else stays on this Mac"]) {
+	for (const part of ["on your own Claude account", "few passages", "names and page numbers", "When the question names a slide or page, the picture of that slide or page goes along, for three of them at most", "five earlier questions", "earlier hints and your replies", "Add to Review", "what you look up in Search, and your voice", "the answer you typed", "a number that stands for this Mac", "reports about how it runs; Fathom turns those off", "Everything else stays on this Mac"]) {
 		assert.ok(said.includes(part), part);
 	}
 });
@@ -16,6 +16,11 @@ test("what is sent names Claude, the passages, earlier turns, typed answers, the
 test("the number of earlier questions is the one a follow-up really sends", () => {
 	const rewrite = readFileSync(path.join(import.meta.dirname, "..", "src/gct/library/rewrite.py"), "utf8");
 	assert.match(rewrite, /^EARLIER_LIMIT = 5$/m);
+});
+
+test("the number of pictures is the one a question really sends", () => {
+	const shown = readFileSync(path.join(import.meta.dirname, "..", "src/gct/library/shown.py"), "utf8");
+	assert.match(shown, /^MOST_PICTURES = 3$/m);
 });
 
 test("removing everything names the one folder when the library is in it", () => {

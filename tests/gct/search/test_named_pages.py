@@ -572,14 +572,12 @@ def test_a_page_that_does_not_exist_brings_no_other_page_in_its_place(course, se
     )
 
 
-def test_a_slide_that_is_only_a_picture_is_named_and_the_student_is_told(course, search_model):
+def test_a_slide_that_is_only_a_picture_is_named_without_a_passage(course, search_model):
     found = course.find("Explain slide 14 of lecture 10")
 
     assert found.named == (NamedPage(course.files[SAMPLING], SAMPLING, 14, ()),)
     assert (SAMPLING, 14) not in places(found.passages)
-    assert found.notice == (
-        f"Slide 14 of {SAMPLING} has no text Fathom can search, so this answer does not use it."
-    )
+    assert found.notice is None, "its picture may still be used, so the step after this one says"
     both = course.find("Explain slides 13 and 14 of lecture 10")
     assert [(each.page_or_slide, len(each.chunk_ids)) for each in both.named] == [(13, 2), (14, 0)]
 

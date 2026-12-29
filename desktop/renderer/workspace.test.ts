@@ -3186,6 +3186,26 @@ test("source reader: the button that opens the file is drawn as a plain diagonal
 	}
 });
 
+test("source reader (#1147): a cited slide without words says the answer was read from its picture, with no empty quote and nothing to copy", () => {
+	assert.ok(given.slide7Pictured.shown === "source");
+	const wordless = { ...given.slide7Pictured, before: "", marked: "", after: "" };
+	const panel = only(withClass(view(readingPictured(wordless, "2").workspace), "source-panel"));
+	assert.equal(pageSaid(panel), "Slide 7 of 18");
+	assert.equal(withClass(panel, "cited-quote").length, 0);
+	assert.equal(nodes(panel, (each) => each.attrs["aria-label"] === "Copy quote").length, 0);
+	assert.equal(withClass(panel, "reader-label").length, 0);
+	assert.equal(withClass(panel, "picture-note").length, 0);
+	assert.ok(texts(panel).includes("This slide has no text of its own, so the answer was read from its picture."));
+	assert.equal(nodes(panel, (each) => each.tag === "img").length, 1);
+
+	const undrawn = only(withClass(view(readingPictured({ ...wordless, picture: null }, "2").workspace), "source-panel"));
+	assert.equal(withClass(undrawn, "row").length, 0);
+	assert.ok(texts(undrawn).includes("Fathom found no text on this slide."));
+
+	const noted = only(withClass(view(readingPictured({ ...wordless, after: "Speaker notes:\nPoint at the tail." }, "2").workspace), "source-panel"));
+	assert.equal(withClass(noted, "cited-quote").length, 0);
+});
+
 test("source reader (AS-14, whole-file Preview): Copy sends the cited words alone to the clipboard and shows Copied; Open in Preview asks for the file at the page on show, then names the page to go to until the reader steps", () => {
 	const reading = readingPictured();
 	const panel = only(withClass(view(reading.workspace), "source-panel"));

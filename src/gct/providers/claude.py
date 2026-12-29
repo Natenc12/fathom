@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
 import json
 import logging
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
-from gct.providers.base import Message, Sign, TellSign, TransientGenerationError
+from gct.providers.base import Message, Picture, Sign, TellSign, TransientGenerationError
 from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
@@ -145,6 +146,8 @@ _SIGNS: dict[str, Sign] = {
     "thinking_delta": "thinking",
     "redacted_thinking": "thinking",
 }
+
+type Block = dict[str, object]
 
 _env_lock = threading.Lock()
 _log = logging.getLogger("gct.providers")
@@ -290,10 +293,37 @@ def build_options(sdk: Any, model: str, system: str, folder: str) -> Any:
     )
 
 
-def request(sdk: Any, model: str, messages: Sequence[Message], folder: str) -> tuple[str, Any]:
+def request(
+    sdk: Any, model: str, messages: Sequence[Message], folder: str
+) -> tuple[str | list[Block], Any]:
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-    prompt = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
-    return prompt, build_options(sdk, model, system, folder)
+    asked = [m for m in messages if m["role"] != "system"]
+    prompt = "\n\n".join(m["content"] for m in asked)
+    pictures = [picture for m in asked for picture in m.get("pictures", ())]
+    options = build_options(sdk, model, system, folder)
+    return (_with_pictures(pictures, prompt) if pictures else prompt), options
+
+
+def _with_pictures(pictures: Sequence[Picture], prompt: str) -> list[Block]:
+    shown: list[Block] = []
+    for each in pictures:
+        data = base64.b64encode(each.webp).decode("ascii")
+        source = {"type": "base64", "media_type": "image/webp", "data": data}
+        shown += [_text(each.words), {"type": "image", "source": source}]
+    return [*shown, _text(prompt)]
+
+
+def _text(words: str) -> Block:
+    return {"type": "text", "text": words}
+
+
+async def _one_message(content: list[Block]) -> AsyncIterator[Block]:
+    yield {
+        "type": "user",
+        "session_id": "",
+        "message": {"role": "user", "content": content},
+        "parent_tool_use_id": None,
+    }
 
 
 class ClaudeGeneration:
@@ -378,7 +408,8 @@ class ClaudeGeneration:
                 settings=json.dumps(json.loads(options.settings) | {"env": SETTINGS_ENV}),
             )
             try:
-                stream = sdk.query(prompt=prompt, options=options)
+                sent = prompt if isinstance(prompt, str) else _one_message(prompt)
+                stream = sdk.query(prompt=sent, options=options)
                 if not isinstance(stream, _Closable):
                     raise ClaudeError(UNCLOSABLE)
                 async with aclosing(stream) as replies:

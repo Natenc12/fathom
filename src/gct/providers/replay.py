@@ -57,7 +57,7 @@ def _passages() -> str:
     return f"{chunk.CHUNK_SIZE_WORDS} words, overlapping by {chunk.CHUNK_OVERLAP_WORDS}"
 
 
-def _claude_request(messages: Sequence[Message]) -> tuple[str, Any]:
+def _claude_request(messages: Sequence[Message]) -> tuple[object, Any]:
     from gct.providers import claude
 
     return claude.request(_OFFLINE_SDK, "<model>", messages, "<folder>")
@@ -81,7 +81,7 @@ def _sent(setup: Setup, messages: Sequence[Message]) -> str:
         prompt, options = _claude_request(messages)
         request: Any = {"prompt": prompt, "options": options}
     else:
-        request = [dict(message) for message in messages]
+        request = [_plain(message) for message in messages]
     return _digest(
         {
             "model": setup.model_id,
@@ -91,6 +91,13 @@ def _sent(setup: Setup, messages: Sequence[Message]) -> str:
             "request": request,
         }
     )
+
+
+def _plain(message: Message) -> dict[str, object]:
+    if "pictures" not in message:
+        return dict(message)
+    shown = [[each.words, hashlib.sha256(each.webp).hexdigest()] for each in message["pictures"]]
+    return {**message, "pictures": shown}
 
 
 def _call(

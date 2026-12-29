@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import ClassVar, Literal
 
 from gct.contracts import RetrievedChunk
 from gct.grounder.own_labels import named_by_place
+from gct.grounder.pictured import user_message
 from gct.grounder.quoting import quoted_name, quoted_passage
 from gct.providers.base import Generation, Message, TransientGenerationError
 
@@ -164,10 +165,12 @@ def _build_labeled_context(
     return "\n\n".join(blocks), sources
 
 
-def _build_messages(question: str, context: str) -> list[Message]:
+def _build_messages(
+    question: str, context: str, sources: Mapping[int, RetrievedChunk]
+) -> list[Message]:
     return [
         {"role": "system", "content": _SYSTEM_PROMPT},
-        {"role": "user", "content": f"SOURCES\n{context}\n\nQUESTION\n{question}"},
+        user_message(f"SOURCES\n{context}\n\nQUESTION\n{question}", sources),
     ]
 
 
@@ -362,4 +365,5 @@ def answer(
         named = named_by_place(raw, [question], sources)
         return _decide(_in_named_places(parsed, named), citations)
 
-    return first_sound_reply(_build_messages(question, context), generator, report, read)
+    messages = _build_messages(question, context, sources)
+    return first_sound_reply(messages, generator, report, read)

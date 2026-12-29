@@ -2343,19 +2343,22 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	const noun = source.unit === "slide" ? "slide" : "page";
 	const notes = source.part === "notes";
 	const onCited = reading.page === source.pageOrSlide;
+	const quoted = onCited && source.marked !== "";
+	const words = source.marked === "" ? pageWords(source.unit, `${source.before}${source.after}`, false) : [textPage(source)];
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
 		onCited && notes && h("p", { class: "part-label" }, "Speaker notes"),
-		onCited && h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)) }, ...quoteParts(source.marked, notes ? "notes" : source.unit).map((part) => h("p", { dir: direction(part) }, part))),
-		onCited && h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
-		onCited && pictured && h("p", { class: "reader-label" }, notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`),
+		onCited && !quoted && h("p", { class: "muted" }, `This ${noun} has no text of its own, so the answer was read from its picture.`),
+		quoted && h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)) }, ...quoteParts(source.marked, notes ? "notes" : source.unit).map((part) => h("p", { dir: direction(part) }, part))),
+		quoted && h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
+		quoted && pictured && h("p", { class: "reader-label" }, notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`),
 		pictured && keyed("picture", pictureOf(reading, source)),
 		pictured && keyed("page-acts", openButton(source.file)),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
-		onCited && pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: "picture-note" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
-		!pictured && textPage(source),
-		onCited && source.wordsOnly === true && h("div", { class: "words-meanwhile", "data-enter": `words-${citation.passageId}`, "data-enter-delay": "200" }, textPage(source)),
+		quoted && pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: "picture-note" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
+		...(pictured ? [] : words),
+		onCited && source.wordsOnly === true && h("div", { class: "words-meanwhile", "data-enter": `words-${citation.passageId}`, "data-enter-delay": "200" }, ...words),
 		...(onCited ? [] : turnedWords(reading)),
 	);
 }

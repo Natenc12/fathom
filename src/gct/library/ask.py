@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import assert_never
 
@@ -39,6 +40,7 @@ from gct.library import (
     UnknownDocumentError,
     rewrite,
 )
+from gct.library.shown import with_pictures
 from gct.providers.base import Generation, TransientGenerationError
 from gct.search import DEFAULT_K, meaning
 from gct.search.combined import Found, find
@@ -86,6 +88,7 @@ def ask(
             load_model=load_model,
             stop=stop,
         )
+        shown = with_pictures(library, class_id, found, most=k, stop=stop)
     except LibraryError as exc:
         return AskResult(
             result=search_failed(exc),
@@ -94,9 +97,9 @@ def ask(
             understood_as=understood_as,
         )
     return AskResult(
-        result=answer(searched, found.passages, _OWNER, generator=generator, on_stage=on_stage),
-        retrieved=found.passages,
-        notice=found.notice,
+        result=answer(searched, shown.passages, _OWNER, generator=generator, on_stage=on_stage),
+        retrieved=shown.passages,
+        notice=shown.notice,
         understood_as=understood_as,
     )
 
@@ -141,14 +144,15 @@ def ask_example(
             load_model=load_model,
             stop=stop,
         )
+        found = replace(solved, passages=_merged(solved, on_topic))
+        shown = with_pictures(library, class_id, found, most=2 * k, stop=stop)
     except LibraryError as exc:
         return ExampleAsked(result=search_failed(exc), retrieved=[], understood_as=understood_as)
-    passages = _merged(solved, on_topic)
     make = practice_problem if practice else worked_example
     return ExampleAsked(
-        result=make(searched, passages, generator=generator, on_stage=on_stage),
-        retrieved=passages,
-        notice=solved.notice,
+        result=make(searched, shown.passages, generator=generator, on_stage=on_stage),
+        retrieved=shown.passages,
+        notice=shown.notice,
         understood_as=understood_as,
     )
 

@@ -15,7 +15,6 @@ from gct.search.named import (
     may_name_a_file_or_page,
     named,
     notices,
-    without_words,
 )
 from gct.search.passages import ClassFile, ClassPassage, class_files, class_passages
 
@@ -158,7 +157,7 @@ def _found(
         )
         for file, at in asked.pages
     ]
-    said = [each for each in (notice, *notices(asked), *both, *without_words(empty)) if each]
+    said = [each for each in (notice, *notices(asked), *both) if each]
     return Found(
         _chunks(passages, chosen),
         " ".join(said) or None,

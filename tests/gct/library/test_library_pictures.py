@@ -44,9 +44,11 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
+from gct.grounder.answer import GrounderState
 from gct.ingest import pictures as drawing
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import Library, LibraryError, cli, importer, pictures, schema
+from gct.library.ask import ask
 from gct.library.helper import Helper
 from gct.providers.standin import StandInGeneration
 from gct.search import keyword, meaning
@@ -1299,6 +1301,31 @@ def test_a_source_opened_before_the_fill_reaches_it_is_drawn_on_the_spot(
     assert reply["ok"]
     assert reply["result"]["picture"]["marks"]
     assert reply["result"]["picture"]["width"] == drawing.PICTURE_WIDTH
+
+
+def test_a_question_about_a_page_of_an_older_library_sends_its_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_deck(tmp_path / "recession.pptx")])
+    sent = []
+
+    class Keeps(StandInGeneration):
+        def generate(self, messages):
+            sent.append(messages[-1])
+            return super().generate(messages)
+
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        assert library.documents_to_draw() == 1
+        question = "What does slide 2 of recession.pptx say about recession curves?"
+        asked = ask(library, hydrology.id, question, generator=Keeps(), load_model=no_search_model)
+        [document] = library.list_documents(hydrology.id)
+        drawn = library.page_picture(document.id, 2)
+
+    assert asked.result.state is GrounderState.GROUNDED
+    assert drawn is not None
+    assert [each.webp for each in sent[0]["pictures"]] == [drawn.image]
 
 
 def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents_remain(
