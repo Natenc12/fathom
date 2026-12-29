@@ -58,6 +58,17 @@ follow the same rule of saying what is invented and what is from the files.
   writes for it, and the command line's, are unchanged.
 - **Errors are not refusals.** A transient provider error is retried; other errors end the ask as
   Failed at once.
+- **Formulas come in LaTeX, as the files state them.** Every prompt whose words the student reads asks
+  for a formula between `\(` and `\)`, never dollar signs, so money stays money. Answers, worked
+  examples and practice problems may put one on a line of its own, between `\[` and `\]`; hints,
+  Review's questions and the words after Check are one line, so they may not. Where the words come
+  from the files, the prompt says to write the formula the files state and never to complete or
+  correct it, and to copy only the clear part of a garbled one. No check can tell whether Claude did.
+  The labels stay outside the formula. The window draws it (see the window page).
+- **Rules about words are applied to a formula as text.** The limits on a hint's question and choices,
+  the test that an answer says something, the comparison of a typed answer, and the earlier answers
+  given to the rewrite read `\(\frac{1}{4}\)` as `1/4`. The window has the same reading, and one list of
+  formulas, `tests/formulas.json`, holds the two to the same result. (`src/gct/formulas.py`)
 - **Structure, not truth.** The Grounder checks that citations are valid and that coverage is present.
   It does not check that every sentence is cited, or that a cited passage really supports its claim.
   A wrong-passage citation is not caught. (Decision 0014, accepted limitation.)
@@ -96,6 +107,7 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/answer.py`: the cited answer: labels, prompt, parsing, validation and the five states.
 - `src/gct/grounder/example.py`: worked examples, practice problems and checking a typed answer.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
+- `src/gct/formulas.py`: the rules about formulas that the prompts share, and a formula read as text.
 - `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and builds the exchange
   that the Terminal command and the helper save.
 - `src/gct/library/rewrite.py`: rewrites a follow-up into a standalone question.
@@ -103,4 +115,4 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.
 - Tests: `tests/gct/grounder/test_answer.py`, `tests/gct/grounder/test_example.py`,
   `tests/gct/grounder/test_guide.py`, `tests/gct/library/test_library_ask.py`,
-  `tests/gct/eval/test_worked_examples.py`.
+  `tests/gct/eval/test_worked_examples.py`, `tests/gct/test_formulas.py`.

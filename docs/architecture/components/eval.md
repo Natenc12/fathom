@@ -44,7 +44,8 @@ whether the right passage was found, and whether the answer was grounded.
 ## Code files
 
 - `src/gct/eval/runner.py`: runs the questions and records what the app did.
-- `src/gct/eval/scoring.py`: turns states into outcomes and checks citations.
+- `src/gct/eval/scoring.py`: turns states into outcomes and checks citations. It looks for expected
+  words in the answer as a student reads it, so a formula counts as its text.
 - `src/gct/eval/questions.py`: reads and checks a question file.
 - `src/gct/eval/examples.py`: the worked-example suite.
 - `src/gct/eval/guided.py`: the guided-study suite.

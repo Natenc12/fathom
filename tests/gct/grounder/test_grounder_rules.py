@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from gct.grounder.answer import IntegrityFlagged, Refusal, answer
+from gct.grounder.answer import Grounded, IntegrityFlagged, Partial, Refusal, answer
 from gct.grounder.example import (
     MAX_STEPS,
     Judged,
@@ -195,3 +195,96 @@ def test_an_answer_that_could_not_be_checked_still_names_what_the_files_leave_ou
 
     assert isinstance(found, IntegrityFlagged)
     assert found.coverage.gaps == ["how fast it falls"]
+
+
+@pytest.mark.parametrize("prose", [r"\( \) [S1]", r"\([S1]\)", r"\[ \, \] [S1]"])
+def test_an_answer_that_holds_only_an_empty_formula_has_no_words(chunks, scripted, prose):
+    reply = f"{prose}\n{COVERED}"
+
+    found = answer("q", chunks(2), "owner", generator=scripted(reply, reply))
+
+    assert isinstance(found, IntegrityFlagged)
+    assert "the answer has citation labels but no words" in found.integrity.reasons
+
+
+def test_an_answer_that_is_one_formula_has_words_and_keeps_its_source(chunks, scripted):
+    reply = f"\\[ x = \\frac{{1}}{{2}} \\] [S2]\n{COVERED}"
+
+    found = answer("q", chunks(2), "owner", generator=scripted(reply))
+
+    assert isinstance(found, Grounded)
+    assert found.answer_prose == r"\[ x = \frac{1}{2} \] [S2]"
+    assert [each.label for each in found.citations] == ["S2"]
+
+
+def test_a_semicolon_inside_a_formula_does_not_cut_what_is_not_covered(chunks, scripted):
+    reply = "Rain [S1].\nCOVERAGE: gaps: how \\(P(A\\;|\\;B)\\) is found; who named it"
+
+    found = answer("q", chunks(2), "owner", generator=scripted(reply))
+
+    assert isinstance(found, Partial)
+    assert found.coverage.gaps == [r"how \(P(A\;|\;B)\) is found", "who named it"]
+
+
+def test_a_guided_step_is_measured_by_the_words_a_student_sees(chunks, scripted):
+    question = rf"What is {' + '.join([r'\(\operatorname{Var}(X)\)'] * 8)}?"
+    choice = rf"\({' + '.join([r'\frac{\sigma^{2}}{n}'] * 6)}\)"
+    assert len(question) > MAX_QUESTION_CHARS and len(choice) > MAX_CHOICE_CHARS
+    reply = lines(HINT, f"QUESTION: {question}", f"CHOICE: {choice}", CHOICES[0], COVERED)
+
+    found = guide("q", chunks(2), generator=scripted(reply))
+
+    assert isinstance(found, GuideHint)
+    assert (found.question, found.choices[0]) == (question, choice)
+
+
+def test_a_choice_that_is_only_an_empty_formula_is_never_shown(chunks, scripted):
+    reply = lines(HINT, QUESTION, r"CHOICE: \( \)", CHOICES[0], COVERED)
+
+    found = guide("q", chunks(2), generator=scripted(reply, reply))
+
+    assert isinstance(found, IntegrityFlagged)
+    assert "short choices" in "; ".join(found.integrity.reasons)
+
+
+@pytest.mark.parametrize(
+    ("expected", "given"),
+    [
+        (r"\(\frac{1}{4}\)", "1/4"),
+        (r"\(0.25\)", "0.25"),
+        (r"\(\sigma^2 = 9\)", "σ^2 = 9"),
+        (r"\(1{,}500\) people", "1500 people"),
+    ],
+)
+def test_the_right_answer_typed_plainly_matches_one_written_as_a_formula(expected, given, scripted):
+    assert check_answer("p", expected, given, generator=scripted()) == Judged("correct", "")
+
+
+@pytest.mark.parametrize(
+    ("expected", "given"),
+    [
+        (r"\(\frac{1}{4}\)", "14"),
+        (r"\(2\frac{1}{2}\)", "21/2"),
+        (r"\(\frac{1}{2x}\)", "1/2x"),
+        (r"\(x^2\)", "x2"),
+        (r"\(\sqrt{2}\)", "2"),
+    ],
+)
+def test_a_different_answer_never_matches_a_formula_without_being_checked(
+    expected, given, scripted
+):
+    model = scripted("VERDICT: not yet\nFEEDBACK: Read the last step again.")
+
+    judged = check_answer("p", expected, given, generator=model)
+
+    assert model.call_count == 1
+    assert judged == Judged("not yet", "Read the last step again.")
+
+
+def test_feedback_that_gives_the_answer_away_in_a_formula_is_not_shown(scripted):
+    model = scripted(r"VERDICT: not yet" + "\n" + r"FEEDBACK: It is \(\bar{x} = 12\).")
+
+    judged = check_answer("p", r"\(\bar{x} = 12\)", "11", generator=model)
+
+    assert isinstance(judged, Judged)
+    assert "12" not in judged.feedback

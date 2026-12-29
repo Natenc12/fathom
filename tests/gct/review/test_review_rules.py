@@ -116,3 +116,15 @@ def test_adding_a_page_with_nothing_worth_asking_says_so_and_adds_nothing(
 
     assert added == session.Added(None, False, "the passage holds nothing worth asking")
     assert library.review_question_on(class_id, page.id) is None
+
+
+def test_a_question_with_a_formula_is_measured_and_compared_by_the_words_a_student_sees():
+    formula = r"\(" + " + ".join([r"\frac{\sigma^{2}}{n}"] * 20) + r"\)"
+    assert len(formula) > 300
+    assert judged(f"QUESTION: What is {formula}?\nANSWER: {SENTENCE}", PAGE) == Written(
+        f"What is {formula}?", SENTENCE
+    )
+
+    page = "The mean is x = 1/n."
+    given = judged("QUESTION: Is it so that \\(x = \\frac{1}{n}\\)?\nANSWER: x = 1/n", page)
+    assert given == Unwritten("the question already contained its whole answer")

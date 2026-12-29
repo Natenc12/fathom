@@ -6,6 +6,14 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 from gct.contracts import RetrievedChunk
+from gct.formulas import (
+    AS_LATEX,
+    AS_STATED,
+    IN_ONE_LINE,
+    LABEL_OUTSIDE,
+    ON_ITS_OWN_LINE,
+    in_plain_words,
+)
 from gct.grounder.answer import (
     _EMPH,
     _LABEL_RE,
@@ -63,7 +71,9 @@ Rules:
 4. Keep each step to one move, in the order the sources make them. Use at most {MAX_STEPS} steps.
 5. If the sources do not solve a problem on the topic, reply with exactly one line and nothing
    else: NO EXAMPLE: <what the sources do not contain>
-6. {_SOURCES_RULE}"""
+6. {_SOURCES_RULE}
+7. {AS_LATEX} {ON_ITS_OWN_LINE} {AS_STATED} {LABEL_OUTSIDE}
+   Never write a formula in a NO EXAMPLE line; say it in words."""
 
 _PRACTICE_PROMPT = f"""{PRACTICE_MODE}. You are a study tutor. The student wants a NEW practice \
 problem like the ones in their own course materials. The numbered sources below show the \
@@ -80,7 +90,8 @@ Rules:
    ANSWER: <the result>
 3. This is your own writing, not course material. Never write a source label such as [S1] in
    it, and never say that it comes from the sources. Use at most {MAX_STEPS} steps.
-4. {_SOURCES_RULE}"""
+4. {_SOURCES_RULE}
+5. {AS_LATEX} {ON_ITS_OWN_LINE}"""
 
 _JUDGE_PROMPT = f"""{JUDGE_MODE}. You check a student's answer to a problem against the \
 correct answer. Judge the result, not the wording: the same number with other units written \
@@ -93,6 +104,10 @@ or
 VERDICT: not yet
 FEEDBACK: <one short sentence that nudges the student toward the step to look at again, without \
 stating the correct answer>
+
+The problem and the correct answer may hold formulas in LaTeX. The student types plain \
+characters, so 1/4 or 0.25 is the same as \\(\\frac{{1}}{{4}}\\).
+In FEEDBACK: {AS_LATEX} {IN_ONE_LINE}
 
 {_SOURCES_RULE}"""
 
@@ -384,7 +399,8 @@ def _gives_away(expected: str, hint: str) -> bool:
 def check_answer(
     problem: str, expected: str, given: str, *, generator: Generation
 ) -> Judged | Failed:
-    if _tokens(given) == _tokens(expected):
+    plain = in_plain_words(expected)
+    if _tokens(given) == _tokens(plain):
         return Judged("correct", "")
     messages: list[Message] = [
         {"role": "system", "content": _JUDGE_PROMPT},
@@ -411,7 +427,7 @@ def check_answer(
             return Judged("correct", "")
         feedback = _FEEDBACK.search(raw)
         hint = feedback.group("feedback") if feedback else _NEXT_STEP_HINT
-        if _gives_away(expected, hint):
+        if _gives_away(plain, in_plain_words(hint)):
             hint = _NEXT_STEP_HINT
         return Judged("not yet", hint)
     return Failed(

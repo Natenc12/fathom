@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+
+AS_LATEX = (
+    r"Write every formula, equation and expression with symbols in LaTeX, between \( and \), and "
+    r"never with dollar signs. Words, units, simple numbers and code are not formulas: write them "
+    r"as they are."
+)
+ON_ITS_OWN_LINE = (
+    r"Put a long formula, or the one the question is about, on a line of its own, between \[ and "
+    r"\]."
+)
+IN_ONE_LINE = r"Never use \[ and \], and never start a new line for a formula."
+AS_STATED = (
+    "Write a formula exactly as the course material states it: never complete, correct, rearrange "
+    "or simplify it, and never write one it does not state. Text taken from a page can lose the "
+    "shape of a formula, such as what is raised or what is under a line. Give the shape back only "
+    "where the text makes it clear. If a formula is garbled, copy only the part that is clear."
+)
+LABEL_OUTSIDE = "A citation label goes after the formula, never inside it."
+
+_INSIDE = r"(?:[^\\]|\\[^()\[\]])+?"
+_FORMULA = re.compile(rf"(?<!\\)(?:\\\(({_INSIDE})\\\)|\\\[({_INSIDE})\\\])")
+
+_NAMED_SIGNS = (
+    "alpha α beta β gamma γ delta δ epsilon ε varepsilon ε zeta ζ eta η theta θ vartheta ϑ iota ι "
+    "kappa κ lambda λ mu μ nu ν xi ξ pi π rho ρ sigma σ tau τ upsilon υ phi φ varphi φ chi χ psi ψ "
+    "omega ω Gamma Γ Delta Δ Theta Θ Lambda Λ Xi Ξ Pi Π Sigma Σ Phi Φ Psi Ψ Omega Ω "
+    "sum ∑ prod ∏ int ∫ iint ∬ oint ∮ partial ∂ nabla ∇ infty ∞ "
+    "cdot · colon : times × div ÷ pm ± mp ∓ ast * circ ° degree ° "
+    "le ≤ leq ≤ leqslant ≤ ge ≥ geq ≥ geqslant ≥ lt < gt > ne ≠ neq ≠ approx ≈ sim ~ equiv ≡ "
+    "propto ∝ ll ≪ gg ≫ in ∈ notin ∉ subset ⊂ subseteq ⊆ supset ⊃ cup ∪ cap ∩ bigcup ⋃ bigcap ⋂ "
+    "setminus ∖ emptyset ∅ varnothing ∅ to → rightarrow → Rightarrow ⇒ implies ⇒ leftarrow ← "
+    "leftrightarrow ↔ Leftrightarrow ⇔ iff ⇔ mapsto ↦ forall ∀ exists ∃ neg ¬ lnot ¬ land ∧ "
+    "wedge ∧ lor ∨ vee ∨ perp ⊥ parallel ∥ mid | vert | lvert | rvert | Vert ‖ ldots … dots … "
+    "cdots … vdots … ell ℓ prime ′ langle ⟨ rangle ⟩ lfloor ⌊ rfloor ⌋ lceil ⌈ rceil ⌉"
+).split()
+_SIGNS = dict(zip(_NAMED_SIGNS[::2], _NAMED_SIGNS[1::2], strict=True))
+_ACCENTS = {
+    "hat": "\u0302",
+    "widehat": "\u0302",
+    "bar": "\u0304",
+    "overline": "\u0304",
+    "tilde": "\u0303",
+    "widetilde": "\u0303",
+    "dot": "\u0307",
+    "ddot": "\u0308",
+    "vec": "\u20d7",
+}
+_RAISED = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+_GIVEN = r"\s*(?:\{([^{}]*)\}|(\\[A-Za-z]+|[^\s\\{}]))"
+_ACCENTED = "[\u0300-\u036f\u20d7]?"
+_SINGLE = re.compile(rf"\\[A-Za-z]+{_ACCENTED}|\d+(?:\.\d+)?|.{_ACCENTED}|\([^()]*\)")
+_ONE_WORD = re.compile("[^\\W_](?:[^\\W_]|[\u0300-\u036f])*")
+_KEPT = str.maketrans("\ue000\ue001\ue002\ue003\ue004\ue005", "{}&%$#")
+
+
+def _wrapped(words: str, alone: re.Pattern[str] = _SINGLE) -> str:
+    words = words.strip()
+    return words if alone.fullmatch(words) or _SINGLE.fullmatch(words) else f"({words})"
+
+
+def _accent(found: re.Match[str]) -> str:
+    words = _given(found, 2).strip()
+    if _SINGLE.fullmatch(words) and not words.startswith("("):
+        return words + _ACCENTS[found[1]]
+    return f"{found[1].removeprefix('wide').replace('overline', 'bar')}({words})"
+
+
+def _given(found: re.Match[str], group: int) -> str:
+    return found[group] if found[group] is not None else found[group + 1]
+
+
+def _named(found: re.Match[str]) -> str:
+    known = found[1][1:] in _SIGNS
+    return f"{found[1]} {found[2]}" if known else f"{found[1]}({found[2].strip()})"
+
+
+type _Step = tuple[re.Pattern[str], Callable[[re.Match[str]], str]]
+
+_STEPS: list[_Step] = [
+    (
+        re.compile(
+            r"\\(?:text|textbf|textit|textrm|textsf|texttt|mathrm|mathbf|mathit|mathsf|mathtt"
+            r"|mathbb|mathcal|mathscr|mathfrak|boldsymbol|bm|operatorname\*?|mbox|hbox|boxed"
+            rf"|mathop|mathbin|mathrel){_GIVEN}"
+        ),
+        lambda found: _given(found, 1),
+    ),
+    (re.compile(rf"\\({'|'.join(_ACCENTS)})(?![A-Za-z]){_GIVEN}"), _accent),
+    (
+        re.compile(rf"\\[dtc]?frac(?![A-Za-z]){_GIVEN}{_GIVEN}"),
+        lambda found: f" {_wrapped(_given(found, 1))}/{_wrapped(_given(found, 3))} ",
+    ),
+    (
+        re.compile(rf"\\[dt]?binom(?![A-Za-z]){_GIVEN}{_GIVEN}"),
+        lambda found: f" ({_given(found, 1).strip()} choose {_given(found, 3).strip()}) ",
+    ),
+    (
+        re.compile(rf"\\sqrt(?![A-Za-z])\s*(?:\[([^\]{{}}]*)\])?{_GIVEN}"),
+        lambda found: f"{(found[1] or '').strip().translate(_RAISED)}√{_wrapped(_given(found, 2))}",
+    ),
+    (
+        re.compile(r"([_^])\s*\{([^{}]*)\}"),
+        lambda found: found[1] + _wrapped(found[2], _ONE_WORD),
+    ),
+    (
+        re.compile(r"(\\(?!(?:[dtc]?frac|[dt]?binom|sqrt)(?![A-Za-z]))[A-Za-z]+)\s*\{([^{}]*)\}"),
+        _named,
+    ),
+    (re.compile(r"\{([^{}]*)\}"), lambda found: found[1]),
+]
+_BEFORE: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\\(?:begin|end)\s*\{[^{}]*\}(?:\s*\{[lcr|\s]*\})?"), " "),
+    (re.compile(r"\\\\(?:\s*\[[^\]]*\])?"), "; "),
+    (re.compile(r"\\(?:left|right|middle)\s*\."), ""),
+    (
+        re.compile(
+            r"\\(?:left|right|middle|[bB]igg?[lrm]?|displaystyle|textstyle|limits|nolimits)"
+            r"(?![A-Za-z])"
+        ),
+        "",
+    ),
+    (re.compile(r"\\!"), ""),
+    (re.compile(r"\\(?:[,;:> ]|q?quad(?![A-Za-z]))|[&~]"), " "),
+]
+_AFTER: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\\\|"), "‖"),
+    (re.compile(r"\^°"), "°"),
+    (re.compile(r"[\\{}]"), ""),
+    (re.compile(r"\s+"), " "),
+    (re.compile(r"([(\[]) | (?=[)\],;])"), r"\1"),
+]
+
+
+def _plain(tex: str) -> str:
+    words = re.sub(r"\\([{}&%$#])", lambda found: chr(0xE000 + "{}&%$#".index(found[1])), tex)
+    for found, instead in _BEFORE:
+        words = found.sub(instead, words)
+    before = ""
+    while before != words:
+        before = words
+        for step, change in _STEPS:
+            words = step.sub(change, before)
+            if words != before:
+                break
+    words = re.sub(r"\\([A-Za-z]+)", lambda found: _SIGNS.get(found[1], found[1]), words)
+    for found, instead in _AFTER:
+        words = found.sub(instead, words)
+    return re.sub(r";\s*$", "", words.translate(_KEPT)).strip()
+
+
+def in_plain_words(text: str) -> str:
+    return _FORMULA.sub(lambda found: _plain(found[1] or found[2]), text)
+
+
+def masked(text: str) -> str:
+    return _FORMULA.sub(
+        lambda found: f"{found[0][:2]}{'x' * (len(found[0]) - 4)}{found[0][-2:]}", text
+    )
+
+
+def split_outside(text: str, mark: str) -> list[str]:
+    whole = _FORMULA.sub(lambda found: found[0].replace(mark, "\0"), text)
+    return [part.replace("\0", mark) for part in whole.split(mark)]

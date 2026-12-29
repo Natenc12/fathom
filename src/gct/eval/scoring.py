@@ -14,6 +14,7 @@ from gct.eval.questions import (
     EXPECTATION_REFUSE,
     ExpectedSource,
 )
+from gct.formulas import in_plain_words
 from gct.grounder.answer import Citation, GrounderState
 
 
@@ -279,7 +280,7 @@ def contains_term(text: str, term: str) -> bool:
 def check_strings(
     prose: str | None, required: Sequence[str], forbidden: Sequence[str]
 ) -> StringCheck:
-    text = prose or ""
+    text = in_plain_words(prose or "")
     return StringCheck(
         missing_required=tuple(word for word in required if not contains_term(text, word)),
         forbidden_found=tuple(word for word in forbidden if contains_term(text, word)),
