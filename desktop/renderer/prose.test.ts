@@ -333,3 +333,18 @@ test("the cited words keep a slide's own lines, and a page's title and list item
 	}
 	assert.deepEqual(quoteParts(" \n", "page"), []);
 });
+
+test("a formula written over several lines is one piece of its paragraph or item, whatever its lines start with, and one that is never closed changes nothing", () => {
+	const formula = lines(String.raw`\[`, "  a = b", "  - c", "", "  1. d", String.raw`\]`);
+	const joined = String.raw`\[ a = b - c  1. d \]`;
+	assert.deepEqual(drawn(blocksOf(lines("It is", formula, "so there."))), [lines("It is", joined, "so there.")]);
+	assert.deepEqual(drawn(blocksOf(lines("- The slope is", `  ${formula}`, "- Two")))[0], { bullets: [[lines("The slope is", joined)], ["Two"]] });
+	assert.deepEqual(drawn(blocksOf(lines("```", formula, "```"))), [{ code: formula }]);
+	for (const open of [lines(String.raw`Write \[ first.`, "", "- one", "- two"), lines(String.raw`a \[ b \( c \]`, "", "- one", "- two")]) {
+		assert.deepEqual(drawn(blocksOf(open)), [open.split("\n")[0], { bullets: [["one"], ["two"]] }]);
+	}
+});
+
+test("a formula in a Hebrew sentence does not turn it from left to right", () => {
+	assert.equal(direction(`\u05d4\u05de\u05de\u05d5\u05e6\u05e2 ${String.raw`\(\operatorname{Var}(X) = \operatorname{Mean} \text{ of squares minus the square of the mean}\)`}`), "rtl");
+});

@@ -1,0 +1,58 @@
+[
+	{
+		"written": "\\( f(x) = \\frac{1}{\\sigma\\sqrt{2\\pi}} e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}} \\)",
+		"plain": "f(x) = 1/(σ√(2π)) e^(- ((x-μ)^2)/(2σ^2))"
+	},
+	{
+		"written": "\\(P(X = k) = \\binom{n}{k} p^k (1-p)^{n-k}\\)",
+		"plain": "P(X = k) = (n choose k) p^k (1-p)^(n-k)"
+	},
+	{
+		"written": "\\[E(X) = \\sum_{i=1}^{n} x_i P(X = x_i)\\]",
+		"plain": "E(X) = ∑_(i=1)^n x_i P(X = x_i)"
+	},
+	{
+		"written": "\\(\\bar{x} \\pm z_{\\alpha/2} \\frac{\\sigma}{\\sqrt{n}}\\)",
+		"plain": "x̄ ± z_(α/2) σ/(√n)"
+	},
+	{
+		"written": "\\(P(A \\mid B) = \\dfrac{P(B \\mid A)\\,P(A)}{P(B)}\\)",
+		"plain": "P(A | B) = (P(B | A) P(A))/(P(B))"
+	},
+	{
+		"written": "\\[|x| = \\begin{cases} x & \\text{if } x \\ge 0 \\\\ -x & \\text{if } x < 0 \\end{cases}\\]",
+		"plain": "|x| = x if x ≥ 0; -x if x < 0"
+	},
+	{
+		"written": "\\[\\begin{aligned} a &= b + c \\\\[2pt] &= d \\end{aligned}\\]",
+		"plain": "a = b + c; = d"
+	},
+	{
+		"written": "\\(\\operatorname{Var}(X) = \\mathbb{E}[X^2] - (\\mathbb{E}[X])^2\\)",
+		"plain": "Var(X) = E[X^2] - (E[X])^2"
+	},
+	{
+		"written": "\\(\\overline{A \\cup B} = \\{1, 2\\}\\)",
+		"plain": "bar(A ∪ B) = {1, 2}"
+	},
+	{
+		"written": "\\(\\sqrt[3]{x+1} > \\sqrt2\\)",
+		"plain": "³√(x+1) > √2"
+	},
+	{
+		"written": "\\(2\\frac{1}{2}\\) and \\(\\frac12 x\\), then \\(50\\%\\) at \\(90^\\circ\\)",
+		"plain": "2 1/2 and 1/2 x, then 50% at 90°"
+	},
+	{
+		"written": "\\(\\foo{x} \\ln x\\)",
+		"plain": "foo(x) ln x"
+	},
+	{
+		"written": "It costs $5 and $10 (or [1]), and \\( is left open.",
+		"plain": "It costs $5 and $10 (or [1]), and \\( is left open."
+	},
+	{
+		"written": "The line break \\\\(so\\\\) is no formula.",
+		"plain": "The line break \\\\(so\\\\) is no formula."
+	}
+]

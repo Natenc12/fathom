@@ -17,7 +17,8 @@ it needs and draws what comes back.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
-  bundler step and no code loaded from the network.
+  bundler step and no code loaded from the network. The library that draws formulas, Temml, is served
+  the same way from its own package.
 - Answers are not drawn until the bridge returns a state. A Grounded answer, a Partial one and an
   Integrity-flagged one each get their own look, and a Refusal is drawn calmly, never as an error.
   A practice problem comes back as Made up and is drawn as its own practice card, with no heading
@@ -235,6 +236,27 @@ it needs and draws what comes back.
   the name of the language after the first backticks, such as `python`. Copy still gives the text
   with its marks. Guide me's hints and Review's questions reach the window as one line each, so they
   have no lists or code blocks. (`desktop/renderer/prose.ts`, `desktop/renderer/view.ts`)
+- **Formulas are drawn as a textbook prints them.** Claude writes a formula in LaTeX, between `\(` and
+  `\)` in a line and between `\[` and `\]` on a line of its own, also when that runs over several
+  lines. The window draws it wherever Claude's words show: answers, what is not covered, worked
+  examples and practice problems, the words after Check, Guide me's hints, questions and choices, and
+  Review's questions. A dollar sign is always money. Code, the student's own question and the text of
+  course files are never read as formulas. Temml, a library in the app, turns the LaTeX into MathML,
+  which the window draws with the Mac's own mathematics font and a screen reader can read, so nothing
+  is loaded and the page's policy stays as it is. It is pinned to an exact version, because
+  `formula.ts` calls a function Temml keeps for itself, the one that gives its drawing as data
+  instead of a page. (`desktop/renderer/latex.ts`, `desktop/renderer/formula.ts`)
+- **A formula can only draw.** Claude's text is not trusted, so of what the library makes, the window
+  keeps the mathematics elements and sizes it knows by name. Links, pictures, colours, a class or style
+  that the text names, and commands that make new commands are not among them, and length, depth and
+  sizes have limits. A formula that breaks a rule, or that the library cannot read, shows as text, such as `(n choose k)`
+  for a binomial. Names, notices and what is said to a screen reader use the same text, so no
+  backslash is read out. Copy keeps the LaTeX, so a formula pastes as one where LaTeX is understood.
+  (`desktop/renderer/formula.ts`, `desktop/renderer/latex.ts`, `desktop/renderer/workspace.ts`)
+- **A long formula stays in the column.** In a line it goes on to a new line after a sign such as `=`.
+  On a line of its own it scrolls sideways in its own box, and its source buttons stand beside it. A
+  source number that Claude wrote inside a formula is put after it. (`desktop/renderer/style.css`,
+  `desktop/renderer/view.ts`)
 - **The last answer shows its buttons.** Copy, Add to Review, Where this sits and Guide me through this
   are always there under the last answer, with when the question was asked, also while the next question
   is waiting. Under an earlier answer they show when the pointer or the keyboard is on it, in room kept
@@ -950,6 +972,9 @@ it needs and draws what comes back.
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
   plain page text into the numbered lines the file and source readers share, keeping citation marks.
+- `desktop/renderer/latex.ts`: finds the formulas in Claude's words, and reads one as plain text.
+- `desktop/renderer/formula.ts`: draws a formula, or shows its text. `desktop/renderer/temml.d.ts` is the
+  type of the part of Temml it calls.
 - `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
@@ -961,7 +986,8 @@ it needs and draws what comes back.
 - `desktop/renderer/style.css`: the app's look, the colours of the answer states included: the
   colour variables at the top of the file and the rules that colour the answer states.
 - `desktop/renderer/fixtures/study.ts`: sample data for tests.
-- Tests: `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
+- Tests: `desktop/renderer/formula.test.ts`, `desktop/renderer/formulas-shown.test.ts`,
+  `desktop/renderer/latex.test.ts`, `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
   `desktop/renderer/prose.test.ts`, `desktop/renderer/review.test.ts`,
   `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.

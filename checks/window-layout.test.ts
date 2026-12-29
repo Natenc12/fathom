@@ -2158,6 +2158,66 @@ const longNamesAndAReview = `(() => {
 	tutor.checkReview = async () => ({ shown: "result", className: "Hydrology", question: 1, outcome: "remembered", quote: "The direct runoff from one unit of rain.", file, unit: "page", pageOrSlide: 10, passageId: "p-1", days: 3, overview: info });
 })()`;
 
+test("formulas in an answer are drawn as mathematics in the smallest window and at 200%: a long one alone on its line scrolls in its own box with its source beside it, a long one in a line goes on to a new line, nothing reaches past the conversation's column, and one that cannot be drawn is read as text", { skip }, (t: TestContext) => {
+	const terms = Array.from({ length: 24 }, (_, at) => `a_{${String(at + 1)}}`).join(" + ");
+	const answer = [
+		String.raw`The density is \(\frac{1}{\sigma\sqrt{2\pi}}\) [1], so $5 and $10 stay.`,
+		String.raw`\[ \begin{aligned} S &= ${terms} \\ &= \sum_{i=1}^{24} a_i \end{aligned} \] [2]`,
+		String.raw`In a line it is \(${terms} = 1\) and here \(\frac{1}{2} \nosuch\) is text.`,
+	].join("\n\n");
+	return withWindow(
+		t,
+		"set=small",
+		async (page) => {
+			await page.evaluate(`__harness.answer = ${JSON.stringify(answer)}`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is the density?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".replies .answer .formula.display .cite"));
+			await page.waitFor(`${q(".replies .answer")}.getAnimations().every((each) => each.playState === 'finished')`);
+
+			for (const zoom of [1, 2]) {
+				const at = `at ${String(zoom * 100)}%`;
+				await page.send("Emulation.setDeviceMetricsOverride", { width: smallest.width / zoom, height: smallest.height / zoom, deviceScaleFactor: zoom, mobile: false });
+				await page.waitFor(`innerWidth === ${String(smallest.width / zoom)} && ${sidebarsRest}`);
+
+				const drawn = await page.evaluate<{ past: string[]; wide: boolean; fraction: boolean; rowsApart: boolean; cellsApart: boolean; scrolls: boolean; cite: boolean; lines: number; text: string }>(`(() => {
+					const rect = (each) => each.getBoundingClientRect();
+					const end = rect(${q(".column")}).right;
+					const [density, display, inline, unread] = document.querySelectorAll(".answer .formula");
+					const [over, under] = density.querySelector("mfrac").children;
+					const [first, second] = display.querySelectorAll("mtr");
+					const [box, cite] = [display.querySelector(".formula-box"), display.querySelector(".cite")];
+					const outside = [...document.querySelectorAll(".answer .text, .answer .formula, .answer .formula-box, .answer .cite, .answer .formula:not(.display) math *")];
+					return {
+						past: outside.filter((each) => rect(each).right > end + 1).map((each) => each.tagName + " " + each.textContent),
+						wide: document.documentElement.scrollWidth > innerWidth || ${q("#scroll")}.scrollWidth > ${q("#scroll")}.clientWidth,
+						fraction: density.querySelector("math") instanceof MathMLElement && rect(over).bottom <= rect(under).top + 1,
+						rowsApart: rect(first).bottom <= rect(second).top + 1,
+						cellsApart: rect(first.children[0].querySelector("mi")).right <= rect(first.children[1].querySelector("mo")).left,
+						scrolls: box.scrollWidth > box.clientWidth + 20,
+						cite: rect(cite).left >= rect(box).right && rect(cite).top >= rect(box).top && rect(cite).bottom <= rect(box).bottom,
+						lines: new Set([...inline.querySelectorAll("msub")].map((each) => Math.round(rect(each).top))).size,
+						text: unread.querySelector("math") === null ? unread.innerText : "drawn",
+					};
+				})()`);
+				assert.deepEqual({ ...drawn, lines: drawn.lines > 1 }, { past: [], wide: false, fraction: true, rowsApart: true, cellsApart: true, scrolls: true, cite: true, lines: true, text: "1/2 nosuch" }, at);
+
+				await page.evaluate(`${q(".formula-box")}.scrollLeft = 40`);
+				await page.tick();
+				assert.equal(await page.evaluate<number>(`${q(".formula-box")}.scrollLeft`), 40, at);
+
+				await page.send("Accessibility.enable");
+				const tree = (await page.send("Accessibility.getFullAXTree")) as { nodes: { ignored: boolean; role?: { value: string } }[] };
+				const roles = tree.nodes.filter((each) => !each.ignored).map((each) => each.role?.value);
+				assert.ok(roles.includes("MathMLMath") && roles.includes("MathMLFraction"), `a screen reader is told of the formula and its fraction ${at}`);
+			}
+		},
+		smallest,
+	);
+});
+
 test("long names and zoom (goal): in the smallest window, at 150% and at 200%, Send, Close, Undo, the + menu and the class list stay in the window, a review's card and its page do too, and the class list steps aside while less than 300px is left beside it", { skip }, async (t: TestContext) => {
 	for (const width of [760, 550, 506, 380]) {
 		const size = { width, height: Math.round((width / smallest.width) * smallest.height) };

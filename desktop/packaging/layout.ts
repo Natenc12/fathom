@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { appNames, type Edition } from "../install.ts";
 
@@ -10,6 +10,10 @@ export const bundleIds: Record<Edition, string> = {
 };
 
 export const appConfig = ["package.json", "edition.json"] as const;
+
+export const formulaLibrary = "temml";
+
+export const formulaLibraryFiles = ["LICENSE", "dist/temml.mjs", "package.json"] as const;
 
 export function builtApp(checkout: string, edition: Edition): string {
 	return path.join(checkout, "dist", `${appNames[edition]}.app`);
@@ -30,6 +34,14 @@ export function isRuntimeWindowFile(file: string): boolean {
 
 export function windowCode(checkout: string): string[] {
 	return trackedFiles(checkout, "desktop").filter(isRuntimeWindowFile).sort();
+}
+
+export function copyFormulaLibrary(checkout: string, resources: string): void {
+	const inside = path.join("node_modules", formulaLibrary);
+	for (const file of formulaLibraryFiles) {
+		mkdirSync(path.dirname(path.join(resources, inside, file)), { recursive: true });
+		copyFileSync(path.join(checkout, inside, file), path.join(resources, inside, file));
+	}
 }
 
 export function runTests(

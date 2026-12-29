@@ -24,6 +24,11 @@ carries runs, and that a class is still there after the helper restarts.
 - **A build in a git worktree is refused unless `GCT_MODEL_DIR` names a folder inside its `.work`
   folder.** The build then never reads or fills your own model folder. The model is pinned, fetched and
   checked by the build; a build that cannot get it stops with a message.
+- **One Node library ships.** The window loads Temml, which draws formulas, from
+  `node_modules/temml` beside its own code. The build copies its one code file, its `package.json` and
+  its MIT licence there. If the installed version is not the one `package-lock.json` pins, the build
+  installs the Node packages first, and the proof checks that the app holds that version and nothing
+  else from Node.
 - **Forbidden paths are checked in the built app.** The proof fails if the built app contains the
   checkout, any build folder, or the person's home folder.
 - **The proof uses a made-up class and names the stand-in.** Its library is a throwaway file and its
@@ -49,12 +54,12 @@ carries runs, and that a class is still there after the helper restarts.
 - `desktop/packaging/clean-build.ts`: builds the app from a fresh clone of the code git tracks, moves the
   clone, and checks the built app still passes its proof. A build whose checks fail leaves the earlier app as it was.
 - `desktop/packaging/prove-app.ts`: runs the proof on the built app.
-- `desktop/packaging/electron-package.ts`: tells whether the installed Electron is the version `package-lock.json` names. If not, the build installs the Node packages first.
+- `desktop/packaging/electron-package.ts`: tells whether the installed Electron and Temml are the versions `package-lock.json` names. If not, the build installs the Node packages first.
 - `desktop/packaging/harden.ts`: turns off Electron's developer switches, makes the app readable by every account and
   changeable only by its owner, signs it and tries starting it.
 - `desktop/packaging/inspect.ts`: checks the built app for forbidden files.
-- `desktop/packaging/layout.ts`: decides which window files ship.
+- `desktop/packaging/layout.ts`: decides which window files ship, and copies Temml.
 - `desktop/packaging/model-folder.ts`: refuses a build in a git worktree unless `GCT_MODEL_DIR` is inside its `.work` folder.
 - `desktop/packaging/speech-build.ts`: compiles the voice listener.
-- Tests: `desktop/packaging/harden.test.ts`, `desktop/packaging/inspect.test.ts`, `desktop/packaging/layout.test.ts`,
+- Tests: `desktop/packaging/electron-package.test.ts`, `desktop/packaging/harden.test.ts`, `desktop/packaging/inspect.test.ts`, `desktop/packaging/layout.test.ts`,
   `desktop/packaging/model-folder.test.ts`, `desktop/packaging/speech-build.test.ts`.

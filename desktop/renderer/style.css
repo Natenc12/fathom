@@ -1451,6 +1451,98 @@ kbd {
 	font: inherit;
 }
 
+/* A formula is drawn with the Mac's own mathematics font. One inside a sentence goes on to a new line after a sign such as =
+   when it is wider than the words around it, and one on a line of its own scrolls sideways in its own box, with its sources
+   at the end of its line. */
+.formula math {
+	font-family: math;
+	font-size: 1.12em;
+	font-weight: 400;
+	font-style: normal;
+	line-height: normal;
+	letter-spacing: normal;
+}
+
+.formula:not(.display) math {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.4em 0;
+	max-width: 100%;
+}
+
+.formula.display {
+	display: grid;
+	grid-template-columns: 1fr minmax(0, auto) 1fr;
+	align-items: center;
+	margin: 0.4em 0;
+}
+
+.formula-box {
+	grid-column: 2;
+	white-space: nowrap;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding-block: 2px;
+}
+
+.formula .tml-left {
+	text-align: -webkit-left;
+}
+
+.formula .tml-right {
+	text-align: -webkit-right;
+}
+
+.formula .tml-prime {
+	transform: translateY(0.32em);
+}
+
+.formula .arrow-over {
+	transform: translateY(0.4em);
+}
+
+.formula .tml-overline,
+.formula .tml-underline {
+	border: 0 solid;
+}
+
+.formula .tml-overline {
+	border-top-width: 0.065em;
+	padding-top: 0.1em;
+}
+
+.formula .tml-underline {
+	border-bottom-width: 0.065em;
+	padding-bottom: 0.1em;
+}
+
+.formula :is(.tml-overline, .tml-underline) > mo:last-child {
+	color: transparent;
+}
+
+.formula :is(.tml-hat-2, .tml-tilde-2) {
+	transform: scaleX(2);
+}
+
+.formula :is(.tml-hat-3, .tml-tilde-3) {
+	transform: scaleX(3.2);
+}
+
+.formula :is(.tml-hat-4, .tml-tilde-4) {
+	transform: scaleX(4.4);
+}
+
+.formula menclose {
+	position: relative;
+}
+
+.formula .tml-cancel {
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(to top left, transparent calc(50% - 0.5px), currentColor calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+}
+
 .answer .listed ul {
 	list-style: disc;
 	padding-inline-start: 20px;

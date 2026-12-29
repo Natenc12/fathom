@@ -11,9 +11,9 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
-import { lockedElectronIsInstalled } from "./electron-package.ts";
+import { lockedIsInstalled } from "./electron-package.ts";
 import { electronFramework, openToEveryoneButChangedByNone, sign, turnOffDeveloperSwitches } from "./harden.ts";
-import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
+import { bundleIds, builtApp, copyFormulaLibrary, editionFromArguments, formulaLibrary, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
 import { addListener, setInfo, setUsageDescriptions, speechSources } from "./speech-build.ts";
 
@@ -46,7 +46,7 @@ function projectVersion(): string {
 
 function electronApp(): string {
 	const electronPackage = path.join(repositoryRoot, "node_modules", "electron");
-	if (!lockedElectronIsInstalled(repositoryRoot)) {
+	if (!["electron", formulaLibrary].every((name) => lockedIsInstalled(repositoryRoot, name))) {
 		step("Install the Node packages");
 		run("npm", ["ci"]);
 	}
@@ -80,12 +80,13 @@ function makeWindowApp(edition: Edition, stagedApp: string): void {
 	setUsageDescriptions(plist, speechSources(repositoryRoot).plist);
 	addListener(repositoryRoot, resources);
 
-	step("Copy the window's code that git tracks");
+	step("Copy the window's code that git tracks, and the library that draws formulas");
 	const appCode = path.join(resources, appFolder);
 	for (const file of windowCode(repositoryRoot)) {
 		mkdirSync(path.dirname(path.join(appCode, file)), { recursive: true });
 		copyFileSync(path.join(repositoryRoot, "desktop", file), path.join(appCode, file));
 	}
+	copyFormulaLibrary(repositoryRoot, resources);
 	const manifest = { name: "fathom", productName: name, version, private: true, type: "module", main: "main.ts" };
 	writeFileSync(path.join(appCode, "package.json"), `${JSON.stringify(manifest, null, "\t")}\n`);
 	const changed = read("git", ["status", "--porcelain", "--untracked-files=no", "--", "desktop", "src/gct", "pyproject.toml", "uv.lock"]) !== "";

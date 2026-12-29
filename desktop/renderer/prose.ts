@@ -1,3 +1,5 @@
+import { nextMark, opensAFormula, withoutFormulas } from "./latex.ts";
+
 export type Block = { kind: "text"; text: string } | { kind: "code"; text: string } | { kind: "list"; items: Item[] };
 
 export interface Item {
@@ -68,7 +70,24 @@ function linesOf(text: string): Line[] {
 		lines.push(...(above === "" ? [{ text: before, code }] : [{ text: before + above }, { text: room, code }]), ...(after.trim() === "" ? [] : [{ text: room + after.trim() }]));
 		at = end;
 	}
-	return lines;
+	return withWholeFormulas(lines);
+}
+
+function withWholeFormulas(lines: Line[]): Line[] {
+	const whole: Line[] = [];
+	for (let at = 0; at < lines.length; at++) {
+		let line = lines[at] ?? { text: "" };
+		while (line.code === undefined && opensAFormula(line.text)) {
+			const end = lines.findIndex((each, later) => later > at && (each.code !== undefined || nextMark(each.text) !== undefined));
+			if (nextMark(lines[end]?.text ?? "") !== "closes") {
+				break;
+			}
+			line = { ...line, text: [line.text, ...lines.slice(at + 1, end + 1).map((each) => each.text.trim())].join(" ") };
+			at = end;
+		}
+		whole.push(line);
+	}
+	return whole;
 }
 
 function markedAt(lines: Line[], at: number): Marked | undefined {
@@ -117,7 +136,7 @@ function isList(run: Marked[], lines: Line[], at: number, inItem: boolean): bool
 	if (endsWithColon.test(above)) {
 		return !loneNumber;
 	}
-	const hasFormula = above.includes("=");
+	const hasFormula = withoutFormulas(above).includes("=");
 	const touches = at > 0 && nearest === at - 1;
 	const underItsItem = inItem && nearest === 0;
 	const underATitle = run.length > 1 && startsLikeATitle.test(above);
@@ -238,7 +257,7 @@ function direct(text: string): Direction {
 }
 
 export function direction(text: string): Direction {
-	return hasRightToLeft(text) ? direct(text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "")) : "auto";
+	return hasRightToLeft(text) ? direct(withoutFormulas(text).replace(allIsolated, "").replace(/\.\w{1,5}$/, "")) : "auto";
 }
 
 const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };
