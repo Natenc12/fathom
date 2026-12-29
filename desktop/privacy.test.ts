@@ -6,9 +6,9 @@ import { howToRemove, showButton, whatIsSent } from "./privacy.ts";
 
 const folder = "/Users/ana/Library/Application Support/Fathom";
 
-test("what is sent names Claude, the passages, earlier turns, typed answers and the Claude program's own reports", () => {
+test("what is sent names Claude, the passages, earlier turns, typed answers, the number for this Mac and that the Claude program's own reports are off", () => {
 	const said = whatIsSent().detail ?? "";
-	for (const part of ["on your own Claude account", "few passages", "names and page numbers", "five earlier questions", "earlier hints and your replies", "Add to Review", "what you look up in Search, and your voice", "the answer you typed", "reports about how it runs", "Everything else stays on this Mac"]) {
+	for (const part of ["on your own Claude account", "few passages", "names and page numbers", "five earlier questions", "earlier hints and your replies", "Add to Review", "what you look up in Search, and your voice", "the answer you typed", "a number that stands for this Mac", "reports about how it runs; Fathom turns those off", "Everything else stays on this Mac"]) {
 		assert.ok(said.includes(part), part);
 	}
 });

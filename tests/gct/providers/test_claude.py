@@ -56,6 +56,7 @@ REPORTS_OFF = {
     "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
     "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
     "BUN_CONFIG_VERBOSE_FETCH": "",
+    "DISABLE_TELEMETRY": "1",
 }
 
 LOCKED_DOWN = {
@@ -78,6 +79,7 @@ LOCKED_DOWN = {
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
         "DISABLE_DOCTOR_COMMAND": "1",
         "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+        "DISABLE_TELEMETRY": "1",
     },
     "extra_args": {"no-session-persistence": None},
     "verbatim_prompts": True,
@@ -252,7 +254,7 @@ def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_
         verbatim_prompts=True,
         include_partial_messages=True,
         extra_args={"no-session-persistence": None},
-        env=matched_on.env | {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"},
+        env=matched_on.env | {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1", "DISABLE_TELEMETRY": "1"},
         settings=json.dumps(json.loads(matched_on.settings) | {"env": REPORTS_OFF}),
     )
     assert not matched_on.verbatim_prompts
@@ -1091,3 +1093,8 @@ def test_a_reply_that_cannot_be_stopped_early_is_refused_before_it_is_read(monke
     assert type(stopped.value) is ClaudeError  # terminal: not worth the Grounder's one retry
     assert len(stream.items) == 2
     assert generation.last_start == {}
+
+
+def test_checking_the_sign_in_and_signing_in_send_no_usage_reports_either(monkeypatch):
+    monkeypatch.delenv("DISABLE_TELEMETRY", raising=False)
+    assert claude.claude_environment()["DISABLE_TELEMETRY"] == "1"
