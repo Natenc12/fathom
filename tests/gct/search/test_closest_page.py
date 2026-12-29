@@ -85,6 +85,19 @@ def test_nothing_moves_when_the_ranking_already_holds_the_closest_page(library):
     assert 7 not in pages(found)
 
 
+def test_it_takes_none_of_the_best_three_places_beside_a_slide_named_by_its_number_alone(library):
+    said = f"{NOTES_HEADING}\nBanks."
+    class_id = class_with(library, "week1.pptx", [*NEARLY, CLOSEST, f"Loans.\n\n{said}"])
+    ranked = Ranked("Loans.", said, *reversed(NEARLY), CLOSEST)
+
+    def search(k):
+        question = "What is an aquifer on slide 8?"
+        return pages(find(library, class_id, question, k=k, load_model=lambda: ranked).passages)
+
+    assert search(5) == [8, 8, 1, 2, 3]
+    assert search(6) == [8, 8, 1, 2, 3, 7]
+
+
 def test_a_page_whose_other_passage_has_a_place_does_not_get_a_second_one(library):
     shared = " ".join(["rock"] * 40)
     by_its_words = f"{' '.join(['aquifer'] * 210)} {shared}"

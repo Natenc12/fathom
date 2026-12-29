@@ -485,6 +485,18 @@ def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path
     )
 
 
+def test_a_page_that_is_not_there_is_said_beside_how_to_get_the_model(
+    run, hydrology: Path, no_search_model
+):
+    _, out, _ = run("ask", "Hydrology", "What feeds base flow on page 9 of lecture 3?")
+
+    assert (
+        "This answer used keyword search only, because the search model is not installed. "
+        "lecture-03.pdf has 2 pages, so it has no page 9. To turn search by meaning on, run: "
+        "uv run python -m gct.search.model\n"
+    ) in out
+
+
 class Recording(StandInGeneration):
     def __init__(self) -> None:
         self.sent: list[list[Message]] = []
