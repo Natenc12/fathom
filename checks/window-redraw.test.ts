@@ -5858,19 +5858,19 @@ test("on the real page, a question Fathom was closed on is back in the message b
 	);
 });
 
-test("on the real page, the line about a question Fathom was closed on goes when its words are typed over, and the new words and the cursor stay in the box", { skip }, (t: TestContext) => {
+test("on the real page, the line about a question Fathom was closed on goes when its words are typed over, its card comes, and the new words and the cursor stay in the box", { skip }, (t: TestContext) => {
 	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
 	return withWindow(t, `set=small&kept=${encodeURIComponent(JSON.stringify(kept))}`, async (page) => {
 		await page.waitFor(`${q(".replies .note")} !== null`);
 		await page.evaluate(`${q("textarea[name=question]")}.select()`);
 		await page.type("How do dams work?");
-		await page.waitFor(`${q(".replies .note")} === null && ${q(".empty h2")} !== null`);
+		await page.waitFor(`${q(".replies .note")} === null && ${q(".failed-acts")} !== null`);
 		assert.deepEqual(await page.evaluate<unknown>(`(() => { const box = ${q("textarea[name=question]")}; return [box.value, box === document.activeElement, box.selectionStart]; })()`), ["How do dams work?", true, 17]);
-		assert.deepEqual(await page.evaluate<unknown[]>("__harness.calls.filter((each) => each.call === 'keepQuestion').map((each) => each.args[0]?.question ?? null)"), ["What is base flow?", null]);
+		assert.deepEqual(await page.evaluate<unknown[]>("__harness.calls.filter((each) => each.call === 'keepQuestion').map((each) => each.args[0]?.question ?? null)"), ["What is base flow?", "What is base flow?"]);
 	});
 });
 
-test("on the real page, a question Fathom was closed on that was then edited in the box is only there after the next restart, as edited", { skip }, async (t: TestContext) => {
+test("on the real page, a question Fathom was closed on that was then edited in the box is on its card after the next restart, and the edited words are in the box", { skip }, async (t: TestContext) => {
 	const box = q("textarea[name=question]");
 	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
 	const last = (call: string): string => `__harness.calls.findLast((each) => each.call === ${JSON.stringify(call)}).args[0]`;
@@ -5882,12 +5882,38 @@ test("on the real page, a question Fathom was closed on that was then edited in 
 		return page.evaluate<{ question: unknown; drafts: unknown }>(`({ question: ${last("keepQuestion")}, drafts: ${last("keepDrafts")} })`);
 	});
 	await withWindow(t, start(left.question, left.drafts), async (page) => {
-		await page.waitFor(`${q(".replies .note")} !== null`);
-		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".failed-acts")} === null]`), ["What is base flow in winter?", true]);
+		await page.waitFor(`${byText(".draft-row", "What is base flow?")}?.textContent.includes("Not answered")`);
+		await page.click(byText(".draft-row", "What is base flow?"));
+		await page.waitFor(`${q(".failed-acts")} !== null`);
+		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".replies .note")} === null, [...document.querySelectorAll(".replies .question")].map((each) => each.textContent)]`), ["What is base flow in winter?", true, ["What is base flow?"]]);
 	});
 });
 
-test("on the real page, two questions that failed in two new chats are both back after a quit: the last in the message box, the first on a card in its own chat, and neither is sent (issue 1145)", { skip }, async (t: TestContext) => {
+test("on the real page, a chat that opens shows the start of its last answer, also while a question that came back waits in the message box of another class (issue 1145)", { skip }, async (t: TestContext) => {
+	const kept = { className: "Cell Biology", conversation: null, question: "What is a cell wall?", mode: "answer", files: [] };
+	const top = `${q(".replies > li:last-child")}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top`;
+	const tops: number[] = [];
+	for (const query of ["set=small", `set=small&kept=${encodeURIComponent(JSON.stringify(kept))}`]) {
+		await withWindow(
+			t,
+			query,
+			async (page) => {
+				if (query !== "set=small") {
+					await page.waitFor(`${q("textarea[name=question]")}?.value === ${JSON.stringify(kept.question)}`);
+				}
+				await openHydrology(page);
+				await page.evaluate(`${byText(".chat-row", "What is base flow")}.click()`);
+				await page.waitFor(`${q(".replies > li .answer")} !== null`);
+				await page.wait(400);
+				tops.push(await page.evaluate<number>(top));
+			},
+			{ width: 700, height: 420 },
+		);
+	}
+	assert.equal(tops[1], tops[0], JSON.stringify(tops));
+});
+
+test("on the real page, two questions that failed in two new chats are both back after a quit: the last in the message box, the first on a card in its own chat, neither is sent, and typing over the last one leaves both on their cards at the next start (issue 1145)", { skip }, async (t: TestContext) => {
 	const box = q("textarea[name=question]");
 	const last = (call: string): string => `__harness.calls.findLast((each) => each.call === ${JSON.stringify(call)}).args[0]`;
 	const start = (question: unknown, drafts: unknown): string => `set=small&kept=${encodeURIComponent(JSON.stringify(question))}&drafts=${encodeURIComponent(JSON.stringify(drafts))}`;
@@ -5908,12 +5934,25 @@ test("on the real page, two questions that failed in two new chats are both back
 	await withWindow(t, start(left.question, left.drafts), async (page) => {
 		await page.waitFor(`${q(".replies .note")} !== null`);
 		assert.equal(await textOf(page, ".replies .note"), "This question was not answered. It is back in the message box, ready to send again.");
-		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".failed-acts")} === null, [...document.querySelectorAll(".draft-row")].map((row) => row.textContent)]`), [second, true, [first]]);
+		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".failed-acts")} === null, [...document.querySelectorAll(".draft-row")].map((row) => row.textContent)]`), [second, true, [second, `${first}Not answered`]]);
 		await page.click(byText(".draft-row", first));
 		await page.waitFor(`${q(".failed-acts")} !== null`);
 		const card = await page.evaluate<string>(`${q(".replies > li:last-child")}.textContent`);
 		assert.ok(card.includes(first) && card.includes("This question was not answered. Press Ask again to send it."), card);
 		assert.equal(await page.evaluate("__harness.calls.filter((each) => each.call === 'ask').length"), 0);
+	});
+	const typedOver = await withWindow(t, start(left.question, left.drafts), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		await page.evaluate(`${box}.select()`);
+		await page.type("Define porosity");
+		await page.waitFor(`${q(".replies .note")} === null && ${q(".failed-acts")} !== null`);
+		return page.evaluate<{ question: unknown; drafts: unknown }>(`({ question: ${last("keepQuestion")}, drafts: ${last("keepDrafts")} })`);
+	});
+	await withWindow(t, start(typedOver.question, typedOver.drafts), async (page) => {
+		await page.waitFor(`${q(".draft-row")} !== null`);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(`document.querySelectorAll(".draft-row").length === 2 && ${box}?.value === "Define porosity"`);
+		assert.deepEqual(await page.evaluate(`[...document.querySelectorAll(".draft-row")].map((row) => row.textContent)`), [`${second}Not answered`, `${first}Not answered`]);
 	});
 });
 

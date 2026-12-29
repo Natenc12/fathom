@@ -48,10 +48,10 @@ test("a question kept while Claude answers comes back at the next start with its
 	assert.equal(await keeping(folder).unanswered(chats({})), null);
 });
 
-test("a question edited in the message box comes back at the next start with the edited words, its mode and picked files, unless its answer was saved after it was asked", async (t) => {
+test("a question edited in the message box comes back at the next start as it was asked, with its mode and picked files, beside the edited words, unless its answer was saved after it was asked", async (t) => {
 	const folder = appFolder(t);
 	const words = { Hydrology: "What is base flow in winter?" };
-	const edited: KeptQuestion = { ...inChat4, mode: "example", edited: true };
+	const edited: KeptQuestion = { ...inChat4, mode: "example", onCard: true };
 	const before = keeping(folder);
 	before.keep({ ...inChat4, mode: "example" });
 	const later = keepingIn(folder, "", () => new Date("2026-12-22T09:20:00.000Z"));
@@ -768,6 +768,36 @@ test("several questions: a practice problem that failed and stays on its card is
 	loading.resolve({ shown: "conversation", className: "Hydrology", conversation: 4, replies: [] });
 	assert.deepEqual(await looked, onCard);
 	assert.deepEqual(await keeping(folder).unanswered(chats({})), { ...inNewChat, others: [onCard] });
+});
+
+test("the same words asked in several new chats: one asked after an answer to them came in is kept with its own time, files and mode, while it is asked, once it failed, after another is removed and over the next start (issue 1145)", async (t) => {
+	const at = (minutes: number): string => new Date(Date.parse("2026-12-22T09:00:00.000Z") + minutes * 60_000).toISOString();
+	const first: KeptQuestion = { ...inNewChat, files: [], failed: true, onCard: true };
+	const third: KeptQuestion = { ...inNewChat, files: ["watershed-notes.pdf"] };
+	const failed: KeptQuestion = { ...third, failed: true };
+	const alike: KeptQuestion = { ...third, files: [] };
+	const until20: [number, KeptQuestions][] = [[0, first], [9, { ...inNewChat, files: [], others: [first] }], [10, first]];
+	const nextStart = async (steps: [number, KeptQuestions][], answeredAt = 10): Promise<KeptQuestions | null> => {
+		const folder = appFolder(t);
+		let minute = 0;
+		const session = keepingIn(folder, "", () => new Date(at(minute)));
+		for (const [minutes, question] of [...until20, ...steps]) {
+			minute = minutes;
+			session.keep(question);
+		}
+		const restored = await keepingIn(folder, "", () => new Date(at(30))).unanswered(chats(startedWith(inNewChat.question, at(answeredAt))));
+		keepingIn(folder, "", () => new Date(at(40))).keep(restored);
+		assert.deepEqual(await keeping(folder).unanswered(chats(startedWith(inNewChat.question, at(answeredAt)))), restored, "the start after that");
+		return restored;
+	};
+	assert.equal(await nextStart([]), null, "the first was asked again in another new chat and answered");
+	assert.deepEqual(await nextStart([[20, { ...third, others: [first] }]]), third, "closed while the third was asked");
+	assert.deepEqual(await nextStart([[20, { ...third, others: [first] }], [21, { ...failed, others: [first] }]]), failed, "it failed");
+	assert.deepEqual(await nextStart([[20, { ...third, others: [first] }], [21, { ...failed, others: [first] }], [22, { ...first, others: [{ ...failed, onCard: true }] }]]), { ...failed, onCard: true }, "and is on its card");
+	assert.deepEqual(await nextStart([[20, { ...alike, others: [first] }], [21, { ...alike, failed: true, others: [first] }], [22, { ...first, others: [first] }], [23, first]]), first, "it had the same files, and one of the two was removed");
+	assert.deepEqual(await nextStart([[20, { ...third, others: [first] }], [21, { ...failed, others: [{ ...alike, failed: true }] }]]), failed, "it failed, and the box now holds the words of both");
+	assert.deepEqual(await nextStart([[20, alike]]), alike, "closed while the first was asked again on its card");
+	assert.equal(await nextStart([[20, { ...third, others: [first] }], [21, { ...failed, others: [first] }]], 22), null, "an answer that came after it still counts");
 });
 
 const chat4 = "Hydrology\u00004";

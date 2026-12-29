@@ -504,7 +504,7 @@ kbd {
 }
 
 /* The name makes room for the row's buttons only while they show. Beside an arrow or a count it always does, so the arrow stays
-   where it is when the pointer comes to it. */
+   where it is when the pointer comes to it. A count has its own room, at least as wide as the buttons'. */
 .class-row {
 	position: relative;
 	display: flex;
@@ -522,6 +522,14 @@ kbd {
 
 .class .class-row:is(:hover, :has(:focus-visible, .class-fold, .due)) {
 	padding-right: 62px;
+}
+
+.class .class-row:has(.due) {
+	padding-right: 10px;
+}
+
+.class[data-chosen] .class-row:has(.due) {
+	padding-right: 38px;
 }
 
 .class .class-row:has(.editing) {
@@ -583,15 +591,17 @@ kbd {
 }
 
 .due {
-	position: absolute;
-	right: 10px;
+	flex: none;
+	min-width: 52px;
+	margin-left: auto;
 	font-size: 12px;
 	color: var(--sb-t3);
 	font-variant-numeric: tabular-nums;
+	text-align: right;
 }
 
 .class[data-chosen] .due {
-	right: 38px;
+	min-width: 24px;
 }
 
 .unseen {
@@ -605,7 +615,7 @@ kbd {
 	font-size: 12px;
 }
 
-.unseen + .guiding {
+.chat-item small + small {
 	margin-left: 0;
 }
 
@@ -622,7 +632,7 @@ kbd {
 }
 
 .class-row:is(:hover, :has(:focus-visible)) .due {
-	display: none;
+	opacity: 0;
 }
 
 .class-row:not(:hover, :has(:focus-visible)) .more,
@@ -665,7 +675,8 @@ kbd {
 	font-size: 13px;
 }
 
-.guiding {
+.guiding,
+.unanswered {
 	flex: none;
 	margin-left: auto;
 	padding: 1px 6px;

@@ -1358,6 +1358,34 @@ test("a long class name stops before its row's buttons while they show, and in M
 	}),
 );
 
+test("a class whose chats are folded away says Not answered beside a long name, and its arrow stays where it is under the pointer (issue 1145)", { skip }, (t: TestContext) => {
+	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [], failed: true, onCard: true };
+	return withWindow(t, `set=small&sidebar=220&kept=${encodeURIComponent(JSON.stringify(kept))}`, async (page) => {
+		const arrow = q(".class-fold");
+		const row = `${arrow}.closest(".class-row")`;
+		await page.waitFor(`${q(".draft-row")} !== null`);
+		await page.click(arrow);
+		for (const chosen of [false, true]) {
+			await page.waitFor(`${row}.querySelector(".due")?.textContent === "Not answered"`);
+			await page.evaluate(`${row}.querySelector(".label").textContent = ${JSON.stringify(longClass)}`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 700, y: 400 });
+			const [name, fold, mark] = await page.evaluate<{ left: number; right: number }[]>(`[".label", ".class-fold", ".due"].map((part) => ${row}.querySelector(part).getBoundingClientRect()).map(({ left, right }) => ({ left, right }))`);
+			assert.ok(name && fold && mark && name.right <= fold.left && fold.right <= mark.left && name.right - name.left > 20, JSON.stringify([chosen, name, fold, mark]));
+			const { x, y } = await page.centreOf(arrow);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+			await page.waitFor(`getComputedStyle(${row}.querySelector(".more")).opacity === "1"`);
+			assert.equal((await page.centreOf(arrow)).x, x);
+			assert.ok(await page.evaluate(`(() => { const mark = ${row}.querySelector(".due"); return mark.offsetWidth === 0 || getComputedStyle(mark).opacity === "0"; })()`), "the mark makes way for the row's buttons");
+			if (!chosen) {
+				await page.click(`${row}.querySelector(".class-toggle")`);
+				await page.waitFor(`${arrow}.closest(".class").dataset.chosen === "true"`);
+				await page.waitFor(`${arrow}.getAttribute("aria-expanded") === "true"`);
+				await page.click(arrow);
+			}
+		}
+	});
+});
+
 test("long file names that start the same can be told apart: Files says the whole name on hover and the + menu's list shows it, and an open file's page shows beside a long class name", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const names = ["CEE_461_Spring_2026_Lecture_01_Base_flow.pdf", "CEE_461_Spring_2026_Lecture_02_Aquifers.pdf"];

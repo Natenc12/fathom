@@ -446,7 +446,6 @@ export interface KeptQuestion {
 	notYet?: true;
 	failed?: true;
 	chatGone?: true;
-	edited?: true;
 	onCard?: true;
 	followUp?: true;
 	newChat?: number;
