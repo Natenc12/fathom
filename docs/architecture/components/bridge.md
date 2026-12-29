@@ -89,13 +89,14 @@ question or the files Fathom was closed on.
   (`desktop/saved-files.ts`, `desktop/opening.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder. Each library has its own entry: the latest question,
-  and under `others` the earlier ones still on a card that were stopped, or that failed and the person has not seen yet. A damaged one
-  costs only itself. Each follows its class and its chat, and goes with them. Fathom writes
+  and under `others` the ones still on a card that were stopped, failed or not sent. One marked `onCard` comes back on
+  its card, not in the message box. A damaged one costs only itself. Each follows its class and its chat, and goes with them. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
   rename. A failed write leaves the previous questions intact. When no question remains, Fathom
   removes the file. A failure to save, clear or read a question shows a notice in the window.
   The helper can still save an answer in the three seconds after the window closes. At startup
-  Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
+  Fathom checks the chat, or the class's chats for a new question, for an answer saved since. So a question that failed in
+  a new chat does not come back once the same words were answered in another new chat of that class.
   It checks each question by itself. One asked during this check is kept beside the others, and a class
   renamed meanwhile is looked up under its new name.
   (`desktop/kept-question.ts`)

@@ -41,7 +41,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, notYet, failed, chatGone, edited, newChat } = value;
+	const { className, conversation, question, mode, files, stopped, notYet, failed, chatGone, edited, onCard, followUp, newChat } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -54,6 +54,8 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		(failed === undefined || failed === true) &&
 		(chatGone === undefined || chatGone === true) &&
 		(edited === undefined || edited === true) &&
+		(onCard === undefined || onCard === true) &&
+		(followUp === undefined || followUp === true) &&
 		(newChat === undefined || isNumber(newChat))
 	);
 }
@@ -511,7 +513,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		},
 		unanswered: async (chats) => {
 			const saved = lastTime();
-			notYetBack = saved.filter((each, at) => at < saved.length - 1 || each.mode !== "practice" || noted(each));
+			notYetBack = saved.filter((each, at) => at < saved.length - 1 || each.mode !== "practice" || each.onCard === true || noted(each));
 			const changes: Change[] = [];
 			looking.add(changes);
 			const now = (each: Saved): Saved[] => changes.reduce((left, change) => change(left), [each]);
@@ -542,7 +544,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 					return kept.some((other) => isDeepStrictEqual(other, saved)) ? [{ saved, left: question }] : [];
 				}),
 			);
-			if (saved.length === 1 && still.some(({ left }) => left === "unavailable")) {
+			if (saved.length === 1 && still.some(({ saved: { onCard }, left }) => left === "unavailable" && onCard !== true)) {
 				throw new Error("Fathom couldn’t check the saved practice problem.");
 			}
 			const answered = still.filter(({ left }) => left === null);

@@ -452,12 +452,17 @@ it needs and draws what comes back.
   never sends them twice. The failure is still there after another chat or class was opened. A new
   chat whose first question failed has no saved chat to come back to, so it keeps a row above the
   class's saved chats until it is answered or removed. A failure that arrives while another class,
-  Home or another tab is open is told in a notice that names the class. Until it has been on screen,
-  a failed question is also kept over a quit, like the question described next, whatever else is asked
-  meanwhile, and so is one whose words New chat took out of the box. Its card remembers that (`cleared`), until
+  Home or another tab is open is told in a notice that names the class. Every failed question is also
+  kept over a quit, and over the next ones, until it is asked again or removed. At the next start it belongs in
+  the message box if its words still stood there, if it had not been on screen yet, or if New chat took its words
+  out of the box. Its card remembers the last of these (`cleared`), until
   that question is asked again anywhere in the class, or anything else is put in the class's box, also if that is
-  then erased. Failed questions follow a moved chat and a renamed class,
-  go with a deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that
+  then erased. Any other is back on its card (`onCard`), so words the student erased or replaced do not return
+  to the box, and when all are on cards Fathom opens on Home. The same question is never in the box and on its card
+  after a quit. One that is back in the box stays kept while others are asked, until its words are changed, erased or sent.
+  The reason it failed is not kept: the card, or the line above the box, then says that it was not answered.
+  Ask again on a card that came back sends the same words, mode and files, and a Guide me follow-up still goes on from its chat.
+  Failed questions follow a moved chat and a renamed class, and go with a deleted one. A later Guide me step that
   failed has no card: its try stays in the guide, ready to send, until the guide is closed, also after a quit.
   The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
@@ -494,9 +499,8 @@ it needs and draws what comes back.
   when they name no class, once another class or Home is opened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
-  Every question on such a card is kept over a quit, and so is every failure not yet seen, every one New
-  chat took out of the box, and every question that was not sent. At the next
-  start the latest is ready to send again and the others are on cards in their own chats. Those that
+  Every question on such a card is kept over a quit, and so is every question that failed or was not sent. At the next
+  start the latest that belongs in the box is ready to send again and the others are on cards in their own chats. Those that
   shared an unsaved new chat share one again. None is sent by itself. One notice names the classes of
   those that are not on screen. It has Open if it is about one question, and none if it is about several. If a class was already open, or an answer is on its way, all of them are
   on cards.

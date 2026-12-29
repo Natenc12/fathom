@@ -5887,6 +5887,36 @@ test("on the real page, a question Fathom was closed on that was then edited in 
 	});
 });
 
+test("on the real page, two questions that failed in two new chats are both back after a quit: the last in the message box, the first on a card in its own chat, and neither is sent (issue 1145)", { skip }, async (t: TestContext) => {
+	const box = q("textarea[name=question]");
+	const last = (call: string): string => `__harness.calls.findLast((each) => each.call === ${JSON.stringify(call)}).args[0]`;
+	const start = (question: unknown, drafts: unknown): string => `set=small&kept=${encodeURIComponent(JSON.stringify(question))}&drafts=${encodeURIComponent(JSON.stringify(drafts))}`;
+	const [first, second] = ["What feeds a spring?", "How deep is a well?"];
+	const left = await withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate('tutor.ask = () => Promise.resolve({ shown: "problem", message: "Claude can\u2019t be reached." })');
+		for (const question of [first, second]) {
+			await page.click(newChat);
+			await page.waitFor(`${q(".begin")} !== null && ${box}.value === ""`);
+			await page.click(box);
+			await page.type(question);
+			await enter(page);
+			await page.waitFor(`${q(".failed-acts")} !== null && ${box}.value === ${JSON.stringify(question)}`);
+		}
+		return page.evaluate<{ question: unknown; drafts: unknown }>(`({ question: ${last("keepQuestion")}, drafts: ${last("keepDrafts")} })`);
+	});
+	await withWindow(t, start(left.question, left.drafts), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		assert.equal(await textOf(page, ".replies .note"), "This question was not answered. It is back in the message box, ready to send again.");
+		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".failed-acts")} === null, [...document.querySelectorAll(".draft-row")].map((row) => row.textContent)]`), [second, true, [first]]);
+		await page.click(byText(".draft-row", first));
+		await page.waitFor(`${q(".failed-acts")} !== null`);
+		const card = await page.evaluate<string>(`${q(".replies > li:last-child")}.textContent`);
+		assert.ok(card.includes(first) && card.includes("This question was not answered. Press Ask again to send it."), card);
+		assert.equal(await page.evaluate("__harness.calls.filter((each) => each.call === 'ask').length"), 0);
+	});
+});
+
 test("on the real page, a question Fathom was closed on is on a card in sight in its long chat, above other words; with files picked for those they are on a new chat, and Open on the notice leads to the card", { skip }, async (t: TestContext) => {
 	const box = q("textarea[name=question]");
 	for (const mode of ["answer", "practice"]) {

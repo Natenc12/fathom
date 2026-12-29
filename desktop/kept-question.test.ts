@@ -745,6 +745,31 @@ test("several questions: keeping one more does not make the others look newly as
 	assert.deepEqual(await keeping(folder).unanswered(chats(repliedWith(inChat4.question, "2026-12-22T09:15:40+00:00"))), inGeology);
 });
 
+test("several questions: those that stay on their cards keep that mark, one whose mark is damaged costs only itself, and a file from before the mark opens as it was (issue 1145)", async (t) => {
+	const folder = appFolder(t);
+	const failed: KeptQuestions = { ...inChat4, mode: "guide", followUp: true, failed: true, onCard: true, others: [{ ...inNewChat, failed: true, onCard: true }, { ...inNewChat, className: "Geology", failed: true }] };
+	keeping(folder).keep(failed);
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), failed);
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), failed, "and at the start after that");
+	const before = { ...inChat9, askedAt, others: [{ ...inNewChat, failed: true, askedAt }, { ...inChat4, onCard: "yes", askedAt }] };
+	writeFileSync(questionFile(folder), JSON.stringify({ "": before }));
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), { ...inChat9, others: [{ ...inNewChat, failed: true }] });
+});
+
+test("several questions: a practice problem that failed and stays on its card is kept like any other, while the library cannot be read and when a question is asked meanwhile (issue 1145)", async (t) => {
+	const folder = appFolder(t);
+	const onCard: KeptQuestion = { ...practice, failed: true, onCard: true };
+	keeping(folder).keep(onCard);
+	assert.deepEqual(await keeping(folder).unanswered(chats({ listed: busy, shown: busy })), onCard);
+	const current = keeping(folder);
+	const loading = Promise.withResolvers<ConversationView>();
+	const looked = current.unanswered({ ...chats({}), showConversation: () => loading.promise });
+	current.keep(inNewChat);
+	loading.resolve({ shown: "conversation", className: "Hydrology", conversation: 4, replies: [] });
+	assert.deepEqual(await looked, onCard);
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), { ...inNewChat, others: [onCard] });
+});
+
 const chat4 = "Hydrology\u00004";
 const inChat4Words = { [`${chat4}\u00000`]: "rain", [`${chat4}\u0000box`]: "It seeps", [`${chat4}\u0000guide`]: guide } satisfies KeptDrafts;
 const chat40Words = { Hydrology: "What is ba", "Hydrology\u000040\u00000": "snow" };
