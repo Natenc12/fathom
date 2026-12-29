@@ -28,6 +28,7 @@ const sheetsOwn = /^[\w#.%\s-]+$/;
 const longest = 4000;
 const deepestBraces = 15;
 const deepest = 80;
+const mostStacks = 4;
 
 const countsItsParts = new Set(["mfrac", "mroot", "msub", "msup", "msubsup", "munder", "mover", "munderover"]);
 const isLeaf = (drawn: Drawn): boolean => ["mi", "mn", "mo"].includes(drawn.type ?? "");
@@ -47,7 +48,7 @@ function braces(tex: string): number {
 function mayBeDrawn(tex: string): boolean {
 	const named = [...tex.matchAll(/\\([A-Za-z@]+|[\s\S])/g)].map(([, name = ""]) => name).filter((name) => /[A-Za-z@]/.test(name));
 	const begun = [...tex.matchAll(/\\begin\s*\{([^}]*)\}/g)].map(([, name = ""]) => name);
-	return tex.length <= longest && named.every((name) => commands.has(name)) && begun.every((name) => environments.has(name)) && braces(tex) <= deepestBraces;
+	return tex.length <= longest && named.every((name) => commands.has(name)) && begun.every((name) => environments.has(name)) && braces(tex) <= deepestBraces && (tex.match(/\\substack/g)?.length ?? 0) <= mostStacks;
 }
 
 function styleOf(drawn: Drawn): string {

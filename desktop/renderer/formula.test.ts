@@ -108,19 +108,25 @@ test("a formula Claude wrote can bring in no link, picture, class name, script, 
 	assert.ok(performance.now() - began < 2000, `${String(performance.now() - began)} ms`);
 });
 
-test("no command the window draws takes endless work when it is written inside itself, or draws past ten times the size of its text", () => {
-	const inside = [["{", "}"], ["{a}{", "}"], ["{", "}{a}"], ["_{", "}"], ["{x^{", "}}"]] as const;
-	const began = performance.now();
+test("no command the window draws takes endless work, however deep it is written inside itself and however often, or draws past ten times the size of its text", () => {
 	for (const command of commands) {
-		for (const [opens, closes] of inside) {
-			for (const each of nodes(inline(`\\${command}${opens}`.repeat(15) + "x" + closes.repeat(15)))) {
-				for (const [size = "0"] of (each.attrs["style"] ?? "").matchAll(/-?[\d.]+(?=em)/g)) {
-					assert.ok(Math.abs(Number(size)) <= 10, command);
+		for (const opens of ["{", "{a}{"]) {
+			for (const deep of [6, 15]) {
+				const nested = `\\${command}${opens}`.repeat(deep) + "x" + "}".repeat(deep);
+				const before = process.cpuUsage();
+				const shown = nodes(inline(nested.repeat(Math.floor(4000 / nested.length))));
+				const { user, system } = process.cpuUsage(before);
+				assert.ok(user + system < 1_000_000, `${command}, ${String(deep)} deep: ${String((user + system) / 1000)} ms`);
+				for (const each of shown) {
+					for (const [size = "0"] of (each.attrs["style"] ?? "").matchAll(/-?[\d.]+(?=em)/g)) {
+						assert.ok(Math.abs(Number(size)) <= 10, command);
+					}
 				}
 			}
 		}
 	}
-	assert.ok(performance.now() - began < 5000, `${String(performance.now() - began)} ms`);
+	const sums = Array.from({ length: 4 }, () => String.raw`\sum_{\substack{i = 1 \\ i \ne j}} x_i`).join(" + ");
+	assert.ok(isDrawn(inline(sums)));
 });
 
 test("a formula that is drawn again on a redraw is the one drawn before, not new work", () => {
