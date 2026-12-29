@@ -7,7 +7,8 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 Given a question and a class, finds the passages most likely to answer it. It ranks the class's
 passages two ways, by the words in the question and by meaning, then combines the two rankings and
 keeps the best few, at most one per page, where a slide's speaker notes count as a place of their
-own. The page that fits best by meaning is always one of them. This search sees one class only.
+own. The page that fits best by meaning is always one of them. A file, slide or page that the question
+names comes before all of these. This search sees one class only.
 
 It also finds pages for the window's Search while the words are typed, in every class. That is a list
 of pages to open, never an answer, and it is a way of its own through the same words and vectors.
@@ -21,7 +22,9 @@ of pages to open, never an answer, and it is a way of its own through the same w
 - Meaning search loads the pinned search model and reads each passage's stored vector. The model is
   downloaded into its own folder and checked against fixed checksums before use.
 - The result is a list of passages, each with a score. The score is the combined score: higher means
-  a better match. The Grounder receives the passages in rank order and does not read the score.
+  a better match. The Grounder receives the passages in rank order, after those of a named page, and
+  does not read the score. The result also lists the pages the question named, each with its file and
+  the passages found on it, so a later step does not have to guess them from the text.
 
 ## Key decisions and why
 
@@ -46,6 +49,28 @@ of pages to open, never an answer, and it is a way of its own through the same w
   first by meaning, it takes the last place and the fifth page drops out. The other four, their order
   and every score stay as they were. Without the search model there is no such page, and nothing
   changes.
+- **A slide or page the question names comes first, and whole.** The words and the meaning of a page do not
+  say which file it is in or what number it has. For "What does slide 13 of Lecture 10 show?" the ranking
+  alone brings slides of other lectures, so the names of the class's files and the numbers Fathom shows for
+  their pages are read too. All the passages of the named page come first, a slide's speaker notes among
+  them, and the usual ranking fills the places left. There are never more passages than usual: when several pages are
+  named, each gets one place before any gets a second, and a slide's own text goes before its notes. When a
+  name fits several files, the page comes from each of them.
+- **A file named without a page gets just over half of the places.** Its best pages come first, three of
+  the five. The usual ranking keeps the other two, because "When is homework 3 due?" names the homework and
+  is answered by the syllabus. Several files named that way share the places.
+- **A name counts only when it is clear, and otherwise nothing changes.** A name is a word for a course
+  file and its number ("lecture 3", "Lec 03", "ch. 3", "HW3"), the file's name with its ending
+  ("notes.pdf"), or "syllabus" or "textbook" where a file is called that. Lecture 3 is never lecture 13
+  or 30. Any other words of a file's name count only right beside a slide or page number, as in "page 7 of
+  the survey" or "Goods, p. 7", and only when they fit three files or fewer, so a file called "Notes" or
+  "Goods" does not pull in ordinary questions. Forms that can mean something else also count only side by
+  side, such as "L10 s13" and "ch4 p13". Where no file is called a lecture, "lecture 3" is the file whose name starts
+  with that number. A slide or page number alone counts when only one file is searched, or only one has that
+  page. A question longer than 5,000 characters is not read for names.
+- **A named page that Fathom cannot use is said, not replaced.** When the file has no such page, or the page
+  is only a picture and so has no passage, the usual search still runs, and a notice with the answer says
+  that the page is not there or has no text.
 - **Search by meaning reads a passage to its end.** The model reads a text as pieces of words, 512 at
   most, which its own table of positions sets. A full 250-word passage of the readings measured was
   about 280 to 400 pieces, so the limit of 256 used before left the end of it unread; only dense
@@ -105,7 +130,8 @@ of pages to open, never an answer, and it is a way of its own through the same w
   line of about 90 characters around the match, cut between words. For a page found by meaning, the line is where the closest passage starts.
 - **A question can be limited to picked files.** When the person picks files in the message box, only
   those files' passages are ranked, so the best few come from them alone; a file from another class is
-  refused. Answer now, Worked example (with its Practice problem) and Guide me all take the same list. A saved answer remembers the files it was limited to, so a reopened
+  refused. A page named from a file that was not picked is not brought. Answer now, Worked example (with its
+  Practice problem) and Guide me all take the same list. A saved answer remembers the files it was limited to, so a reopened
   answer names them; answers saved before library version 10 name none.
 - **The model is pinned and checked.** A fixed revision and checksums mean the model that searched a
   class is the one that was checked. A file that is damaged or cannot be read fails the check and is
@@ -131,16 +157,18 @@ of pages to open, never an answer, and it is a way of its own through the same w
 
 ## Code files
 
-- `src/gct/search/combined.py`: combines the two rankings, applies the one-per-page rule and keeps a
-  place for the page that fits best by meaning.
+- `src/gct/search/combined.py`: combines the two rankings, applies the one-per-page rule, keeps a place for
+  the page that fits best by meaning, and puts what the question names first.
+- `src/gct/search/named.py`: finds the files, slides and pages that a question names.
 - `src/gct/search/keyword.py`: keyword ranking over a temporary full text index.
 - `src/gct/search/meaning.py`: meaning ranking, preparing a class's passages, and reading passages
   again that were cut short.
 - `src/gct/search/model.py`: the pinned model, its folder, its checks and its download command.
 - `src/gct/search/pages.py`: finds pages for Search in every class, and the line each one shows.
-- `src/gct/search/passages.py`: reads a class's passages from the library.
+- `src/gct/search/passages.py`: reads a class's files and passages from the library.
 - Tests: `tests/gct/search/test_keyword_search.py`, `tests/gct/search/test_keyword_search_unicode_forms.py`,
   `tests/gct/search/test_model_root.py`, `tests/gct/search/test_one_page_one_place.py`,
-  `tests/gct/search/test_closest_page.py`, `tests/gct/search/test_find_pages.py`,
+  `tests/gct/search/test_closest_page.py`, `tests/gct/search/test_named_pages.py`,
+  `tests/gct/search/test_find_pages.py`,
   `tests/gct/search/test_search_by_meaning.py`, `tests/gct/search/test_search_model.py`,
   `tests/gct/library/test_library_slides.py`, fixture `tests/gct/search/minilm_fixed_sentence.json`.

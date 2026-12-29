@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
@@ -9,17 +9,35 @@ from gct.library.store import Library, LibraryError, UnknownClassError
 from gct.search import keyword, meaning, model
 from gct.search.keyword import DEFAULT_K
 from gct.search.meaning import ModelLoader
-from gct.search.passages import ClassPassage, class_passages
+from gct.search.named import (
+    Named,
+    may_name_a_file_or_page,
+    named,
+    past_the_end,
+    without_words,
+)
+from gct.search.passages import ClassFile, ClassPassage, class_files, class_passages
 
 FUSION_CONSTANT = 60
 
 KEYWORD_ONLY = "This answer used keyword search only"
+
+type Place = tuple[str, int, bool]
+
+
+@dataclass(frozen=True)
+class NamedPage:
+    document_id: str
+    file: str
+    page_or_slide: int
+    chunk_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Found:
     passages: list[RetrievedChunk]
     notice: str | None = None
+    named: tuple[NamedPage, ...] = ()
 
 
 def keyword_only_notice(reason: str) -> str:
@@ -28,7 +46,7 @@ def keyword_only_notice(reason: str) -> str:
 
 MODEL_MISSING = keyword_only_notice("the search model is not installed")
 MODEL_FAILED_CHECK = keyword_only_notice("the search model failed its check")
-NEEDS_THE_MODEL = frozenset({MODEL_MISSING, MODEL_FAILED_CHECK})
+NEEDS_THE_MODEL = (MODEL_MISSING, MODEL_FAILED_CHECK)
 
 
 def find(
@@ -36,6 +54,7 @@ def find(
     class_id: str,
     question: str,
     *,
+    also_search: str = "",
     k: int = DEFAULT_K,
     document_ids: Collection[str] | None = None,
     load_model: ModelLoader = meaning.load_model,
@@ -51,6 +70,10 @@ def find(
     )
     if not keyword.has_words(question):
         return Found([])
+    asked = Named()
+    if may_name_a_file_or_page(question):
+        asked = named(question, class_files(library, class_id), document_ids)
+    searched = f"{question} {also_search}" if also_search else question
     notice: str | None = None
     embedder: meaning.Embeds | None = None
     try:
@@ -76,35 +99,116 @@ def find(
             dimensions=model.DIMENSIONS,
             document_ids=document_ids,
         )
-    by_words = keyword.rank(passages, question)
+    by_words = keyword.rank(passages, searched)
     if embedder is None:
-        return Found(_chunks(passages, _one_per_page(passages, by_words, k)), notice)
+        return _found(passages, by_words, None, k, asked, notice)
     try:
-        by_meaning = meaning.rank(passages, question, embedder)
+        by_meaning = meaning.rank(passages, searched, embedder)
     except model.ModelError:
         notice = keyword_only_notice("the search model did not run")
-        return Found(_chunks(passages, _one_per_page(passages, by_words, k)), notice)
+        return _found(passages, by_words, None, k, asked, notice)
 
     fused: dict[int, float] = {}
     for ranking in (by_words, by_meaning):
         for place, (index, _) in enumerate(ranking, start=1):
             fused[index] = fused.get(index, 0.0) + 1.0 / (FUSION_CONSTANT + place)
     best = sorted(fused, key=lambda index: (-fused[index], index))
-    chosen = _one_per_page(passages, [(index, fused[index]) for index in best], k)
-    if by_meaning:
-        closest = by_meaning[0][0]
-        if passages[closest].place not in {passages[index].place for index, _ in chosen}:
-            chosen[-1] = (closest, fused[closest])
-    return Found(_chunks(passages, chosen))
+    closest = by_meaning[0][0] if by_meaning else None
+    return _found(passages, [(index, fused[index]) for index in best], closest, k, asked, notice)
+
+
+def _found(
+    passages: Sequence[ClassPassage],
+    ranking: Sequence[tuple[int, float]],
+    closest: int | None,
+    k: int,
+    asked: Named,
+    notice: str | None,
+) -> Found:
+    scores = dict(ranking)
+    on_page: dict[tuple[str, int], list[int]] = {(file.id, at): [] for file, at in asked.pages}
+    for index, passage in enumerate(passages):
+        if passage.page in on_page:
+            on_page[passage.page].append(index)
+    first = _whole_pages(passages, scores, k, list(on_page.values()))
+    chosen = [(index, scores.get(index, 0.0)) for index in first]
+    chosen += _of_files(passages, ranking, k - len(chosen), asked.files)
+    taken = {passages[index].place for index, _ in chosen}
+    rest = _one_per_page(passages, ranking, k - len(chosen), taken)
+    if rest and closest is not None:
+        if passages[closest].place not in taken | {passages[index].place for index, _ in rest}:
+            rest[-1] = (closest, scores[closest])
+
+    held = {passage.document_id for passage in passages}
+    empty = [(file, at) for file, at in asked.pages if file.id in held and not on_page[file.id, at]]
+    pages = [
+        NamedPage(
+            file.id,
+            file.filename,
+            at,
+            tuple(passages[index].stable_id for index in on_page[file.id, at] if index in first),
+        )
+        for file, at in asked.pages
+    ]
+    said = [each for each in (notice, *past_the_end(asked), *without_words(empty)) if each]
+    return Found(
+        _chunks(passages, [*chosen, *rest]),
+        " ".join(said) or None,
+        tuple(
+            page
+            for page, where in zip(pages, asked.pages, strict=True)
+            if page.chunk_ids or where in empty
+        ),
+    )
+
+
+def _whole_pages(
+    passages: Sequence[ClassPassage],
+    scores: Mapping[int, float],
+    room: int,
+    pages: Sequence[Sequence[int]],
+) -> list[int]:
+    turns = [
+        (turn, index)
+        for page in pages
+        for turn, index in enumerate(
+            sorted(page, key=lambda each: (passages[each].notes, -scores.get(each, 0.0)))
+        )
+    ]
+    kept = {index for _, index in sorted(turns, key=lambda each: each[0])[:room]}
+    return [index for page in pages for index in page if index in kept]
+
+
+def _of_files(
+    passages: Sequence[ClassPassage],
+    ranking: Sequence[tuple[int, float]],
+    room: int,
+    files: Sequence[ClassFile],
+) -> list[tuple[int, float]]:
+    share = min(room, max((room + 1) // 2, min(len(files), room - 1)))
+    if not files or share < 1:
+        return []
+    ranked = {index for index, _ in ranking}
+    own: dict[str, list[tuple[int, float]]] = {file.id: [] for file in files}
+    for index, score in (*ranking, *((at, 0.0) for at in range(len(passages)) if at not in ranked)):
+        if passages[index].document_id in own:
+            own[passages[index].document_id].append((index, score))
+    turns = [
+        turn for each in own.values() for turn in enumerate(_one_per_page(passages, each, share))
+    ]
+    return [each for _, each in sorted(turns, key=lambda turn: turn[0])[:share]]
 
 
 def _one_per_page(
-    passages: Sequence[ClassPassage], ranking: Sequence[tuple[int, float]], k: int
+    passages: Sequence[ClassPassage],
+    ranking: Sequence[tuple[int, float]],
+    room: int,
+    taken: Collection[Place] = (),
 ) -> list[tuple[int, float]]:
-    places: set[tuple[str, int, bool]] = set()
+    places = set(taken)
     chosen: list[tuple[int, float]] = []
     for index, score in ranking:
-        if len(chosen) == k:
+        if len(chosen) >= room:
             break
         if passages[index].place not in places:
             places.add(passages[index].place)

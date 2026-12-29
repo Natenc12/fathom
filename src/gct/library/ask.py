@@ -125,7 +125,8 @@ def ask_example(
         solved = find(
             library,
             class_id,
-            f"{searched} {_SOLVED_PROBLEM_WORDS}",
+            searched,
+            also_search=_SOLVED_PROBLEM_WORDS,
             k=k,
             document_ids=document_ids,
             load_model=load_model,

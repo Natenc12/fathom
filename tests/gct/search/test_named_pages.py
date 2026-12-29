@@ -1,0 +1,587 @@
+"""A question that names a file and a slide or page brings that slide or page (#1146).
+
+The course is made up: twelve decks written with python-pptx and a few PDFs written with reportlab,
+read by Fathom's own reader and saved through the library. Slide 13 of lecture 10 holds a few words
+and speaker notes, and slide 14 is only a picture.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from pptx import Presentation
+from pptx.util import Inches
+from reportlab.pdfgen import canvas
+
+from gct.contracts import RetrievedChunk
+from gct.ingest.chunk import chunk_units
+from gct.ingest.parse import FileSnapshot, ParsedUnit, parse_file
+from gct.library import Exchange, Library, adding, rewrite
+from gct.library.ask import _SOLVED_PROBLEM_WORDS, ask, ask_example
+from gct.library.guided import guided_step
+from gct.providers.standin import StandInGeneration
+from gct.search import combined, meaning, model
+from gct.search.combined import MODEL_MISSING, NamedPage, find
+from gct.search.named import MOST_LETTERS, Named, named
+from gct.search.passages import ClassFile
+
+EVAL = Path(__file__).resolve().parents[3] / "eval"
+TOPICS = [
+    "Sample spaces",
+    "Counting",
+    "Bayes",
+    "Random variables",
+    "Expectation",
+    "Variance",
+    "Binomial",
+    "Normal curve",
+    "Limit theorem",
+    "Sampling",
+    "Confidence",
+    "Tests",
+]
+DECKS = [f"Lecture {number:02} {topic}.pptx" for number, topic in enumerate(TOPICS, start=1)]
+SAMPLING, SYLLABUS, READER = DECKS[9], "STA150 Syllabus.pdf", "Reader Goods.pdf"
+SLIDES = 16
+GRAPH = "Heights of 30 plants"
+SAID = "Speaker notes:\nPoint at the long tail on the right."
+QUESTION = "What does slide 13 of Lecture 10 show?"
+NOTHING_NAMED = "How is the spread of a random variable measured?"
+
+
+def deck(name: str) -> bytes:
+    made = Presentation()
+    for number in range(1, SLIDES + 1):
+        slide = made.slides.add_slide(made.slide_layouts[6])
+        if (name, number) == (SAMPLING, 14):
+            picture = io.BytesIO()
+            Image.new("RGB", (40, 30), "navy").save(picture, "PNG")
+            slide.shapes.add_picture(picture, Inches(1), Inches(1))
+            continue
+        words = (
+            f"{name.removesuffix('.pptx')[11:]}, idea {number}: what a slide or lecture can show"
+        )
+        box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+        box.text_frame.text = GRAPH if (name, number) == (SAMPLING, 13) else words
+        if (name, number) == (SAMPLING, 13):
+            slide.notes_slide.notes_text_frame.text = SAID.partition("\n")[2]
+    written = io.BytesIO()
+    made.save(written)
+    return written.getvalue()
+
+
+def pdf(pages: list[list[str]]) -> bytes:
+    written = io.BytesIO()
+    paper = canvas.Canvas(written, pagesize=(612, 1200), invariant=1)
+    for lines in pages:
+        for at, line in enumerate(lines):
+            paper.drawString(40, 1160 - 14 * at, line)
+        paper.showPage()
+    paper.save()
+    return written.getvalue()
+
+
+SYLLABUS_PAGES = [
+    ["Statistics 150 meets on Mondays."],
+    ["The final counts for half of the grade."],
+    [*["Bring a sharp pencil and your own paper to each quiz."] * 45, "Laptops stay closed."],
+    ["Late work loses ten points a day."],
+    ["Office hours are on Friday."],
+]
+READER_PAGES = [[f"Goods and prices, part {number}."] for number in range(1, 21)]
+
+
+def save(library: Library, class_id: str, name: str, original: bytes) -> str:
+    units = parse_file(FileSnapshot(name, original))
+    pages = SLIDES if name.endswith(".pptx") else original.count(b"/Type /Page\n")
+    return library.save_document(class_id, name, original, pages, units).document.id
+
+
+def save_words(library: Library, class_id: str, name: str, pages: list[str]) -> str:
+    units = [ParsedUnit(text, name, number) for number, text in enumerate(pages, start=1)]
+    original = f"%PDF {name} {pages!r}".encode()
+    return library.save_document(class_id, name, original, len(pages), units).document.id
+
+
+class Course:
+    def __init__(self, library: Library) -> None:
+        self.library = library
+        self.id = library.create_class("Statistics").id
+        self.files = {name: save(library, self.id, name, deck(name)) for name in DECKS}
+        self.files[SYLLABUS] = save(library, self.id, SYLLABUS, pdf(SYLLABUS_PAGES))
+        self.files[READER] = save(library, self.id, READER, pdf(READER_PAGES))
+
+    def find(self, question: str, *picked: str, **options) -> combined.Found:
+        only = [self.files[name] for name in picked] or None
+        return find(self.library, self.id, question, document_ids=only, **options)
+
+
+@pytest.fixture(scope="module")
+def course(tmp_path_factory) -> Iterator[Course]:
+    with Library(tmp_path_factory.mktemp("course") / "course.sqlite3") as library:
+        yield Course(library)
+
+
+@pytest.fixture
+def library(tmp_path: Path) -> Iterator[Library]:
+    with Library(tmp_path / "small.sqlite3") as opened:
+        yield opened
+
+
+def missing() -> meaning.Embeds:
+    raise model.ModelMissingError("The search model is not at /nowhere.")
+
+
+def places(chunks: list[RetrievedChunk]) -> list[tuple[str, int]]:
+    return [(chunk.file, chunk.page_or_slide) for chunk in chunks]
+
+
+@pytest.mark.parametrize("load_model", [meaning.load_model, missing], ids=["model", "words only"])
+def test_the_named_slide_comes_first_and_whole_with_its_notes(course, search_model, load_model):
+    found = course.find(QUESTION, load_model=load_model)
+
+    slide, notes, *others = found.passages
+    assert places([slide, notes]) == [(SAMPLING, 13), (SAMPLING, 13)]
+    assert (slide.text, slide.part) == (GRAPH, "slide")
+    assert (notes.text, notes.part) == (SAID, "notes")
+    assert len(others) == 3
+    assert len(set(places(others))) == 3
+    assert (SAMPLING, 13) not in places(others)
+    assert found.named == (
+        NamedPage(course.files[SAMPLING], SAMPLING, 13, (slide.chunk_id, notes.chunk_id)),
+    )
+    assert found.notice == (None if load_model is not missing else MODEL_MISSING)
+
+
+def test_a_named_pdf_page_is_brought_with_all_its_passages(course, search_model):
+    found = course.find("What does page 3 of the syllabus say?")
+
+    whole = chunk_units([ParsedUnit("\n".join(SYLLABUS_PAGES[2]), SYLLABUS, 3)])
+    assert len(whole) == 3
+    assert "Laptops" in whole[2].text
+    assert [chunk.text for chunk in found.passages[:3]] == [each.text for each in whole]
+    assert len(found.passages) == 5
+    assert (SYLLABUS, 3) not in places(found.passages[3:])
+
+
+CLASS = [
+    *(ClassFile(name, name, SLIDES) for name in DECKS),
+    *(
+        ClassFile(name, name, pages)
+        for name, pages in {
+            SYLLABUS: 5,
+            READER: 20,
+            "Lecture 30 Review.pptx": 16,
+            "Chapter 3 Dice.pdf": 14,
+            "Basin Survey 2019.pdf": 30,
+            "Notes.pdf": 6,
+            "Exam 2 practice.pdf": 8,
+            "HW3.pdf": 3,
+            "HW 13.pdf": 3,
+        }.items()
+    ),
+]
+
+
+def read(question: str, listed=CLASS, picked=None) -> list[tuple[str, int]]:
+    return [(file.filename, page) for file, page in named(question, listed, picked).pages]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "slide 13 of lecture 10",
+        "What does slide 13 of Lecture 10 show?",
+        "Can you explain the graph on lecture 10 slide 13?",
+        "Lec 10, slide 13",
+        "LECTURE 10 SLIDE 13",
+        "lec. 10 slide #13",
+        "Lecture #10, slide no. 13",
+        "Lecture 10's slide 13",
+        "In lecture 10 (slide 13), what is the axis?",
+        "From lecture 10: slide 13",
+        "the lecture 10 deck, slide 13",
+        "On slide 13, what does Lecture 10 say about plants?",
+        "Lecture10 slide13",
+        "Lecture 10 Sampling.pptx slide 13",
+        "Lecture 10 Sampling slide 13",
+        "sampling.pptx, slide 13",
+        "Sampling slide 13",
+        "slide 13 of the Sampling lecture",
+        "slide thirteen of lecture ten",
+        "L10 s13",
+        "L10 slide 13",
+        "l10s13",
+        "lecture-10 slide-13",
+        "(Lecture 10 Sampling.pptx, p.13)",
+        "lecture 10 p. 13",
+        "lecture 10 p13",
+    ],
+)
+def test_ways_of_naming_one_slide(question):
+    assert read(question) == [(SAMPLING, 13)]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("page 4 of the syllabus", [(SYLLABUS, 4)]),
+        ("page 4 of the course syllabus", [(SYLLABUS, 4)]),
+        ("What does the syllabus say on page 4?", [(SYLLABUS, 4)]),
+        ("syllabus p. 4", [(SYLLABUS, 4)]),
+        ("pp. 2-4 of the syllabus", [(SYLLABUS, 2), (SYLLABUS, 3), (SYLLABUS, 4)]),
+        ("pp 3\u20134, syllabus", [(SYLLABUS, 3), (SYLLABUS, 4)]),
+        ("slides 3 to 5 of lecture 2", [(DECKS[1], 3), (DECKS[1], 4), (DECKS[1], 5)]),
+        ("slides 3, 5 and 8 of lecture 2", [(DECKS[1], 3), (DECKS[1], 5), (DECKS[1], 8)]),
+        ("slide 3 and slide 5 of lecture 2", [(DECKS[1], 3), (DECKS[1], 5)]),
+        ("slides 15 to 20 of lecture 2", [(DECKS[1], 15), (DECKS[1], 16)]),
+        ("ch 3 p 12", [("Chapter 3 Dice.pdf", 12)]),
+        ("Ch. 3, page 12", [("Chapter 3 Dice.pdf", 12)]),
+        ("ch3 p12", [("Chapter 3 Dice.pdf", 12)]),
+        ("slides 1-2 of lectures 4 and 5", [(DECKS[n], page) for page in (1, 2) for n in (3, 4)]),
+        ("lecture 3 slide 2", [(DECKS[2], 2)]),
+        ("Lecture03.pptx slide 2", [(DECKS[2], 2)]),
+        ("Lecture03 slide 2", [(DECKS[2], 2)]),
+        ("notes.pdf page 2", [("Notes.pdf", 2)]),
+        ("page 2 of the notes", [("Notes.pdf", 2)]),
+        ("page 7 of the survey", [("Basin Survey 2019.pdf", 7)]),
+        ("Basin Survey 2019 page 7", [("Basin Survey 2019.pdf", 7)]),
+        ("page 7 of Goods", [(READER, 7)]),
+        ("homework 3 page 2", [("HW3.pdf", 2)]),
+        ("problem 3 on page 2 of homework 3", [("HW3.pdf", 2)]),
+        (
+            "Compare slide 3 of lecture 2 with slide 5 of lecture 4",
+            [(DECKS[1], 3), (DECKS[3], 5)],
+        ),
+        ("lecture 2 slide 3, lecture 4 slide 5", [(DECKS[1], 3), (DECKS[3], 5)]),
+        ("slide 3 lecture 2, slide 5 lecture 4", [(DECKS[1], 3), (DECKS[3], 5)]),
+        ("page 25", [("Basin Survey 2019.pdf", 25)]),
+    ],
+)
+def test_other_ways_of_naming_pages(question, expected):
+    assert read(question) == expected
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What happened in 1840?",
+        "Explain step 3",
+        "What are the 5 forces?",
+        "What are goods?",
+        "Take notes on sampling for me",
+        "What is the normal curve?",
+        "What is the binomial pdf?",
+        "Is p = 0.05 or p .05 enough?",
+        "What does p53 do?",
+        "How much CH4 is in the air?",
+        "What is the L2 norm?",
+        "What is P(4)?",
+        "What is part 2 of the question?",
+        "slide 13",
+        "Explain slide 13 in more detail",
+        "slide 3 of the lecture",
+        "What does the variance mean on slide 3?",
+        "Review page 4 and quiz me",
+        "Is page 4 in the exam?",
+        "Slide 3 shows CH4. Why?",
+        "lecture 40 slide 3",
+        "page 1,200 of the survey",
+        "page one hundred of the survey",
+        "page 3 of something.pdf",
+        "What did the lecture two days ago cover?",
+        NOTHING_NAMED,
+    ],
+)
+def test_a_question_that_names_nothing_for_sure_is_searched_as_before(
+    course, search_model, question, monkeypatch
+):
+    assert named(question, CLASS, None) == Named()
+
+    found = course.find(question)
+    monkeypatch.setattr(combined, "may_name_a_file_or_page", lambda question: False)
+    assert found == course.find(question)
+
+
+def recorded_questions() -> list[str]:
+    lines = [
+        json.loads(line)
+        for file in (EVAL / "synthetic", EVAL / "examples")
+        for each in file.glob("*questions.jsonl")
+        for line in each.read_text().splitlines()
+    ]
+    return [line["question"] for line in lines if "question" in line]
+
+
+def test_no_question_of_the_recorded_exams_names_a_file_or_page():
+    questions = recorded_questions()
+    assert len(questions) > 100
+    for folder in (EVAL / "synthetic" / "course", EVAL / "examples" / "course"):
+        for course_folder in folder.iterdir():
+            files = [json.loads(each.read_text()) for each in course_folder.glob("*.json")]
+            listed = [ClassFile(each["file"], each["file"], len(each["pages"])) for each in files]
+            assert listed
+            for question in questions:
+                assert named(question, listed, None) == Named(), question
+
+
+def test_a_file_named_without_a_page_gets_most_of_the_places(course, search_model):
+    found = course.find("What does Lecture 10 say about the spread of a random variable?")
+    before = course.find("What does the lecture say about the spread of a random variable?")
+
+    assert [file for file, _ in places(found.passages[:3])] == [SAMPLING] * 3
+    assert len(found.passages) == len(set(places(found.passages))) == 5
+    assert found.named == ()
+    assert SAMPLING not in {file for file, _ in places(before.passages)}
+    assert {file for file, _ in places(found.passages[3:])} != {SAMPLING}, "others keep a place"
+
+
+def test_two_files_named_without_a_page_both_get_places(course, search_model):
+    found = course.find("Compare lecture 3 and lecture 8")
+
+    assert {file for file, _ in places(found.passages[:2])} == {DECKS[2], DECKS[7]}
+
+
+@pytest.mark.parametrize(
+    ("question", "files"),
+    [
+        ("Summarise lecture 3", [DECKS[2]]),
+        ("Summarise the Lecture 03 slides", [DECKS[2]]),
+        ("Summarise lecture 30", ["Lecture 30 Review.pptx"]),
+        ("Compare lectures 3 to 5", DECKS[2:5]),
+        ("Compare lectures 3-5", DECKS[2:5]),
+        ("What are lecture 3's 5 key points?", [DECKS[2]]),
+        ("What does chapter 3 say about p2 and p3?", ["Chapter 3 Dice.pdf"]),
+        ("Is p.05 or p. 05 enough in lecture 3?", [DECKS[2]]),
+        ("Explain slide twenty-one of lecture 3", [DECKS[2]]),
+        ("What does the syllabus say about late work?", [SYLLABUS]),
+        ("What is in goods.pdf?", [READER]),
+        ("What is on exam 2?", ["Exam 2 practice.pdf"]),
+        ("When is homework 13 due?", ["HW 13.pdf"]),
+        ("Slide 3 of lecture 2 against lecture 5", [DECKS[4]]),
+    ],
+)
+def test_ways_of_naming_a_file_alone(question, files):
+    found = named(question, CLASS, None)
+
+    assert [file.filename for file in found.files] == files
+    assert (len(found.pages), found.past_the_end) == ("Slide 3 of" in question, ())
+
+
+def test_a_page_that_does_not_exist_brings_no_other_page_in_its_place(course, search_model):
+    found = course.find("What does slide 40 of Lecture 10 show?")
+
+    assert found.named == ()
+    assert found.notice == f"{SAMPLING} has 16 slides, so it has no slide 40."
+    assert len(found.passages) == 5
+    assert course.find("page 9 of the syllabus").notice == (
+        f"{SYLLABUS} has 5 pages, so it has no page 9."
+    )
+
+
+def test_a_slide_that_is_only_a_picture_is_named_and_the_student_is_told(course, search_model):
+    found = course.find("Explain slide 14 of lecture 10")
+
+    assert found.named == (NamedPage(course.files[SAMPLING], SAMPLING, 14, ()),)
+    assert (SAMPLING, 14) not in places(found.passages)
+    assert found.notice == (
+        f"Slide 14 of {SAMPLING} has no text Fathom can search, so this answer does not use it."
+    )
+    both = course.find("Explain slides 13 and 14 of lecture 10")
+    assert [(each.page_or_slide, len(each.chunk_ids)) for each in both.named] == [(13, 2), (14, 0)]
+
+
+def test_picked_files_stay_a_limit(course, search_model):
+    inside = course.find("What does slide 13 show?", SAMPLING)
+    outside = course.find(QUESTION, DECKS[8])
+    either = course.find("What does slide 13 show?", SAMPLING, DECKS[8])
+
+    assert places(inside.passages[:2]) == [(SAMPLING, 13)] * 2
+    assert {file for file, _ in places(outside.passages)} == {DECKS[8]}
+    assert outside.named == ()
+    assert outside.notice is None
+    assert either.named == ()
+
+
+def test_a_page_number_alone_is_enough_where_one_file_has_that_page(course, search_model):
+    assert places(course.find("What is on page 18?").passages[:1]) == [(READER, 18)]
+    assert course.find("What is on page 2?").named == ()
+
+
+@pytest.mark.parametrize("k", [1, 2, 3, 5, 8])
+@pytest.mark.parametrize(
+    "question",
+    [
+        QUESTION,
+        "slides 11 to 16 of lecture 10",
+        "page 3 of the syllabus",
+        "Compare lectures 1 to 9",
+    ],
+)
+def test_never_more_passages_than_asked_for(course, search_model, question, k):
+    found = course.find(question, k=k)
+
+    assert len(found.passages) == k
+    assert len({chunk.chunk_id for chunk in found.passages}) == k
+
+
+def test_many_named_slides_each_get_a_place_before_the_notes_of_one(course, search_model):
+    found = course.find("What do slides 12, 13, 15 and 16 of lecture 10 say?", k=4)
+
+    assert places(found.passages) == [(SAMPLING, number) for number in (12, 13, 15, 16)]
+    assert GRAPH in [chunk.text for chunk in found.passages]
+
+
+def test_a_long_named_page_with_too_few_places_keeps_what_the_question_is_about(
+    course, search_model
+):
+    found = course.find("What does page 3 of the syllabus say about laptops?", k=1)
+
+    assert "Laptops" in found.passages[0].text
+
+
+def test_a_name_that_fits_several_files_brings_the_page_of_each(library):
+    class_id = library.create_class("Statistics").id
+    for name in ("Week 3 reading.pdf", "Week 3 slides.pptx", "Week 4 slides.pptx"):
+        save_words(library, class_id, name, ["First words.", f"Second page of {name}"])
+
+    found = find(library, class_id, "week 3 slide 2", load_model=missing)
+
+    assert places(found.passages[:2]) == [("Week 3 slides.pptx", 2), ("Week 3 reading.pdf", 2)]
+    assert [each.file for each in found.named] == ["Week 3 slides.pptx", "Week 3 reading.pdf"]
+    only = find(library, class_id, "week 3 reading, page 2", load_model=missing)
+    assert [each.file for each in only.named] == ["Week 3 reading.pdf"]
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("lecture 3.2 slide 2", ["Unit 1 Lecture 3.2.pptx"]),
+        ("lecture 3 slide 2", ["Unit 1 Lecture 3.1.pptx", "Unit 1 Lecture 3.2.pptx"]),
+        ("lecture 3.4 slide 2", []),
+        ("unit 2 lecture 5, slide 2", ["Unit 2 Lecture 5.pptx"]),
+        ("slide 2 of lecture 5 of unit 1", ["Unit 1 Lecture 5.pptx"]),
+        ("slide 2 of lecture 3 of unit 2", []),
+        ("lecture 7b slide 2", ["Lecture 7b.pptx"]),
+        ("Lecture 9.pdf p. 2", ["Lecture 9.pdf"]),
+        ("lecture 9 slide 2", ["Lecture 9.pptx", "Lecture 9.pdf"]),
+    ],
+)
+def test_names_that_are_almost_the_same_are_told_apart(question, expected):
+    names = """
+        Unit 1 Lecture 3.1.pptx|Unit 1 Lecture 3.2.pptx|Unit 1 Lecture 5.pptx|Unit 2 Lecture 5.pptx
+        Lecture 7a.pptx|Lecture 7b.pptx|Lecture 9.pptx|Lecture 9.pdf
+    """.strip()
+    listed = [ClassFile(each, each, 9) for each in names.replace("\n        ", "|").split("|")]
+
+    assert [file for file, _ in read(question, listed)] == expected
+
+
+def test_decks_with_only_a_number_in_front_are_the_lectures():
+    listed = [ClassFile(str(n), f"{n:02} - {topic}.pptx", 16) for n, topic in enumerate(TOPICS, 1)]
+
+    assert read("lecture 3 slide 2", listed) == [("03 - Bayes.pptx", 2)]
+
+
+def test_a_file_still_being_added_stays_out(library):
+    class_id = library.create_class("Statistics").id
+    save_words(library, class_id, "Reader.pdf", ["Prices of salt."])
+    with adding.new_document() as document_id:
+        units = [ParsedUnit("Heights of plants", "Lecture 10.pptx", 1)]
+        library.save_document(
+            class_id, "Lecture 10.pptx", b"deck", 1, units, document_id=document_id
+        )
+        during = find(library, class_id, "lecture 10 slide 1", load_model=missing)
+        past = find(library, class_id, "lecture 10 slide 9", load_model=missing)
+    after = find(library, class_id, "lecture 10 slide 1", load_model=missing)
+
+    assert during == past == combined.Found([], MODEL_MISSING)
+    assert places(after.passages) == [("Lecture 10.pptx", 1)]
+
+
+def test_an_earlier_reading_of_a_named_slide_stays_out(library):
+    class_id = library.create_class("Statistics").id
+    save_words(library, class_id, "Lecture 10.pptx", ["Heights\n\nSpeaker notes:\nThe tail"])
+    old = library._connection.execute("SELECT id FROM passages ORDER BY ordinal").fetchone()[0]
+    library._connection.execute("INSERT INTO earlier_passages (passage_id) VALUES (?)", (old,))
+
+    found = find(library, class_id, "lecture 10 slide 1", load_model=missing)
+
+    assert [chunk.part for chunk in found.passages] == ["notes"]
+
+
+def test_a_very_long_paste_is_searched_as_before(course, search_model):
+    pasted = "a plant grows " * (MOST_LETTERS // 14)
+
+    assert course.find(f"{pasted} {QUESTION}").named == ()
+
+
+class Recording(StandInGeneration):
+    def __init__(self, rewritten: str = "") -> None:
+        self.sent: list[list[dict[str, str]]] = []
+        self.rewritten = rewritten
+
+    def generate(self, messages) -> str:
+        if messages[0]["content"] == rewrite.SYSTEM_PROMPT:
+            return self.rewritten
+        self.sent.append(list(messages))
+        return super().generate(messages)
+
+
+def test_claude_is_given_the_named_slide_first_in_every_way_of_asking(course, search_model):
+    generators = [Recording() for _ in range(4)]
+    asked, example, practice, step = (
+        ask(course.library, course.id, QUESTION, generator=generators[0]),
+        ask_example(course.library, course.id, QUESTION, generator=generators[1]),
+        ask_example(course.library, course.id, QUESTION, generator=generators[2], practice=True),
+        guided_step(course.library, course.id, QUESTION, generator=generators[3]),
+    )
+
+    first = f"[S1] ({SAMPLING}, p.13)\n{GRAPH}\n\n[S2] ({SAMPLING}, p.13)\n{SAID}\n\n[S3]"
+    for each, generator in zip((asked, example, practice, step), generators, strict=True):
+        assert first in generator.sent[0][-1]["content"]
+        assert len({chunk.chunk_id for chunk in each.retrieved}) == len(each.retrieved)
+
+
+def test_a_follow_up_is_searched_by_the_name_in_its_full_question(course, search_model):
+    before = ask(course.library, course.id, QUESTION, generator=Recording())
+    earlier = [
+        Exchange(
+            asked_at=None,
+            question=QUESTION,
+            state=before.result.state,
+            answer="A histogram.",
+            nothing_matched=False,
+            gaps=(),
+            unchecked_because=(),
+            citations=(),
+            answered_by="standin",
+        )
+    ]
+
+    asked = ask(
+        course.library,
+        course.id,
+        "And slide 12?",
+        generator=Recording("What does slide 12 of Lecture 10 show?"),
+        earlier=earlier,
+    )
+
+    assert places(asked.retrieved[:1]) == [(SAMPLING, 12)]
+
+
+def test_the_words_fathom_adds_for_an_example_name_no_file(library):
+    class_id = library.create_class("Statistics").id
+    names = ["Lecture 10 worked examples.pptx", "Lecture 10 sampling.pptx", "Solution steps.pdf"]
+    for name in names:
+        save_words(library, class_id, name, [f"Plants of {name}", "More plants"])
+
+    asked = ask_example(library, class_id, "lecture 10", generator=Recording(), load_model=missing)
+
+    assert {chunk.file for chunk in asked.retrieved[:2]} == set(names[:2])
+    assert _SOLVED_PROBLEM_WORDS.startswith("worked example")

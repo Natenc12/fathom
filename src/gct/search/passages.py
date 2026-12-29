@@ -33,6 +33,13 @@ _CLASS_PASSAGES = f"""
 
 
 @dataclass(frozen=True)
+class ClassFile:
+    id: str
+    filename: str
+    pages: int
+
+
+@dataclass(frozen=True)
 class ClassPassage:
     stable_id: str
     text: str
@@ -94,6 +101,19 @@ def class_passages(
         if each.document_id not in left_out
         and (document_ids is None or each.document_id in document_ids)
     ]
+
+
+def class_files(library: Library, class_id: str) -> list[ClassFile]:
+    left_out = adding.unfinished()
+    with _snapshot(library) as connection:
+        rows = connection.execute(
+            "SELECT id, filename, page_count FROM documents WHERE class_id = ? "
+            "ORDER BY filename, sha256",
+            (class_id,),
+        )
+        listed = [ClassFile(*row) for row in rows]
+    left_out |= adding.unfinished()
+    return [each for each in listed if each.id not in left_out]
 
 
 def _class_passage(row: tuple[str, str, str, str, str, int, bytes | None, int]) -> ClassPassage:
