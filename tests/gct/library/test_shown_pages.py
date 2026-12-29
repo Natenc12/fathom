@@ -28,7 +28,7 @@ from pptx.util import Inches
 from reportlab.pdfgen import canvas
 
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES, RetrievedChunk
-from gct.grounder.answer import GrounderState, answer
+from gct.grounder.answer import Grounded, GrounderState, answer
 from gct.ingest import pictures as drawing
 from gct.ingest.apart import Interrupted
 from gct.ingest.parse import FileSnapshot, parse_file
@@ -278,6 +278,20 @@ def test_a_slide_that_is_only_a_picture_is_cited_saved_opened_and_follows_a_new_
     assert saved_citation(course, chat) == ("Lecture 10 Means.pptx", 4)
     with pytest.raises(UnknownPassageError):
         course.library.passage(course.id, cited.chunk_id)
+
+
+def test_a_label_claude_used_as_a_word_for_a_picture_names_its_slide(course: Course):
+    reply = (
+        "The picture of source S1 has two colours [S1]. S1 does not say why.\nCOVERAGE: complete"
+    )
+
+    asked = course.ask("Explain slide 4 of lecture 10", Claude(reply))
+
+    assert isinstance(asked.result, Grounded)
+    assert asked.result.answer_prose == (
+        f"The picture of slide 4 of {DECK} has two colours [S1]. "
+        f"Slide 4 of {DECK} does not say why."
+    )
 
 
 def saved_citation(course: Course, chat: int) -> tuple[str, int]:

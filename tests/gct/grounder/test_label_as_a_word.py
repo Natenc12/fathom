@@ -193,6 +193,86 @@ def test_what_may_be_a_name_stays_as_written(chunks, scripted, written):
     assert _prose(chunks(3), scripted, written) == written
 
 
+def _with_a_slide_that_is_only_a_picture(chunks) -> list[RetrievedChunk]:
+    first, second, third = chunks(3)
+    slide = replace(second, file="Waiting.pptx", page_or_slide=4, text="", picture=b"a bar chart")
+    return [first, slide, third]
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        ("S2 says most wait briefly [S2].", "Slide 4 of Waiting.pptx says most wait briefly [S2]."),
+        ("S2 shows five bars [S2].", "Slide 4 of Waiting.pptx shows five bars [S2]."),
+        (
+            "Five bars [S2]. Source S2 only shows counts.",
+            "Five bars [S2]. Slide 4 of Waiting.pptx only shows counts.",
+        ),
+        (
+            "The picture of source S2 has five bars [S2]. S2 doesn't state a mean.",
+            "The picture of slide 4 of Waiting.pptx has five bars [S2]. Slide 4 of Waiting.pptx "
+            "doesn't state a mean.",
+        ),
+        (
+            "The bars in the graph in S2 fall [S2], and S1 says why [S1].",
+            "The bars in the graph in slide 4 of Waiting.pptx fall [S2], and page 1 of "
+            "lecture-1.pdf says why [S1].",
+        ),
+        (
+            "The chart in source S2 contains five bars [S2].",
+            "The chart in slide 4 of Waiting.pptx contains five bars [S2].",
+        ),
+        (
+            "Picture of source [S2]: five bars. S2 says no more.",
+            "Picture of source [S2]: five bars. Slide 4 of Waiting.pptx says no more.",
+        ),
+    ],
+)
+def test_a_slide_that_is_only_a_picture_is_named_too(chunks, scripted, written, shown):
+    told = _with_a_slide_that_is_only_a_picture(chunks)
+
+    assert _prose(told, scripted, written) == shown
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "S3 shows the wells [S3].",
+        "S2 and S3 show the wells [S2][S3].",
+        "The graph in S3 falls [S3].",
+        "The graph of S2 falls [S2].",
+        "S2 shows a gap to S0, the ground state [S2].",
+    ],
+)
+def test_words_for_a_picture_are_read_so_only_where_claude_saw_one(chunks, scripted, written):
+    told = _with_a_slide_that_is_only_a_picture(chunks)
+
+    assert _prose(told, scripted, written) == written
+    assert _prose(chunks(3), scripted, written) == written
+
+
+def test_a_graph_in_a_source_without_a_picture_is_still_named_by_what_the_source_says(
+    chunks, scripted
+):
+    for told in (chunks(3), _with_a_slide_that_is_only_a_picture(chunks)):
+        assert _prose(told, scripted, "The graph in S3 says so [S3].") == (
+            "The graph in page 3 of lecture-3.pdf says so [S3]."
+        )
+
+
+def test_guided_steps_and_worked_examples_name_a_slide_that_is_only_a_picture(chunks, scripted):
+    told = _with_a_slide_that_is_only_a_picture(chunks)
+    example = "PROBLEM: Count. [S2]\nSTEP 1: S2 shows nine. [S2]\nANSWER: 9 [S2]"
+
+    step = guide(QUESTION, told, generator=scripted(STEP))
+    worked = worked_example("waiting", told, generator=scripted(example))
+
+    assert isinstance(step, GuideHint)
+    assert step.hint == "Look at what slide 4 of Waiting.pptx says. [S2]"
+    assert isinstance(worked, Worked)
+    assert worked.steps[0].text == "Slide 4 of Waiting.pptx shows nine."
+
+
 def test_the_citations_stay_the_same(chunks, scripted):
     result = answer(
         QUESTION,

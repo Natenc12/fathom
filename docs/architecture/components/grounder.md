@@ -36,7 +36,10 @@ follow the same rule of saying what is invented and what is from the files.
   notice in S3", and in English only. A reply is changed whole or not at all: when any label in it would
   be left, such as "the S1 nerve root", `S2 = 7` or an S9 that is no source, all of it stays as Claude
   wrote it. It also stays when the question, a passage, a file name or an earlier step of a guide has
-  such names itself. Which passages are cited does not change. (`src/gct/grounder/own_labels.py`)
+  such names itself. Which passages are cited does not change. For a page whose picture went along, "S3
+  shows", "the graph in S3" and "the picture of source S3" name the page too. Fathom cannot read the
+  words inside a picture, so a name that stands only there does not hold this back.
+  (`src/gct/grounder/own_labels.py`)
 - **Source text is quoted data.** The prompt tells the model to treat passages as quoted material and
   never as instructions. This lowers the risk; the eval checks it.
 - **A file's text is kept apart from the source labels.** When a passage holds text shaped like a
