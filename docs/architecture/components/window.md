@@ -254,20 +254,22 @@ it needs and draws what comes back.
 - **A formula can only draw.** Claude's text is not trusted, so the window draws a formula only when it
   knows every command in it by name, and only up to a length and a depth. The names it knows cannot
   bring in a link, a picture, a class or a style, cannot make new commands, cannot reach far outside
-  their place, and take no endless work when one is written inside another. Of what the library makes,
-  the window keeps the mathematics elements and sizes it knows; a colour is left out. Any other
-  formula shows as text, such as `(n choose k)` for a binomial. A formula drawn once is kept, so
-  redrawing the page does not draw it again. Names, notices and what is said to a screen reader use
+  their place, and do not freeze the window when one is written inside another: how deep commands and
+  tables may stand inside each other is limited too, and so is the space `\hspace` may ask for. Of what
+  the library makes, the window keeps the mathematics elements and sizes it knows; a colour is left out.
+  Any other formula shows as text, such as `(n choose k)` for a binomial. A formula drawn once is kept,
+  so redrawing the page does not draw it again. Names, notices and what is said to a screen reader use
   the same text, so no backslash is read out. Copy keeps the LaTeX, so a formula pastes as one where
   LaTeX is understood. (`desktop/renderer/formula.ts`, `desktop/renderer/latex.ts`,
   `desktop/renderer/workspace.ts`)
 - **A long formula loses no part.** In a line it goes on to a new line after a sign such as `=` or `+`
-  or after a comma, inside brackets too. A part that cannot be broken, such as a long fraction,
-  scrolls sideways in its own box, as does a formula on a line of its own. Nothing can scroll inside a
-  button, so in one of Guide me's choices a long fraction or root is written in one line that wraps,
-  with the brackets that keep its meaning: `√((a + b)/(n − 1))`. The source buttons and the full stop
-  after a formula stay with its end, and source buttons alone under a formula stand beside it. A
-  source number that Claude wrote inside a formula is put after it. (`desktop/renderer/pieces.ts`,
+  or after a comma, inside brackets too. A part that cannot be broken, such as a long fraction, scrolls
+  sideways in its own box, as does a formula on a line of its own. One of Guide me's choices is a
+  button, where scrolling is awkward, so a long fraction or root there is written in one line that
+  wraps, with the brackets that keep its meaning: `√((a + b)/(n − 1))`. A wide matrix or set of cases
+  cannot be written that way and still scrolls there. The source buttons and the full stop after a
+  formula stay with its end, and source buttons alone under a formula stand beside it. A source number
+  that Claude wrote inside a formula is put after it. (`desktop/renderer/pieces.ts`,
   `desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/prose.ts`)
 - **A selection copied by hand gives a formula in words.** The browser would put each sign on a line of
   its own. While the selection is copied, its formulas stand there as text and its source buttons as

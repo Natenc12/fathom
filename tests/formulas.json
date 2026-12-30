@@ -114,5 +114,29 @@
 	{
 		"written": "\\(\\cancelto{0}{x} + \\cancel{y}\\)",
 		"plain": "x → 0 + cancel(y)"
+	},
+	{
+		"written": "\\(\\mathbbm{1}_A + \\textsc{Var}\\)",
+		"plain": "1_A + Var"
+	},
+	{
+		"written": "\\(\\mathopen{}\\left(x\\right)\\mathclose{} + \\emph{y}\\)",
+		"plain": "(x) + y"
+	},
+	{
+		"written": "\\(x_1, \\dotsc, x_n\\) and \\(a + \\dotsb + b\\)",
+		"plain": "x_1, …, x_n and a + … + b"
+	},
+	{
+		"written": "\\(\\lVert v \\rVert \\nleq 1\\)",
+		"plain": "‖ v ‖ ≰ 1"
+	},
+	{
+		"written": "\\(A \\nsubseteq B\\), \\(p \\ngeq 2\\), \\(x \\gets 0\\)",
+		"plain": "A ⊈ B, p ≱ 2, x ← 0"
+	},
+	{
+		"written": "\\(P(A \\bigm| B) \\hspace{1em} x\\)",
+		"plain": "P(A | B) x"
 	}
 ]

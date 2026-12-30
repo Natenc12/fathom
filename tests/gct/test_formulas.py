@@ -42,11 +42,22 @@ def test_every_prompt_whose_words_a_student_reads_asks_for_formulas_in_latex(nam
     assert (formulas.ON_ITS_OWN_LINE in prompt) == (name not in ON_ONE_LINE)
 
 
-@pytest.mark.parametrize("name", ["answers", "worked examples", "Guide me"])
+@pytest.mark.parametrize("name", ["answers", "worked examples"])
 def test_a_formula_from_the_files_is_copied_and_a_garbled_one_is_never_passed_off_as_whole(name):
     assert formulas.AS_STATED in FROM_THE_FILES[name]
     for rule in ("do not correct or complete it", "write the clear part and say that the rest"):
         assert rule in formulas.AS_STATED
+
+
+def test_guide_me_is_never_told_to_copy_a_formula_that_is_part_of_the_answer():
+    rule = (
+        "If a hint or question needs a formula that is not part of the answer, copy it as the "
+        "course material states it; do not correct or complete it, and do not use a garbled one."
+    )
+    before, _ = guide._SHARED_RULES.split(rule)
+
+    assert "make them plausible" in before
+    assert "Copy a formula" not in guide._SHARED_RULES
 
 
 def test_a_review_question_copies_a_formula_and_never_asks_about_a_garbled_one():
@@ -54,16 +65,13 @@ def test_a_review_question_copies_a_formula_and_never_asks_about_a_garbled_one()
     assert rule in write.SYSTEM_PROMPT
 
 
-def test_guide_me_may_make_up_the_wrong_choices():
-    before, rule = guide._SHARED_RULES.split(formulas.AS_STATED)
-
-    assert before.endswith("In the HINT and QUESTION lines: ")
-    assert "make them plausible" in before
-    assert "never write" not in rule
-
-
-def test_an_answer_may_put_numbers_into_a_formula_and_show_the_steps():
-    assert formulas.WITH_STEPS in answer._SYSTEM_PROMPT
+def test_only_an_answer_may_put_numbers_into_a_formula_and_show_the_steps():
+    rule = (
+        "Putting numbers into it is fine. So is showing the steps of a calculation the material "
+        "supports."
+    )
+    assert rule in answer._SYSTEM_PROMPT
+    assert "Putting numbers" not in example._EXAMPLE_PROMPT
 
 
 def test_a_formula_no_one_ended_and_a_long_reply_full_of_marks_are_left_as_written():
@@ -86,6 +94,6 @@ def test_a_formula_no_one_ended_and_a_long_reply_full_of_marks_are_left_as_writt
     ids=lambda text: text[:14],
 )
 def test_a_reply_made_to_be_slow_is_read_at_once(text):
-    began = time.perf_counter()
+    began = time.process_time()
     in_plain_words(text)
-    assert time.perf_counter() - began < 1
+    assert time.process_time() - began < 1

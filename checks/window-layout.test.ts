@@ -2220,16 +2220,30 @@ test("formulas in an answer are drawn as mathematics in the smallest window and 
 
 const squares = Array.from({ length: 12 }, (_, at) => `(${String(at + 1)} - 5)^2`).join(" + ");
 const pairsOfDice = [1, 2, 3, 4, 5, 6].flatMap((one) => [1, 2, 3, 4, 5, 6].map((two) => `(${String(one)},${String(two)})`)).join(", ");
-const longFraction = String.raw`\(s^2 = \frac{${squares}}{12 - 1} = 4.57\)`;
-const longList = String.raw`\(S = \{${pairsOfDice}\}\)`;
-const longRoot = String.raw`\(s = \sqrt{\frac{${squares}}{12 - 1}}\)`;
-const longWords = String.raw`\(z = \frac{\text{sample mean} - \text{population mean under the null hypothesis}}{\text{standard error of the sample mean}}\)`;
-const everyPlaceWithALongFormula: Record<string, { start: string; formulas: number; reach: (page: WindowPage) => Promise<void> }> = {
+interface Formulas {
+	fraction: string;
+	list: string;
+	root: string;
+	words: string;
+}
+const long: Formulas = {
+	fraction: String.raw`\(s^2 = \frac{${squares}}{12 - 1} = 4.57\)`,
+	list: String.raw`\(S = \{${pairsOfDice}\}\)`,
+	root: String.raw`\(s = \sqrt{\frac{${squares}}{12 - 1}}\)`,
+	words: String.raw`\(z = \frac{\text{sample mean} - \text{population mean under the null hypothesis}}{\text{standard error of the sample mean}}\)`,
+};
+const middling: Formulas = {
+	fraction: String.raw`\(\sum_{x} (x - \mu)^2 p(x)\)`,
+	list: String.raw`\(P(X = k) = \binom{n}{k} p^k (1 - p)^{n - k}\)`,
+	root: String.raw`\(\overline{A \cup B \cup C \cup D \cup E \cup F}\)`,
+	words: String.raw`\(t = \frac{\bar{x}_1 - \bar{x}_2}{\sqrt{\frac{s_1^2}{n_1} + \frac{s_2^2}{n_2}}}\)`,
+};
+const everyPlaceWith = ({ fraction, list, root, words }: Formulas): Record<string, { start: string; formulas: number; reach: (page: WindowPage) => Promise<void> }> => ({
 	"an answer": {
 		start: "set=small",
 		formulas: 4,
 		reach: async (page) => {
-			await page.evaluate(`__harness.answer = ${JSON.stringify(`The space is ${longList} [1]. The variance is ${longFraction} [1][2]. So ${longRoot} [1], and ${longWords} [2].`)}`);
+			await page.evaluate(`__harness.answer = ${JSON.stringify(`The space is ${list} [1]. The variance is ${fraction} [1][2]. So ${root} [1], and ${words} [2].`)}`);
 			await openHydrology(page);
 			await page.click(questionBox);
 			await page.type("What is the variance?");
@@ -2243,7 +2257,7 @@ const everyPlaceWithALongFormula: Record<string, { start: string; formulas: numb
 		reach: async (page) => {
 			await page.evaluate(`void (tutor.showConversation = ((show) => async (...given) => {
 				const view = await show(...given);
-				Object.assign(view.replies[0], { state: "PARTIAL", gaps: ${JSON.stringify([`why ${longFraction} holds`, `the list ${longList}`])} });
+				Object.assign(view.replies[0], { state: "PARTIAL", gaps: ${JSON.stringify([`why ${fraction} holds`, `the list ${list}`])} });
 				return view;
 			})(tutor.showConversation))`);
 			await openChat(page, 1);
@@ -2255,7 +2269,7 @@ const everyPlaceWithALongFormula: Record<string, { start: string; formulas: numb
 		start: "set=small",
 		formulas: 7,
 		reach: async (page) => {
-			const step = { shown: "hint", hint: `Look at the top of ${longFraction} [1].`, citations: [{ number: 1, passageId: "p-hydrology-week-01.pdf-3", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3 }], question: `What does ${longFraction} measure?`, choices: [longFraction, longWords, longRoot] };
+			const step = { shown: "hint", hint: `Look at the top of ${fraction} [1].`, citations: [{ number: 1, passageId: "p-hydrology-week-01.pdf-3", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3 }], question: `What does ${fraction} measure?`, choices: [fraction, words, root] };
 			await page.evaluate(guideReplies(JSON.stringify(step)));
 			await openHydrology(page);
 			await page.click(q(".mode-button"));
@@ -2272,7 +2286,7 @@ const everyPlaceWithALongFormula: Record<string, { start: string; formulas: numb
 		start: "set=small",
 		formulas: 2,
 		reach: async (page) => {
-			const card = { id: 1, question: `What does ${longFraction} say, and ${longRoot}?`, file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3" };
+			const card = { id: 1, question: `What does ${fraction} say, and ${root}?`, file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3" };
 			await page.evaluate(`(() => {
 				tutor.reviewOverview = async () => ({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] }] });
 				tutor.startReview = async () => ({ shown: "started", className: "Hydrology", cards: [${JSON.stringify(card)}], total: 1, trouble: null });
@@ -2289,14 +2303,14 @@ const everyPlaceWithALongFormula: Record<string, { start: string; formulas: numb
 		formulas: 5,
 		reach: async (page) => {
 			const part = (text: string): { text: string; citations: number[] } => ({ text, citations: [1] });
-			const example = { kind: "example", problem: part(`Find ${longFraction}.`), steps: [part(`Take the root ${longRoot}`), part(`List ${longList}.`)], answer: part(longFraction) };
+			const example = { kind: "example", problem: part(`Find ${fraction}.`), steps: [part(`Take the root ${root}`), part(`List ${list}.`)], answer: part(fraction) };
 			await page.evaluate(`(() => {
 				tutor.showConversation = ((show) => async (...given) => {
 					const view = await show(...given);
 					view.replies[0].example = ${JSON.stringify(example)};
 					return view;
 				})(tutor.showConversation);
-				tutor.checkAnswer = async () => (${JSON.stringify({ shown: "checked", verdict: "not yet", feedback: `Look again at ${longFraction} in step 1.` })});
+				tutor.checkAnswer = async () => (${JSON.stringify({ shown: "checked", verdict: "not yet", feedback: `Look again at ${fraction} in step 1.` })});
 			})()`);
 			await openChat(page, 1);
 			await page.click(byText("button", "Show the answer"));
@@ -2309,10 +2323,10 @@ const everyPlaceWithALongFormula: Record<string, { start: string; formulas: numb
 			await page.waitFor(q(".try-result .formula"));
 		},
 	},
-};
+});
 
-for (const [place, { start, formulas, reach }] of Object.entries(everyPlaceWithALongFormula)) {
-	test(`a long formula loses no part in ${place}, at 1280 x 800, in the smallest window and at 200%: it goes on to a new line or scrolls in its own box, a button shows it whole, and its source button stays beside its end`, { skip }, (t: TestContext) =>
+for (const [length, place, { start, formulas, reach }] of Object.entries({ long, middling }).flatMap(([length, given]) => Object.entries(everyPlaceWith(given)).map(([place, how]) => [length, place, how] as const))) {
+	test(`a ${length} formula loses no part in ${place}, at 1280 x 800, in the smallest window and at 200%: it goes on to a new line or scrolls in its own box, a button shows it whole, and its source button stays beside its end`, { skip }, (t: TestContext) =>
 		withWindow(
 			t,
 			start,
@@ -2332,8 +2346,9 @@ for (const [place, { start, formulas, reach }] of Object.entries(everyPlaceWithA
 							const [left, right] = [rect(box ?? part).left + edge, rect(box ?? part).right - edge];
 							const name = part.textContent.slice(0, 30);
 							if (right > room.right + 1 || left < room.left - 1) faults.push(name + " sticks out by " + Math.round(Math.max(right - room.right, room.left - left)));
-							if (box !== null && box.scrollHeight > box.clientHeight + 1) faults.push(name + " is cut off below");
+							if (box !== null && [...part.querySelectorAll("mi, mn, mo")].some((each) => getComputedStyle(each).color !== "rgba(0, 0, 0, 0)" && rect(each).bottom > rect(box).bottom + 1)) faults.push(name + " is cut off below");
 							if (box !== null && box.scrollWidth > box.clientWidth + 1 && box.closest("button") !== null) faults.push(name + " must scroll in a button");
+							if (box !== null && box.scrollWidth > box.clientWidth + 1 && box.scrollWidth < room.width / 2) faults.push(name + " scrolls where there is room");
 						}
 						for (const end of document.querySelectorAll(".formula-end:has(.cite)")) {
 							const last = [...end.querySelectorAll(".formula-box, math, .formula-words")].at(-1);

@@ -110,6 +110,8 @@ const signs = new Map(
 		"in ∈ notin ∉ subset ⊂ subseteq ⊆ supset ⊃ cup ∪ cap ∩ bigcup ⋃ bigcap ⋂ setminus ∖ emptyset ∅ varnothing ∅ " +
 		"to → rightarrow → Rightarrow ⇒ implies ⇒ leftarrow ← leftrightarrow ↔ Leftrightarrow ⇔ iff ⇔ mapsto ↦ " +
 		"forall ∀ exists ∃ neg ¬ lnot ¬ land ∧ wedge ∧ lor ∨ vee ∨ perp ⊥ parallel ∥ mid | vert | lvert | rvert | Vert ‖ " +
+		"lVert ‖ rVert ‖ nleq ≰ nleqslant ≰ ngeq ≱ ngeqslant ≱ nless ≮ ngtr ≯ nsubset ⊄ nsupset ⊅ nsubseteq ⊈ nsupseteq ⊉ nsim ≁ ncong ≇ nmid ∤ nparallel ∦ " +
+		"nprec ⊀ nsucc ⊁ nexists ∄ notni ∌ nrightarrow ↛ nleftarrow ↚ nRightarrow ⇏ nLeftarrow ⇍ gets ← dotsc … dotsb … dotsm … dotso … dotsi … " +
 		"ldots … dots … cdots … vdots … ell ℓ prime ′ langle ⟨ rangle ⟩ lfloor ⌊ rfloor ⌋ lceil ⌈ rceil ⌉"
 	)
 		.split(" ")
@@ -131,7 +133,7 @@ function wrapped(words: string, alone: RegExp = single): string {
 	return alone.test(trimmed) || single.test(trimmed) ? trimmed : `(${trimmed})`;
 }
 
-const named = String.raw`\\(?:text|textbf|textit|textrm|textsf|texttt|mathrm|mathbf|mathit|mathsf|mathtt|mathbb|mathcal|mathscr|mathfrak|boldsymbol|bm|operatorname\*?|mbox|hbox|boxed|mathop|mathbin|mathrel)`;
+const named = String.raw`\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|textnormal|textup|emph|mathrm|mathbf|mathit|mathsf|mathtt|mathbb|mathbbm|mathcal|mathscr|mathfrak|mathnormal|boldsymbol|bm|pmb|operatorname\*?|mbox|hbox|boxed|mathop|mathbin|mathrel|mathord|mathopen|mathclose|mathpunct|mathinner)(?![A-Za-z])`;
 
 const steps: [RegExp, (...found: string[]) => string][] = [
 	[new RegExp(`${named}${given}`, "g"), (_, group = "", bare = "") => group + bare],
@@ -156,6 +158,7 @@ export function plain(tex: string): string {
 		.replace(/\\(?:left|right|middle)\s*\./g, "")
 		.replace(/\\(?:left|right|middle|[bB]igg?[lrm]?|displaystyle|textstyle|limits|nolimits)(?![A-Za-z])/g, "")
 		.replace(/\\!/g, "")
+		.replace(/\\hspace\*?\s*\{[^{}]*\}/g, " ")
 		.replace(/\\(?:[,;:> ]|q?quad(?![A-Za-z]))|[&~]/g, " ");
 	for (let [before, pass] = ["", 0]; before !== words && pass < mostPasses; pass++) {
 		before = words;

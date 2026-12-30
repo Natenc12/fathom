@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commands, drawn, mathTags } from "./formula.ts";
+import { commands, drawn, environments, mathTags } from "./formula.ts";
 import type { Node } from "./view.ts";
 
 function nodes(node: Node | string): Node[] {
@@ -26,6 +26,9 @@ const everyday = {
 	"an arrow with a label": String.raw`X_n \xrightarrow{d} N(0, 1)`,
 	"percent written as in words": "50% of x",
 	"a box, a strike and a prime": String.raw`\boxed{x = 4} \cancel{x} f'(x)`,
+	"dots, a norm and signs struck through": String.raw`x_1, \dotsc, x_n, a + \dotsb + b, \lVert v \rVert \nleq 1, A \nsubseteq B, x \ngeq 2, x \gets 0`,
+	"space and spacing by hand": String.raw`P\mathopen{}\left(A \Bigm| B\right)\mathclose{} \hspace{1em} x \hspace*{10pt} y`,
+	"tables inside tables": String.raw`\begin{cases} \begin{pmatrix} a & b \end{pmatrix} & \begin{aligned} x &= \frac{1}{\sqrt{2}} \end{aligned} \end{cases}`,
 };
 
 test("every kind of formula a course uses is drawn as mathematics the browser and a screen reader know", () => {
@@ -45,6 +48,13 @@ test("each part of a formula has the number of children the browser needs to dra
 		for (const each of nodes(inline(tex))) {
 			assert.equal(each.children.length, needs[each.tag] ?? each.children.length, `${kind}: ${each.tag}`);
 		}
+	}
+});
+
+test("a sign set over another stands over it and never beside it as a power", () => {
+	for (const tex of [String.raw`\overset{a}{b} c`, String.raw`\overset{\circ}{A}`, String.raw`\overset{*}{AB}`, String.raw`\overset{iid}{\sim}`, String.raw`\stackrel{d}{=}`]) {
+		const tags = nodes(inline(tex)).map((node) => node.tag);
+		assert.ok(tags.includes("mover") && !tags.includes("msup"), tex);
 	}
 });
 
@@ -79,6 +89,9 @@ test("a formula Claude wrote can bring in no link, picture, class name, script, 
 		String.raw`\color{red} x \textcolor{#123456}{y} \colorbox{yellow}{z}`,
 		String.raw`\rule{9999em}{9999em}`,
 		String.raw`\hspace{-99em} x \kern-99em y`,
+		String.raw`\hspace{-1em} x`,
+		String.raw`\hspace{9999em} x`,
+		String.raw`\hspace x`,
 		String.raw`\llap{covers} x \mathclap{covers}`,
 		`x${" + x".repeat(3000)}`,
 		String.raw`\raisebox{-9999em}{x} \raisebox{9999em}{y}`,
@@ -108,18 +121,27 @@ test("a formula Claude wrote can bring in no link, picture, class name, script, 
 	assert.ok(performance.now() - began < 2000, `${String(performance.now() - began)} ms`);
 });
 
-test("no command the window draws takes endless work, however deep it is written inside itself and however often, or draws past ten times the size of its text", () => {
-	for (const command of commands) {
-		for (const opens of ["{", "{a}{"]) {
-			for (const deep of [6, 15]) {
-				const nested = `\\${command}${opens}`.repeat(deep) + "x" + "}".repeat(deep);
+test("no command or table the window draws takes endless work, however deep it is written inside itself and however often, in a line or in a button, or draws past ten times the size of its text", () => {
+	const inside = [
+		...[...commands].flatMap((command) => [[`\\${command}{`, "}"], [`\\${command}{a}{`, "}"]]),
+		...[...environments].flatMap((name) => {
+			const [begin, end] = [`\\begin{${name}}${name === "array" ? "{c}" : name.startsWith("alignat") || name === "alignedat" ? "{1}" : ""}`, `\\end{${name}}`];
+			return [[begin, end], [`{${begin}`, `${end}}`], [`\\frac{1}{${begin}`, `${end}}`], [`${begin} a & `, end]];
+		}),
+	];
+	for (const [opens = "", closes = ""] of inside) {
+		for (const deep of opens.includes("begin") ? [7, 14, 20] : [6, 15]) {
+			const nested = opens.repeat(deep) + "x" + closes.repeat(deep);
+			const tex = nested.repeat(Math.max(1, Math.floor(4000 / nested.length)));
+			for (const inAButton of opens.includes("begin") ? [false, true] : [false]) {
 				const before = process.cpuUsage();
-				const shown = nodes(inline(nested.repeat(Math.floor(4000 / nested.length))));
+				const shown = nodes(drawn({ tex, display: false }, inAButton));
 				const { user, system } = process.cpuUsage(before);
-				assert.ok(user + system < 1_000_000, `${command}, ${String(deep)} deep: ${String((user + system) / 1000)} ms`);
+				assert.ok(user + system < 1_000_000, `${opens} ${String(deep)} deep: ${String((user + system) / 1000)} ms`);
+				assert.ok(deep < 20 || shown.every((each) => each.tag !== "math"), `${opens} is drawn ${String(deep)} deep`);
 				for (const each of shown) {
-					for (const [size = "0"] of (each.attrs["style"] ?? "").matchAll(/-?[\d.]+(?=em)/g)) {
-						assert.ok(Math.abs(Number(size)) <= 10, command);
+					for (const [size = "0"] of `${each.attrs["style"] ?? ""} ${each.attrs["width"] ?? ""}`.matchAll(/-?[\d.]+(?=em)/g)) {
+						assert.ok(Math.abs(Number(size)) <= 10, opens);
 					}
 				}
 			}
@@ -181,6 +203,15 @@ test("in a button, where nothing can scroll, a wide fraction or root is written 
 	}
 	assert.match(inAButton(String.raw`\ln \frac{${top}}{n}`), /^ln.?\(\(.*\)\/n\)$/);
 	assert.ok(nodes(drawn({ tex: String.raw`\frac{1}{2}`, display: false }, true)).some((each) => each.tag === "mfrac"));
+});
+
+test("in a button a table too wide for it stays in its brackets, in one box", () => {
+	for (const [begin, end] of [["\\begin{cases}", "\\end{cases}"], ["\\begin{pmatrix}", "\\end{pmatrix}"]] as const) {
+		const boxes = nodes(drawn({ tex: `f(x) = ${begin} x & \\text{if the pump has been running for a whole day} \\\\ 0 & \\text{otherwise} ${end}`, display: false }, true)).filter((node) => node.attrs["class"] === "formula-box");
+		const tables = boxes.filter((box) => nodes(box).some((node) => node.tag === "mtable"));
+		assert.equal(tables.length, 1, begin);
+		assert.ok(tables.every((box) => nodes(box).some((node) => node.tag === "mo" && node.attrs["fence"] === "true" && node.attrs["stretchy"] === "true")), begin);
+	}
 });
 
 test("words before a sign keep the space the sign needs", () => {

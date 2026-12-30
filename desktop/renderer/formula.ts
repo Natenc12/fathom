@@ -15,18 +15,19 @@ export const commands: ReadonlySet<string> = new Set([
 		"sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh log ln lg exp lim liminf limsup max min sup inf arg det dim ker deg gcd Pr mod bmod pmod " +
 		"Upsilon varsigma varrho varpi hbar imath jmath Re Im aleph angle triangle square star bullet circledast oplus ominus otimes odot dagger prec succ preceq succeq simeq cong doteq triangleq coloneqq models vdash dashv top bot " +
 		"nmid supseteq subsetneq sqcup bigvee bigwedge iiint uparrow downarrow updownarrow Leftarrow longrightarrow Longrightarrow longleftarrow longleftrightarrow Longleftrightarrow impliedby hookrightarrow rightleftharpoons nearrow searrow lesssim gtrsim nexists complement ddots therefore because lbrace rbrace lbrack rbrack backslash " +
-		"hline nonumber notag label argmax argmin mathop mathbin mathrel mathord abs norm R N Z emph check breve acute grave mathring pmb overleftarrow mathstrut smash vphantom hphantom over choose rm bf it cal color textcolor asymp intercal checkmark pounds S P"
+		"hline nonumber notag label argmax argmin mathop mathbin mathrel mathord abs norm R N Z emph check breve acute grave mathring pmb overleftarrow mathstrut smash vphantom hphantom over choose rm bf it cal color textcolor hspace bigm Bigm biggm Biggm mathopen mathclose mathpunct mathinner asymp intercal checkmark pounds S P"
 	).split(" "),
 ]);
-const environments = new Set("matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases dcases rcases array align align* aligned alignat alignat* alignedat gather gather* gathered equation equation* split multline multline*".split(" "));
+export const environments: ReadonlySet<string> = new Set("matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases dcases rcases array align align* aligned alignat alignat* alignedat gather gather* gathered equation equation* split multline multline*".split(" "));
 
 const kept = new Set("display displaystyle scriptlevel mathvariant form fence separator stretchy symmetric largeop movablelimits minsize maxsize lspace rspace linethickness width height depth voffset accent accentunder".split(" "));
 const styles = /^(?:(?:padding|border)(?:Top|Right|Bottom|Left)?|textAlign|mathDepth|math-depth)$/;
 const smallShift = /^-0?\.\d+em$/;
+const smallSpace = /^\*?\{ *(?:[0-4](?:\.\d+)? *(?:em|ex|cm)|\d{1,2} *(?:pt|px|mm|mu)) *\}/;
 const sheetsOwn = /^[\w#.%\s-]+$/;
 
 const longest = 4000;
-const deepestBraces = 15;
+const mostInside = 15;
 const deepest = 80;
 const mostStacks = 4;
 
@@ -36,10 +37,10 @@ const stretched = /^tml-(?:hat|tilde)-/;
 
 class NotDrawn extends Error {}
 
-function braces(tex: string): number {
+function depthOf(tex: string): number {
 	let [open, most] = [0, 0];
-	for (const [mark] of tex.matchAll(/\\[\s\S]|[{}]/g)) {
-		open += mark === "{" ? 1 : mark === "}" ? -1 : 0;
+	for (const [mark] of tex.matchAll(/\\(?:begin|end)(?![A-Za-z])|\\[\s\S]|[{}]/g)) {
+		open += mark === "{" || mark === "\\begin" ? 1 : mark === "}" || mark === "\\end" ? -1 : 0;
 		most = Math.max(most, open);
 	}
 	return most;
@@ -48,7 +49,8 @@ function braces(tex: string): number {
 function mayBeDrawn(tex: string): boolean {
 	const named = [...tex.matchAll(/\\([A-Za-z@]+|[\s\S])/g)].map(([, name = ""]) => name).filter((name) => /[A-Za-z@]/.test(name));
 	const begun = [...tex.matchAll(/\\begin\s*\{([^}]*)\}/g)].map(([, name = ""]) => name);
-	return tex.length <= longest && named.every((name) => commands.has(name)) && begun.every((name) => environments.has(name)) && braces(tex) <= deepestBraces && (tex.match(/\\substack/g)?.length ?? 0) <= mostStacks;
+	const spaces = [...tex.matchAll(/\\hspace(?![A-Za-z])(.{0,12})/gs)].map(([, size = ""]) => size);
+	return tex.length <= longest && spaces.every((size) => smallSpace.test(size)) && named.every((name) => commands.has(name)) && begun.every((name) => environments.has(name)) && depthOf(tex) <= mostInside && (tex.match(/\\substack/g)?.length ?? 0) <= mostStacks;
 }
 
 function styleOf(drawn: Drawn): string {
@@ -105,7 +107,7 @@ function mathOf({ tex, display }: Formula): Node | undefined {
 	if (!mayBeDrawn(tex)) {
 		return undefined;
 	}
-	const written = tex.replace(/\\[\s\S]|%/g, (found) => (found === "%" ? "\\%" : found));
+	const written = tex.replace(/\\overset(?![A-Za-z])|\\[\s\S]|%/g, (found) => (found === "%" ? "\\%" : found === "\\overset" ? "\\stackrel" : found));
 	try {
 		const [math] = nodesOf(temml.__renderToMathMLTree(written, { displayMode: display, throwOnError: true, trust: false, wrap: "none", maxSize: [10, 100], maxExpand: 1000 }), 0);
 		return typeof math === "object" && math.tag === "math" && shows(math) ? math : undefined;

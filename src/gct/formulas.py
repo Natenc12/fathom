@@ -12,9 +12,16 @@ IN_ONE_LINE = r"Keep a formula in its line: never use \[ and \]."
 AS_STATED = (
     "Copy a formula from the course material as it stands there; do not correct or complete it. "
     "If part of it is garbled on the page, write the clear part and say that the rest cannot be "
-    "read. Putting numbers into it is fine."
+    "read."
 )
-WITH_STEPS = "So is showing the steps of a calculation the material supports."
+WITH_NUMBERS = (
+    "Putting numbers into it is fine. So is showing the steps of a calculation the material "
+    "supports."
+)
+WHERE_NO_ANSWER = (
+    "If a hint or question needs a formula that is not part of the answer, copy it as the course "
+    "material states it; do not correct or complete it, and do not use a garbled one."
+)
 LABEL_OUTSIDE = "Citation labels go after the formula, not inside it."
 
 CODE = r"`{3}[\s\S]*?`{3}|(?<!`)`+[^`\n]+`+"
@@ -43,17 +50,20 @@ _RAISED_OR_LOWERED = re.compile(r"[\^_](?:\([^()]*\)|-?\w+|.)")
 _NUMBER_IN_BRACKETS = re.compile(r"\[[0-9]+\]")
 
 _NAMED_SIGNS = (
-    "alpha α beta β gamma γ delta δ epsilon ε varepsilon ε zeta ζ eta η theta θ vartheta ϑ iota ι "
-    "kappa κ lambda λ mu μ nu ν xi ξ pi π rho ρ sigma σ tau τ upsilon υ phi φ varphi φ chi χ psi ψ "
-    "omega ω Gamma Γ Delta Δ Theta Θ Lambda Λ Xi Ξ Pi Π Sigma Σ Phi Φ Psi Ψ Omega Ω "
-    "sum ∑ prod ∏ int ∫ iint ∬ oint ∮ partial ∂ nabla ∇ infty ∞ "
-    "cdot · colon : times × div ÷ pm ± mp ∓ ast * circ ° degree ° "
-    "le ≤ leq ≤ leqslant ≤ ge ≥ geq ≥ geqslant ≥ lt < gt > ne ≠ neq ≠ approx ≈ sim ~ equiv ≡ "
-    "propto ∝ ll ≪ gg ≫ in ∈ notin ∉ subset ⊂ subseteq ⊆ supset ⊃ cup ∪ cap ∩ bigcup ⋃ bigcap ⋂ "
-    "setminus ∖ emptyset ∅ varnothing ∅ to → rightarrow → Rightarrow ⇒ implies ⇒ leftarrow ← "
-    "leftrightarrow ↔ Leftrightarrow ⇔ iff ⇔ mapsto ↦ forall ∀ exists ∃ neg ¬ lnot ¬ land ∧ "
-    "wedge ∧ lor ∨ vee ∨ perp ⊥ parallel ∥ mid | vert | lvert | rvert | Vert ‖ ldots … dots … "
-    "cdots … vdots … ell ℓ prime ′ langle ⟨ rangle ⟩ lfloor ⌊ rfloor ⌋ lceil ⌈ rceil ⌉"
+    "alpha α beta β gamma γ delta δ epsilon ε varepsilon ε zeta ζ eta η theta θ vartheta ϑ "
+    "iota ι kappa κ lambda λ mu μ nu ν xi ξ pi π rho ρ sigma σ tau τ upsilon υ phi φ varphi φ "
+    "chi χ psi ψ omega ω Gamma Γ Delta Δ Theta Θ Lambda Λ Xi Ξ Pi Π Sigma Σ Phi Φ Psi Ψ Omega "
+    "Ω sum ∑ prod ∏ int ∫ iint ∬ oint ∮ partial ∂ nabla ∇ infty ∞ cdot · colon : times × div "
+    "÷ pm ± mp ∓ ast * circ ° degree ° le ≤ leq ≤ leqslant ≤ ge ≥ geq ≥ geqslant ≥ lt < gt > "
+    "ne ≠ neq ≠ approx ≈ sim ~ equiv ≡ propto ∝ ll ≪ gg ≫ in ∈ notin ∉ subset ⊂ subseteq ⊆ "
+    "supset ⊃ cup ∪ cap ∩ bigcup ⋃ bigcap ⋂ setminus ∖ emptyset ∅ varnothing ∅ to → "
+    "rightarrow → Rightarrow ⇒ implies ⇒ leftarrow ← leftrightarrow ↔ Leftrightarrow ⇔ iff ⇔ "
+    "mapsto ↦ forall ∀ exists ∃ neg ¬ lnot ¬ land ∧ wedge ∧ lor ∨ vee ∨ perp ⊥ parallel ∥ mid "
+    "| vert | lvert | rvert | Vert ‖ ldots … dots … lVert ‖ rVert ‖ nleq ≰ nleqslant ≰ ngeq ≱ "
+    "ngeqslant ≱ nless ≮ ngtr ≯ nsubset ⊄ nsupset ⊅ nsubseteq ⊈ nsupseteq ⊉ nsim ≁ ncong ≇ "
+    "nmid ∤ nparallel ∦ nprec ⊀ nsucc ⊁ nexists ∄ notni ∌ nrightarrow ↛ nleftarrow ↚ "
+    "nRightarrow ⇏ nLeftarrow ⇍ gets ← dotsc … dotsb … dotsm … dotso … dotsi … cdots … vdots "
+    "… ell ℓ prime ′ langle ⟨ rangle ⟩ lfloor ⌊ rfloor ⌋ lceil ⌈ rceil ⌉"
 ).split()
 _SIGNS = dict(zip(_NAMED_SIGNS[::2], _NAMED_SIGNS[1::2], strict=True))
 _ACCENTS = {
@@ -102,9 +112,11 @@ type _Step = tuple[re.Pattern[str], Callable[[re.Match[str]], str]]
 _STEPS: list[_Step] = [
     (
         re.compile(
-            r"\\(?:text|textbf|textit|textrm|textsf|texttt|mathrm|mathbf|mathit|mathsf|mathtt"
-            r"|mathbb|mathcal|mathscr|mathfrak|boldsymbol|bm|operatorname\*?|mbox|hbox|boxed"
-            rf"|mathop|mathbin|mathrel){_GIVEN}"
+            r"\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|textnormal|textup|emph|mathrm"
+            r"|mathbf|mathit|mathsf|mathtt|mathbb|mathbbm|mathcal|mathscr|mathfrak"
+            r"|mathnormal|boldsymbol|bm|pmb|operatorname\*?|mbox|hbox|boxed|mathop|mathbin"
+            r"|mathrel|mathord|mathopen|mathclose|mathpunct|mathinner"
+            rf")(?![A-Za-z]){_GIVEN}"
         ),
         lambda found: _given(found, 1),
     ),
@@ -151,6 +163,7 @@ _BEFORE: list[tuple[re.Pattern[str], str]] = [
         "",
     ),
     (re.compile(r"\\!"), ""),
+    (re.compile(r"\\hspace\*?\s*\{[^{}]*\}"), " "),
     (re.compile(r"\\(?:[,;:> ]|q?quad(?![A-Za-z]))|[&~]"), " "),
 ]
 _AFTER: list[tuple[re.Pattern[str], str]] = [

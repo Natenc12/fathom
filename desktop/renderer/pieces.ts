@@ -1,6 +1,6 @@
 import type { Node } from "./view.ts";
 
-const relation = /^[=≠<>≤≥≈≡∼~≅∝≪≫→⇒⟹⟶←⇔⟺↔∈∉⊂⊆⊃⊇:]$/;
+const relation = /^[=≠<>≤≥≈≡∼~≅∝≪≫→⇒⟹⟶←⇔⟺↔∈∉⊂⊆⊃⊇≰≱≮≯⊄⊈:]$/;
 const comma = /[,;]$/;
 const operation = /^[+−±∓×⋅·÷/∪∩∧∨∖]$/;
 const addition = /^[+−±∓]$/;
@@ -19,6 +19,10 @@ function widthOf(node: Node | string): number {
 	if (typeof node === "string") {
 		return node.length * 0.55;
 	}
+	if (node.tag === "mtable") {
+		const rows = node.children.map((row) => (typeof row === "string" ? [] : row.children.map(widthOf)));
+		return total(Array.from({ length: Math.max(0, ...rows.map((row) => row.length)) }, (_, at) => 1 + Math.max(0, ...rows.map((row) => row[at] ?? 0))));
+	}
 	const [first = 0, ...others] = node.children.map(widthOf);
 	const small = 0.75 * Math.max(0, ...others);
 	switch (node.tag) {
@@ -32,10 +36,6 @@ function widthOf(node: Node | string): number {
 		case "mover":
 		case "munderover":
 			return Math.max(first, small);
-		case "mtable": {
-			const rows = node.children.map((row) => (typeof row === "string" ? [] : row.children.map(widthOf)));
-			return total(Array.from({ length: Math.max(0, ...rows.map((row) => row.length)) }, (_, at) => 1 + Math.max(0, ...rows.map((row) => row[at] ?? 0))));
-		}
 		case "mspace":
 			return Number.parseFloat(node.attrs["width"] ?? "") || 0;
 		case "mo":
@@ -125,7 +125,8 @@ function inOneLine(node: Node, before: Node | undefined, after: Node | undefined
 		const inside = inOneLine(first, undefined, undefined);
 		return [...inside.slice(0, -1), { ...node, children: [inside.at(-1) ?? "", second, ...others] }];
 	}
-	if (isPlainRow(node) || node.tag === "mstyle") {
+	const holdsATable = node.children.some((each) => typeof each === "object" && each.tag === "mtable");
+	if ((isPlainRow(node) || node.tag === "mstyle") && !holdsATable) {
 		return node.children.flatMap((each) => (stretches(each) ? [{ ...each, attrs: { ...each.attrs, stretchy: "false" } }] : opened(each)));
 	}
 	return [node];

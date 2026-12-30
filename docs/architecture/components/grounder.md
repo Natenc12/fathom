@@ -69,12 +69,13 @@ follow the same rule of saying what is invented and what is from the files.
 - **Formulas come in LaTeX, as the files state them.** Every prompt whose words the student reads asks
   for a formula between `\(` and `\)`, never dollar signs, so money stays money. Answers, worked
   examples and practice problems may put one on a line of its own, between `\[` and `\]`; hints,
-  Review's questions and the words after Check are one line, so they may not. In answers, worked
-  examples, and Guide me's hints and questions, a formula from the files is copied as it stands there,
-  never corrected or completed; of a garbled one Claude writes the clear part and says that the rest
-  cannot be read. Numbers may be put into it. Guide me's choices have no such rule, because the wrong
-  ones are made up. No check can tell whether Claude did as told. The labels stay outside the formula.
-  The window draws it (see the window page).
+  Review's questions and the words after Check are one line, so they may not. In answers and worked
+  examples a formula from the files is copied as it stands there, never corrected or completed; of a
+  garbled one Claude writes the clear part and says that the rest cannot be read. Only an answer may put
+  numbers into it and show the steps. Guide me copies a formula only when its hint or question needs one
+  that is not part of the answer, and never a garbled one. Its choices have no such rule, because the
+  wrong ones are made up. No check can tell whether Claude did as told. The labels stay outside the
+  formula. The window draws it (see the window page).
 - **Rules about words are applied to a formula as text.** The limits on a hint's question and choices,
   the test that an answer says something, the comparison of a typed answer, and the earlier answers
   given to the rewrite read `\(\frac{1}{4}\)` as `1/4`. The window has the same reading, and one list of
