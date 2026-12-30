@@ -3,7 +3,7 @@ import { mathTags } from "./formula.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { questionReturned, renameWaits, saysToWait, boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, earlierFiles, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
+import { cameBack, questionReturned, renameWaits, saysToWait, boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, update, wantsWords, withoutEnding, heldByAttention, earlierFiles, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue, questionsToKeep } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 import { bigFilesLast } from "./words.ts";
 
@@ -1290,7 +1290,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		}
 		case "shown":
 			if (message.className === now.chosen) {
-				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.leftByQuit !== undefined ? "end" : "nearest" });
+				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: cameBack(now, message.className) ? "end" : "nearest" });
 			}
 			return;
 		case "topic-shut":

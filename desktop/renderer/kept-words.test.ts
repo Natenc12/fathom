@@ -144,7 +144,7 @@ test("an answer in one new chat leaves the failed question of another new chat i
 	const asked = send(run(failed, { kind: "fresh" }).workspace, "What is recharge?");
 	const answered = run(asked, { kind: "asked", view: given.answered({ ...given.grounded, question: "What is recharge?" }) }).workspace;
 	assert.deepEqual(failedQuestions(answered), []);
-	const row = only(withClass(answered, "draft-row").filter((each) => texts(each) === "What is base flow?"));
+	const row = only(withClass(answered, "draft-row").filter((each) => texts(each).startsWith("What is base flow?")));
 	assert.deepEqual(failedQuestions(press(answered, row).workspace), ["What is base flow?"]);
 });
 
