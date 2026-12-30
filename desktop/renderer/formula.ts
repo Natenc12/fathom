@@ -23,13 +23,16 @@ export const environments: ReadonlySet<string> = new Set("matrix pmatrix bmatrix
 const kept = new Set("display displaystyle scriptlevel mathvariant form fence separator stretchy symmetric largeop movablelimits minsize maxsize lspace rspace linethickness width height depth voffset accent accentunder".split(" "));
 const styles = /^(?:(?:padding|border)(?:Top|Right|Bottom|Left)?|textAlign|mathDepth|math-depth)$/;
 const smallShift = /^-0?\.\d+em$/;
-const smallSpace = /^\*?\{ *(?:[0-4](?:\.\d+)? *(?:em|ex|cm)|\d{1,2} *(?:pt|px|mm|mu)) *\}/;
+const smallSpace = /^\*?\{ *(?:[0-4](?:\.\d{1,2})? *(?:em|ex|cm)|\d{1,2} *(?:pt|px|mm|mu)) *\}/;
 const sheetsOwn = /^[\w#.%\s-]+$/;
 
 const longest = 4000;
 const mostInside = 15;
 const deepest = 80;
 const mostStacks = 4;
+
+const goesOver = "\\kern0.0001em ";
+const tiniest = /^0\.000\d+em$/;
 
 const countsItsParts = new Set(["mfrac", "mroot", "msub", "msup", "msubsup", "munder", "mover", "munderover"]);
 const isLeaf = (drawn: Drawn): boolean => ["mi", "mn", "mo"].includes(drawn.type ?? "");
@@ -60,6 +63,11 @@ function styleOf(drawn: Drawn): string {
 		.join("; ");
 }
 
+function isToGoOver(mark: Drawn): boolean {
+	const [first] = mark.children ?? [];
+	return first === undefined ? mark.type === "mspace" && tiniest.test(String(mark.attributes?.["width"])) : isToGoOver(first);
+}
+
 function nodesOf(drawn: Drawn, depth: number): (Node | string)[] {
 	if (depth > deepest) {
 		throw new NotDrawn("too deep");
@@ -69,6 +77,9 @@ function nodesOf(drawn: Drawn, depth: number): (Node | string)[] {
 	}
 	const { type, attributes = {}, classes = [], children = [] } = drawn;
 	const [base, mark] = children;
+	if (type === "munder" && base !== undefined && mark !== undefined && isToGoOver(mark)) {
+		return nodesOf(mark.type === "mspace" ? base : { ...drawn, type: "mover" }, depth);
+	}
 	if ((type === "mover" || type === "munder") && base !== undefined && mark?.type === "mspace") {
 		return [{ tag: "mrow", attrs: { class: `arrow-${type.slice(1)}` }, children: nodesOf(base, depth + 1) }];
 	}
@@ -85,9 +96,10 @@ function nodesOf(drawn: Drawn, depth: number): (Node | string)[] {
 	const named = classes.filter((each) => each !== "").join(" ");
 	const style = styleOf(drawn);
 	const isWords = type === "mtext" && parts.flat().some(shows);
+	const isSeveral = type === "mo" && parts.flat().filter((each) => typeof each === "object").length > 1;
 	return [
 		{
-			tag: isWords ? "mi" : type,
+			tag: isWords ? "mi" : isSeveral ? "mrow" : type,
 			attrs: {
 				...(isWords ? { mathvariant: "normal" } : {}),
 				...Object.fromEntries(Object.entries(attributes).flatMap(([name, value]) => (kept.has(name) ? [[name, String(value)]] : []))),
@@ -107,7 +119,7 @@ function mathOf({ tex, display }: Formula): Node | undefined {
 	if (!mayBeDrawn(tex)) {
 		return undefined;
 	}
-	const written = tex.replace(/\\overset(?![A-Za-z])|\\[\s\S]|%/g, (found) => (found === "%" ? "\\%" : found === "\\overset" ? "\\stackrel" : found));
+	const written = tex.replace(/\\overset(?![A-Za-z])\s*(\{|\\[A-Za-z]+|[^\s\\{}%])|\\[\s\S]|%/g, (found, over?: string) => (over === undefined ? (found === "%" ? "\\%" : found) : `\\underset{${goesOver}${over === "{" ? "" : `${over}}`}`));
 	try {
 		const [math] = nodesOf(temml.__renderToMathMLTree(written, { displayMode: display, throwOnError: true, trust: false, wrap: "none", maxSize: [10, 100], maxExpand: 1000 }), 0);
 		return typeof math === "object" && math.tag === "math" && shows(math) ? math : undefined;

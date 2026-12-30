@@ -51,11 +51,32 @@ test("each part of a formula has the number of children the browser needs to dra
 	}
 });
 
-test("a sign set over another stands over it and never beside it as a power", () => {
-	for (const tex of [String.raw`\overset{a}{b} c`, String.raw`\overset{\circ}{A}`, String.raw`\overset{*}{AB}`, String.raw`\overset{iid}{\sim}`, String.raw`\stackrel{d}{=}`]) {
-		const tags = nodes(inline(tex)).map((node) => node.tag);
-		assert.ok(tags.includes("mover") && !tags.includes("msup"), tex);
+test("a sign set over another stands over it, never beside it as a power, and leaves the signs after it as they are", () => {
+	const over = (tex: string): string[] => nodes(inline(tex)).filter((node) => node.tag === "mover").map((node) => node.children.map(texts).join(" under "));
+	const written = {
+		[String.raw`\overset{a}{b} c`]: ["b under a"],
+		[String.raw`\overset a b`]: ["b under a"],
+		[String.raw`\overset\circ{A}`]: ["A under ∘"],
+		[String.raw`\overset{*}{AB}`]: ["AB under ∗"],
+		[String.raw`\overset{iid}{\sim}`]: ["∼ under iid"],
+		[String.raw`\overset?=`]: ["= under ?"],
+		[String.raw`\stackrel{d}{=}`]: ["= under d"],
+		[String.raw`\overset{\text{def}}{:=}`]: [":= under def"],
+		[String.raw`\overset{\overset{a}{b}}{c}`]: ["c under ba", "b under a"],
+		[String.raw`x_{\overset{a}{b}}`]: ["b under a"],
+		[String.raw`\overset{a \over b}{c}`]: ["c under ab"],
+		[String.raw`\overset{'}{X}`]: ["X under ′"],
+		[String.raw`\overset{}{X}`]: [],
+		[String.raw`\underset{a}{b}`]: [],
+		[String.raw`\underset{\hspace{0.01ex} a}{b}`]: [],
+		[String.raw`\underset{\hspace{0.0001em} a}{b}`]: [],
+	};
+	for (const [tex, stands] of Object.entries(written)) {
+		assert.deepEqual(over(tex), stands, tex);
+		assert.ok(tex.includes("'") || !nodes(inline(tex)).some((node) => node.tag === "msup"), tex);
 	}
+	const minus = (tex: string): Node | undefined => nodes(inline(tex)).find((node) => node.tag === "mo" && texts(node) === "−");
+	assert.deepEqual(minus(String.raw`\overset{\text{observed}}{X} - \mu`), minus(String.raw`X - \mu`));
 });
 
 test("a formula that cannot be drawn shows as its text, never as an error or a blank", () => {

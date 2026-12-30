@@ -2325,6 +2325,53 @@ const everyPlaceWith = ({ fraction, list, root, words }: Formulas): Record<strin
 	},
 });
 
+const setOverOrUnder = [
+	String.raw`\overset{\text{observed}}{X - \mu} + 1`,
+	String.raw`\overset{\text{likelihood}}{P(D \mid H)} \, \overset{\text{prior}}{P(H)}`,
+	String.raw`P(H \mid D) = \frac{\overset{\text{likelihood}}{P(D \mid H)} \, P(H)}{\underset{\text{evidence}}{P(D)}}`,
+	String.raw`f(x) \overset{\text{def}}{:=} x + 1`,
+	String.raw`\overset{*}{AB}`,
+	String.raw`\overset{a}{b} c`,
+	String.raw`X \overset{iid}{\sim} N(\mu, \sigma^2)`,
+	String.raw`\stackrel{\text{total}}{a + b + c}`,
+	String.raw`X \stackrel{d}{=} Y`,
+	String.raw`\underset{\text{signal}}{s_1 + s_2}`,
+	String.raw`\underset{x}{\operatorname{argmax}} f(x)`,
+	String.raw`\underset{H_1}{\overset{H_0}{\ge}} c`,
+	String.raw`\[\mathop{\mathrm{arg\,min}}_x f(x)\]`,
+];
+
+test("the signs of a formula stand beside each other, with what is set over or under them above or below, in a line and in a fraction", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small",
+		async (page) => {
+			await page.evaluate(`__harness.answer = ${JSON.stringify(setOverOrUnder.map((tex) => (tex.startsWith("\\[") ? tex : `Here \\(${tex}\\) stands [1].`)).join("\n\n"))}`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is likely?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".replies .answer .cite"));
+			const seen = await page.evaluate<{ drawn: number; stacked: number; faults: string[] }>(`(() => {
+				const rect = (each) => each.getBoundingClientRect();
+				const signs = (part) => [part, ...part.querySelectorAll("*")].filter((each) => each.matches("mi, mn, mo, mtext") && each.children.length === 0 && /[^\\s\\u2061]/.test(each.textContent));
+				const stacks = [...document.querySelectorAll(".formula :is(mover, munder)")];
+				const faults = [];
+				for (const stack of stacks) {
+					const [base, mark] = [signs(stack.children[0]), rect(stack.children[1])];
+					const lone = base.filter((each) => each.closest("mover, munder") === stack);
+					if (lone.some((each, at) => at > 0 && (rect(each).left < rect(lone[at - 1]).right - 1 || rect(each).top > rect(lone[at - 1]).bottom - 2))) faults.push(stack.textContent + " piles its signs up");
+					if (stack.textContent.startsWith(":=") && signs(stack.closest(".formula")).filter((each) => !stack.contains(each)).some((each) => rect(each).right > rect(stack.children[0]).left - 3 && rect(each).left < rect(stack.children[0]).right + 3)) faults.push(stack.textContent + " has no room beside it");
+					const [top, bottom] = [Math.min(...base.map((each) => rect(each).top)), Math.max(...base.map((each) => rect(each).bottom))];
+					if (stack.localName === "mover" ? mark.top >= top || mark.bottom > (top + bottom) / 2 : mark.bottom <= bottom || mark.top < (top + bottom) / 2) faults.push(stack.textContent + " has its mark in the wrong place");
+				}
+				return { drawn: document.querySelectorAll(".formula:has(math)").length, stacked: stacks.length, faults };
+			})()`);
+			assert.deepEqual(seen, { drawn: setOverOrUnder.length, stacked: 16, faults: [] });
+		},
+		{ width: 1280, height: 800 },
+	));
+
 for (const [length, place, { start, formulas, reach }] of Object.entries({ long, middling }).flatMap(([length, given]) => Object.entries(everyPlaceWith(given)).map(([place, how]) => [length, place, how] as const))) {
 	test(`a ${length} formula loses no part in ${place}, at 1280 x 800, in the smallest window and at 200%: it goes on to a new line or scrolls in its own box, a button shows it whole, and its source button stays beside its end`, { skip }, (t: TestContext) =>
 		withWindow(

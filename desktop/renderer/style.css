@@ -1539,7 +1539,7 @@ kbd {
 	transform: translateY(0.4em);
 }
 
-.formula mrow > mover:only-child:has(> mo:first-child) {
+.formula mrow > mover:only-child:has(> mo:first-child, > mrow:first-child > mo:first-child:not([fence])) {
 	padding-inline: 0.2778em;
 }
 
