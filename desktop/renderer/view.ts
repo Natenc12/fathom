@@ -8,7 +8,7 @@ import { linksIn } from "./workspace.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { dropTarget, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown, anotherRound, dueIn, filesCovered, hasQuestions } from "./workspace.ts";
+import { dropTarget, nextLine, unansweredElsewhere, openBeside, plural, reviewEnd, shutting, sidebarShown, anotherRound, dueIn, filesCovered, hasQuestions } from "./workspace.ts";
 import type { FailedAsk, GuideHow, Guided, Message, Mode, Pick as Found, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing } from "./workspace.ts";
 
 export interface Point {
@@ -211,14 +211,19 @@ function newWords(ready: readonly Ready[]): string[] {
 	return [...new Set(ready.map(({ what }) => `new ${what}`))];
 }
 
+function notAnswered(count: number): string[] {
+	return count === 0 ? [] : [`${counted(count, "question")} not answered`];
+}
+
 function classRow(now: Workspace, name: string, hasChats: boolean): Node {
 	const here = name === now.chosen;
 	const asking = answerComing(now, name);
 	const open = now.expanded[name] === true;
 	const due = here ? 0 : dueIn(now, name);
 	const ready = readyShown(now).filter((each) => each.className === name && each.what !== "card");
-	const marks = [...(ready.length > 0 ? ["New"] : []), ...(due > 0 ? [`${String(due)} due`] : [])].join(" \u00b7 ");
-	const says = [...(due > 0 ? [`${String(due)} due`] : []), ...newWords(ready)];
+	const failed = open ? 0 : unansweredElsewhere(now, name).length;
+	const marks = [...(ready.length > 0 ? ["New"] : failed > 0 ? ["Not answered"] : []), ...(due > 0 && failed === 0 ? [`${String(due)} due`] : [])].join(" \u00b7 ");
+	const says = [...(due > 0 ? [`${String(due)} due`] : []), ...newWords(ready), ...notAnswered(failed)];
 	const target: Target = { kind: "class", name };
 	const renaming = now.renaming?.target.kind === "class" && now.renaming.target.name === name;
 	const goes: Message = !here ? { kind: "pick", className: name } : asking ? { kind: "tab", tab: "ask" } : { kind: "fresh", className: name };
@@ -237,6 +242,11 @@ function classRow(now: Workspace, name: string, hasChats: boolean): Node {
 	});
 }
 
+interface Told {
+	ready: Ready[];
+	failed: number;
+}
+
 function classTree(now: Workspace, name: string): Node {
 	const here = name === now.chosen;
 	const open = now.expanded[name] === true;
@@ -248,9 +258,16 @@ function classTree(now: Workspace, name: string): Node {
 	const item = (key: string, current: boolean, attrs: Readonly<Record<string, string>>, ...children: Child[]): Node => keyed(key, h("li", { class: "chat-item", ...attrs, ...(open || current ? {} : { inert: "" }) }, ...children));
 	const marked = (current: boolean): Readonly<Record<string, string>> => (current ? { "aria-current": "page" } : {});
 	const underWay = (guided: Guided | undefined): boolean => guided !== undefined && guided.ended === undefined;
-	const readyIn = (number: number | null, newChat?: number): Ready[] => now.ready.filter((each) => each.className === name && each.what !== "files" && each.what !== "card" && each.conversation === number && each.newChat === newChat);
-	const rowName = (label: string, guided: Guided | undefined, ready: Ready[]): Readonly<Record<string, string>> => ({ "aria-label": [`Chat: ${label}`, ...(underWay(guided) ? ["Guide me, not finished"] : []), ...newWords(ready)].join(", ") });
-	const tags = (guided: Guided | undefined, ready: Ready[]): Child[] => [ready.length > 0 && h("small", { class: "unseen", "aria-hidden": "true" }, "New"), underWay(guided) && h("small", { class: "guiding", "aria-hidden": "true" }, "Guide me")];
+	const unanswered = unansweredElsewhere(now, name);
+	const toldOf = (number: number | null, newChat?: number): Told => ({
+		ready: now.ready.filter((each) => each.className === name && each.what !== "files" && each.what !== "card" && each.conversation === number && each.newChat === newChat),
+		failed: unanswered.filter((each) => each.conversation === number && each.newChat === newChat).length,
+	});
+	const rowName = (label: string, guided: Guided | undefined, { ready, failed }: Told): Readonly<Record<string, string>> => ({ "aria-label": [`Chat: ${label}`, ...(underWay(guided) ? ["Guide me, not finished"] : []), ...newWords(ready), ...notAnswered(failed)].join(", ") });
+	const tag = (guided: Guided | undefined, { ready, failed }: Told): Child => {
+		const mark = (name: string, words: string): Node => h("small", { class: name, "aria-hidden": "true" }, words);
+		return failed > 0 ? mark("unanswered", "Not answered") : ready.length > 0 ? mark("unseen", "New") : underWay(guided) && mark("guiding", "Guide me");
+	};
 	const guideOpen = chatOpen ? undefined : guideHere(now, name);
 	const chatRow = (chat: { number: number; firstQuestion: string; title: string | null }): Node => {
 		const label = chatName(chat);
@@ -260,7 +277,7 @@ function classTree(now: Workspace, name: string): Node {
 		const parts = renamingChat(now, name, chat.number)
 			? [h("div", { class: "chat-row editing" }, renameField(`Rename ${label}`, label, undefined))]
 			: [
-					press(label, { kind: "chat", className: name, conversation: chat.number }, { class: "chat-row", "data-one-click": "true", ...rowName(label, guided, readyIn(chat.number)), ...marked(current) }, nameLabel(label), ...tags(guided, readyIn(chat.number))),
+					press(label, { kind: "chat", className: name, conversation: chat.number }, { class: "chat-row", "data-one-click": "true", ...rowName(label, guided, toldOf(chat.number)), ...marked(current) }, nameLabel(label), tag(guided, toldOf(chat.number))),
 					moreButton(`More for ${label}`, target),
 				];
 		return withBehaviour(item(`chat-${String(chat.number)}`, current, { draggable: "true" }, ...parts), {
@@ -270,9 +287,9 @@ function classTree(now: Workspace, name: string): Node {
 	};
 	const rows = [
 		notListed !== undefined &&
-			item("not-listed", chatOpen, {}, press(notListed, here ? { kind: "tab", tab: "ask" } : { kind: "pick", className: name }, { class: "draft-row", ...rowName(notListed, guideOpen, readyIn(conversation, newChat)), ...marked(chatOpen) }, nameLabel(notListed), ...tags(guideOpen, readyIn(conversation, newChat)))),
+			item("not-listed", chatOpen, {}, press(notListed, here ? { kind: "tab", tab: "ask" } : { kind: "pick", className: name }, { class: "draft-row", ...rowName(notListed, guideOpen, toldOf(conversation, newChat)), ...marked(chatOpen) }, nameLabel(notListed), tag(guideOpen, toldOf(conversation, newChat)))),
 		...unsavedElsewhere(now, name).map(({ newChat, question, guided }) =>
-			item(`unsaved-${String(newChat)}`, false, {}, press(question, { kind: "unsaved-chat", className: name, newChat }, { class: "draft-row", "data-one-click": "true", ...rowName(question, guided, readyIn(null, newChat)) }, nameLabel(question), ...tags(guided, readyIn(null, newChat)))),
+			item(`unsaved-${String(newChat)}`, false, {}, press(question, { kind: "unsaved-chat", className: name, newChat }, { class: "draft-row", "data-one-click": "true", ...rowName(question, guided, toldOf(null, newChat)) }, nameLabel(question), tag(guided, toldOf(null, newChat)))),
 		),
 		...chats.map(chatRow),
 	].filter((row) => row !== false);

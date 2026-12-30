@@ -93,8 +93,8 @@ const scope: Argument = {
 
 const kept = changed(
 	{ className: "Hydrology", conversation: 4, question: "What is base flow?", mode: "answer", files: ["d-1"] },
-	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true], stopped: [true], edited: [true], newChat: [1] },
-	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"], stopped: [false, null], edited: [false, "yes"], newChat: [null, "1"] },
+	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true], stopped: [true], onCard: [true], followUp: [true], newChat: [1] },
+	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"], stopped: [false, null], onCard: [false, "yes"], followUp: [false, "yes"], newChat: [null, "1"] },
 );
 
 const withOthers: Argument = {

@@ -41,7 +41,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, notYet, failed, chatGone, edited, newChat } = value;
+	const { className, conversation, question, mode, files, stopped, notYet, failed, chatGone, onCard, followUp, newChat } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -53,7 +53,8 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		(notYet === undefined || notYet === true) &&
 		(failed === undefined || failed === true) &&
 		(chatGone === undefined || chatGone === true) &&
-		(edited === undefined || edited === true) &&
+		(onCard === undefined || onCard === true) &&
+		(followUp === undefined || followUp === true) &&
 		(newChat === undefined || isNumber(newChat))
 	);
 }
@@ -177,13 +178,30 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 function questionsSaved(file: string): Record<string, Saved[]> {
 	const read = ({ others, ...latest }: Record<string, unknown>): Saved[] => {
 		const all: unknown[] = Array.isArray(others) ? others : [];
-		return [...all, latest].filter(isSaved);
+		return [...all, latest].filter(isSaved).map((each) => (each.mode === "practice" && isOver(each) ? { ...each, onCard: true } : each));
 	};
 	return Object.fromEntries(Object.entries(savedIn(file, isRecord)).map(([library, value]) => [library, read(value)]));
 }
 
 function sameQuestion(one: Saved | KeptQuestion, other: Saved | KeptQuestion): boolean {
 	return one.className === other.className && one.conversation === other.conversation && one.question === other.question && one.mode === other.mode && one.stopped === other.stopped;
+}
+
+function isOver({ failed, notYet }: KeptQuestion): boolean {
+	return failed === true || notYet === true;
+}
+
+function withTimes(kept: KeptQuestion[], before: Saved[], now: string): Saved[] {
+	const left = before.toSorted((one, other) => Date.parse(one.askedAt) - Date.parse(other.askedAt));
+	const taken = (isIt: (saved: Saved) => boolean): string | undefined => {
+		const at = left.findLastIndex(isIt);
+		return at < 0 ? undefined : left.splice(at, 1)[0]?.askedAt;
+	};
+	const unchanged = kept.map((each) => taken((saved) => isDeepStrictEqual(parted(saved).question, each)));
+	return kept.map((each, at) => {
+		const was = (saved: Saved): boolean => sameQuestion(saved, each) && (isOver(each) || !isOver(saved));
+		return { ...each, askedAt: unchanged[at] ?? taken((saved) => was(saved) && isDeepStrictEqual(saved.files, each.files)) ?? taken(was) ?? now };
+	});
 }
 
 function draftsSaved(file: string): Record<string, KeptDrafts> {
@@ -312,11 +330,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 	const keep = (question: KeptQuestions | null): void => {
 		const before = lastTime().filter((each) => !notYetBack.some((saved) => isDeepStrictEqual(saved, each)));
 		const { others = [], ...latest } = question ?? {};
-		const askedAt = (each: KeptQuestion): string => before.find((saved) => sameQuestion(saved, each))?.askedAt ?? now().toISOString();
-		const kept = (isKeptQuestion(latest) ? [...others, latest] : others).map((each): Saved => {
-			const edits = each.edited === true ? before.findLast((saved) => saved.question === each.question) : undefined;
-			return { ...each, askedAt: edits?.askedAt ?? askedAt(each) };
-		});
+		const kept = withTimes(isKeptQuestion(latest) ? [...others, latest] : others, before, now().toISOString());
 		const notAskedAnew: Change = (all) => all.filter((each) => !kept.some((saved) => sameQuestion(saved, each)));
 		notYetBack = notAskedAnew(notYetBack);
 		for (const changes of looking) {
@@ -493,7 +507,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		libraryStarted: () => {
 			gone(
 				() => {
-					changeQuestions((saved) => lastQuestions.some((last) => saved.question === last.question && saved.edited === last.edited));
+					changeQuestions((saved) => lastQuestions.some((last) => saved.question === last.question));
 				},
 				() => {
 					changeDrafts((words) => typedSince(words, lastDrafts));
@@ -511,7 +525,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		},
 		unanswered: async (chats) => {
 			const saved = lastTime();
-			notYetBack = saved.filter((each, at) => at < saved.length - 1 || each.mode !== "practice" || noted(each));
+			notYetBack = saved.filter((each, at) => at < saved.length - 1 || each.mode !== "practice" || each.onCard === true || noted(each));
 			const changes: Change[] = [];
 			looking.add(changes);
 			const now = (each: Saved): Saved[] => changes.reduce((left, change) => change(left), [each]);
@@ -542,7 +556,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 					return kept.some((other) => isDeepStrictEqual(other, saved)) ? [{ saved, left: question }] : [];
 				}),
 			);
-			if (saved.length === 1 && still.some(({ left }) => left === "unavailable")) {
+			if (saved.length === 1 && still.some(({ saved: { onCard }, left }) => left === "unavailable" && onCard !== true)) {
 				throw new Error("Fathom couldn’t check the saved practice problem.");
 			}
 			const answered = still.filter(({ left }) => left === null);
