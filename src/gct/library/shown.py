@@ -102,7 +102,9 @@ def _chosen(found: Found, most: int, look: Look) -> Shown:
     later = [each for _, each in sorted(turns, key=lambda turn: turn[0]) if each.chunk_id in given]
     others = [each for each in found.passages if each.chunk_id not in of_page]
     others += [each for each in of_files if each.chunk_id not in given]
-    in_turn = (*first, *of_files, *later, *others)
+    in_named_files = {each.chunk_id for file in found.named_files for each in file.passages}
+    promised = [each for each in others if each.chunk_id in in_named_files]
+    in_turn = (*first, *of_files, *promised, *later, *others)
     kept = list(dict.fromkeys(each.chunk_id for each in in_turn))[:most]
     passages: list[RetrievedChunk] = []
     for page in pages:

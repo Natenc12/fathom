@@ -67,8 +67,9 @@ follow the same rule of saying what is invented and what is from the files.
     when the page has no notes either.
   - Every named page gets its first source, in the order they were named, before any of them gets a
     second passage or its notes: its best passage, or its picture when it has no words. Then each file
-    named without a page gets one place. Second passages, notes and pages nobody named only fill what is
-    left. An answer has as many sources as before, five, and a worked example ten.
+    named without a page gets one place, and after that the other passages the search had found for
+    those files. Second passages and notes of the named pages follow, and pages nobody named come last.
+    An answer has as many sources as before, five, and a worked example ten.
   - Three pictures go along at most. Of the pages that have a place, those without words get theirs
     first, because words can stand in for the others. A picture has the size the window shows: 1,000
     pixels wide, where small print can be read.

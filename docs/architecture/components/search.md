@@ -64,9 +64,11 @@ of pages to open, never an answer, and it is a way of its own through the same w
   the best three count, and its next best ones take the last places. Two or three files named that way are
   sure of one page each, as far as the two places go.
   - Beside a named slide or page, each file named without one is sure of one place, right after the first
-    source of every named page and before anything the question does not name. The search hands on those
-    files with their passages, best first, and the step that adds the pictures gives out the places. A file
-    for which there is no place left is named in a notice (see the [grounder page](grounder.md)).
+    source of every named page. Its other passages from the rule above come next, before second passages and
+    notes of the named pages and before anything the question does not name. So a file loses one of them only
+    to a named page or to another named file. The search hands on those files with their passages, best first,
+    and the step that adds the pictures gives out the places. A file for which there is no place left is named
+    in a notice (see the [grounder page](grounder.md)).
 - **A question that is only about one file gets that file.** "What is lecture 4 about?" and "Summarize
   lecture 4" hold no other word to search by. When no page is named and only asking words are left, the
   file's first two pages with text come first, because they usually say what it is about, and then its best

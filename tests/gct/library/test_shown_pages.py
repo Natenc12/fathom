@@ -543,6 +543,7 @@ PAGES_ASKED = {
     "slide 4": [4],
     "slides 2 and 9": [2, 9],
     "slides 4 and 5": [4, 5],
+    "slides 2, 4 and 5": [2, 4, 5],
     "slides 4 to 6": [4, 5, 6],
     "slides 3 to 6": [3, 4, 5, 6],
     "slides 3 to 7": [3, 4, 5, 6, 7],
@@ -583,20 +584,69 @@ def test_no_named_page_or_file_is_lost_without_a_word(lectures: Course, files: s
             without, files_without = said_left_out(asked.notice or "")
             used_files = {file for file, _ in used}
             unnamed = [each for each in used if each not in pages and each[0] not in named]
+            second = len([each for each in used if each in pages]) > len(pages & set(used))
+            fewer_than_search_found = any(
+                [file for file, _ in used].count(name)
+                < [each.file for each in promised.passages].count(name)
+                for name in named
+            )
             if (
                 len(used) > most
                 or pages - set(used) != without
                 or named - used_files != files_without
-                or ({each.file for each in promised.passages} & named) - used_files - files_without
+                or (fewer_than_search_found and (unnamed or second))
                 or ("An answer uses" in (asked.notice or "") and (unnamed or len(set(used)) < most))
             ):
                 lost.append(f"{question} -> {used} | {asked.notice}")
     assert lost == []
 
 
+def test_a_question_that_names_files_and_no_page_gets_just_what_the_search_found(
+    lectures: Course,
+):
+    without_a_file = 0
+    for files in FILES_ASKED:
+        for form in (
+            "How do {} treat the picture on a slide?",
+            "Which picture on a slide of {} can fit?",
+            "Compare {}",
+        ):
+            question = form.format(files)
+            found = find(lectures.library, lectures.id, question, load_model=missing)
+            claude, same = Claude(), Claude()
+
+            asked = lectures.ask(question, claude)
+            answer(question, found.passages, "local", generator=same)
+
+            assert found.named == ()
+            assert (asked.retrieved, asked.notice) == (found.passages, found.notice)
+            assert claude.sent == same.sent
+            named = {LECTURES[number] for number in FILES_ASKED[files]}
+            without_a_file += not named <= {each.file for each in found.passages}
+    assert without_a_file, "a question whose files do not all fit shows that nothing is added"
+
+
 @pytest.mark.parametrize(
     ("question", "pages", "files", "left_out"),
     [
+        (
+            "Compare the picture on slide 4 of lecture 10 with lecture 11",
+            [4],
+            [10, 10, 10, 11, 11],
+            "",
+        ),
+        (
+            "Compare the picture on slides 2 and 9 of lecture 10 with lecture 11",
+            [2, 2, 9, 9],
+            [10, 10, 10, 10, 11],
+            "",
+        ),
+        (
+            "Compare the picture on slides 2, 4 and 5 of lecture 10 with lecture 11",
+            [2, 4, 5],
+            [10, 10, 10, 11, 11],
+            "",
+        ),
         (
             "How does the picture on slide 4 of lecture 10 fit with lecture 11 and lecture 12?",
             [4],
