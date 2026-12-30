@@ -15,7 +15,6 @@ from gct.search.named import (
     may_name_a_file_or_page,
     named,
     notices,
-    without_words,
 )
 from gct.search.passages import ClassFile, ClassPassage, class_files, class_passages
 
@@ -34,7 +33,14 @@ class NamedPage:
     document_id: str
     file: str
     page_or_slide: int
-    chunk_ids: tuple[str, ...]
+    passages: tuple[RetrievedChunk, ...] = ()
+
+
+@dataclass(frozen=True)
+class NamedFile:
+    document_id: str
+    file: str
+    passages: tuple[RetrievedChunk, ...]
 
 
 @dataclass(frozen=True)
@@ -42,6 +48,7 @@ class Found:
     passages: list[RetrievedChunk]
     notice: str | None = None
     named: tuple[NamedPage, ...] = ()
+    named_files: tuple[NamedFile, ...] = ()
 
 
 def keyword_only_notice(reason: str) -> str:
@@ -148,26 +155,45 @@ def _found(
         chosen = _about_files(passages, ranking, chosen, k, asked.files)
 
     held = {passage.document_id for passage in passages}
-    empty = [(file, at) for file, at in asked.pages if file.id in held and not on_page[file.id, at]]
-    pages = [
+    listed = tuple(
         NamedPage(
             file.id,
             file.filename,
             at,
-            tuple(passages[index].stable_id for index in on_page[file.id, at] if index in first),
+            tuple(
+                passages[index].chunk(scores.get(index, 0.0))
+                for index in _best_first(passages, scores, on_page[file.id, at])
+            ),
         )
         for file, at in asked.pages
-    ]
-    said = [each for each in (notice, *notices(asked), *both, *without_words(empty)) if each]
+        if file.id in held
+    )
+    files = tuple(
+        NamedFile(file.id, file.filename, tuple(_of_file(passages, scores, file.id)))
+        for file in asked.files
+        if file.id in held
+    )
+    said = [each for each in (notice, *notices(asked), *both) if each]
     return Found(
         _chunks(passages, chosen),
         " ".join(said) or None,
-        tuple(
-            page
-            for page, where in zip(pages, asked.pages, strict=True)
-            if page.chunk_ids or where in empty
-        ),
+        listed,
+        files,
     )
+
+
+def _of_file(
+    passages: Sequence[ClassPassage], scores: Mapping[int, float], document_id: str
+) -> list[RetrievedChunk]:
+    own = [at for at, passage in enumerate(passages) if passage.document_id == document_id]
+    best = sorted(own, key=lambda at: (-scores.get(at, 0.0), at))
+    return [passages[at].chunk(scores.get(at, 0.0)) for at in best]
+
+
+def _best_first(
+    passages: Sequence[ClassPassage], scores: Mapping[int, float], page: Sequence[int]
+) -> list[int]:
+    return sorted(page, key=lambda each: (passages[each].notes, -scores.get(each, 0.0)))
 
 
 def _whole_pages(
@@ -179,9 +205,7 @@ def _whole_pages(
     turns = [
         (turn, index)
         for page in pages
-        for turn, index in enumerate(
-            sorted(page, key=lambda each: (passages[each].notes, -scores.get(each, 0.0)))
-        )
+        for turn, index in enumerate(_best_first(passages, scores, page))
     ]
     kept = {index for _, index in sorted(turns, key=lambda each: each[0])[:room]}
     return [index for page in pages for index in page if index in kept]

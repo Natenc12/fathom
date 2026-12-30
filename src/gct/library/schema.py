@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
@@ -181,6 +182,16 @@ IS_EARLIER = (
     "EXISTS (SELECT 1 FROM earlier_passages WHERE earlier_passages.passage_id = passages.id)"
 )
 CURRENT = f"NOT {IS_EARLIER}"
+
+WHOLE_PAGE = re.compile(r"page:(?P<sha256>[0-9a-f]{64}):(?P<class_id>.{36}):(?P<page>[1-9]\d{0,8})")
+OF_WHOLE_PAGE = (
+    "documents.class_id = substr(citations.passage_id, 71, 36) "
+    "AND documents.sha256 = substr(citations.passage_id, 6, 64)"
+)
+CITED_DOCUMENT = (
+    "coalesce(passages.document_id, (SELECT documents.id FROM documents "
+    f"WHERE passages.id IS NULL AND {OF_WHOLE_PAGE}))"
+)
 
 MADE_UP_CITES_NOTHING = """
     CREATE TRIGGER made_up_cites_nothing BEFORE INSERT ON citations

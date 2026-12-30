@@ -63,6 +63,12 @@ of pages to open, never an answer, and it is a way of its own through the same w
   in their order, and Claude reads those first. The named file is then sure of two pages: those it has among
   the best three count, and its next best ones take the last places. Two or three files named that way are
   sure of one page each, as far as the two places go.
+  - Beside a named slide or page, each file named without one is sure of one place, right after the first
+    source of every named page. Its other passages from the rule above come next, before second passages and
+    notes of the named pages and before anything the question does not name. So a file loses one of them only
+    to a named page or to another named file. The search hands on those files with their passages, best first,
+    and the step that adds the pictures gives out the places. A file for which there is no place left is named
+    in a notice (see the [grounder page](grounder.md)).
 - **A question that is only about one file gets that file.** "What is lecture 4 about?" and "Summarize
   lecture 4" hold no other word to search by. When no page is named and only asking words are left, the
   file's first two pages with text come first, because they usually say what it is about, and then its best
@@ -98,10 +104,12 @@ of pages to open, never an answer, and it is a way of its own through the same w
     slides 5 m" and "(Smith, p. 25)" name nothing. Because "Is page 4 in memory?" may mean another kind of
     page, the usual three best pages stay beside a page that is named this way, as far as there are places.
   - A question longer than 5,000 characters is not read for names.
-- **A named page that Fathom cannot use is said, not replaced.** When a file has no such page, the page is
-  only a picture and so has no passage, or the file is not clear, the usual search still runs, and a notice
-  with the answer says so. That a file has no such page is only said when the name and the page stand
-  together: "For homework 3 I have to read page 45" may mean a book.
+- **A named page that Fathom cannot use is said, not replaced.** When a file has no such page, or the file is
+  not clear, the usual search still runs, and a notice with the answer says so. That a file has no such page
+  is only said when the name and the page stand together: "For homework 3 I have to read page 45" may mean a
+  book. The search lists every named page with all its passages, also a page that got no place among the
+  passages found and a page that is only a picture and has none. The step after it gives each a source, or
+  says why the answer does not use it (see the [grounder page](grounder.md)).
 - **A page number means the page of the file, and the printed one when Fathom can see it.** A textbook's page
   12 is often a later page of the PDF. When exactly one other page of that PDF has a passage that begins or
   ends with a line that is only that number, both pages are brought and a notice names them. Otherwise only

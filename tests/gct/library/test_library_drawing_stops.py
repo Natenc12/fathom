@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -226,6 +227,41 @@ apart._memory = lambda: apart.MOST_MEMORY + 1
 
     assert drawn(library, document_id) == [1, 2, 3, 4, 5]
     assert library.picture_state(document_id) == "drawn"
+    used.stop()
+
+
+class Stopped(BaseException):
+    pass
+
+
+def test_a_page_that_waits_for_its_turn_can_be_stopped_and_leaves_the_turn_to_the_next(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A long file being drawn holds the drawer, and a question must not wait for all of it."""
+    used = drawer(idle=60)
+    monkeypatch.setattr(pictures, "_drawer", used)
+    started = time.monotonic()
+
+    def stop() -> None:
+        if time.monotonic() - started > 0.2:
+            raise Stopped
+
+    ended: list[BaseException | None] = []
+
+    def draw() -> None:
+        try:
+            used.draw("d", lambda: b"", ".pptx", [1], stop=stop)
+        except apart.Interrupted as interrupted:
+            ended.append(interrupted.__cause__)
+
+    waiting = threading.Thread(target=draw, daemon=True)
+    with used._alone:
+        waiting.start()
+        waiting.join(5)
+        assert [type(each) for each in ended] == [Stopped]
+
+    document_id = add_deck(library, class_id, tmp_path)
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
     used.stop()
 
 

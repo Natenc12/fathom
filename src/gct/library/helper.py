@@ -2160,6 +2160,8 @@ def _word_spans(text: str) -> list[tuple[int, int]]:
 
 
 def _marked(page: str, passage: Passage) -> tuple[int, int]:
+    if not passage.text:
+        return 0, 0
     spans = _word_spans(page)
     words = [page[start:end] for start, end in spans]
     wanted = passage.text.split()

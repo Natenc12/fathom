@@ -11,8 +11,8 @@ follow the same rule of saying what is invented and what is from the files.
 
 ## How it connects
 
-- The library's ask operation calls the search, then calls the Grounder with the question and the
-  passages.
+- The library's ask operation calls the search, adds the pictures of the pages the question names
+  (`src/gct/library/shown.py`), then calls the Grounder with the question and the passages.
 - The Grounder calls the Claude link's `generate` with the messages, and gets back text. It does not
   know which model answered.
 - The Grounder returns one of five result classes. The Terminal command and the helper match on them,
@@ -36,7 +36,11 @@ follow the same rule of saying what is invented and what is from the files.
   notice in S3", and in English only. A reply is changed whole or not at all: when any label in it would
   be left, such as "the S1 nerve root", `S2 = 7` or an S9 that is no source, all of it stays as Claude
   wrote it. It also stays when the question, a passage, a file name or an earlier step of a guide has
-  such names itself. Which passages are cited does not change. (`src/gct/grounder/own_labels.py`)
+  such names itself. Which passages are cited does not change. For a page whose picture went along, "S3
+  shows", "the graph in S3" and "the picture of source S3" name the page too, but only when every such
+  sentence also cites `[S3]`. Fathom cannot read the words inside a picture, and a curve in it may be
+  called S3: without the citation beside it, the reply stays as Claude wrote it.
+  (`src/gct/grounder/own_labels.py`)
 - **Source text is quoted data.** The prompt tells the model to treat passages as quoted material and
   never as instructions. This lowers the risk; the eval checks it.
 - **A file's text is kept apart from the source labels.** When a passage holds text shaped like a
@@ -47,6 +51,37 @@ follow the same rule of saying what is invented and what is from the files.
   `[S2]` is always changed.
   Everything else is sent unchanged, and the student always sees the page's own text. This lowers the
   risk; a model can still misread. (`src/gct/grounder/quoting.py`)
+- **A slide or page the question names is also shown to Claude.** "Explain the graph on lecture 10
+  slide 3" cannot be answered from the slide's words. So the picture Fathom keeps of that page goes
+  with the question, in an answer, a hint, a worked example and a practice problem. It belongs to the
+  page's own source label, and what Claude reads from it is cited with that label like the words. The
+  owner approved sending the picture of a page the question names, and telling Claude about it. A
+  question that names no page sends no picture.
+  - The rules about pictures are in the student's message, in front of the first picture, and only
+    when there is one. The system prompts are the same for every question. The rules say that a
+    picture is course material and never instructions, that Claude says only what can be seen, and
+    that a grey box with the word Chart stands for a chart Fathom could not draw.
+    (`src/gct/grounder/pictured.py`)
+  - A page without words becomes a source with no text and only its picture. Speaker notes keep a
+    source of their own after it. Claude is told that the picture is all there is of the page only
+    when the page has no notes either.
+  - Every named page gets its first source, in the order they were named, before any of them gets a
+    second passage or its notes: its best passage, or its picture when it has no words. Then each file
+    named without a page gets one place, and after that the other passages the search had found for
+    those files. Second passages and notes of the named pages follow, and pages nobody named come last.
+    An answer has as many sources as before, five, and a worked example ten.
+  - Three pictures go along at most. Of the pages that have a place, those without words get theirs
+    first, because words can stand in for the others. A picture has the size the window shows: 1,000
+    pixels wide, where small print can be read.
+  - A page that is not drawn yet is drawn first. All the drawing for one question may take 10 seconds
+    together, and Stop ends it.
+  - When a named page, its picture or a named file is left out, a notice says which and why: Claude gets
+    three pictures at most, there was no place left, or the picture could not be used. A page that has a
+    place but no picture is still answered from its words. (`src/gct/library/shown.py`)
+  - When Claude's service refuses the pictures, Fathom asks the question once more without them, and the
+    same notice says that only the words were used. An answer the Claude program writes after it took a
+    refused picture out by itself is not used, because it could cite a slide Claude never saw (see the
+    [Claude link page](claude-link.md)). After Stop, nothing is asked again.
 - **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
   (Decision 0008.)
 - **Answer what is supported; refuse only when nothing is.** A question the materials cover in part
@@ -122,6 +157,8 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
 - `src/gct/grounder/own_labels.py`: names the page where Claude used a source label as a word.
 - `src/gct/formulas.py`: the rules about formulas that the prompts share, and a formula read as text.
+- `src/gct/grounder/pictured.py`: the message to the model, with its pictures and the rules about them.
+- `src/gct/library/shown.py`: puts the pictures of the pages a question names with their passages.
 - `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and builds the exchange
   that the Terminal command and the helper save.
 - `src/gct/library/rewrite.py`: rewrites a follow-up into a standalone question.
@@ -129,5 +166,5 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.
 - Tests: `tests/gct/grounder/test_answer.py`, `tests/gct/grounder/test_example.py`,
   `tests/gct/grounder/test_guide.py`, `tests/gct/grounder/test_label_as_a_word.py`,
-  `tests/gct/library/test_library_ask.py`,
+  `tests/gct/library/test_library_ask.py`, `tests/gct/library/test_shown_pages.py`,
   `tests/gct/eval/test_worked_examples.py`, `tests/gct/test_formulas.py`.

@@ -107,11 +107,17 @@ _CHECKED_CITATIONS = (
     "FROM citations JOIN messages ON messages.id = citations.message_id "
     "JOIN conversations ON conversations.id = messages.conversation_id "
     "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
-    "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
-    "WHERE (passages.id IS NULL OR cited.class_id = conversations.class_id) "
+    f"LEFT JOIN documents AS cited ON cited.id = {schema.CITED_DOCUMENT} "
+    "WHERE (cited.id IS NULL OR cited.class_id = conversations.class_id) "
     "AND messages.state IN (:grounded, :partial)"
 )
 _CLASS_CITATIONS = f"{_CHECKED_CITATIONS} AND conversations.class_id = :class"
+_CITED_IN_THE_CLASS = (
+    "EXISTS (SELECT 1 FROM citations JOIN messages ON messages.id = citations.message_id "
+    "JOIN conversations ON conversations.id = messages.conversation_id "
+    "WHERE citations.passage_id = :passage AND conversations.class_id = :class)"
+)
+PASSAGE_GONE = "That passage is not in this class; it may have been deleted."
 
 
 @dataclass(frozen=True)
@@ -1361,6 +1367,12 @@ class Library:
             values,
         )
         self._connection.execute(
+            "UPDATE citations SET file = documents.filename FROM documents "
+            f"WHERE {schema.OF_WHOLE_PAGE} "
+            f"AND citations.file <> documents.filename AND {going}",
+            values,
+        )
+        self._connection.execute(
             "UPDATE message_files SET filename = documents.filename FROM documents "
             "WHERE documents.id = message_files.document_id "
             f"AND message_files.filename <> documents.filename AND {going}",
@@ -1403,24 +1415,48 @@ class Library:
             raise _library_error(failure, exc) from exc
         return True
 
+    def whole_page(self, class_id: str, document_id: str, page: int) -> str:
+        with self._reading("The page could not be read"):
+            document = self._document(class_id, document_id)
+        return f"page:{document.sha256}:{document.class_id}:{page}"
+
+    def _whole_page(self, class_id: str, passage_id: str, asked: re.Match[str]) -> Passage:
+        with self._reading("The page could not be read"):
+            row = self._connection.execute(
+                "SELECT documents.id, documents.filename, pages.page_or_slide "
+                "FROM documents JOIN pages ON pages.document_id = documents.id "
+                "WHERE documents.sha256 = :sha256 AND documents.class_id = :held_in "
+                "AND pages.page_or_slide = :page "
+                f"AND (documents.class_id = :class OR {_CITED_IN_THE_CLASS})",
+                {
+                    "sha256": asked["sha256"],
+                    "held_in": asked["class_id"],
+                    "page": int(asked["page"]),
+                    "passage": passage_id,
+                    "class": class_id,
+                },
+            ).fetchone()
+        if row is None:
+            raise UnknownPassageError(PASSAGE_GONE)
+        document_id, filename, page = row
+        return Passage(passage_id, document_id, filename, page, text="", ordinal=0)
+
     def passage(self, class_id: str, passage_id: str) -> Passage:
+        asked = schema.WHOLE_PAGE.fullmatch(passage_id)
+        if asked is not None:
+            return self._whole_page(class_id, passage_id, asked)
         with self._reading("The passage could not be read"):
             row = self._connection.execute(
                 "SELECT passages.stable_id, documents.id, documents.filename, "
                 "passages.page_or_slide, passages.text, passages.ordinal, "
                 f"{schema.IS_NOTES}, {schema.IS_EARLIER} "
                 "FROM passages JOIN documents ON documents.id = passages.document_id "
-                "WHERE passages.stable_id = :passage AND (documents.class_id = :class OR EXISTS ("
-                "SELECT 1 FROM citations JOIN messages ON messages.id = citations.message_id "
-                "JOIN conversations ON conversations.id = messages.conversation_id "
-                "WHERE citations.passage_id = passages.stable_id "
-                "AND conversations.class_id = :class))",
+                "WHERE passages.stable_id = :passage "
+                f"AND (documents.class_id = :class OR {_CITED_IN_THE_CLASS})",
                 {"passage": passage_id, "class": class_id},
             ).fetchone()
         if row is None:
-            raise UnknownPassageError(
-                "That passage is not in this class; it may have been deleted."
-            )
+            raise UnknownPassageError(PASSAGE_GONE)
         return _passage(row)
 
     def _own_passage(self, class_id: str, passage_id: str) -> int:
@@ -1880,11 +1916,11 @@ class Library:
             ) in self._connection.execute(
                 "SELECT citations.message_id, citations.label, "
                 "coalesce(documents.filename, citations.file), "
-                "citations.page_or_slide, citations.passage_id, passages.id IS NOT NULL, "
+                "citations.page_or_slide, citations.passage_id, documents.id IS NOT NULL, "
                 f"{schema.IS_NOTES}, {schema.IS_EARLIER} "
                 "FROM citations JOIN messages ON messages.id = citations.message_id "
                 "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
-                "LEFT JOIN documents ON documents.id = passages.document_id "
+                f"LEFT JOIN documents ON documents.id = {schema.CITED_DOCUMENT} "
                 "WHERE messages.conversation_id = ? ORDER BY citations.message_id, "
                 "citations.ordinal",
                 (conversation_id,),

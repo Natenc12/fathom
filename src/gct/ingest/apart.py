@@ -199,6 +199,19 @@ class _Apart:
             self.stop()
             raise Interrupted from exc
 
+    @contextmanager
+    def _in_turn(self, stop: Callable[[], None] | None) -> Iterator[None]:
+        while not self._alone.acquire(timeout=-1 if stop is None else LOOK_SECONDS):
+            try:
+                if stop is not None:
+                    stop()
+            except BaseException as exc:
+                raise Interrupted from exc
+        try:
+            yield
+        finally:
+            self._alone.release()
+
     def _start(self) -> subprocess.Popen[bytes]:
         try:
             self._process = subprocess.Popen(
@@ -418,7 +431,7 @@ class Drawer(_Apart):
         stop: Callable[[], None] | None = None,
         words: Callable[[], Mapping[int, str]] | None = None,
     ) -> Attempt:
-        with self._alone:
+        with self._in_turn(stop):
             while True:
                 reused = self._process is not None
                 same = reused and self._holds == document_id

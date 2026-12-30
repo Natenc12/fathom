@@ -108,7 +108,9 @@ Two study aids built from one class's files.
   judged on the formula read as text. (`src/gct/review/write.py`)
 - **Short references.** A question's reference passage is capped at 45 words.
 - **One question per passage.** Add to Review looks for the passage's saved question first, so
-  one already in Review costs no call to Claude.
+  one already in Review costs no call to Claude. A page without words, which an answer can cite by its
+  picture, is refused with the reason, also without a call. The window's button takes the first cited page
+  that has words.
 - **Map headings are kept only when they are real.** Short or generic titles are weak and are not
   used as links, and "(cont.)" suffixes are stripped, so one topic is not split across two headings.
 - **Only checked answers count as progress.** The map's pages cited and answers per topic, and the

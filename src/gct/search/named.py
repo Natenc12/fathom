@@ -508,13 +508,5 @@ def notices(asked: Named) -> list[str]:
     ]
 
 
-def without_words(pages: Iterable[tuple[ClassFile, int]]) -> list[str]:
-    return [
-        f"{_unit(file).capitalize()} {number:,} of {file.filename} has no text Fathom can search, "
-        "so this answer does not use it."
-        for file, number in list(pages)[:MOST_PAGES_LISTED]
-    ]
-
-
 def _unit(file: ClassFile) -> str:
     return "slide" if is_slide_deck(file.filename) else "page"

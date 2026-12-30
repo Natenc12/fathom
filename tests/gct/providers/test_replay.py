@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 import gct.providers.claude
-from gct.providers.base import TransientGenerationError
+from gct.providers.base import Picture, TransientGenerationError
 from gct.providers.claude import ClaudeGeneration
 from gct.providers.replay import (
     Recorder,
@@ -73,6 +73,30 @@ def test_one_changed_character_in_the_messages_is_a_miss():
     with Replayer(recorder.recording, recorder.setup).question("q1") as replaying:
         with pytest.raises(ReplayMiss, match="the instructions, the question, a passage"):
             replaying.generate(edited)
+
+
+@pytest.mark.parametrize("model_id", ["scripted-v1", "claude"])
+def test_a_reply_to_pictures_plays_back_for_the_same_pictures_only(model_id, tmp_path, monkeypatch):
+    def asked(words="Picture of source [S1]:", webp=b"graph"):
+        return [ASKED[0], {**ASKED[1], "pictures": (Picture(words, webp),)}]
+
+    model = Scripted("a") if model_id == "scripted-v1" else ClaudeGeneration(model="sonnet")
+    monkeypatch.setattr(model, "generate", lambda messages: "a")
+    recorder = Recorder(model)
+    with recorder.question("q1") as recording:
+        recording.generate(asked())
+    recorder.recording.write(tmp_path / "kept.json")
+    kept = Recording.read(tmp_path / "kept.json")
+    assert "graph" not in (tmp_path / "kept.json").read_text()
+
+    def replayed(messages):
+        with Replayer(kept, recorder.setup).question("q1") as replaying:
+            return replaying.generate(messages)
+
+    assert replayed(asked()) == "a"
+    for other in (asked(webp=b"table"), asked(words="Picture of source [S2]:"), ASKED):
+        with pytest.raises(ReplayMiss):
+            replayed(other)
 
 
 def test_a_reply_recorded_for_one_question_never_answers_another():

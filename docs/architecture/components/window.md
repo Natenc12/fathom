@@ -82,6 +82,10 @@ it needs and draws what comes back.
   calls the picture "The slide these notes belong to" and says its picture carries no mark because
   notes are not on the slide. Slide text keeps "A slide is one passage", and a passage from before
   the library update, which the helper names no part, reads as it did (vision line 4, ruling 5).
+- **A cited page without words says where the answer came from.** Claude can be shown the picture of
+  a page that has no words. The reader then has nothing to quote, so in the quote's place stands
+  "This slide has no text of its own, so the answer was read from its picture." There is no Copy
+  quote and no line about a missing mark.
 - **A slide waiting to be drawn again is asked for again.** The window keeps each source it has
   fetched, so that source opens at once the next time. While a library update still has slides to
   draw again, the helper marks such a slide's picture `earlier`. The window shows it, and asks for
@@ -353,7 +357,7 @@ it needs and draws what comes back.
   way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)
   first sends a file delete waiting in that class, so what it writes uses only the files on screen.
-  Add to Review writes from one page, the first the answer cites, so it sends no delete while that
+  Add to Review writes from one page, the first with words that the answer cites, so it sends no delete while that
   page's file is on screen. If the delete fails, the file is back on screen with the reason before
   the answer comes. Checking an answer to a question already on screen sends no delete, and while a
   file delete waits in the class under review, the next review question is not written ahead, only

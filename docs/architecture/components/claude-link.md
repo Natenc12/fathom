@@ -5,7 +5,7 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The one place that talks to a language model. It offers a single call, `generate`, that takes
-messages and returns text. Three implementations sit behind it: Claude through the Claude Agent SDK,
+messages and returns text. A message can carry pictures beside its words. Three implementations sit behind it: Claude through the Claude Agent SDK,
 a free local stand-in that gives deterministic answers, and recorded replies that play back saved
 Claude answers for the eval.
 
@@ -24,6 +24,21 @@ Claude answers for the eval.
 
 - **Text in, text out.** The interface has no structured-output features. The Grounder parses citations
   from the text, so the same interface works with any model. (Decision 0013.)
+- **Pictures go before the words, in the same message.** A message that carries pictures becomes one user
+  message of blocks: for each picture its line of words and then the picture, and last the same words
+  that would go without it. The Agent SDK takes blocks only as a stream of messages, so such a question
+  is sent as a stream of one. Every option stays the same, and a message without pictures is sent exactly
+  as before, as one text. That is why the replies recorded before pictures still match. A recorded reply
+  to a question with pictures is matched on them too, and in the stand-in's form by a checksum of each
+  picture.
+- **Refused pictures are told apart.** The service can refuse a picture, for example because it is too
+  large. The Claude program then takes the picture out by itself, says so in an `invalid_request` message,
+  and asks again, so a normal answer can follow that never saw the picture. When pictures went along and
+  such a message came, the link does not use that answer and does not wait for its end. It raises
+  `PicturesRefusedError`. It does the same when the request itself ends in 400, 413 or an
+  `invalid_request` without a number. The question is then asked once more without the pictures. The link
+  does not read the reason out of the text of the error, so that second request can fail as well. Then its
+  error is the one the person sees.
 - **Swappable, and the product does not change.** Grounding logic sits above this layer, so a
   different model never changes what the person sees. (Decision 0004 and the architecture page.)
 - **Claude uses the person's login.** The Claude implementation removes API-key and cloud-provider
@@ -84,7 +99,8 @@ Claude answers for the eval.
   error says that instead. A request ended at five minutes is not retried, busy or not. A provider's batch and token limits belong inside this layer, not in the
   pipeline above it.
 - **The stand-in is for tests and the free path.** It answers by quoting sentences from the top
-  passages that share words with the question. It does not understand them. Tests use it by default.
+  passages that share words with the question. It does not understand them, and it does not look at
+  pictures. Tests use it by default.
 - **Recorded replies are the owner's.** The eval replays recorded Claude answers. Only the owner
   re-records them, on the owner's login.
 - **Which model answers.** An unset provider setting means Claude, except in a git worktree, where
