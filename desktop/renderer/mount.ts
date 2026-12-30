@@ -1,4 +1,5 @@
 import type { Edge } from "./frame.ts";
+import { mathTags } from "./formula.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
@@ -141,6 +142,7 @@ function later(clock: Clock, ms: number, run: () => void): void {
 
 const svgTags = new Set(["svg", "g", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
+const mathSpace = "http://www.w3.org/1998/Math/MathML";
 
 const pageTurns = new Set(["stepPage", "goToPage", "open-file"]);
 const reviewStarts = new Set(["begin", "next", "end"]);
@@ -620,7 +622,8 @@ function formFor(made: PageElement, node: Node, form: Around): Around {
 }
 
 function create(node: Node, at: Patching, form: Around): PageElement {
-	const made = svgTags.has(node.tag) && at.page.createElementNS !== undefined ? at.page.createElementNS(svgSpace, node.tag) : at.page.createElement(node.tag);
+	const space = svgTags.has(node.tag) ? svgSpace : mathTags.has(node.tag) ? mathSpace : undefined;
+	const made = space !== undefined && at.page.createElementNS !== undefined ? at.page.createElementNS(space, node.tag) : at.page.createElement(node.tag);
 	for (const [name, value] of Object.entries(node.attrs)) {
 		made.setAttribute(name, value);
 	}

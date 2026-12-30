@@ -179,10 +179,10 @@ def test_claude_totals_from_the_committed_recording_are_pinned_so_a_worse_one_fa
         "forbidden": 0,
         "errors": 0,
         "states": {
-            ("answer", "GROUNDED"): 60,
-            ("answer", "PARTIAL"): 2,
-            ("refuse", "REFUSAL"): 29,
-            ("refuse", "PARTIAL"): 2,
+            ("answer", "GROUNDED"): 59,
+            ("answer", "PARTIAL"): 3,
+            ("refuse", "REFUSAL"): 30,
+            ("refuse", "PARTIAL"): 1,
             ("partial", "PARTIAL"): 10,
         },
     }, CLAUDE_PINNED

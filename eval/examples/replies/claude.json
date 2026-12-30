@@ -7,7 +7,7 @@
   "questions": {
     "e001": [
       {
-        "sent": "c47e430b354ffebea1383d867f51841042bb2dbd638600d99011fbcc36488788",
+        "sent": "7f555cd1e0c0cd84449f018e999c29b3d4941f783d98147389714b79e944e215",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 04 Storage.pdf, p.1",
@@ -17,16 +17,16 @@
         ],
         "reply": [
           "PROBLEM: The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage to sediment each year. How much storage is lost in one year? [S1]",
-          "STEP 1: Write the loss rate as a fraction, so that it can be multiplied by the storage: 0.5 percent is 0.005. [S1]",
-          "STEP 2: Multiply the storage by the rate, because the loss is a share of what the reservoir holds: 40 million times 0.005. [S1]",
-          "STEP 3: Work out the product: 40 million times 0.005 is 0.2 million. [S1]",
-          "ANSWER: The Kell Reservoir loses 0.2 million cubic metres of storage each year. [S1]"
+          "STEP 1: Write the loss rate as a fraction, so that it can be used in a calculation: 0.5 percent is \\(0.005\\). [S1]",
+          "STEP 2: Multiply the storage by the rate, because the loss is a share of what the reservoir holds. That is 40 million times \\(0.005\\). [S1]",
+          "STEP 3: Work out the product: 40 million times \\(0.005\\) is 0.2 million. [S1]",
+          "ANSWER: The Kell Reservoir loses 0.2 million cubic metres of storage each year. [S1][S2]"
         ]
       }
     ],
     "e002": [
       {
-        "sent": "8f0fc4bf93edd60269dc3d3b0fc77aa094ce5c96dfee6d2f7e5702e2a321108f",
+        "sent": "27147d387a924080d0a06764fe4bea38a43288552d7825d822629101e6ae630b",
         "sources": [
           "Lecture 09 Recharge.pdf, p.2",
           "Lecture 04 Storage.pdf, p.2",
@@ -45,7 +45,7 @@
     ],
     "e003": [
       {
-        "sent": "d27a463dd1949e7297367fff35795237c98d4e0f8fb5a3e122f1ead97515d543",
+        "sent": "87838af95252f79444e6ebfd8e61868d167215a6d7c4d05a99a8d9f7ea077fcb",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 09 Recharge.pdf, p.2",
@@ -55,13 +55,13 @@
           "Lecture 09 Recharge.pdf, p.1"
         ],
         "reply": [
-          "NO EXAMPLE: The sources contain no worked problem on a pumping test; they only solve sediment loss in a reservoir (Lecture 4) and recharge volume of an aquifer (Lecture 9)."
+          "NO EXAMPLE: The sources do not contain a worked pumping test problem; they only solve a reservoir sediment-loss problem (Lecture 4) and an aquifer recharge-volume problem (Lecture 9)."
         ]
       }
     ],
     "e004": [
       {
-        "sent": "b9dfabb434ba5e5e4fd75077ff3a93cbd1c69571f9eb68266fb80e9b894115ab",
+        "sent": "68a54e05e877100dc6c2a45682cb82fae6df0e7d4c99160db9b7907002ad0095",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 09 Recharge.pdf, p.2",
@@ -70,13 +70,13 @@
           "Lecture 09 Recharge.pdf, p.1"
         ],
         "reply": [
-          "NO EXAMPLE: The sources do not contain a worked problem on calculating the speed of a river. They only solve problems on reservoir sediment loss (Lecture 4) and aquifer recharge volume (Lecture 9)."
+          "NO EXAMPLE: The sources do not contain a worked problem on calculating the speed of a river. They only solve sediment loss in a reservoir (Lecture 4) and recharge volume of an aquifer (Lecture 9)."
         ]
       }
     ],
     "e005": [
       {
-        "sent": "71ee5ce050fe028eec3d33120f20e491e8411edc9b1f55d81dd329dfa2a7efbe",
+        "sent": "3a083f140ebf4746c07588dd36dc9e1f2d271454c9d73862818f417e7a0115d3",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 09 Recharge.pdf, p.2",
@@ -85,7 +85,7 @@
           "Lecture 04 Storage.pdf, p.1"
         ],
         "reply": [
-          "NO EXAMPLE: The sources contain no worked problem about the history of the Ostren League; they only cover reservoir sediment loss, aquifer recharge volume, the water table, spillways, and reservoir storage."
+          "NO EXAMPLE: The sources do not contain any worked problem on the history of the Ostren League; they only solve problems on reservoir sediment loss (Lecture 4) and aquifer recharge volume (Lecture 9)."
         ]
       }
     ]

@@ -1,18 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-function versionIn(file: string, ...inside: string[]): string {
+function versionIn(file: string, name: string, ...inside: string[]): string {
 	let found: unknown = JSON.parse(readFileSync(file, "utf8"));
-	for (const name of [...inside, "version"]) {
-		found = typeof found === "object" && found !== null ? (found as Record<string, unknown>)[name] : undefined;
+	for (const key of [...inside, "version"]) {
+		found = typeof found === "object" && found !== null ? (found as Record<string, unknown>)[key] : undefined;
 	}
 	if (typeof found !== "string") {
-		throw new Error(`${file} names no version of Electron.`);
+		throw new Error(`${file} names no version of ${name}.`);
 	}
 	return found;
 }
 
-export function lockedElectronIsInstalled(checkout: string): boolean {
-	const installed = path.join(checkout, "node_modules", "electron", "package.json");
-	return existsSync(installed) && versionIn(installed) === versionIn(path.join(checkout, "package-lock.json"), "packages", "node_modules/electron");
+export function lockedIsInstalled(checkout: string, name: string): boolean {
+	const installed = path.join(checkout, "node_modules", name, "package.json");
+	return existsSync(installed) && versionIn(installed, name) === versionIn(path.join(checkout, "package-lock.json"), name, "packages", `node_modules/${name}`);
 }

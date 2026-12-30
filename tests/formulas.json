@@ -1,0 +1,142 @@
+[
+	{
+		"written": "\\( f(x) = \\frac{1}{\\sigma\\sqrt{2\\pi}} e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}} \\)",
+		"plain": "f(x) = 1/(σ√(2π)) e^(- ((x-μ)^2)/(2σ^2))"
+	},
+	{
+		"written": "\\(P(X = k) = \\binom{n}{k} p^k (1-p)^{n-k}\\)",
+		"plain": "P(X = k) = (n choose k) p^k (1-p)^(n-k)"
+	},
+	{
+		"written": "\\[E(X) = \\sum_{i=1}^{n} x_i P(X = x_i)\\]",
+		"plain": "E(X) = ∑_(i=1)^n x_i P(X = x_i)"
+	},
+	{
+		"written": "\\(\\bar{x} \\pm z_{\\alpha/2} \\frac{\\sigma}{\\sqrt{n}}\\)",
+		"plain": "x̄ ± z_(α/2) σ/(√n)"
+	},
+	{
+		"written": "\\(P(A \\mid B) = \\dfrac{P(B \\mid A)\\,P(A)}{P(B)}\\)",
+		"plain": "P(A | B) = (P(B | A) P(A))/(P(B))"
+	},
+	{
+		"written": "\\[|x| = \\begin{cases} x & \\text{if } x \\ge 0 \\\\ -x & \\text{if } x < 0 \\end{cases}\\]",
+		"plain": "|x| = x if x ≥ 0; -x if x < 0"
+	},
+	{
+		"written": "\\[\\begin{aligned} a &= b + c \\\\[2pt] &= d \\end{aligned}\\]",
+		"plain": "a = b + c; = d"
+	},
+	{
+		"written": "\\(\\operatorname{Var}(X) = \\mathbb{E}[X^2] - (\\mathbb{E}[X])^2\\)",
+		"plain": "Var(X) = E[X^2] - (E[X])^2"
+	},
+	{
+		"written": "\\(\\overline{A \\cup B} = \\{1, 2\\}\\)",
+		"plain": "bar(A ∪ B) = {1, 2}"
+	},
+	{
+		"written": "\\(\\sqrt[3]{x+1} > \\sqrt2\\)",
+		"plain": "³√(x+1) > √2"
+	},
+	{
+		"written": "\\(2\\frac{1}{2}\\) and \\(\\frac12 x\\), then \\(50\\%\\) at \\(90^\\circ\\)",
+		"plain": "2 1/2 and 1/2 x, then 50% at 90°"
+	},
+	{
+		"written": "\\(\\foo{x} \\ln x\\)",
+		"plain": "foo(x) ln x"
+	},
+	{
+		"written": "It costs $5 and $10 (or [1]), and \\( is left open.",
+		"plain": "It costs $5 and $10 (or [1]), and \\( is left open."
+	},
+	{
+		"written": "The line break \\\\(so\\\\) is no formula.",
+		"plain": "The line break \\\\(so\\\\) is no formula."
+	},
+	{
+		"written": "The pattern `\\(\\d{3}\\) \\d{3}-\\d{4}` matches, and \\(x^2\\) does not.",
+		"plain": "The pattern `\\(\\d{3}\\) \\d{3}-\\d{4}` matches, and x^2 does not."
+	},
+	{
+		"written": "Use `sed 's/\\(foo\\)bar/\\1/'` and `\\[[0-9]+\\]`.",
+		"plain": "Use `sed 's/\\(foo\\)bar/\\1/'` and `\\[[0-9]+\\]`."
+	},
+	{
+		"written": "Run:\n```\ngrep '\\(ab\\)*c'\n```\nthen \\(a\\).",
+		"plain": "Run:\n```\ngrep '\\(ab\\)*c'\n```\nthen a."
+	},
+	{
+		"written": "See [the \\[draft\\] page](https://example.org), \\[1\\] Smith and \\[ A \\].",
+		"plain": "See [the \\[draft\\] page](https://example.org), \\[1\\] Smith and A."
+	},
+	{
+		"written": "\\[ f(x) = \\begin{cases} 1 & \\text{if \\(x > 0\\)} \\\\ 0 & \\text{if $x \\le 0$} \\end{cases} \\]",
+		"plain": "f(x) = 1 if x > 0; 0 if x ≤ 0"
+	},
+	{
+		"written": "So \\(P(A) = 0 \\text{ when \\(A\\) is empty}\\) holds.",
+		"plain": "So P(A) = 0 when A is empty holds."
+	},
+	{
+		"written": "\\begin{align}\n a &= b \\\\\n c &= \\frac{d}{2}\n\\end{align}",
+		"plain": "a = b; c = d/2"
+	},
+	{
+		"written": "With dollars: $\\frac{1}{2}$ and $$\\sum_{i=1}^n x_i$$",
+		"plain": "With dollars: 1/2 and ∑_(i=1)^n x_i"
+	},
+	{
+		"written": "It costs $5 and $10, US$5 \\times US$3, or $5 and \\(\\frac{1}{2}\\) of $3.",
+		"plain": "It costs $5 and $10, US$5 \\times US$3, or $5 and 1/2 of $3."
+	},
+	{
+		"written": "Prices: $x$, $5\\% off, then $6 and \\$7.",
+		"plain": "Prices: $x$, $5\\% off, then $6 and \\$7."
+	},
+	{
+		"written": "Never closed: \\( x = \\frac{1}{2} and $5 more [1].",
+		"plain": "Never closed: x = 1/2 and $5 more [1]."
+	},
+	{
+		"written": "Never closed: \\( x_1 = 2 and \\(y\\) [1].",
+		"plain": "Never closed: x_1 = 2 and y [1]."
+	},
+	{
+		"written": "Never closed: \\( \\sqrt[3]{x} [1] keeps its numbers.",
+		"plain": "Never closed: \\( \\sqrt[3]{x} [1] keeps its numbers."
+	},
+	{
+		"written": "\\[ y = 1 \\) closes with the wrong mark, and C:\\(new) \\alpha stays.",
+		"plain": "y = 1 closes with the wrong mark, and C:\\(new) \\alpha stays."
+	},
+	{
+		"written": "\\(\\cancelto{0}{x} + \\cancel{y}\\)",
+		"plain": "x → 0 + cancel(y)"
+	},
+	{
+		"written": "\\(\\mathbbm{1}_A + \\textsc{Var}\\)",
+		"plain": "1_A + Var"
+	},
+	{
+		"written": "\\(\\mathopen{}\\left(x\\right)\\mathclose{} + \\emph{y}\\)",
+		"plain": "(x) + y"
+	},
+	{
+		"written": "\\(x_1, \\dotsc, x_n\\) and \\(a + \\dotsb + b\\)",
+		"plain": "x_1, …, x_n and a + … + b"
+	},
+	{
+		"written": "\\(\\lVert v \\rVert \\nleq 1\\)",
+		"plain": "‖ v ‖ ≰ 1"
+	},
+	{
+		"written": "\\(A \\nsubseteq B\\), \\(p \\ngeq 2\\), \\(x \\gets 0\\)",
+		"plain": "A ⊈ B, p ≱ 2, x ← 0"
+	},
+	{
+		"written": "\\(P(A \\bigm| B) \\hspace{1em} x\\)",
+		"plain": "P(A | B) x"
+	}
+]

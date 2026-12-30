@@ -17,7 +17,8 @@ it needs and draws what comes back.
 - It receives events from the bridge: import progress, the stage of an answer, a menu command, what
   the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
-  bundler step and no code loaded from the network.
+  bundler step and no code loaded from the network. The library that draws formulas, Temml, is served
+  the same way from its own package.
 - Answers are not drawn until the bridge returns a state. A Grounded answer, a Partial one and an
   Integrity-flagged one each get their own look, and a Refusal is drawn calmly, never as an error.
   A practice problem comes back as Made up and is drawn as its own practice card, with no heading
@@ -239,6 +240,46 @@ it needs and draws what comes back.
   the name of the language after the first backticks, such as `python`. Copy still gives the text
   with its marks. Guide me's hints and Review's questions reach the window as one line each, so they
   have no lists or code blocks. (`desktop/renderer/prose.ts`, `desktop/renderer/view.ts`)
+- **Formulas are drawn as a textbook prints them.** Claude writes a formula in LaTeX, between `\(` and
+  `\)` in a line and between `\[` and `\]` on a line of its own, also when that runs over several
+  lines. The window draws it wherever Claude's words show: answers, what is not covered, worked
+  examples and practice problems, the words after Check, Guide me's hints, questions and choices, and
+  Review's questions. Code, between backticks too, the student's own question and the text of course
+  files are never read as formulas. Temml, a library in the app, turns the LaTeX into MathML, which the
+  window draws with the Mac's own mathematics font and a screen reader can read, so nothing is loaded
+  and the page's policy stays as it is. It is pinned to an exact version, because `formula.ts` calls a
+  function Temml keeps for itself, the one that gives its drawing as data instead of a page.
+  (`desktop/renderer/latex.ts`, `desktop/renderer/formula.ts`)
+- **A formula marked another way is read too.** Claude is told never to use dollar signs, but if it
+  does, what stands between them is a formula when it holds a LaTeX command, and money when it does
+  not. So is a bare `\begin{align}` with its end. Words after a mark that is never closed are read as
+  text, up to the end of the line, when they look like a formula. `\[1\]` and `\[draft\]` stay as
+  written. (`desktop/renderer/latex.ts`)
+- **A formula can only draw.** Claude's text is not trusted, so the window draws a formula only when it
+  knows every command in it by name, and only up to a length and a depth. The names it knows cannot
+  bring in a link, a picture, a class or a style, cannot make new commands, cannot reach far outside
+  their place, and do not freeze the window when one is written inside another: how deep commands and
+  tables may stand inside each other is limited too, and so is the space `\hspace` may ask for. Of what
+  the library makes, the window keeps the mathematics elements and sizes it knows; a colour is left out.
+  Any other formula shows as text, such as `(n choose k)` for a binomial. A formula drawn once is kept,
+  so redrawing the page does not draw it again. Names, notices and what is said to a screen reader use
+  the same text, so no backslash is read out. Copy keeps the LaTeX, so a formula pastes as one where
+  LaTeX is understood. (`desktop/renderer/formula.ts`, `desktop/renderer/latex.ts`,
+  `desktop/renderer/workspace.ts`)
+- **A long formula loses no part.** In a line it goes on to a new line after a sign such as `=` or `+`
+  or after a comma, inside brackets too. A part that cannot be broken, such as a long fraction, scrolls
+  sideways in its own box, as does a formula on a line of its own. One of Guide me's choices is a
+  button, where scrolling is awkward, so a long fraction or root there is written in one line that
+  wraps, with the brackets that keep its meaning: `√((a + b)/(n − 1))`. A wide matrix or set of cases
+  cannot be written that way and still scrolls there. The source buttons and the full stop after a
+  formula stay with its end, and source buttons alone under a formula stand beside it. A source number
+  that Claude wrote inside a formula is put after it. (`desktop/renderer/pieces.ts`,
+  `desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/prose.ts`)
+- **A selection copied by hand gives a formula in words.** The browser would put each sign on a line of
+  its own. While the selection is copied, its formulas stand there as text and its source buttons as
+  `[1]`, so a source number never reads as part of a formula. A formula of which only a part was
+  selected is copied whole. A selection without a formula is copied as ever.
+  (`desktop/renderer/page.ts`)
 - **The last answer shows its buttons.** Copy, Add to Review, Where this sits and Guide me through this
   are always there under the last answer, with when the question was asked, also while the next question
   is waiting. Under an earlier answer they show when the pointer or the keyboard is on it, in room kept
@@ -958,7 +999,7 @@ it needs and draws what comes back.
 ## Code files
 
 - `desktop/renderer/index.html`: the page and its policy.
-- `desktop/renderer/page.ts`: starts the page and wires the bridge's events.
+- `desktop/renderer/page.ts`: starts the page, wires the bridge's events and copies a selection.
 - `desktop/renderer/mount.ts`: patches the page in place, so only what changed on screen is touched.
 - `desktop/renderer/view.ts`: draws every screen from the window's state.
 - `desktop/renderer/workspace.ts`: the window's state, and how each message changes it.
@@ -967,6 +1008,10 @@ it needs and draws what comes back.
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
   plain page text into the numbered lines the file and source readers share, keeping citation marks.
+- `desktop/renderer/latex.ts`: finds the formulas in Claude's words, and reads one as plain text.
+- `desktop/renderer/formula.ts`: draws a formula, or shows its text. `desktop/renderer/temml.d.ts` is the
+  type of the part of Temml it calls.
+- `desktop/renderer/pieces.ts`: where a long formula may break, and which parts scroll.
 - `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
@@ -978,7 +1023,8 @@ it needs and draws what comes back.
 - `desktop/renderer/style.css`: the app's look, the colours of the answer states included: the
   colour variables at the top of the file and the rules that colour the answer states.
 - `desktop/renderer/fixtures/study.ts`: sample data for tests.
-- Tests: `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
+- Tests: `desktop/renderer/formula.test.ts`, `desktop/renderer/formulas-shown.test.ts`,
+  `desktop/renderer/latex.test.ts`, `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
   `desktop/renderer/prose.test.ts`, `desktop/renderer/review.test.ts`,
   `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.

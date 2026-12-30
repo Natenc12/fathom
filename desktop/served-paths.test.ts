@@ -5,6 +5,8 @@ import { test } from "node:test";
 import ts from "typescript";
 import { pageOrigin, servePage } from "./main-page.ts";
 
+const library = "/node_modules/temml/dist/temml.mjs";
+
 async function served(address: string): Promise<{ status: number; type: string | null; text: string }> {
 	const answer = servePage(new Request(address));
 	return { status: answer.status, type: answer.headers.get("content-type"), text: await answer.text() };
@@ -27,6 +29,10 @@ test("the page server answers the page, its script, the workspace mount and the 
 		"/palette.ts": await served(`${pageOrigin}/palette.ts`),
 		"/suggest.ts": await served(`${pageOrigin}/suggest.ts`),
 		"/frame.ts": await served(`${pageOrigin}/frame.ts`),
+		"/latex.ts": await served(`${pageOrigin}/latex.ts`),
+		"/formula.ts": await served(`${pageOrigin}/formula.ts`),
+		"/pieces.ts": await served(`${pageOrigin}/pieces.ts`),
+		[library]: await served(`${pageOrigin}${library}`),
 		"/style.css": await served(`${pageOrigin}/style.css`),
 	};
 	assert.deepEqual(
@@ -43,6 +49,10 @@ test("the page server answers the page, its script, the workspace mount and the 
 			["/palette.ts", 200, "text/javascript; charset=utf-8"],
 			["/suggest.ts", 200, "text/javascript; charset=utf-8"],
 			["/frame.ts", 200, "text/javascript; charset=utf-8"],
+			["/latex.ts", 200, "text/javascript; charset=utf-8"],
+			["/formula.ts", 200, "text/javascript; charset=utf-8"],
+			["/pieces.ts", 200, "text/javascript; charset=utf-8"],
+			[library, 200, "text/javascript; charset=utf-8"],
 			["/style.css", 200, "text/css; charset=utf-8"],
 		],
 	);
@@ -56,6 +66,9 @@ test("the page server answers the page, its script, the workspace mount and the 
 		`${pageOrigin}/preload.ts`,
 		`${pageOrigin}/preload-bridge.ts`,
 		`${pageOrigin}/main.ts`,
+		`${pageOrigin}/node_modules/temml/package.json`,
+		`${pageOrigin}/node_modules/temml/dist/temml.js`,
+		`${pageOrigin}/node_modules/electron/index.js`,
 		"tutor://other/workspace.ts",
 		"tutor://other/mount.ts",
 	]) {
@@ -81,11 +94,11 @@ test("every module the page loads at run time is served, and the contract is imp
 	}
 	assert.deepEqual(
 		loaded.sort(),
-		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "review.ts", "pacing.ts", "prose.ts", "palette.ts", "suggest.ts", "frame.ts", "words.ts"].map((file) => `${pageOrigin}/${file}`).sort(),
+		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "review.ts", "pacing.ts", "prose.ts", "palette.ts", "suggest.ts", "frame.ts", "words.ts", "latex.ts", "formula.ts", "pieces.ts", library.slice(1)].map((file) => `${pageOrigin}/${file}`).sort(),
 	);
 
 	const written = (file: string): string => readFileSync(path.join(import.meta.dirname, "renderer", file), "utf8");
 	assert.ok(imports(written("page.ts")).includes("./contract.ts"));
-	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./frame.ts", "./palette.ts", "./review.ts", "./prose.ts", "./suggest.ts", "./words.ts"]);
-	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./review.ts", "./workspace.ts", "./pacing.ts", "./prose.ts", "./frame.ts"]);
+	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./frame.ts", "./latex.ts", "./palette.ts", "./review.ts", "./prose.ts", "./suggest.ts", "./words.ts"]);
+	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./review.ts", "./workspace.ts", "./pacing.ts", "./prose.ts", "./formula.ts", "./latex.ts", "./frame.ts"]);
 });

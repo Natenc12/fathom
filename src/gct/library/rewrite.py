@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from gct.formulas import in_plain_words
 from gct.grounder.answer import GrounderState
 from gct.library.store import Exchange, MadeUp
 from gct.providers.base import Message
@@ -50,7 +51,7 @@ def messages(earlier: Sequence[Exchange], follow_up: str) -> list[Message]:
     shown = earlier[-EARLIER_LIMIT:]
     lines = [EARLIER_HEADING]
     for number, saved in enumerate(shown, start=1):
-        answer = " ".join(_answer(saved).split()) or NOT_ANSWERED
+        answer = " ".join(in_plain_words(_answer(saved)).split()) or NOT_ANSWERED
         marked = f" ({MADE_UP})" if saved.state is MadeUp.MADE_UP else ""
         lines.append(f"Question {number}: {saved.understood_as or saved.question}")
         lines.append(f"Answer {number}{marked}: {answer}")

@@ -11,7 +11,7 @@ import { listenerFile, speechFolder } from "../main-listen.ts";
 import { checkSignature, developerSwitchesOn, electronFramework, trialStart, wrongModes } from "./harden.ts";
 import { bundleProblems } from "./inspect.ts";
 import { usageKeys } from "./speech-build.ts";
-import { appConfig, builtApp, bundleIds, repositoryRoot, trackedFiles, windowCode } from "./layout.ts";
+import { appConfig, builtApp, bundleIds, formulaLibrary, formulaLibraryFiles, repositoryRoot, trackedFiles, windowCode } from "./layout.ts";
 
 const app = path.resolve(process.env["GCT_BUILT_APP"] ?? builtApp(repositoryRoot, "app"));
 const builtFrom = path.resolve(process.env["GCT_BUILT_FROM"] ?? repositoryRoot);
@@ -133,6 +133,15 @@ test("the app's window code is exactly what git tracks in desktop/, without test
 		[],
 	);
 	assert.ok(code.includes("main.ts") && code.includes("preload.ts") && code.includes("renderer/index.html"), JSON.stringify(code));
+});
+
+test("the app holds the library that draws formulas, of the version package-lock.json pins and with its licence, and nothing else from Node", () => {
+	const carried = path.join(resources, "node_modules");
+	const locked = JSON.parse(readFileSync(path.join(builtFrom, "package-lock.json"), "utf8")) as { packages: Record<string, { version: string }> };
+	const shipped = JSON.parse(readFileSync(path.join(carried, formulaLibrary, "package.json"), "utf8")) as { version: string };
+
+	assert.deepEqual(filesIn(carried), formulaLibraryFiles.map((file) => `${formulaLibrary}/${file}`));
+	assert.equal(shipped.version, locked.packages[`node_modules/${formulaLibrary}`]?.version);
 });
 
 test("the app's Python is its own 3.14 with exactly the runtime packages uv.lock pins", slow, (t) => {

@@ -8,13 +8,35 @@ import type { Message } from "./workspace.ts";
 
 interface Box {
 	className: string;
-	append: (child: Box) => void;
+	append: (child: Box | string) => void;
+	remove: () => void;
 	getBoundingClientRect: () => { readonly width: number };
 }
 
+interface Shown extends Box {
+	readonly dataset: { readonly words: string };
+	contains: (node: unknown) => boolean;
+	before: (sibling: Box) => void;
+}
+
+interface Selection {
+	readonly rangeCount: number;
+	containsNode: (node: Shown, partly: boolean) => boolean;
+	getRangeAt: (index: number) => { readonly startContainer: unknown; readonly endContainer: unknown; setStartBefore: (node: Shown) => void; setEndAfter: (node: Shown) => void };
+	toString: () => string;
+}
+
+interface CopyEvent {
+	readonly clipboardData: { setData: (type: "text/plain", text: string) => void } | null;
+	preventDefault: () => void;
+}
+
+declare function getSelection(): Selection | null;
 declare const document: {
 	getElementById: (id: string) => PageRoot | null;
-	createElement: (tag: "div") => Box;
+	createElement: (tag: "div" | "span") => Box;
+	querySelectorAll: (selector: "[data-words]") => Iterable<Shown>;
+	addEventListener: (type: "copy", listener: (event: CopyEvent) => void) => void;
 	readonly body: Box;
 	readonly documentElement: { readonly style: { setProperty: (name: string, value: string) => void } };
 };
@@ -45,6 +67,36 @@ function keepScrollBarRoomOnThePage(): void {
 	rereadWhenScrollBarsChangeKind.observe(rulerContent);
 }
 
+function copyFormulasAsWords(): void {
+	document.addEventListener("copy", (event) => {
+		const selection = getSelection();
+		const chosen = selection === null || selection.rangeCount === 0 ? [] : [...document.querySelectorAll("[data-words]")].filter((each) => selection.containsNode(each, true));
+		const [first, last] = [chosen[0], chosen.at(-1)];
+		if (selection === null || first === undefined || last === undefined || !chosen.some((each) => each.className.startsWith("formula"))) {
+			return;
+		}
+		const range = selection.getRangeAt(0);
+		if (first.contains(range.startContainer)) {
+			range.setStartBefore(first);
+		}
+		if (last.contains(range.endContainer)) {
+			range.setEndAfter(last);
+		}
+		const words = chosen.map((each) => {
+			const copied = document.createElement("span");
+			copied.className = "copied";
+			copied.append(each.dataset.words);
+			each.before(copied);
+			return copied;
+		});
+		event.clipboardData?.setData("text/plain", selection.toString());
+		event.preventDefault();
+		for (const each of words) {
+			each.remove();
+		}
+	});
+}
+
 const clockNow = (): Message => ({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
 
 const perform: Send = (requests, reply) => {
@@ -64,6 +116,7 @@ const [frame, drafts] = await Promise.all([tutor.frame().catch(() => firstFrame)
 
 if (root !== null) {
 	keepScrollBarRoomOnThePage();
+	copyFormulasAsWords();
 	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) }, { ...opening, frame, ...fromKept(drafts ?? {}) });
 	if (drafts === undefined) {
 		dispatch({ kind: "questionProblem", action: "drafts" });

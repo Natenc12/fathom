@@ -148,6 +148,11 @@ class TestCheckStrings:
         """Review of PR #215: a required "50" (question i002) was met by "1500"."""
         assert check_strings(prose, ["50"], []).missing_required == ("50",)
 
+    def test_a_number_written_as_a_formula_counts_as_a_student_reads_it(self):
+        prose = r"It loses \(0.2\) million, or \(\frac{1}{200}\)."
+        check = check_strings(prose, ["0.2 million", "1/200"], ["frac"])
+        assert check.ok
+
     def test_terms_match_on_word_and_number_boundaries(self):
         check = check_strings("The limit is 50 mg; it holds 41.6.", ["50", "41.6", "limit"], [])
         assert check.ok

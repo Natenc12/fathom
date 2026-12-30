@@ -4,6 +4,9 @@ import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guidesShown, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, overviewOf, talkOf, unfinished, where, workedOf, lookingInFiles, foundNothing, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths, canWait, nextWaits, changesWait, newlyAdded, modeOf, filesInBeforeThoseUnderACard, earlierFiles, earlierWords, summaryOf, filesInBox, waitsElsewhere, askAgainHelps, filesToPick, leftOut, noFileMatches, savingAnswer } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows, quoteParts } from "./prose.ts";
+import { drawn as drawnFormula } from "./formula.ts";
+import { formulasIn, hasFormula, inPlainWords } from "./latex.ts";
+import type { Formula } from "./latex.ts";
 import { linksIn } from "./workspace.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
@@ -133,8 +136,57 @@ function status(kind: "working" | "trouble" | "note", text: string, attrs: Reado
 	return h("p", { class: kind, role: kind === "trouble" ? "alert" : "status", ...attrs }, text);
 }
 
+type FormulaDrawn = (formula: Formula) => Child[];
+
+function piecesOf(text: string, words: (text: string) => Child[] = (each) => [each], formula: FormulaDrawn = (each) => [drawnFormula(each)]): Child[] {
+	return formulasIn(text).flatMap((piece) => (typeof piece === "string" ? words(piece) : formula(piece)));
+}
+
+function withFormulas(text: string, formula?: FormulaDrawn): Child[] {
+	return beside(piecesOf(text, undefined, formula));
+}
+
+const isCite = (child: Child): child is Node => typeof child === "object" && child.attrs["class"] === "cite-wrap";
+const isFormula = (child: Child): child is Node => typeof child === "object" && /^formula(?: display)?$/.test(child.attrs["class"] ?? "");
+const opensBefore = /(?<=^|\s)[([{"'\u201c\u2018\u00ab]+$/;
+const staysAfter = /^(?:[-\u2010\u2011'\u2019]?\p{Script=Latin}+)?[.,;:!?)\]}"'\u201d\u2019\u00bb%\u2026]*/u;
+
+function beside(children: Child[]): Child[] {
+	const drawn = children.filter((each) => each !== "");
+	const left = drawn.map((each, at) => (isCite(each) && isCite(drawn[at + 1]) ? { ...each, attrs: { ...each.attrs, "data-next": "cite" } } : each));
+	const placed: Child[] = [];
+	const takeCites = (): Node[] => {
+		const end = left.findIndex((each) => !isCite(each));
+		return left.splice(0, end === -1 ? left.length : end).filter(isCite);
+	};
+	const cutFrom = (list: Child[], at: number, stays: RegExp): string => {
+		const text = list.at(at);
+		const cut = typeof text === "string" ? (stays.exec(text)?.[0] ?? "") : "";
+		if (typeof text === "string" && cut !== "") {
+			list.splice(at, 1, at === 0 ? text.slice(cut.length) : text.slice(0, -cut.length));
+		}
+		return cut;
+	};
+	for (let each = left.shift(); each !== undefined; each = left.shift()) {
+		if (!isFormula(each)) {
+			placed.push(each);
+			continue;
+		}
+		const cites = takeCites();
+		if (each.attrs["class"] === "formula display") {
+			placed.push(cites.length === 0 ? each : { ...each, children: [...each.children, h("span", { class: "formula-cites" }, ...cites)] });
+			continue;
+		}
+		const [before, after] = [cutFrom(placed, -1, opensBefore), cutFrom(left, 0, staysAfter)];
+		const later = left[0] === "" ? [left.shift(), ...takeCites()].filter(isCite) : [];
+		const together = [before, each, ...cites, after, ...later].filter((part) => part !== "");
+		placed.push(together.length === 1 ? each : h("span", { class: "formula-end", style: `--beside: ${String(cites.length + later.length + after.length / 4)}` }, ...together));
+	}
+	return placed.filter((each) => each !== "");
+}
+
 function pointed(items: string[]): Node {
-	return h("ul", { dir: direction(items.join("\n")) }, ...items.map((item) => h("li", {}, hasRightToLeft(item) ? h("bdi", { dir: direction(item) }, item) : item)));
+	return h("ul", { dir: direction(items.join("\n")) }, ...items.map((item) => h("li", {}, ...(hasRightToLeft(item) ? [h("bdi", { dir: direction(item) }, ...withFormulas(item))] : withFormulas(item)))));
 }
 
 function asked(question: string): Node {
@@ -500,7 +552,7 @@ function citeButton(now: Workspace, className: string, citation: Citation, reply
 	const at = (place: { reply: number; citation?: Citation } | undefined): boolean => place?.reply === reply && place.citation?.number === citation.number;
 	return h(
 		"span",
-		{ class: "cite-wrap" },
+		{ class: "cite-wrap", "data-words": ` [${String(citation.number)}]` },
 		press(
 			String(citation.number),
 			{ kind: "open", reply, citation },
@@ -515,43 +567,44 @@ function citeButton(now: Workspace, className: string, citation: Citation, reply
 	);
 }
 
-function sideBySide(children: Child[]): Child[] {
-	const drawn = children.filter((each) => each !== "");
-	const isCite = (child: Child): child is Node => typeof child === "object" && child.attrs["class"] === "cite-wrap";
-	return drawn.map((each, at) => (isCite(each) && isCite(drawn[at + 1]) ? { ...each, attrs: { ...each.attrs, "data-next": "cite" } } : each));
-}
-
 function paragraphsOf(text: string): string[] {
 	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
 }
 
-function linker(now: Workspace, className: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): (text: string) => Child[] {
+type Linked = (text: string, isCode?: boolean) => Child[];
+
+function linker(now: Workspace, className: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): Linked {
 	let bracket = -1;
-	return (text) =>
-		sideBySide(
-			text.split(/((?<! ) *\[\d+\])/).map((piece, at) => {
-				if (at % 2 === 0) {
-					return piece;
-				}
-				bracket += 1;
-				const plain = said.plainBrackets?.includes(bracket) ?? false;
-				const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
-				return citation === undefined ? piece : citeButton(now, className, citation, index);
-			}),
-		);
+	const cited = (mark: string): Node | undefined => {
+		bracket += 1;
+		const plain = said.plainBrackets?.includes(bracket) ?? false;
+		const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === mark.trimStart());
+		return citation && citeButton(now, className, citation, index);
+	};
+	const words = (text: string): Child[] => text.split(/((?<! ) *\[\d+\])/).map((piece, at) => (at % 2 === 0 ? piece : (cited(piece) ?? piece)));
+	const formula = ({ tex, display }: Formula): Child[] => {
+		const cites: Node[] = [];
+		const alone = tex.replace(/\[\d+\]/g, (mark) => {
+			const cite = cited(mark);
+			cites.push(...(cite === undefined ? [] : [cite]));
+			return cite === undefined ? mark : "";
+		});
+		return [drawnFormula({ tex: alone, display }), ...cites];
+	};
+	return (text, isCode) => beside(isCode === true ? words(text) : piecesOf(text, words, formula));
 }
 
 function wordsIn(blocks: Block[]): string {
 	return blocks.map((block) => (block.kind === "list" ? wordsIn(block.items.flatMap((item) => item.blocks)) : block.kind === "text" ? block.text : "")).join("\n");
 }
 
-function written(blocks: Block[], linked: (text: string) => Child[], side?: Direction): Node[] {
+function written(blocks: Block[], linked: Linked, side?: Direction): Node[] {
 	return blocks.map((block) => {
 		if (block.kind === "text") {
 			return h("p", { class: "text", dir: direction(block.text) }, ...linked(block.text));
 		}
 		if (block.kind === "code") {
-			return h("pre", { class: "code", dir: "ltr", role: "group", "aria-label": "Code" }, h("code", {}, ...linked(block.text)));
+			return h("pre", { class: "code", dir: "ltr", role: "group", "aria-label": "Code" }, h("code", {}, ...linked(block.text, true)));
 		}
 		const numbered = block.items[0]?.number !== undefined;
 		const bullets = side ?? direction(wordsIn(block.items.flatMap((item) => item.blocks)));
@@ -667,7 +720,7 @@ function worked(now: Workspace, className: string, part: ExamplePart, reply: Sav
 	const last = blocks.at(-1);
 	const ending = last?.kind === "text" ? last.text : "";
 	const cited = part.citations.flatMap((number) => reply.citations.filter((each) => each.number === number));
-	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text) => [text]), (ending !== "" || cited.length > 0) && h("p", { class: "text", dir: direction(ending) }, ending, ...sideBySide(cited.map((each) => citeButton(now, className, each, index))))];
+	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text, isCode) => (isCode === true ? [text] : withFormulas(text))), (ending !== "" || cited.length > 0) && h("p", { class: "text", dir: direction(ending) }, ...beside([...piecesOf(ending), ...cited.map((each) => citeButton(now, className, each, index))]))];
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
@@ -687,7 +740,7 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				? h("span", { class: "try-result trouble" }, view.message)
 				: right
 					? h("span", { class: "try-result correct" }, icon("check", 14), checkedWords(view))
-					: h("span", { class: "try-result missed" }, checkedWords(view));
+					: h("span", { class: "try-result missed" }, hasFormula(view.feedback) ? h("span", {}, ...withFormulas(checkedWords(view))) : checkedWords(view));
 	return h(
 		"div",
 		{ class: "try" },
@@ -1167,7 +1220,7 @@ function choiceButtons(now: Workspace, className: string, step: GuideHint): Node
 	return h(
 		"div",
 		{ class: "choices", role: "group", "aria-label": "Choices" },
-		...step.choices.map((choice, at) => press(choice, { kind: "say", text: choice }, { class: "choice", ...off }, h("kbd", { "aria-hidden": "true" }, String.fromCharCode(65 + at)), h("span", { dir: direction(choice) }, choice))),
+		...step.choices.map((choice, at) => press(choice, { kind: "say", text: choice }, { class: "choice", ...(hasFormula(choice) ? { "aria-label": inPlainWords(choice) } : {}), ...off }, h("kbd", { "aria-hidden": "true" }, String.fromCharCode(65 + at)), h("span", { dir: direction(choice) }, ...withFormulas(choice, (each) => [drawnFormula(each, true)])))),
 	);
 }
 
@@ -1196,7 +1249,7 @@ function earlierStep(past: Guided["shown"][number], at: number): TrackStep {
 	return {
 		mark: "done",
 		label: String(at + 1),
-		body: h("div", { class: "guide-past" }, h("p", { class: "guide-step" }, `Step ${String(at + 1)} · ${apart(past.question)}`), h("p", { class: "guide-said", dir: "auto" }, past.said ?? "Asked for a hint")),
+		body: h("div", { class: "guide-past" }, h("p", { class: "guide-step" }, ...withFormulas(`Step ${String(at + 1)} · ${apart(past.question)}`)), h("p", { class: "guide-said", dir: "auto" }, ...withFormulas(past.said ?? "Asked for a hint"))),
 	};
 }
 
@@ -1209,7 +1262,7 @@ function currentStep(now: Workspace, className: string, guided: Guided, step: Gu
 		body: h(
 			"div",
 			{ class: "soft-panel guide-panel" },
-			h("div", { class: "guide-head" }, h("p", { class: "guide-question", dir: direction(step.question) }, step.question), howSwitch(guided)),
+			h("div", { class: "guide-head" }, h("p", { class: "guide-question", dir: direction(step.question) }, ...withFormulas(step.question)), howSwitch(guided)),
 			h("p", { class: "text hint", dir: direction(step.hint) }, ...linker(now, className, step, -(at + 1))(step.hint)),
 			guided.how === "choose" ? choiceButtons(now, className, step) : freeResponse(now, className, guided),
 			h(
@@ -2002,7 +2055,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 				rows: "2",
 				placeholder: "Answer from memory",
 				"aria-label": "Your answer",
-				"aria-describedby": "review-question",
+				...(hasFormula(card.question) ? { "aria-description": inPlainWords(card.question) } : { "aria-describedby": "review-question" }),
 				...(phase === "asking" ? { "data-autofocus": "true" } : {}),
 				...(graded_ || phase === "checking" ? { readonly: "" } : {}),
 			},
@@ -2052,7 +2105,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 			"form",
 			{ class: "q-card", "data-enter": `card-${String(session.ticket)}-${String(card.id)}` },
 			h("p", { class: "q-source" }, icon("page", 13), h("span", {}, `From ${apart(file)}, ${place}`)),
-			h("h3", { id: "review-question", dir: direction(card.question) }, card.question),
+			h("h3", { id: "review-question", dir: direction(card.question) }, ...withFormulas(card.question)),
 			field,
 			session.message !== undefined && h("p", { class: "trouble" }, session.message),
 			feedback,

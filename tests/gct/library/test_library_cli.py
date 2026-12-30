@@ -1388,3 +1388,22 @@ def test_from_a_sandbox_a_misspelt_model_choice_gives_the_sandbox_advice(
         "from Claude on this Mac's login, use GCT_PROVIDERS=claude. To try Fathom free with "
         "the stand-in model, which does not really read, use GCT_PROVIDERS=standin.\n"
     )
+
+
+def test_formulas_are_printed_as_text_a_terminal_can_show_and_code_is_left_as_written(
+    run, hydrology: Path
+):
+    reply = (
+        "**Mean** \\(\\bar{x} = \\frac{1}{2}\\) [S1].\n\n\\[ a^{2} \\]\n\n"
+        "```\nprint('\\(x\\)')\n```\nand `\\(y\\)`.\nCOVERAGE: complete"
+    )
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert "\nMean x\u0304 = 1/2 [1].\n\na^2\n\n```\nprint('\\(x\\)')\n```\nand `\\(y\\)`.\n" in out
+
+
+def test_bold_around_a_formula_is_stripped_and_stars_inside_one_stay():
+    written = r"**The \(x\) rule**, **sum:** \(a^{**} + b^{**}\) and **\(z\)**"
+
+    assert cli._printable(written, {}) == r"The \(x\) rule, sum: \(a^{**} + b^{**}\) and \(z\)"

@@ -61,6 +61,7 @@ import type {
 	Unit,
 } from "./contract.ts";
 import { firstFrame, withinLimits } from "./frame.ts";
+import { inPlainWords } from "./latex.ts";
 import type { Edge } from "./frame.ts";
 import { rank, writtenWithoutSpaces } from "./palette.ts";
 import { addingLine, addUnderWay, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, tryMoreLine, updateReview, writingAgain, wholeFile } from "./review.ts";
@@ -6347,7 +6348,7 @@ function guideWords(now: Workspace, guided: Guided): string {
 		case "unchecked":
 			return `Not checked. ${uncheckedStep}`;
 		case undefined:
-			return guided.failed ?? (guided.step === undefined ? "Hint ready." : `Hint ready. ${guided.step.question}`);
+			return guided.failed ?? (guided.step === undefined ? "Hint ready." : `Hint ready. ${inPlainWords(guided.step.question)}`);
 	}
 }
 
@@ -6552,7 +6553,7 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 				return undefined;
 			}
 			const isOpen = now.worked !== before.worked && talkOf(now, className).conversation === conversation;
-			return isOpen ? { className, words: view.shown === "checked" ? checkedWords(view) : failureWords(before, now, view, "Not checked.") } : undefined;
+			return isOpen ? { className, words: view.shown === "checked" ? inPlainWords(checkedWords(view)) : failureWords(before, now, view, "Not checked.") } : undefined;
 		}
 		case "undo": {
 			const id = message.id ?? before.toast?.id;
@@ -6589,7 +6590,7 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 				return undefined;
 			}
 			const shown = stepsShown(example, workedOf(now, chosen, message.reply));
-			return { className: chosen, words: shown > example.steps.length ? `Answer: ${example.answer.text}` : `Step ${String(shown)}: ${example.steps[shown - 1]?.text ?? ""}` };
+			return { className: chosen, words: inPlainWords(shown > example.steps.length ? `Answer: ${example.answer.text}` : `Step ${String(shown)}: ${example.steps[shown - 1]?.text ?? ""}`) };
 		}
 		case "classes":
 		case "made":

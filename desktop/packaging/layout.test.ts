@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { pathToFileURL } from "node:url";
 import { scratchFolder } from "../../checks/scratch.ts";
-import { editionFromArguments, isRuntimeWindowFile, putInPlace, repositoryRoot, runTests } from "./layout.ts";
+import { appFolder } from "../install.ts";
+import type { servePage as Serve } from "../main-page.ts";
+import { copyFormulaLibrary, editionFromArguments, isRuntimeWindowFile, putInPlace, repositoryRoot, runTests, windowCode } from "./layout.ts";
 
 test("the build makes the app with no arguments, and nothing else", () => {
 	assert.equal(editionFromArguments([]), "app");
@@ -19,6 +22,22 @@ test("the window's runtime code ships, and its tests, test fixtures and the buil
 	for (const file of ["install.test.ts", "renderer/workspace.test.ts", "renderer/fixtures/study.ts", "packaging/build-app.ts", "packaging/prove-app.ts", "speech/listen.swift", "speech/Info.plist"]) {
 		assert.equal(isRuntimeWindowFile(file), false, file);
 	}
+});
+
+test("the app's window finds the library that draws formulas beside its own code, where the build puts it", async (t) => {
+	const resources = scratchFolder(t, "layout-");
+	for (const file of windowCode(repositoryRoot)) {
+		const copy = path.join(resources, appFolder, file);
+		mkdirSync(path.dirname(copy), { recursive: true });
+		copyFileSync(path.join(repositoryRoot, "desktop", file), copy);
+	}
+	copyFormulaLibrary(repositoryRoot, resources);
+
+	const { servePage } = (await import(pathToFileURL(path.join(resources, appFolder, "main-page.ts")).href)) as { servePage: typeof Serve };
+	const answer = servePage(new Request("tutor://app/node_modules/temml/dist/temml.mjs"));
+	assert.equal(answer.status, 200);
+	assert.equal(await answer.text(), readFileSync(path.join(repositoryRoot, "node_modules/temml/dist/temml.mjs"), "utf8"));
+	assert.match(readFileSync(path.join(resources, "node_modules/temml/LICENSE"), "utf8"), /MIT License/);
 });
 
 function appAt(t: TestContext, folder: string, mark: string): string {

@@ -745,3 +745,15 @@ def test_a_rewrite_that_is_busy_once_is_tried_again(library: Library, classes: t
 
     assert asked.understood_as == "How is base flow measured?"
     assert asked.result.state is not GrounderState.ERROR
+
+
+def test_an_earlier_answer_is_shown_to_the_rewrite_with_its_formulas_in_plain_words(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    earlier = _earlier("What is the mean?", r"It is \(\bar{x} = \frac{1}{2}\) [S1].")
+    generator = Rewriting("What is the mean of the depths?")
+
+    ask(library, hydrology, "Of what?", generator=generator, earlier=[earlier])
+
+    assert "Answer 1: It is x\u0304 = 1/2 [S1]." in generator.sent[0][-1]["content"]

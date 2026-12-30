@@ -2209,6 +2209,296 @@ const longNamesAndAReview = `(() => {
 	tutor.checkReview = async () => ({ shown: "result", className: "Hydrology", question: 1, outcome: "remembered", quote: "The direct runoff from one unit of rain.", file, unit: "page", pageOrSlide: 10, passageId: "p-1", days: 3, overview: info });
 })()`;
 
+test("formulas in an answer are drawn as mathematics in the smallest window and at 200%: a long one alone on its line scrolls in its own box with its source beside it, a long one in a line goes on to a new line, nothing reaches past the conversation's column, and one that cannot be drawn is read as text", { skip }, (t: TestContext) => {
+	const terms = Array.from({ length: 24 }, (_, at) => `a_{${String(at + 1)}}`).join(" + ");
+	const answer = [
+		String.raw`The density is \(\frac{1}{\sigma\sqrt{2\pi}}\) [1], so $5 and $10 stay.`,
+		String.raw`\[ \begin{aligned} S &= ${terms} \\ &= \sum_{i=1}^{24} a_i \end{aligned} \] [2]`,
+		String.raw`In a line it is \(${terms} = 1\) and here \(\frac{1}{2} \nosuch\) is text.`,
+	].join("\n\n");
+	return withWindow(
+		t,
+		"set=small",
+		async (page) => {
+			await page.evaluate(`__harness.answer = ${JSON.stringify(answer)}`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is the density?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".replies .answer .formula.display .cite"));
+			await page.waitFor(`${q(".replies .answer")}.getAnimations().every((each) => each.playState === 'finished')`);
+
+			for (const zoom of [1, 2]) {
+				const at = `at ${String(zoom * 100)}%`;
+				await page.send("Emulation.setDeviceMetricsOverride", { width: smallest.width / zoom, height: smallest.height / zoom, deviceScaleFactor: zoom, mobile: false });
+				await page.waitFor(`innerWidth === ${String(smallest.width / zoom)} && ${sidebarsRest}`);
+
+				const drawn = await page.evaluate<{ past: string[]; wide: boolean; fraction: boolean; rowsApart: boolean; cellsApart: boolean; scrolls: boolean; cite: boolean; lines: number; text: string }>(`(() => {
+					const rect = (each) => each.getBoundingClientRect();
+					const end = rect(${q(".column")}).right;
+					const [density, display, inline, unread] = document.querySelectorAll(".answer .formula");
+					const [over, under] = density.querySelector("mfrac").children;
+					const [first, second] = display.querySelectorAll("mtr");
+					const [box, cite] = [display.querySelector(".formula-box"), display.querySelector(".cite")];
+					const outside = [...document.querySelectorAll(".answer .text, .answer .formula, .answer .formula-box, .answer .cite, .answer .formula:not(.display) math *")];
+					return {
+						past: outside.filter((each) => rect(each).right > end + 1).map((each) => each.tagName + " " + each.textContent),
+						wide: document.documentElement.scrollWidth > innerWidth || ${q("#scroll")}.scrollWidth > ${q("#scroll")}.clientWidth,
+						fraction: density.querySelector("math") instanceof MathMLElement && rect(over).bottom <= rect(under).top + 1,
+						rowsApart: rect(first).bottom <= rect(second).top + 1,
+						cellsApart: rect(first.children[0].querySelector("mi")).right <= rect(first.children[1].querySelector("mo")).left,
+						scrolls: box.scrollWidth > box.clientWidth + 20,
+						cite: rect(cite).left >= rect(box).right && rect(cite).top >= rect(box).top && rect(cite).bottom <= rect(box).bottom,
+						lines: new Set([...inline.querySelectorAll("msub")].map((each) => Math.round(rect(each).top))).size,
+						text: unread.querySelector("math") === null ? unread.innerText : "drawn",
+					};
+				})()`);
+				assert.deepEqual({ ...drawn, lines: drawn.lines > 1 }, { past: [], wide: false, fraction: true, rowsApart: true, cellsApart: true, scrolls: true, cite: true, lines: true, text: "1/2 nosuch" }, at);
+
+				await page.evaluate(`${q(".formula-box")}.scrollLeft = 40`);
+				await page.tick();
+				assert.equal(await page.evaluate<number>(`${q(".formula-box")}.scrollLeft`), 40, at);
+
+				await page.send("Accessibility.enable");
+				const tree = (await page.send("Accessibility.getFullAXTree")) as { nodes: { ignored: boolean; role?: { value: string } }[] };
+				const roles = tree.nodes.filter((each) => !each.ignored).map((each) => each.role?.value);
+				assert.ok(roles.includes("MathMLMath") && roles.includes("MathMLFraction"), `a screen reader is told of the formula and its fraction ${at}`);
+			}
+		},
+		smallest,
+	);
+});
+
+const squares = Array.from({ length: 12 }, (_, at) => `(${String(at + 1)} - 5)^2`).join(" + ");
+const pairsOfDice = [1, 2, 3, 4, 5, 6].flatMap((one) => [1, 2, 3, 4, 5, 6].map((two) => `(${String(one)},${String(two)})`)).join(", ");
+interface Formulas {
+	fraction: string;
+	list: string;
+	root: string;
+	words: string;
+}
+const long: Formulas = {
+	fraction: String.raw`\(s^2 = \frac{${squares}}{12 - 1} = 4.57\)`,
+	list: String.raw`\(S = \{${pairsOfDice}\}\)`,
+	root: String.raw`\(s = \sqrt{\frac{${squares}}{12 - 1}}\)`,
+	words: String.raw`\(z = \frac{\text{sample mean} - \text{population mean under the null hypothesis}}{\text{standard error of the sample mean}}\)`,
+};
+const middling: Formulas = {
+	fraction: String.raw`\(\sum_{x} (x - \mu)^2 p(x)\)`,
+	list: String.raw`\(P(X = k) = \binom{n}{k} p^k (1 - p)^{n - k}\)`,
+	root: String.raw`\(\overline{A \cup B \cup C \cup D \cup E \cup F}\)`,
+	words: String.raw`\(t = \frac{\bar{x}_1 - \bar{x}_2}{\sqrt{\frac{s_1^2}{n_1} + \frac{s_2^2}{n_2}}}\)`,
+};
+const everyPlaceWith = ({ fraction, list, root, words }: Formulas): Record<string, { start: string; formulas: number; reach: (page: WindowPage) => Promise<void> }> => ({
+	"an answer": {
+		start: "set=small",
+		formulas: 4,
+		reach: async (page) => {
+			await page.evaluate(`__harness.answer = ${JSON.stringify(`The space is ${list} [1]. The variance is ${fraction} [1][2]. So ${root} [1], and ${words} [2].`)}`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is the variance?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".replies .answer .cite"));
+		},
+	},
+	"the list of what is not covered": {
+		start: "set=small&replies=1",
+		formulas: 2,
+		reach: async (page) => {
+			await page.evaluate(`void (tutor.showConversation = ((show) => async (...given) => {
+				const view = await show(...given);
+				Object.assign(view.replies[0], { state: "PARTIAL", gaps: ${JSON.stringify([`why ${fraction} holds`, `the list ${list}`])} });
+				return view;
+			})(tutor.showConversation))`);
+			await openChat(page, 1);
+			await page.click(q(".partly-line"));
+			await page.waitFor(q(".partly-box .formula"));
+		},
+	},
+	"a Guide me step": {
+		start: "set=small",
+		formulas: 7,
+		reach: async (page) => {
+			const step = { shown: "hint", hint: `Look at the top of ${fraction} [1].`, citations: [{ number: 1, passageId: "p-hydrology-week-01.pdf-3", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3 }], question: `What does ${fraction} measure?`, choices: [fraction, words, root] };
+			await page.evaluate(guideReplies(JSON.stringify(step)));
+			await openHydrology(page);
+			await page.click(q(".mode-button"));
+			await page.click(byText(".menu-item", "Guide me"));
+			await page.click(questionBox);
+			await page.type("What is the variance?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".choice"));
+			await page.evaluate(`${q(".choice")}.click()`);
+			await page.waitFor(q(".guide-past .formula"));
+		},
+	},
+	"a Review question": {
+		start: "set=small",
+		formulas: 2,
+		reach: async (page) => {
+			const card = { id: 1, question: `What does ${fraction} say, and ${root}?`, file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3" };
+			await page.evaluate(`(() => {
+				tutor.reviewOverview = async () => ({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] }] });
+				tutor.startReview = async () => ({ shown: "started", className: "Hydrology", cards: [${JSON.stringify(card)}], total: 1, trouble: null });
+			})()`);
+			await openHydrology(page);
+			await page.click(q("[role=tab][aria-label=Review]"));
+			await page.waitFor(byText(".review-screen .big-button", "Start review"));
+			await page.click(byText(".review-screen .big-button", "Start review"));
+			await page.waitFor(q("#review-question .formula"));
+		},
+	},
+	"a worked example and the feedback after Check": {
+		start: "set=small&replies=1",
+		formulas: 5,
+		reach: async (page) => {
+			const part = (text: string): { text: string; citations: number[] } => ({ text, citations: [1] });
+			const example = { kind: "example", problem: part(`Find ${fraction}.`), steps: [part(`Take the root ${root}`), part(`List ${list}.`)], answer: part(fraction) };
+			await page.evaluate(`(() => {
+				tutor.showConversation = ((show) => async (...given) => {
+					const view = await show(...given);
+					view.replies[0].example = ${JSON.stringify(example)};
+					return view;
+				})(tutor.showConversation);
+				tutor.checkAnswer = async () => (${JSON.stringify({ shown: "checked", verdict: "not yet", feedback: `Look again at ${fraction} in step 1.` })});
+			})()`);
+			await openChat(page, 1);
+			await page.click(byText("button", "Show the answer"));
+			await page.waitFor(byText("button", "Work it out yourself"));
+			await page.evaluate(`${byText("button", "Work it out yourself")}.click()`);
+			await page.waitFor(q(".tryi"));
+			await page.evaluate(`${q(".tryi")}.focus()`);
+			await page.type("11");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".try-result .formula"));
+		},
+	},
+});
+
+const setOverOrUnder = [
+	String.raw`\overset{\text{observed}}{X - \mu} + 1`,
+	String.raw`\overset{\text{likelihood}}{P(D \mid H)} \, \overset{\text{prior}}{P(H)}`,
+	String.raw`P(H \mid D) = \frac{\overset{\text{likelihood}}{P(D \mid H)} \, P(H)}{\underset{\text{evidence}}{P(D)}}`,
+	String.raw`f(x) \overset{\text{def}}{:=} x + 1`,
+	String.raw`\overset{*}{AB}`,
+	String.raw`\overset{a}{b} c`,
+	String.raw`X \overset{iid}{\sim} N(\mu, \sigma^2)`,
+	String.raw`\stackrel{\text{total}}{a + b + c}`,
+	String.raw`X \stackrel{d}{=} Y`,
+	String.raw`\underset{\text{signal}}{s_1 + s_2}`,
+	String.raw`\underset{x}{\operatorname{argmax}} f(x)`,
+	String.raw`\underset{H_1}{\overset{H_0}{\ge}} c`,
+	String.raw`\[\mathop{\mathrm{arg\,min}}_x f(x)\]`,
+];
+
+test("the signs of a formula stand beside each other, with what is set over or under them above or below, in a line and in a fraction", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small",
+		async (page) => {
+			await page.evaluate(`__harness.answer = ${JSON.stringify(setOverOrUnder.map((tex) => (tex.startsWith("\\[") ? tex : `Here \\(${tex}\\) stands [1].`)).join("\n\n"))}`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is likely?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".replies .answer .cite"));
+			const seen = await page.evaluate<{ drawn: number; stacked: number; faults: string[] }>(`(() => {
+				const rect = (each) => each.getBoundingClientRect();
+				const signs = (part) => [part, ...part.querySelectorAll("*")].filter((each) => each.matches("mi, mn, mo, mtext") && each.children.length === 0 && /[^\\s\\u2061]/.test(each.textContent));
+				const stacks = [...document.querySelectorAll(".formula :is(mover, munder)")];
+				const faults = [];
+				for (const stack of stacks) {
+					const [base, mark] = [signs(stack.children[0]), rect(stack.children[1])];
+					const lone = base.filter((each) => each.closest("mover, munder") === stack);
+					if (lone.some((each, at) => at > 0 && (rect(each).left < rect(lone[at - 1]).right - 1 || rect(each).top > rect(lone[at - 1]).bottom - 2))) faults.push(stack.textContent + " piles its signs up");
+					if (stack.textContent.startsWith(":=") && signs(stack.closest(".formula")).filter((each) => !stack.contains(each)).some((each) => rect(each).right > rect(stack.children[0]).left - 3 && rect(each).left < rect(stack.children[0]).right + 3)) faults.push(stack.textContent + " has no room beside it");
+					const [top, bottom] = [Math.min(...base.map((each) => rect(each).top)), Math.max(...base.map((each) => rect(each).bottom))];
+					if (stack.localName === "mover" ? mark.top >= top || mark.bottom > (top + bottom) / 2 : mark.bottom <= bottom || mark.top < (top + bottom) / 2) faults.push(stack.textContent + " has its mark in the wrong place");
+				}
+				return { drawn: document.querySelectorAll(".formula:has(math)").length, stacked: stacks.length, faults };
+			})()`);
+			assert.deepEqual(seen, { drawn: setOverOrUnder.length, stacked: 16, faults: [] });
+		},
+		{ width: 1280, height: 800 },
+	));
+
+for (const [length, place, { start, formulas, reach }] of Object.entries({ long, middling }).flatMap(([length, given]) => Object.entries(everyPlaceWith(given)).map(([place, how]) => [length, place, how] as const))) {
+	test(`a ${length} formula loses no part in ${place}, at 1280 x 800, in the smallest window and at 200%: it goes on to a new line or scrolls in its own box, a button shows it whole, and its source button stays beside its end`, { skip }, (t: TestContext) =>
+		withWindow(
+			t,
+			start,
+			async (page) => {
+				await reach(page);
+				for (const [at, width, height, zoom] of [["at 1280 x 800", 1280, 800, 1], ["in the smallest window", smallest.width, smallest.height, 1], ["at 200%", smallest.width, smallest.height, 2]] as const) {
+					await page.send("Emulation.setDeviceMetricsOverride", { width: width / zoom, height: height / zoom, deviceScaleFactor: zoom, mobile: false });
+					await page.waitFor(`innerWidth === ${String(width / zoom)} && ${sidebarsRest}`);
+					const seen = await page.evaluate<{ formulas: number; faults: string[] }>(`(() => {
+						const rect = (each) => each.getBoundingClientRect();
+						const shown = [...document.querySelectorAll(".formula")];
+						const faults = [];
+						for (const part of document.querySelectorAll(".formula math, .formula-words, .formula-text")) {
+							const room = rect(part.closest(".choice > span, .try-result, .q-card, .guide-card, .worked-problem, .partly-box, .column"));
+							const box = part.closest(".formula-box");
+							const edge = box === null ? 0 : parseFloat(getComputedStyle(box).paddingRight);
+							const [left, right] = [rect(box ?? part).left + edge, rect(box ?? part).right - edge];
+							const name = part.textContent.slice(0, 30);
+							if (right > room.right + 1 || left < room.left - 1) faults.push(name + " sticks out by " + Math.round(Math.max(right - room.right, room.left - left)));
+							if (box !== null && [...part.querySelectorAll("mi, mn, mo")].some((each) => getComputedStyle(each).color !== "rgba(0, 0, 0, 0)" && rect(each).bottom > rect(box).bottom + 1)) faults.push(name + " is cut off below");
+							if (box !== null && box.scrollWidth > box.clientWidth + 1 && box.closest("button") !== null) faults.push(name + " must scroll in a button");
+							if (box !== null && box.scrollWidth > box.clientWidth + 1 && box.scrollWidth < room.width / 2) faults.push(name + " scrolls where there is room");
+						}
+						for (const end of document.querySelectorAll(".formula-end:has(.cite)")) {
+							const last = [...end.querySelectorAll(".formula-box, math, .formula-words")].at(-1);
+							const [cite, lines] = [rect(end.querySelector(".cite")), [...last.getClientRects()]];
+							if (cite.top > lines.at(-1).bottom || cite.bottom < lines.at(-1).top) faults.push("a source button left " + last.textContent.slice(0, 30));
+						}
+						for (const words of document.querySelectorAll(".formula-words")) {
+							const next = words.nextElementSibling;
+							if (next?.tagName === "math" && rect(next).top > [...words.getClientRects()].at(-1).bottom - 2) faults.push(next.textContent.slice(0, 10) + " starts a line after " + words.textContent);
+						}
+						for (const row of document.querySelectorAll(".try-result, .choice, .hint, .guide-question")) {
+							if ([...row.querySelectorAll("math")].some((each) => rect(each).bottom > rect(row).bottom + 1)) faults.push(row.className + " is lower than its formula");
+						}
+						for (const list of document.querySelectorAll(".scroll")) if (list.scrollWidth > list.clientWidth) faults.push("the page scrolls sideways");
+						return { formulas: shown.length, faults };
+					})()`);
+					assert.deepEqual(seen, { formulas, faults: [] }, `in ${place} ${at}`);
+				}
+			},
+			{ width: 1280, height: 800 },
+		));
+}
+
+test("copying a selection by hand gives a formula in words and its source in brackets, not one sign to a line, and leaves the page and an ordinary selection as they were", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`__harness.answer = ${JSON.stringify(String.raw`The mean is \(\bar{x} = \frac{1 + 2}{2}\) [1], so
+
+\[ s^2 = \frac{a}{n} \] [2]
+
+is less.`)}`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is the mean?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".replies .answer .cite"));
+		const copied = (select: string): Promise<{ text: string; taken: boolean; left: number }> =>
+			page.evaluate(`(() => {
+				const range = document.createRange();
+				${select};
+				getSelection().removeAllRanges();
+				getSelection().addRange(range);
+				const event = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+				document.dispatchEvent(event);
+				return { text: event.clipboardData.getData("text/plain"), taken: event.defaultPrevented, left: document.querySelectorAll(".copied").length };
+			})()`);
+		const before = await page.evaluate<string>(`${q(".replies .answer")}.innerHTML`);
+		assert.deepEqual(await copied(`const texts = document.querySelectorAll(".answer .text"); range.setStart(texts[0], 0); range.setEnd(texts[texts.length - 1], 1)`), { text: "The mean is x\u0304 = (1 + 2)/2 [1], so\n\ns^2 = a/n [2]\n\nis less.", taken: true, left: 0 });
+		assert.deepEqual(await copied(`range.selectNodeContents(${q(".formula mfrac")}.firstElementChild)`), { text: "x\u0304 = (1 + 2)/2", taken: true, left: 0 });
+		assert.deepEqual(await copied(`const words = ${q(".answer .text")}.firstChild; range.setStart(words, 4); range.setEnd(words, 8)`), { text: "", taken: false, left: 0 });
+		assert.equal(await page.evaluate<string>(`${q(".replies .answer")}.innerHTML`), before);
+	}));
+
 test("long names and zoom (goal): in the smallest window, at 150% and at 200%, Send, Close, Undo, the + menu and the class list stay in the window, a review's card and its page do too, and the class list steps aside while less than 300px is left beside it", { skip }, async (t: TestContext) => {
 	for (const width of [760, 550, 506, 380]) {
 		const size = { width, height: Math.round((width / smallest.width) * smallest.height) };

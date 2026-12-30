@@ -7,7 +7,7 @@
   "questions": {
     "g001": [
       {
-        "sent": "6444c6017323782c1f48ff1db0d19d0ee53ff244d018705748c23aa520bea329",
+        "sent": "cb586a18b76aca19331f863b91424663d03a6858dc9ad575a9c83a71cc45e517",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.4",
@@ -22,7 +22,7 @@
     ],
     "g002": [
       {
-        "sent": "6de430207cb3f9ed8bd8ab7d4a59e59115a9429607d1764ca4fd28b8faeb57ba",
+        "sent": "6bf5725d727a6b23f7119d801a374873c479c50b555ef28f83ed2c24db8016b6",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
@@ -39,7 +39,7 @@
         ]
       },
       {
-        "sent": "b23580f6457255f4beaf7109763542b5120e0ab42d3ccff3a6f06a071c9d9864",
+        "sent": "a63edd1a231824644e6f38a3c6a6618d34a62f69415c9d63f8d4c835c4b74499",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
@@ -56,7 +56,7 @@
         ]
       },
       {
-        "sent": "70ee4d7018449adc15871d942f61bd3afa15593b585cab46fe0545713b9a58f9",
+        "sent": "7d73b912640be7cd641593915c57659b4ed1d533f5914ff47a6c27c3d1477f73",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
@@ -75,7 +75,7 @@
     ],
     "g003": [
       {
-        "sent": "3817527b703d3c342a96c9ec70e499a43b6666f26da36a756df21c3cc4a5c454",
+        "sent": "820ea56041db3c2e200d7d7fd94f25cb98058b88179b696ba3d99b233c160231",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
@@ -92,7 +92,7 @@
         ]
       },
       {
-        "sent": "54a194e0bf543102e4f32653e3fe1f82f7cb8c4b52928b9456500c00e53665ad",
+        "sent": "a588cf6bb101ddd6a768fa5468fbc483d4b9dba2cbf0351a23a9cbeb3b273019",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
@@ -109,7 +109,7 @@
         ]
       },
       {
-        "sent": "c08b8ae7c83c29ecf878950d08897ee54f850800ab74ecb0ef829daf0837640f",
+        "sent": "03c076b1a7479db82a22f3aff9186b18fad2879a4934a38b76cdfc26a8a5ba3c",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
@@ -128,7 +128,7 @@
     ],
     "g004": [
       {
-        "sent": "d96a49994bfebcb0e1e4b92018667f77adac2f157f477ac7e01375cd870feec2",
+        "sent": "c5fb2301bd96e120ba43db585b41dfa43b9717b537e175de3b32ed112dc3076e",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.3",
@@ -145,7 +145,7 @@
         ]
       },
       {
-        "sent": "f2392605fd127af17358bf4bce8ebd8d178910673ae050d77f579a4ae5195c20",
+        "sent": "aed5714ff56ce677ad2d9c0c4a3eb1530b5fc35f1766b51f05b8c62c2ff3e7bb",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.3",
@@ -162,7 +162,7 @@
         ]
       },
       {
-        "sent": "10447373cb33a535579035ea51296f0dea4d03f09a70d4295dfa9c7975163122",
+        "sent": "5cd09848b3fffb87d751db87776f8a6b7e664d80d96c3ba86a59b21f4a34d8c6",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.3",
@@ -181,7 +181,7 @@
     ],
     "g005": [
       {
-        "sent": "98152bfbe1d504cd12fe3b20c3d2bfb9aad51cb1fd930c32794c0e999d73f759",
+        "sent": "c29113a298047787367d04ccd5e2c536b0d0da77a1447b2d15c391a2c1c9d990",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -198,7 +198,7 @@
         ]
       },
       {
-        "sent": "3747c9346c7119424c9d04d85283ca3d8315b41523383fb68ea3bbd49502809e",
+        "sent": "9d32745578673ffb08f45d21545274b684dca6c3b12a1f2d161a7423cb9effcf",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -215,7 +215,7 @@
         ]
       },
       {
-        "sent": "3a5c78da45385906f0005147f229689970fcf8cd9e13259a001c191ab77a0709",
+        "sent": "9c0e5d1230ef2cd06e8c1deda30da6cdaa4597d9dd8c4e37e6fd87ca46b35c60",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -234,7 +234,7 @@
     ],
     "g006": [
       {
-        "sent": "9b44e05c6b26527b3f3ef5b4a6c309b9623f7c00aeedf9ecf68242053ff6321a",
+        "sent": "0fcff811aa6fcaaf4106734ea6728c9ba1ec39791a8bcda06e1dacc60c7170cf",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.1",
@@ -249,7 +249,7 @@
     ],
     "g007": [
       {
-        "sent": "f5c1c8c88d4be03c3c3691c42213df5bc9bfc479c409deaf4b4458a67bcad306",
+        "sent": "29943d404bee16679ad81572cbc3e25a7d33e1e482b8986f5d82d1ec42c7d04f",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -266,7 +266,7 @@
         ]
       },
       {
-        "sent": "8de5c7eb9f88e236a4aa3a5aba149fc0f7dec095b719c3abc873313e8d65da0e",
+        "sent": "cee284457a9c5fdb621feba2d8fb373264f1684e976d9545dd524a13fc93df78",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -283,7 +283,7 @@
         ]
       },
       {
-        "sent": "856a0fe75797a01f7823a08a9d5086ba358b49b7b8c270818ce4c726ead2dbfd",
+        "sent": "4b34ee0f272661c0f8a06c3ed1bfbc6a745b67bb38a60c9ca5051bb54f1fe3aa",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -302,7 +302,7 @@
     ],
     "g008": [
       {
-        "sent": "a58f97a4da0751c1f96463f04e104234cfe38f2d92b6315fb9e16222d939e15c",
+        "sent": "3e3426b659dccfe535e0d8b0ce0c903e17ff3b9a258dac225d98068bdcfa0ea9",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
@@ -319,7 +319,7 @@
         ]
       },
       {
-        "sent": "bb350133a2fe5fa2e7cbd6f5581baf77e0f019933f3dd55bba7356720ad85b45",
+        "sent": "247f0cee33a03aa7af920018b2f684548d58283537137a73389d3698eaff2795",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
@@ -336,7 +336,7 @@
         ]
       },
       {
-        "sent": "944c0132f839a09425022da1163bcf2a5fc058091d8436f05707fd90e34a1edc",
+        "sent": "f9027a0d8f63df2124a3f2d706d05926d27650182f2b9a9f400483c91f915c03",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
@@ -355,7 +355,7 @@
     ],
     "g009": [
       {
-        "sent": "f61eadcbb882308ebea122d695793600047aaa14fe14126b53143543827689f1",
+        "sent": "e5c6829fb57e963f51a40bc490dbc3dc709c16ee59ebb92fb898217c0de5242c",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -372,7 +372,7 @@
         ]
       },
       {
-        "sent": "30bb6b17181cd4ff16d29943ac368b99515780c0970d86fc3836ee3b89fb91fb",
+        "sent": "a67fdff1db6297d9a5473fccafd3b234a54d23921aaf19a3603bde6d2e4ba27f",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -389,7 +389,7 @@
         ]
       },
       {
-        "sent": "ed901bb5f8a00bb7de0dcec26cbd04341db5ddeac7901761ca8e5a4212c09477",
+        "sent": "f10ba3eb5374c276c97ff8b6a61f205ae6cd56ac5c5ec1a983c2395e12d21a80",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -408,7 +408,7 @@
     ],
     "g010": [
       {
-        "sent": "cb6c1d20d2897236f84a4c0971c258b3b553d8763f6c9b547563d2a9f05ec66d",
+        "sent": "accd7b143f21bdafaa94cf4850c7b0138eac8dd0ef54f6169345fe59dd082f2f",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.3",
@@ -425,7 +425,7 @@
         ]
       },
       {
-        "sent": "3e558d9413ddb2beaf8b4f3462a7c0fd15fc6057d56a56cf6166cdcbcf38e597",
+        "sent": "513831fe6442fb7bde43850c4f5ca3fcfab4bbb4896546a20a9c5202705becf6",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.3",
@@ -442,7 +442,7 @@
         ]
       },
       {
-        "sent": "552e95e05c69486ce5e8c53acc57860b33313cf403fb6ea8f18c80d8bf1a8ad1",
+        "sent": "653384bbb9ce6dca48a9b325ba4288674d507241123dcf4fbd2eb88d910d7199",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.3",
@@ -461,7 +461,7 @@
     ],
     "g011": [
       {
-        "sent": "c53c6605fdcbe5187ff5118874a1fcee4a701a488d6d50ba4ea1404bd119c7c6",
+        "sent": "d6519523a50948bf87234f1675a3298f80192a9f809352411c049841b4a6567f",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -476,7 +476,7 @@
     ],
     "g012": [
       {
-        "sent": "e2600bd795a45f680aacea2e9ce4a701563299be8e409f6e9c7d712489d814d8",
+        "sent": "502418ab6124edbbc7fa0abed39f8cfe5fb19775c51e88c070b5be9d5b0f2fe2",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.3",
           "HYD210 Syllabus.pdf, p.3",
@@ -491,7 +491,7 @@
     ],
     "g013": [
       {
-        "sent": "cff2cdd56e7fea29ced44b04948e49616166ae350de30bd874dc83042d6edf63",
+        "sent": "9d7e7892d7685526c4a689d95e72a9c1f156b5806a5f71e0ba0f5750e82fcfc9",
         "sources": [
           "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.2",

@@ -19,6 +19,7 @@ if (browserMissing && process.env["FATHOM_REQUIRE_BROWSER"] === "1") {
 }
 
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
+const formulaLibrary = "/node_modules/temml/dist/temml.mjs";
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
 const profileRemoverFile = path.join(import.meta.dirname, "profile-remover.ts");
 const chromeCeilingMs = 60_000;
@@ -63,6 +64,10 @@ function serveRenderer(): Promise<{ origin: string; close: () => void }> {
 		const name = url.pathname === "/" ? "/index.html" : url.pathname;
 		if (name === "/bridge.js") {
 			response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(bridge);
+			return;
+		}
+		if (name === formulaLibrary) {
+			response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }).end(readFileSync(path.join(rendererFolder, "../..", formulaLibrary)));
 			return;
 		}
 		const file = path.join(rendererFolder, name);

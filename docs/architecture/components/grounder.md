@@ -101,6 +101,20 @@ follow the same rule of saying what is invented and what is from the files.
   writes for it, and the command line's, are unchanged.
 - **Errors are not refusals.** A transient provider error is retried; other errors end the ask as
   Failed at once.
+- **Formulas come in LaTeX, as the files state them.** Every prompt whose words the student reads asks
+  for a formula between `\(` and `\)`, never dollar signs, so money stays money. Answers, worked
+  examples and practice problems may put one on a line of its own, between `\[` and `\]`; hints,
+  Review's questions and the words after Check are one line, so they may not. In answers and worked
+  examples a formula from the files is copied as it stands there, never corrected or completed; of a
+  garbled one Claude writes the clear part and says that the rest cannot be read. Only an answer may put
+  numbers into it and show the steps. Guide me copies a formula only when its hint or question needs one
+  that is not part of the answer, and never a garbled one. Its choices have no such rule, because the
+  wrong ones are made up. No check can tell whether Claude did as told. The labels stay outside the
+  formula. The window draws it (see the window page).
+- **Rules about words are applied to a formula as text.** The limits on a hint's question and choices,
+  the test that an answer says something, the comparison of a typed answer, and the earlier answers
+  given to the rewrite read `\(\frac{1}{4}\)` as `1/4`. The window has the same reading, and one list of
+  formulas, `tests/formulas.json`, holds the two to the same result. (`src/gct/formulas.py`)
 - **Structure, not truth.** The Grounder checks that citations are valid and that coverage is present.
   It does not check that every sentence is cited, or that a cited passage really supports its claim.
   A wrong-passage citation is not caught. (Decision 0014, accepted limitation.)
@@ -130,7 +144,9 @@ follow the same rule of saying what is invented and what is from the files.
   before a word or a number, a decimal's trailing zeros and the capital that starts a word of seven
   letters or more do not count. A comma before a symbol does, because 3, −5 and 3 − 5 are different
   answers. Shorter words keep their capitals, because Aabb and aabb, or Mbar and mbar, are different
-  answers too.
+  answers too. After a wrong answer, Claude's nudge is replaced by a general one when it holds the
+  whole answer or one of its numbers. A number that is raised or lowered in a formula, such as the 2
+  in `\(\sigma^2\)`, does not count.
 - **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
   and the model choice need the owner's approval on each change.
 
@@ -140,6 +156,7 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/example.py`: worked examples, practice problems and checking a typed answer.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
 - `src/gct/grounder/own_labels.py`: names the page where Claude used a source label as a word.
+- `src/gct/formulas.py`: the rules about formulas that the prompts share, and a formula read as text.
 - `src/gct/grounder/pictured.py`: the message to the model, with its pictures and the rules about them.
 - `src/gct/library/shown.py`: puts the pictures of the pages a question names with their passages.
 - `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and builds the exchange
@@ -150,4 +167,4 @@ follow the same rule of saying what is invented and what is from the files.
 - Tests: `tests/gct/grounder/test_answer.py`, `tests/gct/grounder/test_example.py`,
   `tests/gct/grounder/test_guide.py`, `tests/gct/grounder/test_label_as_a_word.py`,
   `tests/gct/library/test_library_ask.py`, `tests/gct/library/test_shown_pages.py`,
-  `tests/gct/eval/test_worked_examples.py`.
+  `tests/gct/eval/test_worked_examples.py`, `tests/gct/test_formulas.py`.
