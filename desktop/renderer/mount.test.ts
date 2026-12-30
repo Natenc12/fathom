@@ -1423,7 +1423,7 @@ test("quit while Claude answered: a question that came back is saved once more w
 	typeQuestion(typed.root, "What is base flow in");
 	[...micOn, spoken(false), spoken(true)].forEach(spokenTo.dispatch);
 	for (const { sent } of [typed, spokenTo]) {
-		assert.deepEqual(sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question] : [])), [kept, { ...kept, edited: true }]);
+		assert.deepEqual(sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question] : [])), [kept, { ...kept, onCard: true }]);
 	}
 });
 
@@ -1447,7 +1447,7 @@ test("practice recovery clears the saved question only after its chat opens and 
 	}
 });
 
-test("quit while Claude answered: the question that came back is in the box with the cursor after it, Enter sends it, and emptying the box lets it go", () => {
+test("quit while Claude answered: the question that came back is in the box with the cursor after it, Enter sends it, and emptying the box leaves it on its card", () => {
 	const question = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } as const;
 	const reopened = (): ReturnType<typeof started> => {
 		const open = started();
@@ -1461,12 +1461,18 @@ test("quit while Claude answered: the question that came back is in the box with
 	assert.equal(box.value, "What is base flow?");
 	assert.equal(focused(open.root), box);
 	assert.deepEqual(askCalls(open.sent), []);
+	assert.ok(open.root.querySelector('[class="note"]'));
 	box.fire("keydown", { key: "Enter" });
 	assert.deepEqual(askCalls(open.sent), ["What is base flow?"]);
+	assert.equal(open.root.querySelector('[class="note"]'), null, "the line about it goes");
 
 	const emptied = reopened();
-	typeQuestion(emptied.root, "");
-	assert.deepEqual(keptCalls(emptied.sent).at(-1), null);
+	const field = typeQuestion(emptied.root, "");
+	assert.deepEqual(emptied.sent.findLast((each) => each.call === "keepQuestion"), { call: "keepQuestion", question: { ...question, onCard: true } });
+	assert.equal(emptied.root.querySelectorAll('[class="failed-acts"]').length, 1);
+	assert.equal(focused(emptied.root), field);
+	field.fire("keydown", { key: "Enter" });
+	assert.deepEqual(askCalls(emptied.sent), [], "the empty box sends nothing");
 });
 
 test("quit while Claude answered: a class name being typed when the question comes back keeps its words and the keyboard", () => {
@@ -1482,7 +1488,7 @@ test("quit while Claude answered: a class name being typed when the question com
 	assert.equal(name.value, "Chem");
 });
 
-test("quit while Claude answered: a question typed over while another class is open is still let go when the box is emptied back in its own class", () => {
+test("quit while Claude answered: words typed in another class leave a question that came back in its box, and it is on its card once that box is emptied", () => {
 	const open = started();
 	open.dispatch({ kind: "home" });
 	open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } });
@@ -1491,21 +1497,24 @@ test("quit while Claude answered: a question typed over while another class is o
 	open.dispatch({ kind: "pick", className: given.hydrology });
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?"]);
 	typeQuestion(open.root, "");
-	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
+	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", "What is base flow?"]);
+	assert.equal(open.root.querySelectorAll('[class="failed-acts"]').length, 1);
 });
 
-test("quit while Claude answered: the line above the box is on the page while the question is edited, and off it as soon as its words are typed over, with the new words and the cursor left in the box", () => {
+test("quit while Claude answered: the line above the box goes as soon as the question is edited or typed over, and its card comes, with the new words and the cursor left in the box", () => {
 	const open = started();
 	open.dispatch({ kind: "home" });
 	open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } });
 	const line = (): FakeElement | null => open.root.querySelector('[class="note"]');
-	typeQuestion(open.root, "What is base flow in winter?");
 	assert.ok(line());
-	const box = typeQuestion(open.root, "H");
-	assert.equal(line(), null);
-	assert.equal(questionField(open.root), box);
-	assert.equal(box.value, "H");
-	assert.equal(focused(open.root), box);
+	for (const words of ["What is base flow in winter?", "H"]) {
+		const box = typeQuestion(open.root, words);
+		assert.equal(line(), null);
+		assert.equal(open.root.querySelectorAll('[class="failed-acts"]').length, 1);
+		assert.equal(questionField(open.root), box);
+		assert.equal(box.value, words);
+		assert.equal(focused(open.root), box);
+	}
 });
 
 test("question box (review): a failed question does not replace words typed while it was being answered, and a practice problem that failed puts nothing in the box", () => {
