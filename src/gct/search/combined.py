@@ -33,7 +33,7 @@ class NamedPage:
     document_id: str
     file: str
     page_or_slide: int
-    chunk_ids: tuple[str, ...]
+    passages: tuple[RetrievedChunk, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -147,26 +147,31 @@ def _found(
         chosen = _about_files(passages, ranking, chosen, k, asked.files)
 
     held = {passage.document_id for passage in passages}
-    empty = [(file, at) for file, at in asked.pages if file.id in held and not on_page[file.id, at]]
-    pages = [
+    listed = tuple(
         NamedPage(
             file.id,
             file.filename,
             at,
-            tuple(passages[index].stable_id for index in on_page[file.id, at] if index in first),
+            tuple(
+                passages[index].chunk(scores.get(index, 0.0))
+                for index in _best_first(passages, scores, on_page[file.id, at])
+            ),
         )
         for file, at in asked.pages
-    ]
+        if file.id in held
+    )
     said = [each for each in (notice, *notices(asked), *both) if each]
     return Found(
         _chunks(passages, chosen),
         " ".join(said) or None,
-        tuple(
-            page
-            for page, where in zip(pages, asked.pages, strict=True)
-            if page.chunk_ids or where in empty
-        ),
+        listed,
     )
+
+
+def _best_first(
+    passages: Sequence[ClassPassage], scores: Mapping[int, float], page: Sequence[int]
+) -> list[int]:
+    return sorted(page, key=lambda each: (passages[each].notes, -scores.get(each, 0.0)))
 
 
 def _whole_pages(
@@ -178,9 +183,7 @@ def _whole_pages(
     turns = [
         (turn, index)
         for page in pages
-        for turn, index in enumerate(
-            sorted(page, key=lambda each: (passages[each].notes, -scores.get(each, 0.0)))
-        )
+        for turn, index in enumerate(_best_first(passages, scores, page))
     ]
     kept = {index for _, index in sorted(turns, key=lambda each: each[0])[:room]}
     return [index for page in pages for index in page if index in kept]

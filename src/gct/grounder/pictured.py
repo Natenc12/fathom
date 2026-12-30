@@ -37,4 +37,6 @@ def user_message(content: str, sources: Mapping[int, RetrievedChunk]) -> Message
 
 def _named(ordinal: int, chunk: RetrievedChunk) -> str:
     place = f"({quoted_name(chunk.file)}, p.{chunk.page_or_slide})"
-    return f"Picture of source [S{ordinal}] {place}{'' if chunk.text else _ONLY_A_PICTURE}:"
+    return (
+        f"Picture of source [S{ordinal}] {place}{_ONLY_A_PICTURE if chunk.only_a_picture else ''}:"
+    )

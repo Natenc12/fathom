@@ -296,41 +296,46 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         pytest.param(
             "Reader.pdf",
             ["Course reader"] + [SCAN] * 40,
-            "Added Reader.pdf (41 pages). Answers cannot use 40 of its pages: scans and "
-            "pictures have no text Fathom can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and add that one.",
+            "Added Reader.pdf (41 pages). Search cannot find 40 of its pages: scans "
+            "and pictures have no text to search. If you ask about one by its number, Claude is "
+            "shown its picture. To make every page searchable, run text recognition (OCR) on the "
+            "file, or find a version with text you can select, and add that one.",
             id="one page of text before forty scans",
         ),
         pytest.param(
             "Photos.pptx",
             ["Field trip", SCAN, SCAN],
-            "Added Photos.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
-            "pictures have no text Fathom can search. To use every slide, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and add that one.",
+            "Added Photos.pptx (3 slides). Search cannot find 2 of its slides: scans "
+            "and pictures have no text to search. If you ask about one by its number, Claude is "
+            "shown its picture. To make every slide searchable, run text recognition (OCR) on the "
+            "file, or find a version with text you can select, and add that one.",
             id="slides of pictures only",
         ),
         pytest.param(
             "Ink.pptx",
             ["Field trip", INK, INK],
-            "Added Ink.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
-            "pictures have no text Fathom can search. To use every slide, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and add that one.",
+            "Added Ink.pptx (3 slides). Search cannot find 2 of its slides: scans "
+            "and pictures have no text to search. If you ask about one by its number, Claude is "
+            "shown its picture. To make every slide searchable, run text recognition (OCR) on the "
+            "file, or find a version with text you can select, and add that one.",
             id="slides of handwriting only",
         ),
         pytest.param(
             "Reader.pdf",
             ["Course reader", SCAN_IN_FORMS, None, "Index"],
-            "Added Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
-            "pictures have no text Fathom can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and add that one.",
+            "Added Reader.pdf (4 pages). Search cannot find 1 of its pages: scans "
+            "and pictures have no text to search. If you ask about one by its number, Claude is "
+            "shown its picture. To make every page searchable, run text recognition (OCR) on the "
+            "file, or find a version with text you can select, and add that one.",
             id="a quarter scanned, its picture nested in forms, the blank page not counted",
         ),
         pytest.param(
             "Reader.pdf",
             [SCAN, "Chapter 1", "Chapter 2", "Chapter 3"],
-            "Added Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
-            "pictures have no text Fathom can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and add that one.",
+            "Added Reader.pdf (4 pages). Search cannot find 1 of its pages: scans "
+            "and pictures have no text to search. If you ask about one by its number, Claude is "
+            "shown its picture. To make every page searchable, run text recognition (OCR) on the "
+            "file, or find a version with text you can select, and add that one.",
             id="exactly a quarter without text, all of it scanned",
         ),
         pytest.param(
@@ -353,7 +358,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
         ),
     ],
 )
-def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_answers_cannot_use(
+def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_search_cannot_find(
     library, biology, files, name, pages, expected
 ):
     write = write_part_scanned_pdf if name.endswith(".pdf") else write_part_picture_pptx
@@ -578,7 +583,7 @@ def test_a_scan_that_could_not_be_taken_out_again_is_added_and_says_no_page_can_
     assert isinstance(result, Imported)
     assert [each.id for each in library.list_documents(biology)] == [result.document.id]
     assert result.unsearchable == 3
-    assert "Answers cannot use 3 of its pages: scans and pictures have no text" in result.message
+    assert "Search cannot find 3 of its pages: scans and pictures have no text" in result.message
 
 
 def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
@@ -728,9 +733,10 @@ def test_a_broken_page_is_told_apart_from_scans(library, biology, files):
     assert isinstance(result, Imported)
     assert result.message == (
         "Added Reader.pdf (5 pages). Page 2 could not be read, so its words are not "
-        "searchable. Answers also cannot use 2 of its pages: scans and pictures have no text "
-        "Fathom can search. To use every page, run text recognition (OCR) on the file, or find a "
-        "version with text you can select, and add that one."
+        "searchable. Search also cannot find 2 of its pages: scans and pictures have no text to "
+        "search. If you ask about one by its number, Claude is shown its picture. To make every "
+        "page searchable, run text recognition (OCR) on the file, or find a version with text you "
+        "can select, and add that one."
     )
 
 
@@ -764,7 +770,7 @@ def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_fo
     assert isinstance(result, Imported)
     assert (
         "(4 pages). Page 3 could not be read, so its words are not searchable. "
-        "Answers also cannot use 2 of its pages"
+        "Search also cannot find 2 of its pages"
     ) in result.message
 
 

@@ -31,6 +31,10 @@ Claude answers for the eval.
   as before, as one text. That is why the replies recorded before pictures still match. A recorded reply
   to a question with pictures is matched on them too, and in the stand-in's form by a checksum of each
   picture.
+- **A refused request with pictures is told apart.** When the service answers 400 or 413 (a request it
+  cannot take, or one that is too large) and pictures went along, the error is a `PicturesRefusedError`,
+  and the question is asked once more without them. The link does not read the reason out of the text of
+  the error, so that second request can fail as well. Then its error is the one the person sees.
 - **Swappable, and the product does not change.** Grounding logic sits above this layer, so a
   different model never changes what the person sees. (Decision 0004 and the architecture page.)
 - **Claude uses the person's login.** The Claude implementation removes API-key and cloud-provider

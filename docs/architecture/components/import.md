@@ -121,8 +121,10 @@ pictures of pages and slides for the window.
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
 - **A file that is partly scans says so.** A page or slide without text is skipped, so nothing on it can
-  be found or cited. When a quarter or more of a file's pages hold a picture and no text, the file is
-  still added, and the message says how many of its pages answers cannot use. Handwriting (ink), a shape
+  be found by a search. A question that names the page by its number shows Claude its picture instead
+  (see the [grounder page](grounder.md)). When a quarter or more of a file's pages hold a picture and no
+  text, the file is still added, and the message says how many of its pages search cannot find, and that
+  such a page can be asked about by its number. Handwriting (ink), a shape
   filled with a picture, and a chart or embedded object whose words cannot be read, count as pictures on
   a slide; blank pages, other drawn shapes and empty tables are not counted. A PDF page also counts when
   a picture covers at least half of it and its only words are its page number, the name of a

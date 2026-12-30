@@ -154,9 +154,7 @@ def test_the_named_slide_comes_first_and_whole_with_its_notes(course, search_mod
     assert len(others) == 3
     assert len(set(places(others))) == 3
     assert (SAMPLING, 13) not in places(others)
-    assert found.named == (
-        NamedPage(course.files[SAMPLING], SAMPLING, 13, (slide.chunk_id, notes.chunk_id)),
-    )
+    assert found.named == (NamedPage(course.files[SAMPLING], SAMPLING, 13, (slide, notes)),)
     assert found.notice == (None if load_model is not missing else MODEL_MISSING)
 
 
@@ -579,7 +577,7 @@ def test_a_slide_that_is_only_a_picture_is_named_without_a_passage(course, searc
     assert (SAMPLING, 14) not in places(found.passages)
     assert found.notice is None, "its picture may still be used, so the step after this one says"
     both = course.find("Explain slides 13 and 14 of lecture 10")
-    assert [(each.page_or_slide, len(each.chunk_ids)) for each in both.named] == [(13, 2), (14, 0)]
+    assert [(each.page_or_slide, len(each.passages)) for each in both.named] == [(13, 2), (14, 0)]
 
 
 def test_picked_files_stay_a_limit(course, search_model):
@@ -621,6 +619,14 @@ def test_many_named_slides_each_get_a_place_before_the_notes_of_one(course, sear
 
     assert places(found.passages) == [(SAMPLING, number) for number in (12, 13, 15, 16)]
     assert GRAPH in [chunk.text for chunk in found.passages]
+
+
+def test_a_named_slide_without_a_place_is_still_listed_with_its_words(course, search_model):
+    found = course.find("What do slides 11, 13, 15 and 16 of lecture 10 say?", k=2)
+
+    assert places(found.passages) == [(SAMPLING, 11), (SAMPLING, 13)]
+    assert [each.page_or_slide for each in found.named] == [11, 13, 15, 16]
+    assert all(each.passages for each in found.named)
 
 
 def test_a_long_named_page_with_too_few_places_keeps_what_the_question_is_about(

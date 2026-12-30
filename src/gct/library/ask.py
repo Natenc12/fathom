@@ -96,8 +96,11 @@ def ask(
             retrieval_ran=False,
             understood_as=understood_as,
         )
+    shown, result = shown.answered(
+        lambda passages: answer(searched, passages, _OWNER, generator=generator, on_stage=on_stage)
+    )
     return AskResult(
-        result=answer(searched, shown.passages, _OWNER, generator=generator, on_stage=on_stage),
+        result=result,
         retrieved=shown.passages,
         notice=shown.notice,
         understood_as=understood_as,
@@ -149,8 +152,11 @@ def ask_example(
     except LibraryError as exc:
         return ExampleAsked(result=search_failed(exc), retrieved=[], understood_as=understood_as)
     make = practice_problem if practice else worked_example
+    shown, result = shown.answered(
+        lambda passages: make(searched, passages, generator=generator, on_stage=on_stage)
+    )
     return ExampleAsked(
-        result=make(searched, shown.passages, generator=generator, on_stage=on_stage),
+        result=result,
         retrieved=shown.passages,
         notice=shown.notice,
         understood_as=understood_as,

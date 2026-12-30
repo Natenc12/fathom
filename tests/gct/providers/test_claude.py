@@ -26,7 +26,7 @@ import gct.library.cli as cli
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import ERROR_KIND_PROVIDER_TERMINAL, GrounderState, answer
 from gct.providers import active, claude
-from gct.providers.base import Picture, TransientGenerationError
+from gct.providers.base import Picture, PicturesRefusedError, TransientGenerationError
 from gct.providers.claude import (
     BUSY,
     INSTALL_HINT,
@@ -673,6 +673,42 @@ def test_a_missing_sdk_stops_with_how_to_install_it(monkeypatch):
     with pytest.raises(ClaudeNotInstalledError) as caught:
         ClaudeGeneration().generate(MESSAGES)
     assert str(caught.value) == INSTALL_HINT
+
+
+TOO_LARGE = "API Error: 400 image exceeds 5 MB maximum"
+
+
+@pytest.mark.parametrize("status", [400, 413])
+@pytest.mark.parametrize("ends_with", [_result_error, None], ids=["exception", "result"])
+def test_a_request_refused_with_pictures_is_told_apart(fake, status, ends_with):
+    ended = [_result(TOO_LARGE, is_error=True, status=status)]
+    if ends_with is not None:
+        ended.append(ends_with(TOO_LARGE, status=status))
+    script = [_init(), _said(TOO_LARGE, error="invalid_request"), *ended]
+
+    fake(*script)
+    with pytest.raises(PicturesRefusedError):
+        ClaudeGeneration().generate(WITH_PICTURES)
+    fake(*script)
+    with pytest.raises(ClaudeError):
+        ClaudeGeneration().generate(MESSAGES)
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "raised"),
+    [
+        ("billing_error", 400, ClaudeError),
+        ("authentication_failed", 401, ClaudeNotSignedInError),
+        ("rate_limit", 429, TransientGenerationError),
+        ("server_error", 500, TransientGenerationError),
+        ("unknown", None, ClaudeError),
+        ("invalid_request", 404, ClaudeError),
+    ],
+)
+def test_other_trouble_with_pictures_is_not_blamed_on_them(fake, kind, status, raised):
+    fake(_init(), _said("no", error=kind), _result("no", is_error=True, status=status))
+    with pytest.raises(raised):
+        ClaudeGeneration().generate(WITH_PICTURES)
 
 
 @pytest.mark.parametrize(

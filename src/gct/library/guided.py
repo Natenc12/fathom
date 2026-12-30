@@ -57,15 +57,18 @@ def guided_step(
         shown = with_pictures(library, class_id, found, most=k, stop=stop)
     except LibraryError as exc:
         return GuidedStep(result=search_failed(exc), retrieved=[])
-    return GuidedStep(
-        result=guide(
+    shown, result = shown.answered(
+        lambda passages: guide(
             searched,
-            shown.passages,
+            passages,
             generator=generator,
             move=move,
             turns=turns,
             on_stage=on_stage,
-        ),
+        )
+    )
+    return GuidedStep(
+        result=result,
         retrieved=shown.passages,
         notice=shown.notice,
         understood_as=understood_as,

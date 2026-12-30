@@ -290,7 +290,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 test("an import passes on which saved file was only partly read, and nothing else in that field", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
-	const message = "Added reader (2).pdf (41 pages). Answers cannot use 40 of its pages.";
+	const message = "Added reader (2).pdf (41 pages). Search cannot find 40 of its pages.";
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/reader.pdf"], (step) => {
 		steps.push(step);
 	});

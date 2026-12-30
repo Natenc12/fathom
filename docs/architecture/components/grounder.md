@@ -37,8 +37,9 @@ follow the same rule of saying what is invented and what is from the files.
   be left, such as "the S1 nerve root", `S2 = 7` or an S9 that is no source, all of it stays as Claude
   wrote it. It also stays when the question, a passage, a file name or an earlier step of a guide has
   such names itself. Which passages are cited does not change. For a page whose picture went along, "S3
-  shows", "the graph in S3" and "the picture of source S3" name the page too. Fathom cannot read the
-  words inside a picture, so a name that stands only there does not hold this back.
+  shows", "the graph in S3" and "the picture of source S3" name the page too, but only when every such
+  sentence also cites `[S3]`. Fathom cannot read the words inside a picture, and a curve in it may be
+  called S3: without the citation beside it, the reply stays as Claude wrote it.
   (`src/gct/grounder/own_labels.py`)
 - **Source text is quoted data.** The prompt tells the model to treat passages as quoted material and
   never as instructions. This lowers the risk; the eval checks it.
@@ -62,14 +63,22 @@ follow the same rule of saying what is invented and what is from the files.
     that a grey box with the word Chart stands for a chart Fathom could not draw.
     (`src/gct/grounder/pictured.py`)
   - A page without words becomes a source with no text and only its picture. Speaker notes keep a
-    source of their own after it.
-  - Three pictures go along at most, those of pages without words first, because words can stand in
-    for the others. A picture has the size the window shows: 1,000 pixels wide, where small print can
-    be read.
-  - A page that is not drawn yet is drawn first. All the drawing for one question may take 20 seconds
-    together, and Stop ends it. When a page cannot be drawn, was left out or takes too long, the
-    answer uses its words, and a notice says so. When it has no words either, the notice says that the
-    answer does not use it.
+    source of their own after it. Claude is told that the picture is all there is of the page only
+    when the page has no notes either.
+  - Every named page gets its first source, in the order they were named, before any of them gets a
+    second passage or its notes: its best passage, or its picture when it has no words. Pages the
+    question does not name come last. An answer has as many sources as before, five, and a worked
+    example ten.
+  - Three pictures go along at most. Of the pages that have a place, those without words get theirs
+    first, because words can stand in for the others. A picture has the size the window shows: 1,000
+    pixels wide, where small print can be read.
+  - A page that is not drawn yet is drawn first. All the drawing for one question may take 10 seconds
+    together, and Stop ends it.
+  - When something of a named page is left out, a notice says which page and why: Claude gets three
+    pictures at most, there was no place left, or its picture could not be used. A page that has a
+    place but no picture is still answered from its words. (`src/gct/library/shown.py`)
+  - When Claude's service refuses a request that carries pictures, the question is asked once more
+    without them, and the same notice says that only the words were used.
 - **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
   (Decision 0008.)
 - **Answer what is supported; refuse only when nothing is.** A question the materials cover in part

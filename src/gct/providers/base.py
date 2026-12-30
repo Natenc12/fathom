@@ -29,6 +29,10 @@ class TransientGenerationError(Exception):
     pass
 
 
+class PicturesRefusedError(Exception):
+    pass
+
+
 class Generation(Protocol):
     @property
     def model_id(self) -> str: ...

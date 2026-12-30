@@ -12,9 +12,10 @@ import base64
 import io
 import itertools
 import json
+import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -29,6 +30,8 @@ from reportlab.pdfgen import canvas
 
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES, RetrievedChunk
 from gct.grounder.answer import Grounded, GrounderState, answer
+from gct.grounder.example import Practice, Worked
+from gct.grounder.guide import GuideHint
 from gct.ingest import pictures as drawing
 from gct.ingest.apart import Interrupted
 from gct.ingest.parse import FileSnapshot, parse_file
@@ -40,6 +43,7 @@ from gct.providers.base import (
     EXAMPLE_MODE,
     GUIDE_PROMPT_START,
     PRACTICE_MODE,
+    PicturesRefusedError,
     TransientGenerationError,
 )
 from gct.review.session import NO_WORDS, add
@@ -113,6 +117,42 @@ def deck() -> bytes:
     return written.getvalue()
 
 
+def slides(made_of: Mapping[int, tuple[str, str, str]], count: int = 12) -> bytes:
+    """A deck of `count` slides. A slide in `made_of` holds those words, a picture of that colour
+    and those speaker notes, each only if it is not empty; every other slide holds words alone."""
+    made = Presentation()
+    for number in range(1, count + 1):
+        slide = made.slides.add_slide(made.slide_layouts[6])
+        words, colour, notes = made_of.get(number, (f"Idea {number} of the lecture", "", ""))
+        if words:
+            box = slide.shapes.add_textbox(Inches(1), Inches(0.2), Inches(8), Inches(1))
+            box.text_frame.text = words
+        if colour:
+            slide.shapes.add_picture(picture(colour), Inches(2), Inches(2), Inches(6), Inches(4))
+        if notes:
+            slide.notes_slide.notes_text_frame.text = notes
+    written = io.BytesIO()
+    made.save(written)
+    return written.getvalue()
+
+
+def long_chapter() -> bytes:
+    """Sixteen pages of about 570 words each, but page 14 is a figure without a single word."""
+    written = io.BytesIO()
+    paper = canvas.Canvas(written, invariant=1)
+    for number in range(1, 17):
+        if number == 14:
+            paper.setFillColor("teal")
+            paper.rect(100, 200, 400, 300, fill=1)
+        else:
+            for line in range(57):
+                words = f"Trade {number} and tariffs lower the price of goods sold in town {line}."
+                paper.drawString(40, 780 - 13 * line, words)
+        paper.showPage()
+    paper.save()
+    return written.getvalue()
+
+
 def pdf() -> bytes:
     written = io.BytesIO()
     paper = canvas.Canvas(written, invariant=1)
@@ -138,6 +178,9 @@ class Course:
         units = parse_file(FileSnapshot(name, read or original))
         saved = self.library.save_document(self.id, name, original, pages, units)
         return saved.document.id
+
+    def add_slides(self, name: str, made_of: Mapping[int, tuple[str, str, str]]) -> str:
+        return self.save(name, slides(made_of), 12)
 
     def ask(self, question: str, claude: Claude, **options) -> AskResult:
         options.setdefault("load_model", missing)
@@ -334,8 +377,260 @@ def test_three_pictures_at_most_the_wordless_slides_first_and_the_rest_is_said(c
     assert [each.words.count("PICTURES\n") for each in claude.sent[0][-1]["pictures"]] == [1, 0, 0]
     assert {chunk.page_or_slide for chunk in asked.retrieved} == {1, 2, 3, 4, 5}
     assert asked.notice is not None and asked.notice.endswith(
-        f"This answer uses only the words of slides 2 and 3 of {DECK}, not their pictures."
+        "Claude gets 3 pictures at most, so this answer uses only the words of slides 2 and 3 of "
+        f"{DECK}, not their pictures."
     )
+
+
+TREES = "Lecture 12 Trees.pptx"
+ONLY_PICTURES = {
+    number: ("", colour, "")
+    for number, colour in {3: "red", 4: "navy", 5: "green", 6: "gold"}.items()
+}
+
+
+def shown_as(asked: AskResult) -> list[tuple[int, str | None, bool]]:
+    return [(each.page_or_slide, each.part, each.picture is not None) for each in asked.retrieved]
+
+
+def test_every_named_slide_gets_a_source_before_one_gets_its_notes_or_a_second(course: Course):
+    course.add_slides(
+        TREES,
+        {
+            4: ("", "red", "Say why the tree is balanced."),
+            5: ("A tree with five leaves", "navy", "Count the leaves aloud."),
+            6: ("", "green", ""),
+        },
+    )
+
+    middle = course.ask("Explain slides 4 to 8 of lecture 12", Claude())
+    first = course.ask("Explain slides 1 to 6 of lecture 12", Claude())
+    two = course.ask("Explain slides 4 and 5 of lecture 12", Claude())
+
+    assert shown_as(middle) == [
+        (4, SLIDE_TEXT, True),
+        (5, SLIDE_TEXT, True),
+        (6, SLIDE_TEXT, True),
+        (7, SLIDE_TEXT, False),
+        (8, SLIDE_TEXT, False),
+    ]
+    assert middle.notice == (
+        f"{MODEL_MISSING} Claude gets 3 pictures at most, so this answer uses only the words of "
+        f"slides 7 and 8 of {TREES}, not their pictures."
+    )
+    assert shown_as(first) == [
+        (1, SLIDE_TEXT, True),
+        (2, SLIDE_TEXT, True),
+        (3, SLIDE_TEXT, False),
+        (4, SLIDE_TEXT, True),
+        (5, SLIDE_TEXT, False),
+    ]
+    assert first.notice == (
+        f"{MODEL_MISSING} Claude gets 3 pictures at most, so this answer uses only the words of "
+        f"slides 3 and 5 of {TREES}, not their pictures. "
+        f"An answer uses 5 passages at most, so this one leaves out slide 6 of {TREES}."
+    )
+    assert shown_as(two)[:4] == [
+        (4, SLIDE_TEXT, True),
+        (4, SPEAKER_NOTES, False),
+        (5, SLIDE_TEXT, True),
+        (5, SPEAKER_NOTES, False),
+    ]
+    assert len(two.retrieved) == 5 and two.retrieved[4].page_or_slide not in (4, 5)
+
+
+def test_a_page_that_is_only_a_figure_is_not_pushed_out_by_the_long_pages_beside_it(
+    course: Course,
+):
+    name = "Chapter 7 Trade.pdf"
+    chapter = course.save(name, long_chapter(), 16)
+
+    asked = course.ask("Explain pages 12 to 14 of chapter 7", Claude())
+
+    seen = {each.page_or_slide: each.picture for each in asked.retrieved if each.picture}
+    assert seen == {number: course.drawn(number, chapter) for number in (12, 13, 14)}
+    assert asked.notice == MODEL_MISSING
+    pages = [each.page_or_slide for each in asked.retrieved]
+    assert pages == [12, 12, 13, 13, 14]
+
+
+def test_a_page_left_out_for_the_limit_of_pictures_is_said_with_that_reason(course: Course):
+    course.add_slides(TREES, ONLY_PICTURES)
+
+    asked = course.ask("Explain slides 3 to 6 of lecture 12", Claude())
+
+    assert [page for page, _, seen in shown_as(asked) if seen] == [3, 4, 5]
+    assert asked.notice == (
+        f"{MODEL_MISSING} Claude gets 3 pictures at most, so this answer does not use slide 6 of "
+        f"{TREES}, which is only a picture."
+    )
+
+
+def test_a_place_a_wordless_page_cannot_use_goes_to_the_next_named_page(course: Course):
+    course.add_slides(TREES, ONLY_PICTURES)
+
+    asked = course.ask("Explain slides 3 to 12 of lecture 12", Claude())
+
+    assert [each.page_or_slide for each in asked.retrieved] == [3, 4, 5, 7, 8]
+    assert (asked.notice or "").endswith(
+        f"this answer does not use slide 6 of {TREES}, which is only a picture. "
+        f"An answer uses 5 passages at most, so this one leaves out slides 9 to 12 of {TREES}."
+    )
+
+
+def test_a_worked_example_has_room_for_ten_passages_and_says_ten(course: Course):
+    def example(question: str) -> tuple[list[int], str]:
+        asked = ask_example(
+            course.library, course.id, question, generator=Claude(), load_model=missing
+        )
+        return [each.page_or_slide for each in asked.retrieved], asked.notice or ""
+
+    course.add_slides(TREES, {})
+    pages, notice = example("Explain slides 1 to 12 of lecture 12")
+
+    assert pages == list(range(1, 11))
+    assert (
+        f"An answer uses 10 passages at most, so this one leaves out slides 11 and 12 of {TREES}."
+        in (notice)
+    )
+
+
+def labelled_pictures(message) -> dict[tuple[str, int], bytes]:
+    """The picture that stands under each label, by the file and page the SOURCES give the label."""
+    listed = {
+        label: (file, int(page))
+        for label, file, page in re.findall(
+            r"^\[(S\d+)\] \((.+), p\.(\d+)\)$", message["content"], re.M
+        )
+    }
+    found: dict[tuple[str, int], bytes] = {}
+    for each in message["pictures"]:
+        [(label, file, page)] = re.findall(
+            r"Picture of source \[(S\d+)\] \((.+), p\.(\d+)\)", each.words
+        )
+        assert listed[label] == (file, int(page))
+        found[file, int(page)] = each.webp
+    assert len(found) == len(message["pictures"])
+    return found
+
+
+def test_each_picture_stands_under_the_label_of_its_own_page(course: Course):
+    trees = course.add_slides(TREES, ONLY_PICTURES)
+
+    for question, expected in {
+        "Explain slides 1 to 5 of lecture 10": [(DECK, course.deck, n) for n in (1, 4, 5)],
+        "Explain slides 4 to 6 of lecture 12": [(TREES, trees, n) for n in (4, 5, 6)],
+        "Compare slide 3 of lecture 10 and slide 4 of lecture 12": [
+            (DECK, course.deck, 3),
+            (TREES, trees, 4),
+        ],
+    }.items():
+        claude = Claude()
+        course.ask(question, claude)
+
+        shown_there = labelled_pictures(claude.sent[0][-1])
+        assert shown_there == {
+            (file, number): course.drawn(number, document) for file, document, number in expected
+        }
+        assert len(set(shown_there.values())) == len(expected), "the pictures are all different"
+
+
+def test_every_wordless_page_that_could_not_be_drawn_is_said_by_its_own_file(course: Course):
+    for name in ("Lecture 11 Tests.pptx", TREES):
+        course.save(name, f"PK {name}, not a deck".encode(), 12, read=slides(ONLY_PICTURES))
+
+    several = course.ask("Explain slides 3 to 5 of lecture 11", Claude())
+    in_two = course.ask("Compare slide 3 of lecture 11 and slides 3 and 7 of lecture 12", Claude())
+
+    assert several.notice == (
+        f"{MODEL_MISSING} Slides 3, 4 and 5 of Lecture 11 Tests.pptx have no text Fathom can "
+        "search and their pictures could not be used, so this answer does not use them."
+    )
+    assert in_two.notice == (
+        f"{MODEL_MISSING} This answer uses only the words of slide 7 of {TREES}, not its picture. "
+        "Slide 3 of Lecture 11 Tests.pptx has no text Fathom can search and its picture could not "
+        "be used, so this answer does not use it. "
+        f"Slide 3 of {TREES} has no text Fathom can search and its picture could not be used, so "
+        "this answer does not use it."
+    )
+
+
+def test_the_same_slide_number_in_two_files_is_not_mixed_up_in_what_is_said(course: Course):
+    course.save("Lecture 11 Tests.pptx", b"PK not a deck", 12, read=slides(ONLY_PICTURES))
+    course.add_slides(TREES, {})
+
+    asked = course.ask("Compare slide 3 of lecture 11 and slide 3 of lecture 12", Claude())
+
+    assert [(each.file, each.page_or_slide) for each in asked.retrieved if each.picture] == [
+        (TREES, 3)
+    ]
+    assert asked.notice == (
+        f"{MODEL_MISSING} Slide 3 of Lecture 11 Tests.pptx has no text Fathom can search and its "
+        "picture could not be used, so this answer does not use it."
+    )
+
+
+def test_the_same_slide_of_two_files_comes_once_from_each_with_its_own_picture(course: Course):
+    trees = course.add_slides(TREES, {3: ("A tree with three leaves", "gold", "")})
+
+    asked = course.ask("Compare slide 3 of lecture 10 and slide 3 of lecture 12", Claude())
+
+    assert [(each.file, each.page_or_slide, each.picture) for each in asked.retrieved[:2]] == [
+        (DECK, 3, course.drawn(3)),
+        (TREES, 3, course.drawn(3, trees)),
+    ]
+    assert course.drawn(3) != course.drawn(3, trees)
+    assert len({each.chunk_id for each in asked.retrieved}) == len(asked.retrieved) == 5
+
+
+def test_a_file_in_two_classes_is_cited_and_opened_in_the_class_that_was_asked(course: Course):
+    here = course.id, course.deck
+    course.id = course.library.create_class("Biology").id
+    there = course.id, course.save(DECK, deck(), SLIDES)
+    question = "Explain slide 4 of lecture 10"
+    chats = {}
+    for class_id, document_id in (here, there):
+        course.id = class_id
+        asked = course.ask(question, Claude())
+        [cited] = asked.result.citations
+        opened = course.library.passage(class_id, cited.chunk_id)
+        assert (opened.document_id, opened.page_or_slide) == (document_id, 4)
+        chats[class_id] = course.save_answer(question, asked), cited.chunk_id
+    third = course.library.create_class("Chemistry").id
+    for class_id, (_, passage_id) in chats.items():
+        other = there[0] if class_id == here[0] else here[0]
+        for asked_in in (other, third):
+            with pytest.raises(UnknownPassageError):
+                course.library.passage(asked_in, passage_id)
+
+    course.library.rename_document(*there, "Lecture 10 Cells.pptx")
+
+    course.id = here[0]
+    assert saved_citation(course, chats[here[0]][0]) == (DECK, 4)
+    assert course.library.passage(here[0], chats[here[0]][1]).filename == DECK
+    course.id = there[0]
+    assert saved_citation(course, chats[there[0]][0]) == ("Lecture 10 Cells.pptx", 4)
+    assert course.library.passage(there[0], chats[there[0]][1]).filename == "Lecture 10 Cells.pptx"
+    counts = course.library.cited_page_counts(course.library.document_covers())
+    assert counts == {here[0]: 1, there[0]: 1}
+
+
+def test_claude_is_told_a_picture_is_all_there_is_only_of_a_slide_without_notes(course: Course):
+    alone, with_notes, no_room_for_them = Claude(), Claude(), Claude()
+
+    course.ask("Explain slide 4 of lecture 10", alone)
+    course.ask("Explain slide 5 of lecture 10", with_notes)
+    course.ask("Explain slide 5 of lecture 10", no_room_for_them, k=1)
+
+    [[picture_4], [picture_5], [cut]] = [
+        [each.words for each in claude.sent[0][-1]["pictures"]]
+        for claude in (alone, with_notes, no_room_for_them)
+    ]
+    assert picture_4.endswith(
+        f"({DECK}, p.4). It has no text of its own, so this picture is all there is of it:"
+    )
+    assert picture_5.endswith(f"\n\nPicture of source [S1] ({DECK}, p.5):")
+    assert cut == picture_5
 
 
 def test_never_more_passages_than_before(course: Course):
@@ -360,8 +655,8 @@ def test_a_page_that_cannot_be_drawn_is_answered_from_its_words(course: Course):
     wordless = course.ask("Explain slide 4 of lecture 11", Claude())
     assert all(chunk.page_or_slide != 4 for chunk in wordless.retrieved if chunk.text == "")
     assert wordless.notice is not None and wordless.notice.endswith(
-        "Slide 4 of Lecture 11 Tests.pptx has no text Fathom can search, so this answer does not "
-        "use it."
+        "Slide 4 of Lecture 11 Tests.pptx has no text Fathom can search and its picture could not "
+        "be used, so this answer does not use it."
     )
 
 
@@ -406,6 +701,52 @@ def test_the_thread_that_asks_draws_a_page_not_drawn_yet_and_still_draws_nothing
     with ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as asker:
         assert asker.submit(asks).result(60) == (1, "not drawn")
     assert course.drawn(3) is not None
+
+
+@pytest.mark.parametrize("way", ["answer", "guide", "example", "practice"])
+def test_pictures_claude_refuses_are_left_out_and_the_question_is_asked_once_more(
+    course: Course, way: str
+):
+    refusing, words_only = Claude(PicturesRefusedError("Could not process image")), Claude()
+    options = {"load_model": missing}
+
+    def ask_in_this_way(question: str, claude: Claude):
+        given = course.library, course.id, question
+        if way == "answer":
+            return course.ask(question, claude)
+        if way == "guide":
+            return guided_step(*given, generator=claude, **options)
+        return ask_example(*given, generator=claude, practice=way == "practice", **options)
+
+    asked = ask_in_this_way(QUESTION, refusing)
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(pictures, "drawn_by", lambda *given, **also: None)
+        same_words = ask_in_this_way(QUESTION, words_only)
+
+    assert asked.result == same_words.result
+    assert isinstance(asked.result, (Grounded, GuideHint, Worked, Practice))
+    with_picture, without = refusing.sent
+    assert len(pictures_in(with_picture[-1])) == 1
+    assert without == words_only.sent[0]
+    assert "pictures" not in without[-1]
+    assert asked.retrieved == same_words.retrieved
+    assert asked.notice == (
+        f"{MODEL_MISSING} This answer uses only the words of slide 3 of {DECK}, not its picture."
+    )
+
+
+def test_a_refused_picture_of_a_slide_without_words_is_no_source_any_more(course: Course):
+    claude = Claude(PicturesRefusedError("Could not process image"))
+
+    asked = course.ask("Explain slide 4 of lecture 10", claude)
+
+    assert asked.retrieved and all(each.text for each in asked.retrieved)
+    assert (asked.notice or "").endswith(
+        f"Slide 4 of {DECK} has no text Fathom can search and its picture could not be used, so "
+        "this answer does not use it."
+    )
+    alone = course.ask("Explain slide 4 of lecture 10", Claude(PicturesRefusedError("no")), k=1)
+    assert [each.text != "" for each in alone.retrieved] == [True]
 
 
 class Slow:

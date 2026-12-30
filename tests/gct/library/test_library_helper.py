@@ -543,7 +543,7 @@ def test_each_listed_and_newly_added_file_carries_its_length_as_the_terminal_lis
     assert out == "Hydrology\n  hydrology-notes.pdf (4 pages)\n  one-slide.pptx (1 slide)\n"
 
 
-def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
+def test_an_import_marks_only_the_file_whose_scanned_pages_search_cannot_find(
     start, course: tuple[Path, Path], tmp_path: Path
 ):
     pdf, _ = course
@@ -566,7 +566,7 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     [listed] = result(helper.request("list")[1])["classes"]
     names = {file["id"]: file["filename"] for file in listed["files"]}
     assert names[scanned["partly_read"]] == "course-reader.pdf"
-    assert "Answers cannot use 3 of its pages" in str(scanned["message"])
+    assert "Search cannot find 3 of its pages" in str(scanned["message"])
     assert "partly_read" not in plain
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]

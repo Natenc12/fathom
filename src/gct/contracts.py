@@ -22,6 +22,7 @@ class RetrievedChunk:
     score: float
     part: Part | None = None
     picture: bytes | None = field(default=None, repr=False)
+    only_a_picture: bool = False
 
 
 @dataclass(frozen=True)

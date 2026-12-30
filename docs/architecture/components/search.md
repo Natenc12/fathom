@@ -101,8 +101,9 @@ of pages to open, never an answer, and it is a way of its own through the same w
 - **A named page that Fathom cannot use is said, not replaced.** When a file has no such page, or the file is
   not clear, the usual search still runs, and a notice with the answer says so. That a file has no such page
   is only said when the name and the page stand together: "For homework 3 I have to read page 45" may mean a
-  book. A page that is only a picture has no passage. The search lists it as named, and the step after it
-  gives Claude its picture, or says that the answer does not use it (see the [grounder page](grounder.md)).
+  book. The search lists every named page with all its passages, also a page that got no place among the
+  passages found and a page that is only a picture and has none. The step after it gives each a source, or
+  says why the answer does not use it (see the [grounder page](grounder.md)).
 - **A page number means the page of the file, and the printed one when Fathom can see it.** A textbook's page
   12 is often a later page of the PDF. When exactly one other page of that PDF has a passage that begins or
   ends with a line that is only that number, both pages are brought and a notice names them. Otherwise only

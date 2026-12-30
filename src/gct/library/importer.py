@@ -115,10 +115,10 @@ class Imported:
             return added
         cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
         return (
-            f"{added} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
-            f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
-            "recognition (OCR) on the file, or find a version with text you can select, and "
-            "add that one."
+            f"{added} Search {cannot} find {self.unsearchable:,} of its {kind.unit}s: scans and "
+            "pictures have no text to search. If you ask about one by its number, Claude is shown "
+            f"its picture. To make every {kind.unit} searchable, run text recognition (OCR) on the "
+            "file, or find a version with text you can select, and add that one."
         )
 
 

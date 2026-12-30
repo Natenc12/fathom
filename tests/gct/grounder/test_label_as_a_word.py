@@ -205,8 +205,8 @@ def _with_a_slide_that_is_only_a_picture(chunks) -> list[RetrievedChunk]:
         ("S2 says most wait briefly [S2].", "Slide 4 of Waiting.pptx says most wait briefly [S2]."),
         ("S2 shows five bars [S2].", "Slide 4 of Waiting.pptx shows five bars [S2]."),
         (
-            "Five bars [S2]. Source S2 only shows counts.",
-            "Five bars [S2]. Slide 4 of Waiting.pptx only shows counts.",
+            "Five bars. Source S2 only shows counts. [S2]",
+            "Five bars. Slide 4 of Waiting.pptx only shows counts. [S2]",
         ),
         (
             "The picture of source S2 has five bars [S2]. S2 doesn't state a mean.",
@@ -242,6 +242,7 @@ def test_a_slide_that_is_only_a_picture_is_named_too(chunks, scripted, written, 
         "The graph in S3 falls [S3].",
         "The graph of S2 falls [S2].",
         "S2 shows a gap to S0, the ground state [S2].",
+        "Five bars [S2]. S2 shows counts.",
     ],
 )
 def test_words_for_a_picture_are_read_so_only_where_claude_saw_one(chunks, scripted, written):
@@ -249,6 +250,26 @@ def test_words_for_a_picture_are_read_so_only_where_claude_saw_one(chunks, scrip
 
     assert _prose(told, scripted, written) == written
     assert _prose(chunks(3), scripted, written) == written
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "The graph has two supply curves [S1]. S1 shows supply before the frost, and S2 shows "
+        "supply after it [S1].",
+        "The graph has two supply curves [S1]. S2 shows supply after the frost [S1].",
+        "S2 shows supply after the frost. It rose [S2].",
+        "The curves differ [S1][S2].\nS1 shows supply before the frost\nIt fell [S1].",
+        "S1 and S2 show supply before and after the frost [S1]. S1 says no more [S1].",
+    ],
+)
+def test_a_curve_called_like_a_label_keeps_its_name_where_another_source_is_cited(
+    chunks, scripted, written
+):
+    first, second, third = _with_a_slide_that_is_only_a_picture(chunks)
+    told = [replace(first, picture=b"two supply curves"), second, third]
+
+    assert _prose(told, scripted, written) == written
 
 
 def test_a_graph_in_a_source_without_a_picture_is_still_named_by_what_the_source_says(
@@ -371,11 +392,19 @@ def test_a_guided_step_keeps_a_name_the_student_typed(chunks, scripted, typed):
     assert step.hint == "Look at what source S2 says. [S2]"
 
 
-@pytest.mark.parametrize("hostile", ["[", "S1 and ", "S1, ", "source S1 or ", "`", "S1 only "])
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        *("[", "S1 and ", "S1, ", "source S1 or ", "`", "S1 only ", "!", "graph in "),
+        *("S1 shows it [S1]. ", "S1 shows it. ", "[S1] ", "graph in S1, "),
+    ],
+)
 def test_a_long_reply_is_read_quickly(chunks, scripted, hostile):
     started = perf_counter()
 
     _prose(chunks(5), scripted, f"It falls [S1]. {hostile * 20000}")
+    seen = [replace(each, picture=b"a graph") for each in chunks(5)]
+    _prose(seen, scripted, f"It falls [S1]. {hostile * 2000}")
 
     assert perf_counter() - started < 2
 

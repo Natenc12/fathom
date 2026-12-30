@@ -19,7 +19,14 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
-from gct.providers.base import Message, Picture, Sign, TellSign, TransientGenerationError
+from gct.providers.base import (
+    Message,
+    Picture,
+    PicturesRefusedError,
+    Sign,
+    TellSign,
+    TransientGenerationError,
+)
 from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
@@ -138,6 +145,8 @@ _BUSY_STATUSES = frozenset({429, 502, 503, 504, 529})
 _TRANSIENT_KINDS = frozenset({"rate_limit", "server_error"})
 _NOT_SIGNED_IN_KINDS = frozenset({"authentication_failed"})
 _NOT_SIGNED_IN_STATUSES = frozenset({401})
+_REFUSED_STATUSES = frozenset({400, 413})
+_NOT_ABOUT_THE_REQUEST = frozenset({"billing_error"})
 
 _SIGNS: dict[str, Sign] = {
     "message_start": "thinking",
@@ -399,6 +408,7 @@ class ClaudeGeneration:
         unreached = 0
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
+            pictured = not isinstance(prompt, str)
             options = replace(
                 options,
                 verbatim_prompts=True,
@@ -471,7 +481,8 @@ class ClaudeGeneration:
             except sdk.CLINotFoundError as err:
                 raise ClaudeNotInstalledError(MISSING_PROGRAM) from err
             except sdk.ResultError as err:
-                raise _failure(kind, err.api_error_status, _detail(err.result, err.errors)) from err
+                detail = _detail(err.result, err.errors)
+                raise _failure(kind, err.api_error_status, detail, pictured) from err
             except sdk.ClaudeSDKError as err:
                 raise ClaudeError(f"Claude stopped before answering: {err}") from err
             except Exception as err:
@@ -484,7 +495,8 @@ class ClaudeGeneration:
         if result is None:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
-            raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
+            detail = _detail(result.result, result.errors)
+            raise _failure(kind, result.api_error_status, detail, pictured)
         raise ClaudeError(NO_ANSWER)
 
 
@@ -504,9 +516,11 @@ def _detail(text: str | None, errors: list[str] | None) -> str:
     return f"Claude returned an error: {text or '; '.join(errors or []) or NO_REASON}"
 
 
-def _failure(kind: str | None, status: int | None, detail: str) -> Exception:
+def _failure(kind: str | None, status: int | None, detail: str, pictured: bool) -> Exception:
     if kind in _NOT_SIGNED_IN_KINDS or status in _NOT_SIGNED_IN_STATUSES:
         return ClaudeNotSignedInError(NOT_SIGNED_IN)
     if kind in _TRANSIENT_KINDS or status in _TRANSIENT_STATUSES:
         return TransientGenerationError(detail)
+    if pictured and status in _REFUSED_STATUSES and kind not in _NOT_ABOUT_THE_REQUEST:
+        return PicturesRefusedError(detail)
     return ClaudeError(detail)

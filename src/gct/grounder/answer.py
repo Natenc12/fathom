@@ -10,7 +10,12 @@ from gct.contracts import RetrievedChunk
 from gct.grounder.own_labels import named_by_place
 from gct.grounder.pictured import user_message
 from gct.grounder.quoting import quoted_name, quoted_passage
-from gct.providers.base import Generation, Message, TransientGenerationError
+from gct.providers.base import (
+    Generation,
+    Message,
+    PicturesRefusedError,
+    TransientGenerationError,
+)
 
 MAX_GENERATION_ATTEMPTS = 2
 
@@ -323,6 +328,8 @@ def first_sound_reply[Result](
         except TransientGenerationError as err:
             flagged, transient = None, str(err)
             continue
+        except PicturesRefusedError:
+            raise
         except Exception as err:
             return Failed(
                 GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
