@@ -174,7 +174,8 @@ flowchart TD
   menu tells the person the same, and how to remove everything (`desktop/privacy.ts`); keep it true
   when this list changes.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
-    passages chosen for it, each with its file name and page or slide number.
+    passages chosen for it, each with its file name and page or slide number. When the question names a
+    slide or page, the picture of it goes along, for three of them at most. No other picture is sent.
   - A follow-up also sends the chat's last five questions and answers, with the steps of any worked
     example or practice problem among them. Guide me also sends the earlier hints and the person's
     replies.
@@ -195,8 +196,8 @@ flowchart TD
 - **Owned pipeline, not a framework.** Chunking, indexing and citation are written in-house, because
   frameworks tend to lose the file and page information that citations rest on, and an owned pipeline
   is easier to measure. (Decision 0003.)
-- **Swappable model, text in and text out.** Generation sits behind one small interface. The
-  Grounder parses the citations from the text, so swapping the model never changes product behavior.
+- **Swappable model, words in and text out.** Generation sits behind one small interface that takes
+  words, and pictures of the pages a question names. The Grounder parses the citations from the text, so swapping the model never changes product behavior.
   (Decisions 0004 and 0013.)
 - **One refusal decision, in the Grounder.** Nothing is filtered by score before the model runs, and
   no second pass judges relevance. (Decision 0008.)

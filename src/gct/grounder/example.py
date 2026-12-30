@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Literal
 
@@ -29,6 +29,7 @@ from gct.grounder.answer import (
     says_nothing,
 )
 from gct.grounder.own_labels import named_by_place
+from gct.grounder.pictured import user_message
 from gct.providers.base import (
     EXAMPLE_MODE,
     JUDGE_MODE,
@@ -210,10 +211,12 @@ def _shape_problems(parsed: _Parsed, *, steps_required: bool) -> list[str]:
     return problems
 
 
-def _build_messages(prompt: str, context: str, topic: str) -> list[Message]:
+def _build_messages(
+    prompt: str, context: str, topic: str, sources: Mapping[int, RetrievedChunk]
+) -> list[Message]:
     return [
         {"role": "system", "content": prompt},
-        {"role": "user", "content": f"SOURCES\n{context}\n\nTOPIC\n{topic}"},
+        user_message(f"SOURCES\n{context}\n\nTOPIC\n{topic}", sources),
     ]
 
 
@@ -294,14 +297,8 @@ def worked_example(
             on_stage("checking", len(cited))
         return problems
 
-    settled = _settle(
-        topic,
-        sources,
-        _build_messages(_EXAMPLE_PROMPT, context, topic),
-        generator,
-        on_stage,
-        validate,
-    )
+    messages = _build_messages(_EXAMPLE_PROMPT, context, topic, sources)
+    settled = _settle(topic, sources, messages, generator, on_stage, validate)
     if not isinstance(settled, _Parsed):
         return settled
     named = named_by_place("\n".join(each.text for each in settled.sections), [topic], sources)
@@ -330,14 +327,8 @@ def practice_problem(
     if not retrieved:
         return _refusal("no course material was retrieved for this topic")
     context, sources = _build_labeled_context(retrieved)
-    settled = _settle(
-        topic,
-        sources,
-        _build_messages(_PRACTICE_PROMPT, context, topic),
-        generator,
-        on_stage,
-        _practice_problems,
-    )
+    messages = _build_messages(_PRACTICE_PROMPT, context, topic, sources)
+    settled = _settle(topic, sources, messages, generator, on_stage, _practice_problems)
     if not isinstance(settled, _Parsed):
         return settled
     problem, *middle, answer = settled.sections

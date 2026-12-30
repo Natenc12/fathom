@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,6 +27,7 @@ from gct.grounder.answer import (
     says_nothing,
 )
 from gct.grounder.own_labels import named_by_place
+from gct.grounder.pictured import user_message
 from gct.providers.base import GUIDE_PROMPT_START, Generation, Message
 
 type Move = Literal["next", "hint"]
@@ -140,15 +141,17 @@ def _so_far(turns: Sequence[Turn], move: Move) -> str:
     return "\n".join(lines)
 
 
-def build_messages(question: str, context: str, move: Move, turns: Sequence[Turn]) -> list[Message]:
+def build_messages(
+    question: str,
+    context: str,
+    move: Move,
+    turns: Sequence[Turn],
+    sources: Mapping[int, RetrievedChunk] | None = None,
+) -> list[Message]:
+    asked = f"SOURCES\n{context}\n\nSO FAR\n{_so_far(turns, move)}\n\nQUESTION\n{question}"
     return [
         {"role": "system", "content": _SHARED_RULES},
-        {
-            "role": "user",
-            "content": (
-                f"SOURCES\n{context}\n\nSO FAR\n{_so_far(turns, move)}\n\nQUESTION\n{question}"
-            ),
-        },
+        user_message(asked, sources or {}),
     ]
 
 
@@ -255,6 +258,5 @@ def guide(
             coverage=in_named_places(parsed.coverage, named),
         )
 
-    return first_sound_reply(
-        build_messages(question, context, move, turns), generator, report, read
-    )
+    messages = build_messages(question, context, move, turns, sources)
+    return first_sound_reply(messages, generator, report, read)

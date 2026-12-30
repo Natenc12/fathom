@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
+import io
 import json
 import logging
 import os
@@ -18,12 +20,14 @@ from typing import ClassVar
 import claude_agent_sdk as sdk
 import pytest
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+from PIL import Image
 
 import gct.library.cli as cli
 from gct.contracts import RetrievedChunk
-from gct.grounder.answer import ERROR_KIND_PROVIDER_TERMINAL, GrounderState, answer
+from gct.grounder.answer import ERROR_KIND_PROVIDER_TERMINAL, Failed, GrounderState, answer
+from gct.library.shown import Shown
 from gct.providers import active, claude
-from gct.providers.base import TransientGenerationError
+from gct.providers.base import Picture, PicturesRefusedError, TransientGenerationError
 from gct.providers.claude import (
     BUSY,
     INSTALL_HINT,
@@ -37,10 +41,47 @@ from gct.providers.claude import (
     ClaudeNotInstalledError,
     ClaudeNotSignedInError,
 )
+from gct.search.combined import Found, NamedPage
 
 MESSAGES = [
     {"role": "system", "content": "Answer only from the sources."},
     {"role": "user", "content": "SOURCES\n[S1] (water.pdf, page 3)\nRain falls.\n\nQUESTION\nWhy?"},
+]
+
+
+def _webp(width, height):
+    made = io.BytesIO()
+    Image.new("RGB", (width, height), "red").save(made, "WEBP")
+    return made.getvalue()
+
+
+GRAPH, TABLE = _webp(80, 60), _webp(60, 80)
+WITH_PICTURES = [
+    MESSAGES[0],
+    {
+        **MESSAGES[1],
+        "pictures": (
+            Picture("Picture of source [S1]:", GRAPH),
+            Picture("Picture of source [S2]:", TABLE),
+        ),
+    },
+]
+
+
+def _image(webp):
+    data = base64.b64encode(webp).decode()
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/webp", "data": data},
+    }
+
+
+BLOCKS = [
+    {"type": "text", "text": "Picture of source [S1]:"},
+    _image(GRAPH),
+    {"type": "text", "text": "Picture of source [S2]:"},
+    _image(TABLE),
+    {"type": "text", "text": MESSAGES[1]["content"]},
 ]
 
 REPORTS_OFF = {
@@ -237,6 +278,239 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
     assert stub.closed and stub.folder_existed_at_close
 
 
+def test_pictures_go_before_the_same_words_in_one_message_with_the_same_options(fake):
+    replies = _init(), _said("Rain falls [S1]."), _result("Rain falls [S1].")
+    stub = fake(*replies)
+    ClaudeGeneration().generate(MESSAGES)
+    assert ClaudeGeneration().generate(WITH_PICTURES) == "Rain falls [S1]."
+
+    words, pictures = stub.calls
+    assert words["prompt"] == MESSAGES[1]["content"]
+    [sent] = asyncio.run(_all_of(pictures["prompt"]))
+    assert sent["type"] == "user"
+    assert sent["message"] == {"role": "user", "content": BLOCKS}
+    options = [_changed_options(call["options"]) for call in (words, pictures)]
+    for each in options:
+        del each["cwd"]
+    assert options == [LOCKED_DOWN] * 2
+
+
+async def _all_of(messages):
+    return [each async for each in messages]
+
+
+PROGRAM = """#!{python}
+import json, sys
+
+def say(**message):
+    print(json.dumps(message), flush=True)
+
+with open({log!r}, "a") as log:
+    for line in sys.stdin:
+        message = json.loads(line)
+        log.write(line)
+        log.flush()
+        if message["type"] == "control_request":
+            request = message["request_id"]
+            say(type="control_response",
+                response=dict(subtype="success", request_id=request, response=dict(commands=[])))
+        elif message["type"] == "user":
+            words = [dict(type="text", text="Rain falls [S1].")]
+            say(type="assistant", session_id="s", parent_tool_use_id=None,
+                message=dict(role="assistant", model="m", content=words))
+            say(type="result", subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                num_turns=1, session_id="s", result="Rain falls [S1].")
+"""
+
+
+def test_the_real_sdk_hands_the_pictures_to_the_program_and_brings_back_its_answer(
+    tmp_path, monkeypatch
+):
+    """The real SDK runs a small program that stands in for Claude Code and keeps what it reads."""
+    log, program = tmp_path / "read.jsonl", tmp_path / "claude"
+    program.write_text(PROGRAM.format(python=sys.executable, log=str(log)))
+    program.chmod(0o700)
+    real = claude.build_options
+    monkeypatch.setattr(
+        claude,
+        "build_options",
+        lambda *given: dataclasses.replace(real(*given), cli_path=str(program)),
+    )
+    monkeypatch.setattr(SubprocessCLITransport, "_find_cli", None)
+    monkeypatch.setenv("CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK", "1")
+
+    for messages in (WITH_PICTURES, MESSAGES):
+        assert ClaudeGeneration(model="sonnet").generate(messages) == "Rain falls [S1]."
+
+    read = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [each["message"] for each in read if each["type"] == "user"] == [
+        {"role": "user", "content": BLOCKS},
+        {"role": "user", "content": MESSAGES[1]["content"]},
+    ]
+
+
+REFUSING = """#!{python}
+import json, sys, time
+
+def say(**message):
+    print(json.dumps(dict(message, session_id="s", uuid="u")), flush=True)
+
+def answer(text, **more):
+    words = [dict(type="text", text=text)]
+    say(type="assistant", parent_tool_use_id=None,
+        message=dict(role="assistant", model="m", content=words), **more)
+
+with open({log!r}, "a") as log:
+    for line in sys.stdin:
+        message = json.loads(line)
+        log.write(line)
+        log.flush()
+        if message["type"] == "control_request":
+            request = message["request_id"]
+            say(type="control_response",
+                response=dict(subtype="success", request_id=request, response=dict(commands=[])))
+        elif message["type"] == "user":
+            if any(each["type"] == "image" for each in message["message"]["content"]
+                   if isinstance(each, dict)):
+                for kind in {kinds!r}:
+                    answer("API Error: an image in the conversation could not be processed and "
+                           "was removed.", error=kind)
+                time.sleep({pause})
+            if {streams}:
+                say(type="stream_event", parent_tool_use_id=None,
+                    event=dict(type="message_start", message=dict()))
+                time.sleep({pause_in_answer})
+            answer("Rain falls [S1].\\nCOVERAGE: complete")
+            say(type="result", subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                num_turns=1, result="Rain falls [S1].\\nCOVERAGE: complete")
+"""
+
+
+@pytest.fixture
+def refusing(tmp_path, monkeypatch):
+    """A program that does what Claude Code does when the service refuses an image: it says so in a
+    message of its own, leaves the image out, asks again by itself and answers as usual."""
+    log, program = tmp_path / "read.jsonl", tmp_path / "claude"
+
+    def write(*, kinds=("invalid_request",), streams=True, pause=0, pause_in_answer=0):
+        program.write_text(
+            REFUSING.format(
+                python=sys.executable,
+                log=str(log),
+                kinds=kinds,
+                streams=streams,
+                pause=pause,
+                pause_in_answer=pause_in_answer,
+            )
+        )
+        program.chmod(0o700)
+
+    def questions():
+        read = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return [each["message"]["content"] for each in read if each["type"] == "user"]
+
+    real = claude.build_options
+    monkeypatch.setattr(
+        claude,
+        "build_options",
+        lambda *given: dataclasses.replace(real(*given), cli_path=str(program)),
+    )
+    monkeypatch.setattr(SubprocessCLITransport, "_find_cli", None)
+    monkeypatch.setenv("CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK", "1")
+    return write, questions
+
+
+@pytest.mark.parametrize("streams", [True, False])
+def test_an_answer_written_after_the_program_took_the_picture_out_is_not_used(refusing, streams):
+    write, questions = refusing
+    for kinds in (("invalid_request",), ("invalid_request", "rate_limit")):
+        write(kinds=kinds, streams=streams)
+        with pytest.raises(PicturesRefusedError):
+            ClaudeGeneration(model="sonnet").generate(WITH_PICTURES)
+    assert ClaudeGeneration(model="sonnet").generate(MESSAGES).startswith("Rain falls [S1].")
+
+    write(kinds=("rate_limit",), streams=streams)
+    assert ClaudeGeneration(model="sonnet").generate(WITH_PICTURES).startswith("Rain falls [S1].")
+    assert len(questions()) == 4
+
+
+def test_without_pictures_an_answer_after_such_a_message_is_used_as_before(fake):
+    refused = _said("API Error: 400", error="invalid_request")
+    fake(_init(), refused, _said("Rain falls [S1]."), _result("Rain falls [S1]."))
+    assert ClaudeGeneration().generate(MESSAGES) == "Rain falls [S1]."
+
+
+def test_the_answer_without_the_picture_is_not_waited_for(refusing):
+    write, _ = refusing
+    write(pause_in_answer=30)
+    started = time.monotonic()
+
+    with pytest.raises(PicturesRefusedError):
+        ClaudeGeneration(model="sonnet").generate(WITH_PICTURES)
+    assert time.monotonic() - started < 15
+
+
+def _shown_with_pictures():
+    words = RetrievedChunk("a", "Rain falls.", "Rain.pptx", 3, 1.0, "slide")
+    only = RetrievedChunk("page:4", "", "Rain.pptx", 4, 0.0, "slide", GRAPH, only_a_picture=True)
+    named = NamedPage("d", "Rain.pptx", 3, (words,)), NamedPage("d", "Rain.pptx", 4)
+    given = [only, dataclasses.replace(words, picture=TABLE)]
+    return Shown(given, None, Found([words], None, named), 5)
+
+
+def test_a_slide_whose_picture_was_refused_is_not_cited_and_the_student_is_told(refusing):
+    write, questions = refusing
+    write()
+
+    shown, result = _shown_with_pictures().answered(
+        lambda passages: answer("Why?", passages, "o", generator=ClaudeGeneration(model="sonnet"))
+    )
+
+    assert result.state is GrounderState.GROUNDED
+    assert [(each.file, each.page_or_slide) for each in result.citations] == [("Rain.pptx", 3)]
+    assert shown.notice == (
+        "This answer uses only the words of slide 3 of Rain.pptx, not its picture. Slide 4 of "
+        "Rain.pptx has no text Fathom can search and its picture could not be used, so this "
+        "answer does not use it."
+    )
+    first, second = questions()
+    assert [each["type"] for each in first].count("image") == 2
+    assert isinstance(second, str)
+
+
+@pytest.mark.parametrize("when", ["before the program asks again", "after the refusal is told"])
+def test_a_question_with_a_refused_picture_is_not_asked_again_after_stop(refusing, when):
+    write, questions = refusing
+    write(pause=30 if when.startswith("before") else 0)
+    generation = ClaudeGeneration(model="sonnet")
+
+    class Stopping:
+        model_id = "stopped"
+
+        def generate(self, messages):
+            try:
+                return generation.generate(messages)
+            except PicturesRefusedError:
+                generation.stop()
+                raise
+
+    def stop_once_asked():
+        while not questions():
+            time.sleep(0.05)
+        time.sleep(0.5)
+        generation.stop()
+
+    if when.startswith("before"):
+        threading.Thread(target=stop_once_asked, daemon=True).start()
+    _, result = _shown_with_pictures().answered(
+        lambda passages: answer("Why?", passages, "o", generator=Stopping())
+    )
+
+    assert isinstance(result, Failed)
+    assert claude.STOPPED in result.error.message
+    assert len(questions()) == 1
+
+
 def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
     """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
 
@@ -400,6 +674,23 @@ def test_the_claude_program_sends_a_question_once_and_keeps_no_copy_of_it(tmp_pa
     assert [path for path in kept if b"Rain falls" in path.read_bytes()] == []
 
 
+def test_the_claude_program_sends_a_picture_on_as_it_is(pretend_server):
+    pretend_server(PretendClaude)
+
+    assert ClaudeGeneration(model="sonnet").generate(WITH_PICTURES) == "Rain falls [S1]."
+
+    [asked] = PretendClaude.asked
+    contents = [each["content"] for each in json.loads(asked)["messages"]]
+    blocks = [each for content in contents if isinstance(content, list) for each in content]
+    read = [each["text"] if each["type"] == "text" else _size_of(each) for each in blocks]
+    sent = [each["text"] if each["type"] == "text" else _size_of(each) for each in BLOCKS]
+    assert [each for each in read if each in sent] == sent
+
+
+def _size_of(image):
+    return Image.open(io.BytesIO(base64.b64decode(image["source"]["data"]))).size
+
+
 def test_the_real_sdk_turns_the_options_into_a_command_with_no_tools_settings_or_servers(tmp_path):
     options = claude.build_options(sdk, "sonnet", "system", str(tmp_path))
     command = SubprocessCLITransport(
@@ -546,6 +837,42 @@ def test_a_missing_sdk_stops_with_how_to_install_it(monkeypatch):
     with pytest.raises(ClaudeNotInstalledError) as caught:
         ClaudeGeneration().generate(MESSAGES)
     assert str(caught.value) == INSTALL_HINT
+
+
+TOO_LARGE = "API Error: 400 image exceeds 5 MB maximum"
+
+
+@pytest.mark.parametrize("status", [400, 413, None])
+@pytest.mark.parametrize("ends_with", [_result_error, None], ids=["exception", "result"])
+def test_a_request_refused_with_pictures_is_told_apart(fake, status, ends_with):
+    ended = [_result(TOO_LARGE, is_error=True, status=status)]
+    if ends_with is not None:
+        ended.append(ends_with(TOO_LARGE, status=status))
+    script = [_init(), _said(TOO_LARGE, error="invalid_request"), *ended]
+
+    fake(*script)
+    with pytest.raises(PicturesRefusedError):
+        ClaudeGeneration().generate(WITH_PICTURES)
+    fake(*script)
+    with pytest.raises(ClaudeError):
+        ClaudeGeneration().generate(MESSAGES)
+
+
+@pytest.mark.parametrize(
+    ("kind", "status", "raised"),
+    [
+        ("billing_error", 400, ClaudeError),
+        ("authentication_failed", 401, ClaudeNotSignedInError),
+        ("rate_limit", 429, TransientGenerationError),
+        ("server_error", 500, TransientGenerationError),
+        ("unknown", None, ClaudeError),
+        ("invalid_request", 404, ClaudeError),
+    ],
+)
+def test_other_trouble_with_pictures_is_not_blamed_on_them(fake, kind, status, raised):
+    fake(_init(), _said("no", error=kind), _result("no", is_error=True, status=status))
+    with pytest.raises(raised):
+        ClaudeGeneration().generate(WITH_PICTURES)
 
 
 @pytest.mark.parametrize(

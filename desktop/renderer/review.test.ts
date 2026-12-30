@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ClaudeView, ReviewAddView, ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView, ReviewTopic } from "./contract.ts";
+import type { Citation, ClaudeView, ReviewAddView, ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView, ReviewTopic } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import type { QuizTopic } from "./review.ts";
 import { view } from "./view.ts";
@@ -431,6 +431,19 @@ test("an answer adds a question to Review: the button asks once, then says added
 	assert.equal(actionIcon(view(already.workspace), "Already in Review").attrs["data-state"], undefined);
 	const failed = run(adding.workspace, { kind: "review", message: { kind: "added", className: given.hydrology, passageId: given.notesPage3.passageId, view: { shown: "problem", message: "Review could not be reached." } } });
 	assert.equal(actionIcon(view(failed.workspace), "Review could not be reached.").attrs["data-state"], "failed");
+});
+
+test("Add to Review (#1147): writes from the first cited page with words, and from a page without words only when no other is cited", () => {
+	const [first] = given.grounded.citations;
+	assert.ok(first !== undefined);
+	const second = { ...first, number: 2, passageId: "p-second" };
+	const wordless = { ...first, passageId: `page:${"a".repeat(64)}:${"b".repeat(36)}:14` };
+	const requestsFor = (citations: Citation[]): Request[] => {
+		const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered({ ...given.grounded, citations }) }).workspace;
+		return run(answered, clicked(actionIcon(view(answered), "Add to Review"))).requests;
+	};
+	assert.deepEqual(requestsFor([wordless, second]), [{ call: "addReview", className: "Hydrology", passageId: second.passageId }]);
+	assert.deepEqual(requestsFor([wordless]), [{ call: "addReview", className: "Hydrology", passageId: wordless.passageId }]);
 });
 
 test("what Add to Review said about a page is shown in the class it was asked in, also under that class's new name, and not in another class that cites the page", () => {

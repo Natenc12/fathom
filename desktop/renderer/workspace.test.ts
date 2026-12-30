@@ -370,7 +370,7 @@ test("several files added to a class with no files: the first one in is listed a
 	const made = run(taken, { kind: "made", view: { shown: "made", name: "Botany", pair: 3, classes: listing([notesNow, renamed]) } }, { kind: "pick", className: "Medieval Trade" }).workspace;
 	assert.deepEqual(cards(made), ["watershed-notes.pdf", "tides (2).pdf", "rocks.pdf"], "the list that comes with a new class counts too");
 
-	const partly = { step: "finished", file: paths[2], imported: true, message: "Added rocks.pdf (4 pages). Answers cannot use 2 of its pages.", length: "4 pages", partlyRead: "d-third" } as const;
+	const partly = { step: "finished", file: paths[2], imported: true, message: "Added rocks.pdf (4 pages). Search cannot find 2 of its pages.", length: "4 pages", partlyRead: "d-third" } as const;
 	const ended = run(second.workspace, { kind: "progress", progress: { batch: 1, ...partly } }, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [partly], stopped: false } }).workspace;
 	assert.equal(ended.tab, "ask");
 	assert.deepEqual(toastWords(ended), ["\u201crocks.pdf\u201d could be read only in part. See Files in Medieval Trade."]);
@@ -1385,7 +1385,7 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 test("partly scanned file: the tutor's words about the pages it cannot search show under the name the file has in the class, above the class's files and under the refusal the files were added from, until the file is deleted", () => {
 	const reader = "/Users/student/Course files/course-reader.pdf";
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
-	const partly = "Added course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text Fathom can search.";
+	const partly = "Added course-reader (2).pdf (41 pages). Search cannot find 40 of its pages: scans and pictures have no text to search.";
 	const saved = { id: "d-77e1", filename: "course-reader (2).pdf", length: "41 pages", unit: "page", pageCount: 41, addedAt: null, firstPage: "Course reader" } as const;
 	const withSaved = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, saved] } : each)) : [];
 	const ends = (batch: number): Message[] => [
@@ -3185,6 +3185,26 @@ test("source reader: the button that opens the file is drawn as a plain diagonal
 		assert.deepEqual([drawing.attrs["width"], drawing.attrs["height"], drawing.attrs["viewBox"], drawing.attrs["stroke-width"]], ["18", "18", "0 0 24 24", "1.75"], name);
 		assert.deepEqual(nodes(drawing, (each) => each.tag === "path").map((each) => each.attrs["d"]), ["M7 7h10v10", "M7 17 17 7"], `${name}: an arrow with no box around it`);
 	}
+});
+
+test("source reader (#1147): a cited slide without words says the answer was read from its picture, with no empty quote and nothing to copy", () => {
+	assert.ok(given.slide7Pictured.shown === "source");
+	const wordless = { ...given.slide7Pictured, before: "", marked: "", after: "" };
+	const panel = only(withClass(view(readingPictured(wordless, "2").workspace), "source-panel"));
+	assert.equal(pageSaid(panel), "Slide 7 of 18");
+	assert.equal(withClass(panel, "cited-quote").length, 0);
+	assert.equal(nodes(panel, (each) => each.attrs["aria-label"] === "Copy quote").length, 0);
+	assert.equal(withClass(panel, "reader-label").length, 0);
+	assert.equal(withClass(panel, "picture-note").length, 0);
+	assert.ok(texts(panel).includes("This slide has no text of its own, so the answer was read from its picture."));
+	assert.equal(nodes(panel, (each) => each.tag === "img").length, 1);
+
+	const undrawn = only(withClass(view(readingPictured({ ...wordless, picture: null }, "2").workspace), "source-panel"));
+	assert.equal(withClass(undrawn, "row").length, 0);
+	assert.ok(texts(undrawn).includes("Fathom found no text on this slide."));
+
+	const noted = only(withClass(view(readingPictured({ ...wordless, after: "Speaker notes:\nPoint at the tail." }, "2").workspace), "source-panel"));
+	assert.equal(withClass(noted, "cited-quote").length, 0);
 });
 
 test("source reader (AS-14, whole-file Preview): Copy sends the cited words alone to the clipboard and shows Copied; Open in Preview asks for the file at the page on show, then names the page to go to until the reader steps", () => {

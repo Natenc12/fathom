@@ -10,6 +10,7 @@ from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered
 from gct.review.write import NOTHING_TO_ASK, Unwritten, write
 
 SPARE_PASSAGES = 4
+NO_WORDS = "it has no words to ask about"
 
 
 @dataclass(frozen=True)
@@ -171,10 +172,12 @@ def add(
     source: str,
     today: date,
 ) -> Added:
+    passage = library.passage(class_id, passage_id)
+    if not passage.text:
+        return Added(None, False, NO_WORDS)
     existing = library.review_question_on(class_id, passage_id)
     if existing is not None:
         return Added(existing, False, None)
-    passage = library.passage(class_id, passage_id)
     drafted = write(passage.text, generator)
     if isinstance(drafted, Unwritten):
         return Added(None, False, drafted.reason)

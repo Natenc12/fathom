@@ -47,6 +47,10 @@ Two front doors to the same library code.
   the saved answer. From the moment an import is sent, its class counts as having files being added. The window
   sends one lot at a time, so files of the class that still wait for their turn are told with the question
   (`files_waiting`), and count the same.
+- The worker for what asks Claude draws nothing, with one exception: a page that the question names,
+  because its picture goes with the question. Only one page is drawn at a time, so while files are
+  being added such a question may wait for its turn, for 10 seconds at most. Then it is answered from
+  the words.
 - Saving a very large file can keep the library locked for a while, so whatever is asked for
   while files are being added waits up to a minute for it. At other times what asks Claude, the review
   overview and the drawing of the pages that are left still wait that long, and everything else waits five seconds.

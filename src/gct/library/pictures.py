@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
 
-from gct.ingest.apart import Attempt, Drawer, NotStartedError
+from gct.ingest.apart import Attempt, Drawer, Interrupted, NotStartedError
 from gct.ingest.drawn import PagePicture
 from gct.library.store import (
     Library,
@@ -24,6 +25,10 @@ _stop: ContextVar[Callable[[], None] | None] = ContextVar("stop", default=None)
 
 
 class NotDrawnYet(BaseException):
+    pass
+
+
+class _OutOfTime(Exception):
     pass
 
 
@@ -130,3 +135,32 @@ def ensure_page(library: Library, document_id: str, filename: str, page: int) ->
         raise NotDrawnYet
     _step(library, document_id, filename, [page])
     return library.page_picture(document_id, page)
+
+
+def drawn_by(
+    ends_at: float,
+    library: Library,
+    document_id: str,
+    filename: str,
+    page: int,
+    stop: Callable[[], None] | None = None,
+) -> PagePicture | None:
+    def look() -> None:
+        if stop is not None:
+            stop()
+        if time.monotonic() > ends_at:
+            raise _OutOfTime
+
+    before = _may_draw.set(True)
+    try:
+        with stopped_by(look):
+            return ensure_page(library, document_id, filename, page)
+    except Interrupted as interrupted:
+        why = interrupted.__cause__
+        if why is None or isinstance(why, _OutOfTime):
+            return None
+        raise why from None
+    except Exception:
+        return None
+    finally:
+        _may_draw.reset(before)

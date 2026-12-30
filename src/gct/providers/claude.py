@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
 import json
 import logging
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
@@ -18,7 +19,14 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
-from gct.providers.base import Message, Sign, TellSign, TransientGenerationError
+from gct.providers.base import (
+    Message,
+    Picture,
+    PicturesRefusedError,
+    Sign,
+    TellSign,
+    TransientGenerationError,
+)
 from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
@@ -125,6 +133,7 @@ LEFT_OFF = "Claude started to answer, then nothing more came. Try again."
 TOO_LONG = "Claude did not finish within five minutes. Try again."
 NO_ANSWER = "Claude finished without writing an answer."
 STOPPED = "Claude was stopped before it finished."
+PICTURES_REFUSED = "Claude could not use the pictures that went with the question."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
     "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
@@ -137,6 +146,9 @@ _BUSY_STATUSES = frozenset({429, 502, 503, 504, 529})
 _TRANSIENT_KINDS = frozenset({"rate_limit", "server_error"})
 _NOT_SIGNED_IN_KINDS = frozenset({"authentication_failed"})
 _NOT_SIGNED_IN_STATUSES = frozenset({401})
+_REFUSED_STATUSES = frozenset({400, 413})
+_NOT_ABOUT_THE_REQUEST = frozenset({"billing_error"})
+_REFUSED_KIND = "invalid_request"
 
 _SIGNS: dict[str, Sign] = {
     "message_start": "thinking",
@@ -145,6 +157,8 @@ _SIGNS: dict[str, Sign] = {
     "thinking_delta": "thinking",
     "redacted_thinking": "thinking",
 }
+
+type Block = dict[str, object]
 
 _env_lock = threading.Lock()
 _log = logging.getLogger("gct.providers")
@@ -290,10 +304,37 @@ def build_options(sdk: Any, model: str, system: str, folder: str) -> Any:
     )
 
 
-def request(sdk: Any, model: str, messages: Sequence[Message], folder: str) -> tuple[str, Any]:
+def request(
+    sdk: Any, model: str, messages: Sequence[Message], folder: str
+) -> tuple[str | list[Block], Any]:
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-    prompt = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
-    return prompt, build_options(sdk, model, system, folder)
+    asked = [m for m in messages if m["role"] != "system"]
+    prompt = "\n\n".join(m["content"] for m in asked)
+    pictures = [picture for m in asked for picture in m.get("pictures", ())]
+    options = build_options(sdk, model, system, folder)
+    return (_with_pictures(pictures, prompt) if pictures else prompt), options
+
+
+def _with_pictures(pictures: Sequence[Picture], prompt: str) -> list[Block]:
+    shown: list[Block] = []
+    for each in pictures:
+        data = base64.b64encode(each.webp).decode("ascii")
+        source = {"type": "base64", "media_type": "image/webp", "data": data}
+        shown += [_text(each.words), {"type": "image", "source": source}]
+    return [*shown, _text(prompt)]
+
+
+def _text(words: str) -> Block:
+    return {"type": "text", "text": words}
+
+
+async def _one_message(content: list[Block]) -> AsyncIterator[Block]:
+    yield {
+        "type": "user",
+        "session_id": "",
+        "message": {"role": "user", "content": content},
+        "parent_tool_use_id": None,
+    }
 
 
 class ClaudeGeneration:
@@ -369,6 +410,8 @@ class ClaudeGeneration:
         unreached = 0
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
+            pictured = not isinstance(prompt, str)
+            went_on_without = False
             options = replace(
                 options,
                 verbatim_prompts=True,
@@ -378,7 +421,8 @@ class ClaudeGeneration:
                 settings=json.dumps(json.loads(options.settings) | {"env": SETTINGS_ENV}),
             )
             try:
-                stream = sdk.query(prompt=prompt, options=options)
+                sent = prompt if isinstance(prompt, str) else _one_message(prompt)
+                stream = sdk.query(prompt=sent, options=options)
                 if not isinstance(stream, _Closable):
                     raise ClaudeError(UNCLOSABLE)
                 async with aclosing(stream) as replies:
@@ -393,6 +437,8 @@ class ClaudeGeneration:
                                 if self._tell_sign is not None:
                                     self._tell_sign(now)
                             if isinstance(message, sdk.StreamEvent):
+                                if went_on_without and not limit.cancel_called:
+                                    raise PicturesRefusedError(PICTURES_REFUSED)
                                 retry_status, unreached = None, 0
                                 if not limit.cancel_called:
                                     ends = anyio.current_time() + self._time_limit
@@ -420,11 +466,15 @@ class ClaudeGeneration:
                                     raise ClaudeError(UNREACHABLE)
                             elif isinstance(message, sdk.AssistantMessage) and message.error:
                                 kind = message.error
+                                if pictured and kind == _REFUSED_KIND:
+                                    went_on_without = True
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
                                 if not message.is_error and message.result is not None:
                                     break
                     if result is not None and not result.is_error and result.result is not None:
+                        if went_on_without:
+                            raise PicturesRefusedError(PICTURES_REFUSED)
                         answered.set_result(storable(result.result))
                         return
             except TimeoutError as err:
@@ -440,7 +490,8 @@ class ClaudeGeneration:
             except sdk.CLINotFoundError as err:
                 raise ClaudeNotInstalledError(MISSING_PROGRAM) from err
             except sdk.ResultError as err:
-                raise _failure(kind, err.api_error_status, _detail(err.result, err.errors)) from err
+                detail = _detail(err.result, err.errors)
+                raise _failure(kind, err.api_error_status, detail, pictured) from err
             except sdk.ClaudeSDKError as err:
                 raise ClaudeError(f"Claude stopped before answering: {err}") from err
             except Exception as err:
@@ -453,7 +504,8 @@ class ClaudeGeneration:
         if result is None:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
-            raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
+            detail = _detail(result.result, result.errors)
+            raise _failure(kind, result.api_error_status, detail, pictured)
         raise ClaudeError(NO_ANSWER)
 
 
@@ -473,9 +525,12 @@ def _detail(text: str | None, errors: list[str] | None) -> str:
     return f"Claude returned an error: {text or '; '.join(errors or []) or NO_REASON}"
 
 
-def _failure(kind: str | None, status: int | None, detail: str) -> Exception:
+def _failure(kind: str | None, status: int | None, detail: str, pictured: bool) -> Exception:
     if kind in _NOT_SIGNED_IN_KINDS or status in _NOT_SIGNED_IN_STATUSES:
         return ClaudeNotSignedInError(NOT_SIGNED_IN)
     if kind in _TRANSIENT_KINDS or status in _TRANSIENT_STATUSES:
         return TransientGenerationError(detail)
+    refused = status in _REFUSED_STATUSES or (status is None and kind == _REFUSED_KIND)
+    if pictured and refused and kind not in _NOT_ABOUT_THE_REQUEST:
+        return PicturesRefusedError(detail)
     return ClaudeError(detail)

@@ -9,7 +9,7 @@ export function whatIsSent(): MessageBoxOptions {
 	return {
 		message: sentQuestion,
 		detail: [
-			"Your question goes to Claude, on your own Claude account, with the few passages of your files that fit it best and the names and page numbers of those files.",
+			"Your question goes to Claude, on your own Claude account, with the few passages of your files that fit it best and the names and page numbers of those files. When the question names a slide or page, the picture of that slide or page goes along, for three of them at most.",
 			"In a chat, up to five earlier questions and their answers go along. Guide me also sends its earlier hints and your replies.",
 			"Review, and Add to Review under an answer, send a passage to write a question about it. Check sends the answer you typed, with the question and what it is checked against.",
 			"Everything else stays on this Mac: the rest of your files and chats, what you look up in Search, and your voice.",
