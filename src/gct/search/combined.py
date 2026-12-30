@@ -37,10 +37,18 @@ class NamedPage:
 
 
 @dataclass(frozen=True)
+class NamedFile:
+    document_id: str
+    file: str
+    passages: tuple[RetrievedChunk, ...]
+
+
+@dataclass(frozen=True)
 class Found:
     passages: list[RetrievedChunk]
     notice: str | None = None
     named: tuple[NamedPage, ...] = ()
+    named_files: tuple[NamedFile, ...] = ()
 
 
 def keyword_only_notice(reason: str) -> str:
@@ -160,12 +168,26 @@ def _found(
         for file, at in asked.pages
         if file.id in held
     )
+    files = tuple(
+        NamedFile(file.id, file.filename, tuple(_of_file(passages, scores, file.id)))
+        for file in asked.files
+        if file.id in held
+    )
     said = [each for each in (notice, *notices(asked), *both) if each]
     return Found(
         _chunks(passages, chosen),
         " ".join(said) or None,
         listed,
+        files,
     )
+
+
+def _of_file(
+    passages: Sequence[ClassPassage], scores: Mapping[int, float], document_id: str
+) -> list[RetrievedChunk]:
+    own = [at for at, passage in enumerate(passages) if passage.document_id == document_id]
+    best = sorted(own, key=lambda at: (-scores.get(at, 0.0), at))
+    return [passages[at].chunk(scores.get(at, 0.0)) for at in best]
 
 
 def _best_first(

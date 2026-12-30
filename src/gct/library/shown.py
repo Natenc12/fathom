@@ -10,7 +10,7 @@ from gct.ingest.parse import is_slide_deck
 from gct.library import pictures
 from gct.library.store import Library, LibraryError, passage_part
 from gct.providers.base import PicturesRefusedError
-from gct.search.combined import Found, NamedPage
+from gct.search.combined import Found, NamedFile, NamedPage
 
 MOST_PICTURES = 3
 SECONDS_TO_DRAW = 10.0
@@ -90,15 +90,20 @@ def with_pictures(
 
 
 def _chosen(found: Found, most: int, look: Look) -> Shown:
+    if not found.named:
+        return Shown(found.passages, found.notice, found, most)
     pages = [_Page(each) for each in found.named]
     _give_each_a_source(pages, most, look)
     of_page = {each.chunk_id: page for page in pages for each in page.named.passages}
     given = {each.chunk_id for each in found.passages}
     turns = [(turn, each) for page in pages for turn, each in enumerate(page.named.passages)]
     first = [page.first for page in pages if page.first is not None]
+    of_files, files_left_out = _one_of_each_file(found, pages, most - len(first))
     later = [each for _, each in sorted(turns, key=lambda turn: turn[0]) if each.chunk_id in given]
     others = [each for each in found.passages if each.chunk_id not in of_page]
-    kept = list(dict.fromkeys(each.chunk_id for each in (*first, *later, *others)))[:most]
+    others += [each for each in of_files if each.chunk_id not in given]
+    in_turn = (*first, *of_files, *later, *others)
+    kept = list(dict.fromkeys(each.chunk_id for each in in_turn))[:most]
     passages: list[RetrievedChunk] = []
     for page in pages:
         own = [each for each in found.passages if of_page.get(each.chunk_id) is page]
@@ -106,7 +111,7 @@ def _chosen(found: Found, most: int, look: Look) -> Shown:
             own = [page.first, *own]
         passages += page.with_picture([each for each in own if each.chunk_id in kept])
     passages += [each for each in others if each.chunk_id in kept]
-    said = [found.notice, *_left_out(pages, most)]
+    said = [found.notice, *_left_out(pages, files_left_out, most)]
     return Shown(passages, " ".join(each for each in said if each) or None, found, most)
 
 
@@ -139,7 +144,20 @@ def _give_each_a_source(pages: Sequence[_Page], most: int, look: Look) -> None:
             page.picture = None if seen is None else seen.picture
 
 
-def _left_out(pages: Sequence[_Page], most: int) -> list[str]:
+def _one_of_each_file(
+    found: Found, pages: Sequence[_Page], room: int
+) -> tuple[list[RetrievedChunk], list[NamedFile]]:
+    placed = {page.named.document_id for page in pages if page.first is not None}
+    waiting = [each for each in found.named_files if each.document_id not in placed]
+    best: list[RetrievedChunk] = []
+    for file in waiting[:room]:
+        own = {each.chunk_id for each in file.passages}
+        chosen = [each for each in found.passages if each.chunk_id in own]
+        best.append((chosen or file.passages)[0])
+    return best, waiting[room:]
+
+
+def _left_out(pages: Sequence[_Page], files: Sequence[NamedFile], most: int) -> list[str]:
     def those(why: Why, *, used: bool = False) -> list[tuple[str, str, bool]]:
         return _by_file(
             page.named for page in pages if page.why == why and (page.first is not None) is used
@@ -152,6 +170,10 @@ def _left_out(pages: Sequence[_Page], most: int) -> list[str]:
         )
 
     limit = f"Claude gets {MOST_PICTURES} pictures at most, so t"
+    no_room = [
+        *(f"{which} of {file}" for which, file, _ in those("no room")),
+        *(each.file for each in files),
+    ]
     return [
         *(f"T{only_words(*each)}" for each in those("no picture", used=True)),
         *(f"{limit}{only_words(*each)}" for each in those("too many pictures", used=True)),
@@ -166,11 +188,10 @@ def _left_out(pages: Sequence[_Page], most: int) -> list[str]:
             f"does not use {'it' if one else 'them'}."
             for which, file, one in those("no picture")
         ),
-        *(
-            f"An answer uses {most} {'passage' if most == 1 else 'passages'} at most, so this one "
-            f"leaves out {which} of {file}."
-            for which, file, _ in those("no room")
-        ),
+        f"An answer uses {most} {'passage' if most == 1 else 'passages'} at most, so this one "
+        f"leaves out {_and(no_room)}."
+        if no_room
+        else "",
     ]
 
 
@@ -204,5 +225,9 @@ def _listed(unit: str, numbers: Sequence[int]) -> str:
         return f"{unit} {said[0]}"
     if len(said) > MOST_PAGES_LISTED:
         return f"{len(numbers):,} {unit}s"
-    *before, last = said
-    return f"{unit}s {', '.join(before)} and {last}" if before else f"{unit}s {last}"
+    return f"{unit}s {_and(said)}"
+
+
+def _and(parts: Sequence[str]) -> str:
+    *before, last = parts
+    return f"{', '.join(before)} and {last}" if before else last

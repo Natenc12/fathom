@@ -66,19 +66,21 @@ follow the same rule of saying what is invented and what is from the files.
     source of their own after it. Claude is told that the picture is all there is of the page only
     when the page has no notes either.
   - Every named page gets its first source, in the order they were named, before any of them gets a
-    second passage or its notes: its best passage, or its picture when it has no words. Pages the
-    question does not name come last. An answer has as many sources as before, five, and a worked
-    example ten.
+    second passage or its notes: its best passage, or its picture when it has no words. Then each file
+    named without a page gets one place. Second passages, notes and pages nobody named only fill what is
+    left. An answer has as many sources as before, five, and a worked example ten.
   - Three pictures go along at most. Of the pages that have a place, those without words get theirs
     first, because words can stand in for the others. A picture has the size the window shows: 1,000
     pixels wide, where small print can be read.
   - A page that is not drawn yet is drawn first. All the drawing for one question may take 10 seconds
     together, and Stop ends it.
-  - When something of a named page is left out, a notice says which page and why: Claude gets three
-    pictures at most, there was no place left, or its picture could not be used. A page that has a
+  - When a named page, its picture or a named file is left out, a notice says which and why: Claude gets
+    three pictures at most, there was no place left, or the picture could not be used. A page that has a
     place but no picture is still answered from its words. (`src/gct/library/shown.py`)
-  - When Claude's service refuses a request that carries pictures, the question is asked once more
-    without them, and the same notice says that only the words were used.
+  - When Claude's service refuses the pictures, Fathom asks the question once more without them, and the
+    same notice says that only the words were used. An answer the Claude program writes after it took a
+    refused picture out by itself is not used, because it could cite a slide Claude never saw (see the
+    [Claude link page](claude-link.md)). After Stop, nothing is asked again.
 - **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
   (Decision 0008.)
 - **Answer what is supported; refuse only when nothing is.** A question the materials cover in part

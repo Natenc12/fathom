@@ -48,7 +48,7 @@ from gct.providers.base import (
 )
 from gct.review.session import NO_WORDS, add
 from gct.search import model
-from gct.search.combined import MODEL_MISSING
+from gct.search.combined import MODEL_MISSING, find
 
 DECK, READER = "Lecture 10 Sampling.pptx", "Reader Goods.pdf"
 SLIDES = 8
@@ -493,6 +493,165 @@ def test_a_worked_example_has_room_for_ten_passages_and_says_ten(course: Course)
         f"An answer uses 10 passages at most, so this one leaves out slides 11 and 12 of {TREES}."
         in (notice)
     )
+
+
+LECTURES = {
+    10: "Lecture 10 Sampling.pptx",
+    11: "Lecture 11 Tests.pptx",
+    12: "Lecture 12 Trees.pptx",
+    13: "Lecture 13 Queues.pptx",
+}
+
+
+@pytest.fixture
+def lectures(library: Library, draws_here: None) -> Course:
+    """Four decks of twelve slides. In lecture 10, slides 4 to 6 are only pictures, and slides 2 and
+    9 have speaker notes."""
+    course = Course.__new__(Course)
+    course.library, course.id = library, library.create_class("Statistics").id
+    for number, name in LECTURES.items():
+        about = "how the picture on a slide can fit" if number == 10 else "one more slide"
+        own = {slide: (f"{name[11:-5]}, idea {slide}: {about}", "", "") for slide in range(1, 13)}
+        if number == 10:
+            own |= {
+                slide: ("", colour, "") for slide, colour in ((4, "red"), (5, "navy"), (6, "gold"))
+            }
+            own |= {
+                slide: (*own[slide][:2], f"Say why the picture {slide} fits") for slide in (2, 9)
+            }
+        course.add_slides(name, own)
+    return course
+
+
+def said_left_out(notice: str) -> tuple[set[tuple[str, int]], set[str]]:
+    """The pages and the whole files that a notice says the answer does not use."""
+    left = re.sub(r"uses only the words of .+?\.pptx, not", "", notice)
+    pages, files = set(), set()
+    for name in LECTURES.values():
+        one_or_more = r"slides? ((?:\d+|, | and | to )+) of " + re.escape(name)
+        for listed in re.findall(one_or_more, left, re.I):
+            for part in re.split(r", | and ", listed):
+                first, _, last = part.partition(" to ")
+                pages |= {(name, number) for number in range(int(first), int(last or first) + 1)}
+        if name in re.sub(one_or_more, "", left, flags=re.I):
+            files.add(name)
+    return pages, files
+
+
+PAGES_ASKED = {
+    "slide 2": [2],
+    "slide 4": [4],
+    "slides 2 and 9": [2, 9],
+    "slides 4 and 5": [4, 5],
+    "slides 4 to 6": [4, 5, 6],
+    "slides 3 to 6": [3, 4, 5, 6],
+    "slides 3 to 7": [3, 4, 5, 6, 7],
+    "slides 1 to 8": list(range(1, 9)),
+    "slides 1 to 12": list(range(1, 13)),
+}
+FILES_ASKED = {
+    "lecture 11": [11],
+    "lecture 12 and lecture 13": [12, 13],
+    "lecture 11, lecture 12 and lecture 13": [11, 12, 13],
+}
+
+
+@pytest.mark.parametrize("way", ["answer", "example"])
+@pytest.mark.parametrize("files", FILES_ASKED)
+def test_no_named_page_or_file_is_lost_without_a_word(lectures: Course, files: str, way: str):
+    lost: list[str] = []
+    for asked_pages, numbers in PAGES_ASKED.items():
+        for form in ("How does {} of lecture 10 fit with {}?", "Compare {} of lecture 10 with {}"):
+            question = form.format(asked_pages, files)
+            if way == "answer":
+                most, asked = 5, lectures.ask(question, Claude())
+            else:
+                most, asked = (
+                    10,
+                    ask_example(
+                        lectures.library,
+                        lectures.id,
+                        question,
+                        generator=Claude(),
+                        load_model=missing,
+                    ),
+                )
+            promised = find(lectures.library, lectures.id, question, load_model=missing)
+            pages = {(LECTURES[10], number) for number in numbers}
+            named = {LECTURES[number] for number in FILES_ASKED[files]}
+            used = [(each.file, each.page_or_slide) for each in asked.retrieved]
+            without, files_without = said_left_out(asked.notice or "")
+            used_files = {file for file, _ in used}
+            unnamed = [each for each in used if each not in pages and each[0] not in named]
+            if (
+                len(used) > most
+                or pages - set(used) != without
+                or named - used_files != files_without
+                or ({each.file for each in promised.passages} & named) - used_files - files_without
+                or ("An answer uses" in (asked.notice or "") and (unnamed or len(set(used)) < most))
+            ):
+                lost.append(f"{question} -> {used} | {asked.notice}")
+    assert lost == []
+
+
+@pytest.mark.parametrize(
+    ("question", "pages", "files", "left_out"),
+    [
+        (
+            "How does the picture on slide 4 of lecture 10 fit with lecture 11 and lecture 12?",
+            [4],
+            [10, 10, 10, 11, 12],
+            "",
+        ),
+        (
+            "Compare the pictures on slides 4 and 5 of lecture 10 with lecture 11 and lecture 12",
+            [4, 5],
+            [10, 10, 10, 11, 12],
+            "",
+        ),
+        (
+            "Compare the picture on slides 1 to 4 of lecture 10 with lecture 11 and lecture 12",
+            [1, 2, 3, 4],
+            [10, 10, 10, 10, 11],
+            LECTURES[12],
+        ),
+        (
+            "Compare the picture on slides 1 to 7 of lecture 10 with lecture 11 and lecture 12",
+            [1, 2, 3, 4, 5],
+            [10] * 5,
+            f"slides 6 and 7 of {LECTURES[10]}, {LECTURES[11]} and {LECTURES[12]}",
+        ),
+        (
+            "Compare the picture on slides 1 to 5 of lecture 10 with all of lecture 10 and "
+            "lecture 11",
+            [1, 2, 3, 4, 5],
+            [10] * 5,
+            LECTURES[11],
+        ),
+        (
+            "Compare the picture on slides 2 and 9 of lecture 10 with lecture 11 and lecture 12",
+            [2, 2, 9],
+            [10, 10, 10, 11, 12],
+            "",
+        ),
+        (
+            "Compare the picture on slides 2 and 9 of lecture 10 with lecture 11, lecture 12 and "
+            "lecture 13",
+            [2, 9],
+            [10, 10, 11, 12, 13],
+            "",
+        ),
+    ],
+)
+def test_a_file_named_beside_a_slide_keeps_its_place_before_slides_nobody_named(
+    lectures: Course, question: str, pages: list[int], files: list[int], left_out: str
+):
+    asked = lectures.ask(question, Claude())
+
+    assert [each.page_or_slide for each in asked.retrieved[: len(pages)]] == pages
+    assert [each.file for each in asked.retrieved] == [LECTURES[number] for number in files]
+    said = f" An answer uses 5 passages at most, so this one leaves out {left_out}."
+    assert (asked.notice or "").endswith(said if left_out else MODEL_MISSING)
 
 
 def labelled_pictures(message) -> dict[tuple[str, int], bytes]:

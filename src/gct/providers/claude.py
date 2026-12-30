@@ -133,6 +133,7 @@ LEFT_OFF = "Claude started to answer, then nothing more came. Try again."
 TOO_LONG = "Claude did not finish within five minutes. Try again."
 NO_ANSWER = "Claude finished without writing an answer."
 STOPPED = "Claude was stopped before it finished."
+PICTURES_REFUSED = "Claude could not use the pictures that went with the question."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
     "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
@@ -147,6 +148,7 @@ _NOT_SIGNED_IN_KINDS = frozenset({"authentication_failed"})
 _NOT_SIGNED_IN_STATUSES = frozenset({401})
 _REFUSED_STATUSES = frozenset({400, 413})
 _NOT_ABOUT_THE_REQUEST = frozenset({"billing_error"})
+_REFUSED_KIND = "invalid_request"
 
 _SIGNS: dict[str, Sign] = {
     "message_start": "thinking",
@@ -409,6 +411,7 @@ class ClaudeGeneration:
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
             pictured = not isinstance(prompt, str)
+            went_on_without = False
             options = replace(
                 options,
                 verbatim_prompts=True,
@@ -434,6 +437,8 @@ class ClaudeGeneration:
                                 if self._tell_sign is not None:
                                     self._tell_sign(now)
                             if isinstance(message, sdk.StreamEvent):
+                                if went_on_without and not limit.cancel_called:
+                                    raise PicturesRefusedError(PICTURES_REFUSED)
                                 retry_status, unreached = None, 0
                                 if not limit.cancel_called:
                                     ends = anyio.current_time() + self._time_limit
@@ -461,11 +466,15 @@ class ClaudeGeneration:
                                     raise ClaudeError(UNREACHABLE)
                             elif isinstance(message, sdk.AssistantMessage) and message.error:
                                 kind = message.error
+                                if pictured and kind == _REFUSED_KIND:
+                                    went_on_without = True
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
                                 if not message.is_error and message.result is not None:
                                     break
                     if result is not None and not result.is_error and result.result is not None:
+                        if went_on_without:
+                            raise PicturesRefusedError(PICTURES_REFUSED)
                         answered.set_result(storable(result.result))
                         return
             except TimeoutError as err:
@@ -521,6 +530,7 @@ def _failure(kind: str | None, status: int | None, detail: str, pictured: bool) 
         return ClaudeNotSignedInError(NOT_SIGNED_IN)
     if kind in _TRANSIENT_KINDS or status in _TRANSIENT_STATUSES:
         return TransientGenerationError(detail)
-    if pictured and status in _REFUSED_STATUSES and kind not in _NOT_ABOUT_THE_REQUEST:
+    refused = status in _REFUSED_STATUSES or (status is None and kind == _REFUSED_KIND)
+    if pictured and refused and kind not in _NOT_ABOUT_THE_REQUEST:
         return PicturesRefusedError(detail)
     return ClaudeError(detail)
