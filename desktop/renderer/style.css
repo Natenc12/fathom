@@ -615,10 +615,6 @@ kbd {
 	font-size: 12px;
 }
 
-.chat-item small + small {
-	margin-left: 0;
-}
-
 .class-row .add,
 .class-row .more {
 	position: absolute;

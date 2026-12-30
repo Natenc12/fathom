@@ -463,7 +463,7 @@ export interface FailedAsk {
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
 	signedOut?: boolean;
-	inBox?: true | undefined;
+	inBox?: "untouched" | "used" | undefined;
 	cleared?: true | undefined;
 	stopped?: true;
 	notYet?: true;
@@ -784,9 +784,17 @@ function withMode(now: Workspace, className: string, mode: Mode): Workspace {
 	return modeOf(now, className) === mode ? now : { ...boxUsed(now, className), modeIn: { ...now.modeIn, [className]: mode } };
 }
 
-function boxUsed(now: Workspace, className: string): Workspace {
-	const failedAsks = now.failedAsks.map((each) => (each.className === className && each.inBox === true ? { ...each, inBox: undefined } : each));
+function boxUsed(now: Workspace, className: string, draft = draftOf(now, className)): Workspace {
+	const failedAsks = now.failedAsks.map((each) => {
+		const inBox: FailedAsk["inBox"] = each.inBox !== undefined && each.question === draft.trim() ? "used" : undefined;
+		return each.className === className && each.inBox !== inBox ? { ...each, inBox } : each;
+	});
 	return failedAsks.every((each, at) => each === now.failedAsks[at]) ? now : { ...now, failedAsks };
+}
+
+function askedFromBox(before: Workspace, now: Workspace, className: string, question: string): Workspace {
+	const again = before.failedAsks.filter((each) => each.className === className && each.inBox !== undefined && each.question === question).map(({ id }) => id);
+	return { ...now, failedAsks: now.failedAsks.filter(({ id }) => !again.includes(id)) };
 }
 
 function withCleared(now: Workspace, className: string, cleared: true | undefined, question?: string): Workspace {
@@ -794,7 +802,7 @@ function withCleared(now: Workspace, className: string, cleared: true | undefine
 }
 
 export function questionReturned(now: Workspace, className = now.chosen): boolean {
-	return className !== undefined && guideOfBox(now, className) === undefined && now.failedAsks.some((each) => each.className === className && each.inBox === true && each.question === draftOf(now, className) && !chatLeaving(now, each));
+	return className !== undefined && guideOfBox(now, className) === undefined && now.failedAsks.some((each) => each.className === className && each.inBox === "untouched" && each.question === draftOf(now, className) && !chatLeaving(now, each));
 }
 
 export function fromKept(kept: KeptDrafts): { drafts: Drafts; aimed: Workspace["aimed"]; guides: Guided[]; ticket: number; lastTime: Workspace["lastTime"] } {
@@ -848,7 +856,7 @@ export function withDraft(before: Workspace, className: string, draft: string): 
 	if (draftOf(before, className) === draft) {
 		return before;
 	}
-	const now = withCleared(boxUsed(before, className), className, undefined);
+	const now = withCleared(boxUsed(before, className, draft), className, undefined);
 	const others = Object.entries(now.drafts).filter(([name]) => name !== className);
 	if (draft === "") {
 		const freed = noticesOf(now).map((each) => (each.undo?.kind === "unmove" && each.undo.to === className && each.undo.words === undefined ? { ...each, undo: { ...each.undo, words: "" } } : each));
@@ -1474,7 +1482,7 @@ function backInBox(now: Workspace, className: string, question: string): Workspa
 
 function failedInBox(now: Workspace, className: string, failed: Parameters<typeof withFailed>[2] & { mode: Mode }): Workspace {
 	const boxed = backInBox(now, className, failed.question);
-	return boxed === now ? withFailed(now, className, failed) : withFailed(withMode(boxed, className, failed.mode), className, { ...failed, inBox: true });
+	return boxed === now ? withFailed(now, className, failed) : withFailed(withMode(boxed, className, failed.mode), className, { ...failed, inBox: "untouched" });
 }
 
 function saysItIsBack(step: Step, before: Workspace, className: string, question: string): Step {
@@ -1529,7 +1537,7 @@ function nextLeaves(now: Workspace, className: string): Workspace {
 function nextInItsChat(now: Workspace, { className, conversation, newChat, question, mode, files }: NonNullable<Workspace["next"]>): Workspace {
 	const chat = { conversation, newChat: conversation === null ? (newChat ?? now.ticket + 1) : undefined };
 	const known = chatBecomes({ ...now, ticket: now.ticket + 1 }, className, { conversation, newChat }, chat);
-	return withFailed(nextLeaves(withDraft(known, className, ""), className), className, { question, message: "This question was not sent. Press Ask again to send it.", mode, files: [...files], notSent: true }, chat);
+	return withFailed(nextLeaves(withDraft(askedFromBox(now, known, className, question), className, ""), className), className, { question, message: "This question was not sent. Press Ask again to send it.", mode, files: [...files], notSent: true }, chat);
 }
 
 function nextNotSent(before: Workspace, next: NonNullable<Workspace["next"]>, named = before.chosen): { back: Workspace; words: string } {
@@ -1846,7 +1854,11 @@ function onlyInBox(now: Workspace): KeptQuestion | undefined {
 
 function putOnCard(before: Workspace, now: Workspace): Workspace {
 	const held = onlyInBox(now);
-	return held === undefined ? now : withCard({ ...now, waiting: undefined, leftByQuit: undefined }, { ...held, onCard: true }, talkOf(before, held.className).newChat).workspace;
+	if (held === undefined) {
+		return now;
+	}
+	const { workspace, card } = withCard({ ...now, waiting: undefined, leftByQuit: undefined }, { ...held, onCard: true }, talkOf(before, held.className).newChat);
+	return draftOf(now, held.className).trim() === held.question ? { ...workspace, failedAsks: workspace.failedAsks.map((each) => (each === card ? { ...card, inBox: "used" } : each)) } : workspace;
 }
 
 function onCardOnceOutOfBox(before: Workspace, now: Workspace): Workspace {
@@ -2382,7 +2394,7 @@ function sendsNext(now: Workspace, { className, question, mode, files }: NonNull
 	const { requests = [] } = step;
 	const workspace = nextIsOpen(now) ? step.workspace : nextLeaves(besideOpenChat(step.workspace, className, talkOf(now, className)), className);
 	const { chosen, tab, modes, adding, returnTo, voice } = now;
-	const failedAsks = now.failedAsks.filter((each) => workspace.failedAsks.includes(each) || each.mode !== mode || String(each.files) !== String(files));
+	const failedAsks = now.failedAsks.flatMap((each) => workspace.failedAsks.find(({ id }) => id === each.id) ?? (each.mode !== mode || String(each.files) !== String(files) ? [{ ...each, inBox: undefined }] : []));
 	const asking = workspace.asking && { ...workspace.asking, next: true as const };
 	return { workspace: { ...workspace, asking, failedAsks, chosen, tab, modes, adding, returnTo, voice }, requests: requests.filter(({ call }) => call !== "stopListening") };
 }
@@ -4416,7 +4428,7 @@ function removing(now: Workspace, target: Target, others?: Target[]): Step {
 	}
 	const lost = waiting === 0 ? "" : `. Its ${waiting === 1 ? "waiting file" : `${String(waiting)} waiting files`} will not be added.`;
 	next = withNotice(next, { id, text: `${text}${lost}`, ...(lost === "" ? {} : { name: text }), undo: { kind: "restore" } });
-	next = { ...next, failedAsks: next.failedAsks.map((each) => (chatLeaving(next, each) ? { ...each, inBox: undefined } : each)) };
+	next = { ...next, failedAsks: next.failedAsks.map((each) => (each.inBox !== undefined && chatLeaving(next, each) ? { ...each, inBox: "used" } : each)) };
 	if (target.kind === "chat" && talkOf(next, className).conversation === target.conversation) {
 		next = closedFor(onNewChat(next, className), className, "removing");
 	}
@@ -4498,7 +4510,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	if (!goes) {
 		next = { ...next, failedAsks: next.failedAsks.map((each) => (each.className === to && each.conversation === view.conversation ? { ...each, inBox: undefined } : each)) };
 	} else {
-		const { failedAsks } = next;
+		const failedAsks = next.failedAsks.map((each) => (each.className === from ? { ...each, inBox: undefined } : each));
 		next = { ...withMode(withMode(withDraft(withDraft(next, from, ""), to, draft), to, modeOf(now, from)), from, "answer"), failedAsks };
 	}
 	const ids = backAt.map(({ id }) => id);
@@ -5504,7 +5516,10 @@ function stepFor(now: Workspace, message: Message): Step {
 				return toasted(now, guide?.step !== undefined ? noAnswerTyped : modeOf(now, chosen) === "example" ? noTopicTyped : noQuestionTyped);
 			}
 			const sent = guide?.step !== undefined ? guideStep(now, guide, { said: question, fromBox: true }, "next") : modeOf(now, chosen) === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(guide?.failed === undefined ? now : withoutGuide(now, chosen), chosen, question);
-			return sent.workspace === now ? sent : { ...sent, workspace: guide?.step === undefined ? withDraft(sent.workspace, chosen, "") : withBox(sent.workspace, chosen, "") };
+			if (sent.workspace === now) {
+				return sent;
+			}
+			return { ...sent, workspace: guide?.step === undefined ? withDraft(sent.workspace.asking === undefined ? sent.workspace : askedFromBox(now, sent.workspace, chosen, question), chosen, "") : withBox(sent.workspace, chosen, "") };
 		}
 		case "boxUsed":
 			return { workspace: chosen === undefined ? now : boxUsed(now, chosen) };

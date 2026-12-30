@@ -91,7 +91,7 @@ question or the files Fathom was closed on.
   window's position in the app's own data folder. Each library has its own entry: the latest question,
   and under `others` the ones still on a card that were stopped, failed or not sent, and one that waits in a message box while
   another is asked. One marked `onCard` comes back on
-  its card, not in the message box. Each keeps the time it was asked, also when the same words were asked in several new
+  its card, not in the message box. A failed practice problem saved by an earlier Fathom, without that mark, is read as if it had it. Each keeps the time it was asked, also when the same words were asked in several new
   chats. A damaged one costs only itself. Each follows its class and its chat, and goes with them. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
   rename. A failed write leaves the previous questions intact. When no question remains, Fathom

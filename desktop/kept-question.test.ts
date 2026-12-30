@@ -770,6 +770,19 @@ test("several questions: a practice problem that failed and stays on its card is
 	assert.deepEqual(await keeping(folder).unanswered(chats({})), { ...inNewChat, others: [onCard] });
 });
 
+test("a practice problem that failed and was saved by an earlier Fathom, without the mark for its card, comes back on its card at every start, and one that Fathom was closed on does not (issue 1145)", async (t) => {
+	for (const ended of [{ failed: true }, { notYet: true }] as const) {
+		const folder = appFolder(t);
+		keeping(folder).keep({ ...practice, ...ended });
+		const back = await keeping(folder).unanswered(chats({}));
+		assert.deepEqual(back, { ...practice, ...ended, onCard: true });
+		assert.deepEqual(await keeping(folder).unanswered(chats({ listed: busy, shown: busy })), back);
+	}
+	const folder = appFolder(t);
+	keeping(folder).keep(practice);
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), practice);
+});
+
 test("the same words asked in several new chats: one asked after an answer to them came in is kept with its own time, files and mode, while it is asked, once it failed, after another is removed and over the next start (issue 1145)", async (t) => {
 	const at = (minutes: number): string => new Date(Date.parse("2026-12-22T09:00:00.000Z") + minutes * 60_000).toISOString();
 	const first: KeptQuestion = { ...inNewChat, files: [], failed: true, onCard: true };

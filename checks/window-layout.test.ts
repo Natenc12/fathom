@@ -1386,6 +1386,29 @@ test("a class whose chats are folded away says Not answered beside a long name, 
 	});
 });
 
+test("a chat that was not answered and has a guide under way keeps room for its name beside its mark, inside a class list of any width (issue 1145)", { skip }, async (t: TestContext) => {
+	const kept = { className: "Hydrology", conversation: 1, question: "What feeds a spring?", mode: "answer", files: [], failed: true, onCard: true };
+	for (const sidebar of [220, 264]) {
+		await withWindow(t, `set=small&sidebar=${String(sidebar)}&kept=${encodeURIComponent(JSON.stringify(kept))}`, async (page) => {
+			const row = byText(".chat-row", "What is base flow");
+			await openHydrology(page);
+			await page.evaluate(`${row}.click()`);
+			await page.waitFor(`${q(".failed-acts")} !== null`);
+			await page.evaluate(guideReplies(hintStep));
+			await page.evaluate(`${guideMeThrough}.click()`);
+			await page.waitFor(onStep(1));
+			await page.evaluate(`${q(".nav-row")}.click()`);
+			await page.waitFor(`${row}.querySelector("small") !== null`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 700, y: 400 });
+			const [label, marks] = await page.evaluate<[string, string[]]>(`[${row}.getAttribute("aria-label"), [...${row}.querySelectorAll("small")].map((each) => each.textContent)]`);
+			assert.match(label, /Guide me, not finished, 1 question not answered$/);
+			assert.deepEqual(marks, ["Not answered"]);
+			const [name, mark, whole] = await page.evaluate<{ left: number; right: number }[]>(`[${row}.querySelector(".label"), ${row}.querySelector("small"), ${row}].map((each) => each.getBoundingClientRect()).map(({ left, right }) => ({ left, right }))`);
+			assert.ok(name && mark && whole && name.right - name.left >= 60 && name.right <= mark.left && mark.right <= whole.right, JSON.stringify([sidebar, name, mark, whole]));
+		});
+	}
+});
+
 test("long file names that start the same can be told apart: Files says the whole name on hover and the + menu's list shows it, and an open file's page shows beside a long class name", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const names = ["CEE_461_Spring_2026_Lecture_01_Base_flow.pdf", "CEE_461_Spring_2026_Lecture_02_Aquifers.pdf"];

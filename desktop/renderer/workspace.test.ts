@@ -11773,6 +11773,52 @@ test("a failed question back in the message box is on its own card as soon as th
 	}
 });
 
+test("a failed question whose words came back into the message box is asked again when they are sent unchanged, in whichever chat of its class, and if it fails again it has one card, in the chat it was sent in (issue 1145)", () => {
+	const type = (question: string): Message => ({ kind: "draft", question });
+	const send: Message = { kind: "send", question: recharge };
+	const answer: Message = { kind: "asked", view: given.answered({ ...given.grounded, question: recharge }, 2) };
+	const at = (now: Workspace): (number | null)[] => now.failedAsks.filter((each) => each.question === recharge).map((each) => each.conversation);
+	const nextStart = (now: Workspace): [string, string][] => standing(quitAndBack(now).workspace);
+	const failed = failedIn(inConversation1(), recharge);
+	const back = quitAndBack(failed).workspace;
+	const starts: Record<string, Workspace> = {
+		"before a quit": failed,
+		"after a click in the box": run(failed, { kind: "boxUsed" }).workspace,
+		"at the next start": back,
+		"at the start after that, from the other chat": quitAndBack(openChat(back, given.hydrology, 2)).workspace,
+		"after another class": run(back, { kind: "pick", className: given.cellBiology }, { kind: "pick", className: given.hydrology }).workspace,
+	};
+	for (const [when, start] of Object.entries(starts)) {
+		const there = openChat(start, given.hydrology, 2);
+		assert.deepEqual([inBox(there), at(there)], [recharge, [1]], when);
+		const sent = run(there, send);
+		assert.deepEqual(asksOf(sent), [["ask", recharge, undefined]], when);
+		assert.deepEqual([at(sent.workspace), nextStart(sent.workspace)], [[], [[given.hydrology, `box: ${recharge}`]]], `${when}: being asked`);
+		const done: Workspace = run(sent.workspace, answer).workspace;
+		assert.deepEqual([at(done), nextStart(done)], [[], []], `${when}: answered`);
+		const twice: Workspace = run(sent.workspace, askFailed).workspace;
+		assert.deepEqual([at(twice), nextStart(twice)], [[2], [[given.hydrology, `box: ${recharge}`]]], `${when}: failed again`);
+		assert.deepEqual(at(run(there, { kind: "mode", mode: "guide" }, send).workspace), [], `${when}: as a guide`);
+		assert.deepEqual(at(run(there, type(""), type(recharge), send, answer).workspace), [1], `${when}: the same words typed afresh are another question`);
+		assert.deepEqual(at(run(there, type("Define porosity"), { kind: "send", question: "Define porosity" }).workspace), [1], `${when}: other words`);
+		assert.deepEqual(at(run(there, { kind: "home" }, { kind: "askIn", className: given.hydrology, question: recharge }).workspace), [1], `${when}: from Search`);
+	}
+	const newChat = run(failed, { kind: "boxUsed" }, { kind: "fresh" }).workspace;
+	assert.deepEqual([inBox(newChat), at(run(newChat, send).workspace)], [recharge, []], "New chat takes words in use along");
+	const alone = run(failed, { kind: "fresh" }, type(recharge), send).workspace;
+	assert.deepEqual(at(alone), [1], "New chat took the words out, so these are typed afresh");
+
+	const inTwo = run(failedIn(openChat(inConversation1(), given.hydrology, 2), infiltration), type("")).workspace;
+	const both = openChat(failedIn(openChat(inTwo, given.hydrology, 1), recharge), given.hydrology, 2);
+	const busy = run(both, { kind: "askAgain", id: failedHere(both, given.hydrology)[0]?.id ?? 0 }).workspace;
+	const waits = run(busy, send).workspace;
+	assert.deepEqual([busy.asking?.question, inBox(busy), waits.next?.question, waits.next?.conversation, at(waits)], [infiltration, recharge, recharge, 2, [1]], "it waits for the answer before it");
+	const wentNext = run(waits, answer, { kind: "sendNext" });
+	assert.deepEqual([asksOf(wentNext), at(wentNext.workspace), at(run(wentNext.workspace, askFailed).workspace)], [[["ask", recharge, undefined]], [], [2]]);
+	const notSent = run(openChat(waits, given.hydrology, 3), askFailed).workspace;
+	assert.deepEqual([notSent.next, at(notSent)], [undefined, [2]], "not sent either: one card, where it waited");
+});
+
 test("New chat takes a failed question that came back out of the message box and leaves it on its card, as before the quit, and it is in the box again at the next start (issue 1145)", () => {
 	for (const from of [inHydrology, inConversation1()]) {
 		const back = quitAndBack(failedIn(run(from, { kind: "aim", className: given.hydrology, id: notesId }).workspace, recharge)).workspace;
@@ -11840,6 +11886,19 @@ test("a failed question is marked in the class list as not answered, on its chat
 	const unsaved = quitAndBack(failedIn(run(failedIn(inHydrology, infiltration), { kind: "fresh" }).workspace, recharge)).workspace;
 	assert.deepEqual(marked(unsaved), [`Chat: ${infiltration}, 1 question not answered`], "also a chat that was never saved");
 	assert.deepEqual(marked(run(unsaved, { kind: "home" }).workspace), [recharge, infiltration].map((each) => `Chat: ${each}, 1 question not answered`));
+});
+
+test("a chat's row has one mark at most, the one that needs the student first, and its name for a screen reader says all of them (issue 1145)", () => {
+	const guiding = twoSteps(run(failedIn(inConversation1(), infiltration), { kind: "draft", question: "" }, { kind: "guideStart", question: recharge }).workspace);
+	const all = run(guiding, clicked(choiceAt(guiding, 0)), { kind: "home" }, { kind: "guided", view: baseFlowStep }).workspace;
+	const rowIn = (now: Workspace): [string[], string] => {
+		const row = only(withClass(view({ ...now, lists: listedHydrology.lists }), "chat-row").filter((each) => each.click?.kind === "chat" && each.click.className === given.hydrology && each.click.conversation === 1));
+		return [["unanswered", "unseen", "guiding"].flatMap((mark) => withClass(row, mark)).map(texts), (row.attrs["aria-label"] ?? "").replace(/^Chat: [^,]+, /, "")];
+	};
+	assert.deepEqual(rowIn(all), [["Not answered"], "Guide me, not finished, new step, 1 question not answered"]);
+	const removed = run(all, { kind: "removeFailed", id: all.failedAsks[0]?.id ?? 0 }).workspace;
+	assert.deepEqual(rowIn(removed), [["New"], "Guide me, not finished, new step"]);
+	assert.deepEqual(rowIn(run(openChat(removed, given.hydrology, 1), { kind: "home" }).workspace), [["Guide me"], "Guide me, not finished"]);
 });
 
 test("a chat with a failed question that is moved while another page is open takes the question along, and its words do not stay in the message box of the old class (issue 1145)", () => {
@@ -12266,7 +12325,7 @@ test("at the next start a question that failed, seen or not, says that it was no
 });
 
 test("over random moves, deletes, renames, undos and quits, no words that only a message box holds go unless the student takes them out, and none come back there that were answered, erased or worded better, while every failed question and practice problem is there exactly once, on its card or in the box, until it is asked again or removed (issues 964 and 1145)", () => {
-	const seen = { answered: 0, erased: 0, askedAgain: 0, typedOver: 0, moved: 0, undone: 0, deleted: 0, renamed: 0, quit: 0, backFromCard: 0, stayedOnCard: 0, practice: 0, sameWords: 0, removed: 0, helperStopped: 0, waited: 0, outOfBox: 0, sentFromBox: 0 };
+	const seen = { answered: 0, erased: 0, askedAgain: 0, typedOver: 0, moved: 0, undone: 0, deleted: 0, renamed: 0, quit: 0, backFromCard: 0, stayedOnCard: 0, practice: 0, sameWords: 0, removed: 0, helperStopped: 0, waited: 0, outOfBox: 0, sentFromBox: 0, sentInAnotherChat: 0 };
 	for (let seed = 1; seed <= 600; seed += 1) {
 		let state = seed;
 		const under = (limit: number): number => {
@@ -12282,21 +12341,27 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 		const cleared = new Set<string>();
 		const erased = new Set<string>();
 		const usedAgain = new Set<string>();
-		let owed: { className: string; conversation: number | null; question: string }[] = [];
+		type Owed = Pick<KeptQuestion, "className" | "conversation" | "question" | "mode"> & { backFrom?: { newChat: number | undefined } | undefined };
+		let owed: Owed[] = [];
 		const chats = new Map(classNamed(loaded).map((name, at) => [name, new Set([at * 3 + 1, at * 3 + 2, at * 3 + 3])]));
 		const chatsIn = (name: string): Set<number> => chats.get(name) ?? assert.fail(`${name} has no chats`);
 		const held = (): string => JSON.stringify([now.drafts, now.failedAsks.filter((each) => !now.pending.some(({ target }) => target.kind === "chat" && target.className === each.className && target.conversation === each.conversation)).map((each) => [each.question, each.box]), now.asking?.question, now.waiting?.question]);
 		const boxes = (): string[] => Object.values(now.drafts).join(" ").split(/\s+/).filter((each) => each !== "");
 		const waits = (): KeptQuestion[] => (now.waiting === undefined || now.waiting.mode === "practice" ? [] : [now.waiting]);
-		const owes = (question: string, { className, conversation }: { className: string; conversation: number | null }): void => {
+		const owes = ({ question, mode }: NonNullable<Workspace["asking"]>, { className, conversation }: { className: string; conversation: number | null }): void => {
 			if (owed.some((each) => each.question === question)) {
 				usedAgain.add(question);
 			}
-			owed.push({ className, conversation, question });
+			owed.push({ className, conversation, question, mode: mode ?? "answer" });
+		};
+		const backInBox = (isIt: (one: Owed) => boolean): void => {
+			const at = owed.findLastIndex(isIt);
+			owed = owed.map((each, index) => (index === at ? { ...each, backFrom: { newChat: talkOf(now, each.className).newChat } } : each));
 		};
 		const listOf = (questions: { className: string; question: string }[]): string[] => questions.map(({ className, question }) => `${className}: ${question}`).sort();
-		const noLongerOwed = (one: { className: string; conversation: number | null; question: string }): void => {
-			const at = owed.findIndex((each) => each.className === one.className && each.conversation === one.conversation && each.question === one.question);
+		const isSame = (one: Owed, other: Owed): boolean => one.className === other.className && one.conversation === other.conversation && one.question === other.question && (one.mode === "practice") === (other.mode === "practice");
+		const noLongerOwed = (one: Owed): void => {
+			const at = owed.findIndex((each) => isSame(each, one));
 			assert.ok(at >= 0, `seed ${String(seed)}: ${one.question}`);
 			owed.splice(at, 1);
 		};
@@ -12330,11 +12395,15 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 				const { conversation, newChat } = talkOf(now, className);
 				const again = failedBefore.filter((each) => each.className === className && each.question === question && (each.mode === "practice") === (mode === "practice") && each.conversation === conversation && each.newChat === newChat);
 				const sent = waited.filter((each) => each.className === className && each.question === question && mode !== "practice");
+				const fromAnotherChat = owed.filter((each) => message.kind === "send" && sent.length === 0 && each.backFrom !== undefined && each.className === className && each.question === question && (each.conversation !== conversation || (conversation === null && each.backFrom.newChat !== newChat)));
 				seen.sentFromBox += sent.length;
-				[...again, ...sent].forEach(noLongerOwed);
+				seen.sentInAnotherChat += fromAnotherChat.length;
+				[...again, ...sent, ...fromAnotherChat].forEach(noLongerOwed);
 				cleared.delete(question);
 				erased.delete(question);
 			}
+			const cameAlong = (each: { className: string; conversation: number | null }): boolean => message.kind !== "moved" || message.view.shown !== "moved" || each.className !== message.view.className || each.conversation !== message.view.conversation || drafts[each.className] !== now.drafts[each.className];
+			owed = owed.map((each) => (each.backFrom !== undefined && (now.drafts[each.className] !== each.question || !cameAlong(each)) ? { ...each, backFrom: undefined } : each));
 			if (message.kind === "draft") {
 				waited.filter((each) => each.className === now.chosen && now.drafts[each.className] !== each.question).forEach((each) => erased.add(each.question));
 				seen.outOfBox += waited.length - waits().length;
@@ -12367,11 +12436,14 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 			}
 		};
 		const fails = (message: Message): void => {
-			const { asking } = now;
+			const { asking, drafts } = now;
 			const cards = now.failedAsks.length;
 			does(message);
 			if (asking !== undefined && asked !== undefined && (message !== cancelled || now.failedAsks.length > cards)) {
-				owes(asking.question, asked);
+				owes(asking, asked);
+				if (asking.mode !== "practice" && asking.className === now.chosen && drafts[asking.className] === undefined && now.drafts[asking.className] === asking.question) {
+					backInBox((each) => each === owed.at(-1));
+				}
 				seen.practice += asking.mode === "practice" ? 1 : 0;
 			}
 		};
@@ -12403,9 +12475,13 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 			seen.quit += 1;
 			does({ kind: "kept", question: kept });
 			if (asking !== undefined && asked !== undefined && (asking.mode !== "practice" || now.failedAsks.some((each) => each.mode === "practice" && each.question === asking.question))) {
-				owes(asking.question, asked);
+				owes(asking, asked);
 			}
 			allThere();
+			owed = owed.map((each) => ({ ...each, backFrom: undefined }));
+			waits().forEach((one) => {
+				backInBox((each) => isSame(each, one));
+			});
 			seen.waited += waits().length;
 			const strays = Object.entries(now.drafts).filter(([className, words]) => words.startsWith("w") && !usedAgain.has(words) && owed.some((each) => each.question === words) && !owed.some((each) => each.question === words && each.className === className));
 			const after: string[] = held().match(/[wp]\d+/g) ?? [];
@@ -12426,6 +12502,9 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 				if (inBox(now) === "") {
 					types();
 				}
+				if (name === chosen && conversation !== undefined && owed.some((each) => each.className === chosen && each.backFrom !== undefined)) {
+					does({ kind: "chat", className: name, conversation });
+				}
 				does({ kind: "mode", mode: (["answer", "answer", "example"] as const)[under(3)] ?? "answer" });
 				does({ kind: "send", question: inBox(now) });
 				ends = under(6);
@@ -12438,10 +12517,12 @@ test("over random moves, deletes, renames, undos and quits, no words that only a
 					seen.answered += 1;
 				}
 				if (ends === 4) {
+					const { newChat } = now.asking.away ?? talkOf(now, className);
 					does({ kind: "asked", view: { ...given.answered(given.grounded, number), className } as AskView });
 					const numbered = now.failedAsks.filter((card) => card.className === className && card.conversation === number && asked?.conversation === null);
 					for (const card of numbered) {
-						const at = owed.findIndex((each) => each.className === className && each.conversation === null && each.question === card.question);
+						const inNewChat = owed.filter((each) => isSame(each, { ...card, conversation: null }));
+						const at = owed.indexOf(inNewChat.find((each) => each.backFrom !== undefined && each.backFrom.newChat === newChat) ?? inNewChat.find((each) => each.backFrom === undefined) ?? assert.fail(card.question));
 						owed = owed.map((each, index) => (index === at ? { ...each, conversation: number } : each));
 					}
 				} else if (ends === 3) {
@@ -12793,7 +12874,7 @@ test("Guide me kept: a guide in a new chat whose question failed shares that cha
 	const failed = run(ask(listedHydrology, "What is recharge?").workspace, askFailed).workspace;
 	const guiding = twoSteps(run(failed, { kind: "guideStart", question: "What is base flow?" }).workspace);
 	const away = newChatFrom(guiding);
-	assert.deepEqual(draftRows(away), [["What is recharge?Not answeredGuide me", undefined]]);
+	assert.deepEqual(draftRows(away), [["What is recharge?Not answered", undefined]]);
 	const back = run(away, clicked(unsavedChat(away, "What is recharge?"))).workspace;
 	assert.equal(texts(guideCard(back)), texts(guideCard(guiding)));
 	assert.equal(askAgainButtons(back).length, 1);

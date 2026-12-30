@@ -170,7 +170,7 @@ it needs and draws what comes back.
   class or Home puts it aside, also while its next step is being written. That step goes to its own
   guide with anything said about it, and one that fails or cannot be checked is told in the usual
   notice. A guide that comes back on screen shows its last step. While the guide is under way, the chat's
-  row in the class list then says "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
+  row in the class list then says "Guide me", unless it says "Not answered" or "New", and a guide started in a new chat has a row with its question above the saved chats.
   Search lists every guide put aside, so the way back is there with the sidebar hidden too. A guide
   that ended because the files do not cover it has no "Guide me" on its row and is not in Search. Its
   card, with its ways on, is still there after a look at another class or Home, and goes when another
@@ -448,8 +448,9 @@ it needs and draws what comes back.
   offers the sign-in first.
   Remove takes the question away for good, also from the next start, and empties the message box if
   that still holds just its words. The words also go back in the message box when that class is open
-  and the box is empty. Sending them from the box in the same chat takes the card away, so one press
-  never sends them twice. The failure is still there after another chat or class was opened. A new
+  and the box is empty. Sending them from the box as they came back is asking that question again, in whichever chat
+  of the class it is done, also after New chat took them along: its card goes, and if it fails again it has one card, in the chat it was sent in. The same
+  words typed afresh in another chat, or asked there from Search, leave the card. The failure is still there after another chat or class was opened. A new
   chat whose first question failed has no saved chat to come back to, so it keeps a row above the
   class's saved chats until it is answered or removed. A failure that arrives while another class,
   Home or another tab is open is told in a notice that names the class. Every failed question is also
@@ -463,24 +464,25 @@ it needs and draws what comes back.
   on its card. A start puts one question in a box, so when failed words stood in the boxes of two classes, the other is
   on its card. The one in the box has no card while the box holds just its words and its chat stays open. After that it
   is on its card in its own chat, with Ask again and Remove (`onCardOnceOutOfBox`). Sending just its words asks it
-  again. It stays kept while others are asked.
+  again, also when another chat of the class was opened meanwhile. It stays kept while others are asked.
   The reason it failed is not kept: the card, or the line above the box, then says that it was not answered.
   Ask again on a card that came back sends the same words, mode and files, and a Guide me follow-up still goes on from its chat.
   Failed questions follow a moved chat and a renamed class, and go with a deleted one. When a moved chat takes one along,
   its words do not stay in the message box of the old class, and words of one that failed in another chat do not go
   along. A chat with a question on such a card says Not answered in the class list while it is not on screen, until the
-  question is asked again or removed. A class whose chats are folded away says it for them, in place of how many cards are
-  due, unless it says New. The row's name for a screen reader says all of it (`unansweredElsewhere`). A later Guide me step that
+  question is asked again or removed. A chat's row has one mark at most, so that its name keeps room: Not answered, else New, else Guide me. A class whose chats are folded away says it for them, in place of how many cards are
+  due, unless it says New. A row's name for a screen reader says all of it (`unansweredElsewhere`). A later Guide me step that
   failed has no card: its try stays in the guide, ready to send, until the guide is closed, also after a quit.
   The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A failed question that is back in the box says so.** When its words could go back, a notice and the hidden
   line say "Your question is back in the message box.", until it is changed, erased or sent.
-  Its card remembers that the box has it (`inBox`), until the words, the mode or a picked file is changed, or an arrow
+  Its card remembers that the box has it (`inBox`), until the words are changed. It is `untouched` until the mode or a
+  picked file is changed, or an arrow
   key or a click in the box shows that the student is using it. Until then it is selected whenever the cursor is or
   comes in the box, so the next words typed, or spoken, take its place, and New chat leaves it on its card. A chat
-  that is moved, or moved back, takes the mark along only when the words in the box go along, and a deleted chat
-  loses it, also after Undo: words the student typed are never taken for the returned question. A question
+  that is moved, or moved back, takes the mark along only when the words in the box go along, and in a deleted chat
+  it is no longer untouched, also after Undo: words the student typed are never taken for the returned question. A question
   that was stopped, one from before a quit, and a try in a Guide me step that failed are never selected, because only
   the box has them. New chat takes such a question along, but leaves one from before a quit on its card. When another class's waiting question was not sent because
   of the failure, the same notice says both. The reason starts with what happened. Only the Terminal puts "ERROR: no answer." before it, and

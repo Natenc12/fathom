@@ -178,7 +178,7 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 function questionsSaved(file: string): Record<string, Saved[]> {
 	const read = ({ others, ...latest }: Record<string, unknown>): Saved[] => {
 		const all: unknown[] = Array.isArray(others) ? others : [];
-		return [...all, latest].filter(isSaved);
+		return [...all, latest].filter(isSaved).map((each) => (each.mode === "practice" && isOver(each) ? { ...each, onCard: true } : each));
 	};
 	return Object.fromEntries(Object.entries(savedIn(file, isRecord)).map(([library, value]) => [library, read(value)]));
 }
