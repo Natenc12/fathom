@@ -121,6 +121,10 @@ follow the same rule of saying what is invented and what is from the files.
 - **Worked examples and hints are labelled.** A worked example comes from the files, and each part is
   cited. A practice problem, with its steps and answer, is marked as made up by Claude, not
   from the files. A hint must not give away the expected answer.
+- **A Guide me step has one hint and one question.** A model sometimes writes a hint, takes it back
+  ("Wait, that gives it away") and writes another. A reply with a second HINT or QUESTION line is
+  therefore never shown: the model is asked once more, and a second such reply is flagged. A hint
+  taken back without a second HINT line is not noticed.
 - **Guide me remembers the chat it starts in.** The question typed there is rewritten once, the way a
   follow-up is, so starting costs one more call to the model. Search and every hint work on the full
   question, which the window shows in place of the typed one. Nothing is rewritten in a new chat, for

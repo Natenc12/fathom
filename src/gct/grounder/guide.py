@@ -171,6 +171,7 @@ class _Parsed:
     coverage: Coverage | None
     coverage_markers: int
     answer_lines: int
+    repeated: list[str]
 
 
 def _parse(raw: str) -> _Parsed:
@@ -187,6 +188,7 @@ def _parse(raw: str) -> _Parsed:
         coverage=_parse_coverage(coverages[0]) if len(coverages) == 1 else None,
         coverage_markers=len(coverages),
         answer_lines=len(fields.get("ANSWER", [])),
+        repeated=[label for label in ("HINT", "QUESTION") if len(fields.get(label, [])) > 1],
     )
 
 
@@ -196,6 +198,7 @@ def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
         reasons.append("coverage marker missing, repeated or unparseable")
     if parsed.answer_lines:
         reasons.append("the reply wrote an ANSWER line, and a guided step never states the answer")
+    reasons.extend(f"the step has more than one {label} line" for label in parsed.repeated)
     if not parsed.hint and not parsed.question and not parsed.choices:
         if parsed.coverage is not None and parsed.coverage.complete:
             reasons.append("the reply has no step, yet says the sources cover the question")
