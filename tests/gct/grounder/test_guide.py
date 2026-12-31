@@ -92,6 +92,17 @@ def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(s
             STEP.replace("CHOICE: Groundwater", "QUESTION: Or from where?\nCHOICE: Groundwater"),
             "more than one QUESTION line",
         ),
+        (TAKEN_BACK.replace("\n\nHINT:", "\n\nHINT 2:"), "HINT runs over more than one line"),
+        (TAKEN_BACK.replace("\n\nHINT:", "\n\n## HINT:"), "HINT runs over more than one line"),
+        (TAKEN_BACK.replace("\n\nHINT: ", "\n\n"), "HINT runs over more than one line"),
+        (
+            STEP.replace("base flow come from?", "base flow come from?\nWait. Is it groundwater?"),
+            "QUESTION runs over more than one line",
+        ),
+        (
+            STEP.replace("CHOICE: Groundwater", "CHOICE: Groundwater\nWait, that is the answer."),
+            "CHOICE runs over more than one line",
+        ),
         (STEP.replace("COVERAGE: complete", ""), "coverage marker"),
         ("COVERAGE: complete", "has no step"),
         ("I cannot help with that.", "coverage marker"),
@@ -180,6 +191,13 @@ def test_a_retry_after_a_reply_with_no_labels_can_still_give_the_step(scripted, 
 
     assert isinstance(result, GuideHint)
     assert len(model.calls) == 2
+
+
+def test_blank_lines_between_the_parts_of_a_step_do_not_break_its_form(scripted, chunks):
+    result, model = run(scripted, chunks, STEP.replace("\n", "\r\n\r\n"))
+
+    assert isinstance(result, GuideHint)
+    assert len(model.calls) == 1
 
 
 def test_a_hint_the_model_took_back_is_never_shown_and_it_is_asked_once_more(scripted, chunks):
