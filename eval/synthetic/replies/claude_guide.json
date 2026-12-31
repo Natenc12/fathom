@@ -246,16 +246,16 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the syllabus page about the field trip, in the sentence that talks about what students on the trip need to have with them, and note that it names more than one item. [S1]",
-          "QUESTION: Which items does that sentence list for students to bring?",
-          "CHOICE: A lab coat and goggles",
+          "HINT: Look at the syllabus page that describes the field trip, in the sentence that sets out what students on the trip are required to have with them [S1].",
+          "QUESTION: Which kinds of items does that sentence list for students to bring?",
           "CHOICE: Waterproof boots and a hard hat",
-          "CHOICE: Gloves and a water sample label",
+          "CHOICE: Gloves and goggles",
+          "CHOICE: A lab report and a packed lunch",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "a375190ff45d39fd17b89e37df0fb692628352615424550fa77fd2cfd06e2078",
+        "sent": "7f29eb88e59a511a1e98a0fd4f8503b6a784df29faddddddd7abfed26dec0980",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -264,20 +264,16 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: Go to the field trip page of the syllabus and read the last sentence of the first group of lines that deals with kit, the one right after the lines about the coach's timing. It names two things of different kinds, one for the feet and one for the head, so you are looking for those two nouns. [S1]",
-          "",
-          "Wait — that gives away the kinds of items. Let me restate it.",
-          "",
-          "HINT: On the field trip page of the syllabus, find the third line, the one that follows the lines about the coach's departure and return. It is a single sentence with a list of two things in it. [S1]",
-          "QUESTION: Which two items does that sentence say students must bring?",
-          "CHOICE: Waterproof boots and a hard hat",
+          "HINT: Go to the third line of the field trip section on page 3 of the syllabus; it is a single sentence that begins with who it applies to and then names a short list of gear [S1].",
+          "QUESTION: What two items does that sentence name?",
+          "CHOICE: A hard hat and waterproof boots",
           "CHOICE: Gloves and goggles",
-          "CHOICE: A labelled water sample and a hard hat",
+          "CHOICE: A lab coat and a notebook",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "c2d45ba19003535f73e1c4431b2d2de14745361ab44a7c3b33f78fcb317adc30",
+        "sent": "fa49cef538133ba12d8a4253be47238df5fb13cbef3c8f046ba1cf934a1526cd",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -286,11 +282,11 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: The sources do cover this. Go back to the field trip page of the syllabus [S1] and read the third line, which comes after the lines about the destination and the coach times. It states what students on the trip must have with them.",
-          "QUESTION: What items does that line say students must bring?",
+          "HINT: The sources do cover this. Open the field trip section on page 3 of the syllabus and read the sentence that starts with \"Students on the field trip\"; it is the one that tells them what to have with them, and it names two things of the kind worn for protection and wet conditions [S1].",
+          "QUESTION: Reading that sentence again, what two items can you find in it?",
           "CHOICE: Waterproof boots and a hard hat",
           "CHOICE: Gloves and goggles",
-          "CHOICE: A packed lunch and a notebook",
+          "CHOICE: A lab notebook and a water sample label",
           "COVERAGE: complete"
         ]
       }
