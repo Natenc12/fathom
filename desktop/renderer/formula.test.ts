@@ -124,7 +124,7 @@ test("a formula Claude wrote can bring in no link, picture, class name, script, 
 		nested(String.raw`\frac{1}{\cancelto{0}{`, 14, "}}"),
 	];
 	const attributes = /^(?:class|style|display|displaystyle|scriptlevel|mathvariant|form|fence|separator|stretchy|symmetric|largeop|movablelimits|minsize|maxsize|lspace|rspace|linethickness|width|height|depth|voffset|accent|accentunder)$/;
-	const began = performance.now();
+	const before = process.cpuUsage();
 	for (const tex of hostile) {
 		for (const each of nodes(inline(tex)).slice(1)) {
 			assert.ok(mathTags.has(each.tag) || each.tag === "wbr" || (each.tag === "span" && /^formula-(?:text|words|box)$/.test(each.attrs["class"] ?? "")), `${tex}: ${each.tag}`);
@@ -139,7 +139,8 @@ test("a formula Claude wrote can bring in no link, picture, class name, script, 
 		}
 		assert.notEqual(texts(inline(tex)).trim(), "", tex);
 	}
-	assert.ok(performance.now() - began < 2000, `${String(performance.now() - began)} ms`);
+	const { user, system } = process.cpuUsage(before);
+	assert.ok(user + system < 2_000_000, `${String((user + system) / 1000)} ms`);
 });
 
 test("no command or table the window draws takes endless work, however deep it is written inside itself and however often, in a line or in a button, or draws past ten times the size of its text", () => {
