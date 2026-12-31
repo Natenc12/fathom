@@ -21,21 +21,25 @@ STEP = (
 
 
 @pytest.mark.parametrize(
-    ("ask", "whole", "shown"), [(answer, ANSWER, Grounded), (guide, STEP, GuideHint)]
+    ("ask", "whole", "shown", "asked_again"),
+    [(answer, ANSWER, Grounded, []), (guide, STEP, GuideHint, [STEP])],
+    ids=["an answer", "a guided step, which is asked again"],
 )
 @pytest.mark.parametrize(
     "odd", [f"{SPACES}x\n", f"COVERAGE{SPACES}x\n"], ids=["a line", "a broken coverage line"]
 )
 def test_a_reply_with_a_long_run_of_spaces_is_read_at_once(
-    chunks, scripted, ask, whole: str, shown: type, odd: str
+    chunks, scripted, ask, whole: str, shown: type, asked_again: list[str], odd: str
 ):
     more = ("owner",) if ask is answer else ()
+    model = scripted(whole.replace("COV", f"{odd}COV"), *asked_again)
     began = time.process_time()
 
-    found = ask("q", chunks(1), *more, generator=scripted(whole.replace("COV", f"{odd}COV")))
+    found = ask("q", chunks(1), *more, generator=model)
 
     assert time.process_time() - began < SECONDS_ALLOWED
     assert isinstance(found, shown)
+    assert len(model.calls) == 1 + len(asked_again)
 
 
 def test_a_coverage_line_with_a_long_run_of_spaces_is_read_at_once(chunks, scripted):
