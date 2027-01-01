@@ -152,11 +152,11 @@ follow the same rule of saying what is invented and what is from the files.
   answers too. After a wrong answer, Claude's nudge is replaced by a general one when it holds the
   whole answer or one of its numbers. A number that is raised or lowered in a formula, such as the 2
   in `\(\sigma^2\)`, does not count.
-- **Check counts one clear verdict.** Claude can write a verdict, take it back and write the other one.
-  A reply with more than one verdict is asked again once; if that happens twice, the student reads that
-  the answer could not be checked, never a verdict Claude took back. When only the nudge is written
-  twice, the verdict stands and the general nudge is shown. A verdict taken back in words alone, with no
-  second `VERDICT:`, is not noticed.
+- **Check counts Claude's last word.** Claude can write a verdict, take it back and write the other one,
+  so the last `VERDICT:` line counts, and after it only the one line with the nudge may follow. A reply
+  that goes on after that is asked again once, because the words may take the verdict back; if it happens
+  twice, the student reads that the answer could not be checked. Words on the nudge's own line are part
+  of the nudge, whatever they say.
 - **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
   and the model choice need the owner's approval on each change.
 
