@@ -360,7 +360,7 @@ type Verdict = Literal["correct", "not yet"]
 _VERDICT = re.compile(
     r"^[^\S\n]*+VERDICT\s*+:\s*+(?P<verdict>correct|not yet)[^\S\n]*+$", re.I | re.M
 )
-_FEEDBACK = re.compile(r"FEEDBACK\s*+:\s*+(?P<feedback>.*)", re.I)
+_FEEDBACK = re.compile(r"FEEDBACK\s*+:[^\S\n]*+(?P<feedback>.*)", re.I)
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]+")
 _TOKEN = re.compile(

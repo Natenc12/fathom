@@ -423,6 +423,7 @@ WORDS_AFTER = [
     "VERDICT: not yet\n## Verdict\ncorrect",
     "VERDICT: not yet\nFEEDBACK: Divide by five.\nWait, too much.\nFEEDBACK: Look at step 2.",
     "VERDICT: not yet\nFEEDBACK: Divide by five.\n**FEEDBACK:** Look at step 2.",
+    "VERDICT: not yet\nFEEDBACK:\nWait, that is right after all.",
 ]
 
 
@@ -464,6 +465,7 @@ def test_a_judge_that_writes_on_after_its_verdict_twice_is_a_failure_not_a_verdi
             Judged("correct", ""),
         ),
         ("VERDICT: correct\nFEEDBACK: Well done.", Judged("correct", "")),
+        ("Verdict: Not yet\nFeedback: Look at step 2.", Judged("not yet", "Look at step 2.")),
         (
             "VERDICT: not yet\r\n\r\nFEEDBACK: Your verdict: 'reject' does not follow.\r\n",
             Judged("not yet", "Your verdict: 'reject' does not follow."),
