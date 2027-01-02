@@ -72,13 +72,27 @@ def test_an_example_with_very_many_empty_lines_is_read_at_once(chunks, scripted)
 
 def test_a_check_with_many_empty_lines_is_read_at_once(scripted):
     lines = "\n" * 60_000
-    without_verdict, whole = f"{lines}x", f"VERDICT: not yet{lines}x"
+    without_verdict, words_after = f"{lines}x", f"VERDICT: not yet{lines}x"
+    whole = f"x{lines}VERDICT: not yet{lines}"
     began = time.process_time()
 
-    judged = check_answer("p", "4", "5", generator=scripted(without_verdict, whole))
+    unsettled = check_answer("p", "4", "5", generator=scripted(without_verdict, words_after))
+    judged = check_answer("p", "4", "5", generator=scripted(words_after, whole))
 
     assert time.process_time() - began < SECONDS_ALLOWED
+    assert isinstance(unsettled, Failed)
     assert isinstance(judged, Judged)
+
+
+def test_a_nudge_with_very_many_spaces_is_read_at_once(scripted):
+    began = time.process_time()
+
+    judged = check_answer(
+        "p", "4", "5", generator=scripted(f"VERDICT: not yet\nFEEDBACK: a{SPACES}x")
+    )
+
+    assert time.process_time() - began < SECONDS_ALLOWED
+    assert judged == Judged("not yet", f"a{SPACES}x")
 
 
 def test_a_wrong_answer_with_a_blank_hint_gets_the_ready_one(scripted):

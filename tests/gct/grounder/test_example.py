@@ -19,6 +19,7 @@ from gct.grounder.answer import (
 )
 from gct.grounder.example import (
     MAX_STEPS,
+    Judged,
     Practice,
     Worked,
     check_answer,
@@ -383,3 +384,96 @@ def test_a_judge_that_will_not_follow_the_format_is_a_failure_not_a_verdict(scri
     judged = check_answer("p", "0.2 million", "2 million", generator=model)
 
     assert isinstance(judged, Failed)
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (
+            "VERDICT: not yet\nFEEDBACK: Look at step 2.\n\nWait, 1/5 is 0.2.\n\nVERDICT: correct",
+            Judged("correct", ""),
+        ),
+        ("VERDICT: not yet, or is it?\nVERDICT: correct", Judged("correct", "")),
+        ("**VERDICT: not yet**\nWait, 1/5 is 0.2.\nVERDICT: correct", Judged("correct", "")),
+        (
+            "VERDICT: correct\nWait, the unit is wrong.\nVERDICT: not yet\nFEEDBACK: See the unit.",
+            Judged("not yet", "See the unit."),
+        ),
+        (
+            "VERDICT: not yet\nFEEDBACK: Divide by five.\nWait, that says too much.\n"
+            "VERDICT: not yet\nFEEDBACK: Look at step 2.",
+            Judged("not yet", "Look at step 2."),
+        ),
+    ],
+)
+def test_the_last_verdict_counts_when_the_judge_changes_its_mind(reply, expected, scripted):
+    model = scripted(reply)
+
+    assert check_answer("p", "0.2 million", "a fifth of a million", generator=model) == expected
+    assert model.call_count == 1
+
+
+WORDS_AFTER = [
+    "VERDICT: not yet\nFEEDBACK: Look at step 2.\nWait, 1/5 is 0.2. That is right after all.",
+    "VERDICT: not yet\nWait, 1/5 is 0.2. That is right after all.",
+    "VERDICT: correct\nWait, the unit is wrong.",
+    "VERDICT: not yet\nWait, 1/5 is 0.2.\n**VERDICT: correct**",
+    "VERDICT: not yet\nWait, 1/5 is 0.2.\nVERDICT (revised): correct",
+    "VERDICT: not yet\nWait, 1/5 is 0.2. Corrected verdict: correct",
+    "VERDICT: not yet\n## Verdict\ncorrect",
+    "VERDICT: not yet\nFEEDBACK: Divide by five.\nWait, too much.\nFEEDBACK: Look at step 2.",
+    "VERDICT: not yet\nFEEDBACK: Divide by five.\n**FEEDBACK:** Look at step 2.",
+    "VERDICT: not yet\nFEEDBACK:\nWait, that is right after all.",
+]
+
+
+@pytest.mark.parametrize("unsettled", WORDS_AFTER)
+@pytest.mark.parametrize(
+    ("second", "expected"),
+    [
+        ("VERDICT: correct", Judged("correct", "")),
+        ("VERDICT: not yet\nFEEDBACK: Look at step 3.", Judged("not yet", "Look at step 3.")),
+    ],
+)
+def test_a_judge_that_writes_on_after_its_verdict_is_asked_again(
+    unsettled, second, expected, scripted
+):
+    model = scripted(unsettled, second)
+
+    assert check_answer("p", "0.2 million", "a fifth of a million", generator=model) == expected
+    assert model.call_count == 2
+
+
+@pytest.mark.parametrize("unsettled", WORDS_AFTER)
+def test_a_judge_that_writes_on_after_its_verdict_twice_is_a_failure_not_a_verdict(
+    unsettled, scripted
+):
+    model = scripted(unsettled, unsettled)
+
+    judged = check_answer("p", "0.2 million", "a fifth of a million", generator=model)
+
+    assert isinstance(judged, Failed)
+    assert model.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("The student wrote a fifth, which is 0.2.\nVERDICT: correct", Judged("correct", "")),
+        (
+            'The student wrote "Verdict: reject H0", which matches.\nVERDICT: correct\n',
+            Judged("correct", ""),
+        ),
+        ("VERDICT: correct\nFEEDBACK: Well done.", Judged("correct", "")),
+        ("Verdict: Not yet\nFeedback: Look at step 2.", Judged("not yet", "Look at step 2.")),
+        (
+            "VERDICT: not yet\r\n\r\nFEEDBACK: Your verdict: 'reject' does not follow.\r\n",
+            Judged("not yet", "Your verdict: 'reject' does not follow."),
+        ),
+    ],
+)
+def test_one_clear_verdict_at_the_end_counts_at_once(reply, expected, scripted):
+    model = scripted(reply)
+
+    assert check_answer("p", "0.2 million", "a fifth of a million", generator=model) == expected
+    assert model.call_count == 1

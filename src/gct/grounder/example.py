@@ -360,7 +360,7 @@ type Verdict = Literal["correct", "not yet"]
 _VERDICT = re.compile(
     r"^[^\S\n]*+VERDICT\s*+:\s*+(?P<verdict>correct|not yet)[^\S\n]*+$", re.I | re.M
 )
-_FEEDBACK = re.compile(r"^[^\S\n]*+FEEDBACK\s*+:\s*+(?P<feedback>.*\S)", re.I | re.M)
+_FEEDBACK = re.compile(r"FEEDBACK\s*+:[^\S\n]*+(?P<feedback>.*)", re.I)
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]+")
 _TOKEN = re.compile(
@@ -429,14 +429,17 @@ def check_answer(
             return Failed(
                 GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
             )
-        verdict = _VERDICT.search(raw)
-        if verdict is None:
+        verdicts = list(_VERDICT.finditer(raw))
+        if not verdicts:
             continue
-        if verdict.group("verdict").lower() == "correct":
+        after = raw[verdicts[-1].end() :].strip()
+        feedback = _FEEDBACK.fullmatch(after)
+        if after and feedback is None:
+            continue
+        if verdicts[-1].group("verdict").lower() == "correct":
             return Judged("correct", "")
-        feedback = _FEEDBACK.search(raw)
-        hint = feedback.group("feedback") if feedback else _NEXT_STEP_HINT
-        if _gives_away(expected, hint):
+        hint = feedback.group("feedback") if feedback else ""
+        if not hint or _gives_away(expected, hint):
             hint = _NEXT_STEP_HINT
         return Judged("not yet", hint)
     return Failed(
